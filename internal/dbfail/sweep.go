@@ -20,6 +20,9 @@ type Method[W any] struct {
 	Writes bool
 	Says   error // what it answers when all is well, nil for no error
 	Parts  bool  // it sweeps some tables, each by itself: one that can't be swept doesn't keep the others from it
+	// Again is of a write that is tried once more where it was refused, so that it may answer nil then: it says
+	// why it isn't there, or nil. For any other method a refused query is an error, and Again is nil.
+	Again func(w W) error
 }
 
 // Whole says what the list lacks, and what is on it for nothing. The name of an entry
@@ -60,8 +63,9 @@ func Part[W any](all map[string]Method[W], part, of int) map[string]Method[W] {
 }
 
 // Refused asks each method with each of its queries refused: it says so with the reason,
-// and never that something isn't there. A write leaves everything as it was. db is filled,
-// and in a file.
+// and never that something isn't there. A write leaves everything as it was. One that is tried
+// Again says so, or answers nil and is there: at least once, or it isn't tried again. db is
+// filled, and in a file.
 func Refused[W any](t testing.TB, db *sql.DB, w W, all map[string]Method[W]) {
 	t.Helper()
 	kept := Keep(t, db)
@@ -69,8 +73,24 @@ func Refused[W any](t testing.TB, db *sql.DB, w W, all map[string]Method[W]) {
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		m := all[name]
 		var err error
+		again := 0
+		if m.Again != nil {
+			q.Unwatched(func() {
+				if m.Again(w) == nil {
+					t.Errorf("%s is there before it is asked for, so whether it is tried again can't be seen", name)
+				}
+			})
+		}
 		q.Each(t, func() { err = m.Ask(w) }, func(refused string) {
 			q.Unwatched(func() {
+				if m.Again != nil && err == nil {
+					if missing := m.Again(w); missing != nil {
+						t.Errorf("T15-AC2 %s, %s, answers nil, and it isn't there: %v", name, refused, missing)
+					}
+					again++
+					kept.Back()
+					return
+				}
 				if err == nil || !strings.Contains(err.Error(), Word) || errors.Is(err, sql.ErrNoRows) {
 					t.Errorf("T15-AC2 %s, %s, answers %v; want an error with the reason", name, refused, err)
 				}
@@ -85,6 +105,14 @@ func Refused[W any](t testing.TB, db *sql.DB, w W, all map[string]Method[W]) {
 			})
 		})
 		q.Unwatched(func() {
+			if m.Again != nil && again == 0 {
+				t.Errorf("%s is not tried again, whichever query is refused", name)
+			}
+			if m.Again != nil && err == nil {
+				if missing := m.Again(w); missing != nil {
+					t.Errorf("%s isn't there when all is well: %v", name, missing)
+				}
+			}
 			changed := kept.Changed()
 			if !errors.Is(err, m.Says) || m.Says == nil && err != nil {
 				t.Errorf("%s answers %v when all is well, want %v: this tests something else", name, err, m.Says)

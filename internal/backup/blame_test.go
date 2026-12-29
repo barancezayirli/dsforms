@@ -61,6 +61,7 @@ type scene struct {
 	live     *store.Store
 	path     string // of the database in service
 	uploaded string
+	over     *[]func() // has the trouble be over
 }
 
 func (s scene) upload(statements ...string) { s.t.Helper(); change(s.t, s.uploaded, statements...) }
@@ -140,6 +141,7 @@ func (s scene) keeps(path string, alone bool) {
 		s.t.Fatal(err)
 	}
 	s.t.Cleanup(func() { db.Close() })
+	*s.over = append(*s.over, func() { db.Close() })
 	db.SetMaxOpenConns(1)
 	do := "BEGIN IMMEDIATE"
 	if alone {
@@ -262,16 +264,18 @@ func TestWhoseFaultAFailedRestoreIs(t *testing.T) { // F6, GRD-R8, T15-AC2, E54,
 				if err := s.live.DB().QueryRow("SELECT count(*) FILTER (WHERE id LIKE ? || '%'), count(*) FROM submissions", old).Scan(&mine, &all); err != nil || mine != was.messages || all != mine {
 					t.Errorf("F6 after it there are %d messages, %d of them of before, %v, want its %d", all, mine, err, was.messages)
 				}
-			case tc.then == nil && tc.want == rejects:
+			default:
+				for _, end := range *s.over {
+					end()
+				}
+				// Only somebody else's trouble can leave what SQLite keeps beside the upload there.
 				var beside []string
 				for _, ending := range sqlfile.Files() {
-					if _, err := os.Stat(s.uploaded + ending); err == nil {
+					if ending == "" || tc.want == notHere {
 						beside = append(beside, filepath.Base(s.uploaded)+ending)
 					}
 				}
 				was.serves(t, s.live, s.path, beside...)
-			default:
-				was.holds(t, "after it", s.live)
 			}
 		})
 	}
@@ -290,7 +294,7 @@ func (m meets) or(alone bool) Store {
 func aRestore(t *testing.T, was, comes made) scene {
 	t.Helper()
 	live, path, uploaded := data(t, was, comes)
-	s := scene{t, live, path, uploaded}
+	s := scene{t, live, path, uploaded, new([]func())}
 	const list = "INSERT INTO waitlists (id, name) VALUES ('w1', 'Spring')"
 	s.upload(list, "INSERT INTO waitlist_entries (id, waitlist_id, email) VALUES ('e1', 'w1', 'a@example.org'), ('e2', 'w1', 'b@example.org')",
 		"INSERT INTO waitlist_left (waitlist_id, person, left_at) VALUES ('w1', 'x', '2026-01-01 00:00:00')")
@@ -358,16 +362,18 @@ func TestACodeSaysWhoseFaultItIs(t *testing.T) { // F6, T15-AC2, T32 of phase 4
 		err    error
 		upload answer
 		again  bool // it may be asked again
+		// The database in service is also gone from each query on, and not for that one alone.
+		onwards bool
 	}{
-		"malformed JSON":              {coded(1), rejects, false},
-		"busy":                        {coded(5), notHere, true},
-		"an I/O error":                {coded(10 | 3<<8), notHere, false},
-		"a damaged page":              {coded(11), rejects, false},
-		"a full disk":                 {coded(13), notHere, false},
-		"a constraint":                {coded(19 | 8<<8), rejects, false},
-		"no code at all":              {errors.New("zz: no connection today"), rejects, false},
-		"a value of the wrong kind":   {errors.New("zz: converting NULL to string is unsupported"), rejects, false},
-		"another holds what it needs": {coded(15), notHere, true},
+		"malformed JSON":              {coded(1), rejects, false, false},
+		"busy":                        {coded(5), notHere, true, false},
+		"an I/O error":                {coded(10 | 3<<8), notHere, false, false},
+		"a damaged page":              {coded(11), rejects, false, false},
+		"a full disk":                 {coded(13), notHere, false, false},
+		"a constraint":                {coded(19 | 8<<8), rejects, false, false},
+		"no code at all":              {errors.New("zz: no connection today"), rejects, false, true},
+		"a value of the wrong kind":   {errors.New("zz: converting NULL to string is unsupported"), rejects, false, false},
+		"another holds what it needs": {coded(15), notHere, true, false},
 	} {
 		for _, side := range []string{"here", "in the upload"} {
 			t.Run(what+", "+side, func(t *testing.T) {
@@ -382,7 +388,11 @@ func TestACodeSaysWhoseFaultItIs(t *testing.T) { // F6, T15-AC2, T32 of phase 4
 				q.With(one.err)
 				back := filepath.Join(t.TempDir(), "back.db")
 				var err error
-				q.EachAloneOf(t, 0, 1, func() {
+				sweep := q.EachAloneOf
+				if one.onwards && side == "here" {
+					sweep = q.EachOf
+				}
+				sweep(t, 0, 1, func() {
 					beside, globErr := filepath.Glob(uploaded + "-*")
 					for _, name := range beside {
 						globErr = errors.Join(globErr, os.Remove(name))

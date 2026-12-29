@@ -26,6 +26,10 @@ func TestMachineFaultClaimsNothingItDoesNotKnow(t *testing.T) {
 		{"another that is in the way is the machine", coded(15), true},
 		{"disk full is the machine", coded(13), true},
 		{"io error is the machine", coded(10), true},
+		{"a file that can't be opened is the machine", coded(14), true},
+		{"a file that may not be written is the machine", coded(8), true},
+		{"a table that is locked is the machine", coded(6), true},
+		{"no memory is the machine", coded(7), true},
 		// The extended codes SQLite actually returns, not the bare primaries.
 		{"an extended io error is still the machine", coded(10 | 12<<8), true},
 		{"an extended full is still the machine", coded(13 | 2<<8), true},
