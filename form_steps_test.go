@@ -163,7 +163,7 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, form.actio
 		at := slices.IndexFunc(typedKinds(), func(k anAction) bool { return k.kind == kind })
 		v.opensStep("f1", at+1).saysAll(t, "form.action."+string(kind), hint)
 	}
-	if page := v.opensStep("f1", len(typedKinds())); page.link(t, seeOurPage) != "/success" {
+	if page := v.opensStep("f1", len(typedKinds())); page.link(t, seeOurPage) != "/f/f1/thanks" {
 		t.Errorf("ACT-R3 %q leads to %q", seeOurPage, page.link(t, seeOurPage))
 	}
 	for _, kind := range []string{"sheet", "generic", "zz", "Email"} { // nor do those that come later

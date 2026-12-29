@@ -69,8 +69,8 @@ func TestSubmitDefaultRedirect(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if loc := w.Header().Get("Location"); loc != "/success" {
-		t.Errorf("Location = %q, want /success", loc)
+	if loc := w.Header().Get("Location"); loc != "/f/no-redir/thanks" {
+		t.Errorf("Location = %q, want the form's own page", loc)
 	}
 }
 
@@ -173,10 +173,10 @@ func TestSubmitRedirectJSONUnaffected(t *testing.T) {
 	}
 }
 
-// TestSubmitRedirectWithNoAnchorsFallsBackToSuccess pins the accepted upgrade
+// TestSubmitRedirectWithNoAnchorsFallsBackToOurPage pins the accepted upgrade
 // break as a decision rather than an accident: a form with no configured
 // Redirect, on an instance with no BASE_URL, accepts relative paths only.
-func TestSubmitRedirectWithNoAnchorsFallsBackToSuccess(t *testing.T) {
+func TestSubmitRedirectWithNoAnchorsFallsBackToOurPage(t *testing.T) {
 	t.Parallel()
 	s, m, _ := setupSubmit(t)
 	_ = s.CreateForm(store.Form{ID: "bare", Name: "Bare", EmailTo: "t@example.com"})
@@ -190,8 +190,8 @@ func TestSubmitRedirectWithNoAnchorsFallsBackToSuccess(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if loc := w.Header().Get("Location"); loc != "/success" {
-		t.Errorf("Location = %q, want /success.\nWith no configured Redirect and no "+
+	if loc := w.Header().Get("Location"); loc != "/f/bare/thanks" {
+		t.Errorf("Location = %q, want the form's own page.\nWith no configured Redirect and no "+
 			"BASE_URL there is no origin anyone vouched for, so an absolute _redirect "+
 			"has nothing to match. This is the upgrade break, recorded deliberately.", loc)
 	}

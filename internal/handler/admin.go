@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/letter"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
@@ -115,6 +116,9 @@ type AdminHandler struct {
 	Runner *runs.Runner
 	// Letters sends the emails of freebies, and names whose they are where there is a plan.
 	Letters ConfirmationMailer
+	// Sign has an email to a visitor say of us what it shall, as one that is sent does
+	// (MadeWith.Sign).
+	Sign func(*letter.Letter)
 	// Uploads is what files of freebies may take.
 	Uploads Uploads
 	// Unhurried gives the request the time that an upload may take.

@@ -252,7 +252,7 @@ func TestThreeThingsThatAPlanLosesAndHasAgain(t *testing.T) { // ACT-AC48, ACT-R
 
 	w.o.Forget()
 	_, page, second := w.fills(o, "Grace Hopper", "grace@visitors.example")
-	isPlain(t, "ACT-AC48 without the freebie", page)
+	isPlain(t, "ACT-AC48 without the freebie", page, true)
 	w.isDone("ACT-AC48 without them", o, second, notInThePlan)
 	w.o.has("ACT-AC48 without them", "grace@visitors.example", butTheThree...)
 	if n := len(w.o.Requests()); n != 0 {
@@ -372,7 +372,7 @@ func TestTwoOrganizationsWithTheSameVisitor(t *testing.T) { // ACT-AC48, ORG-AC9
 	w.isDone("ACT-AC48 where the plan has the three", w.acmes, w.messageOf(w.acmes, "Ada for"), nil)
 	w.isDone("ACT-AC48 where it has not", w.his, w.messageOf(w.his, "Ada for"), notInThePlan)
 	ours.saysAll(t, "ACT-AC48 where the plan has the freebie", itsFile)
-	isPlain(t, "ACT-AC48 where the plan has no freebie", theirs)
+	isPlain(t, "ACT-AC48 where the plan has no freebie", theirs, true)
 	came := w.o.reached(who)
 	for _, way := range theWholeWay {
 		want := 2 // of each organization one

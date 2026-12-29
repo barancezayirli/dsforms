@@ -36,8 +36,10 @@ var (
 	// In the second that the others have for it a busy computer may not get there: the program then
 	// ends as it is to, with the data in the log beside the file.
 	cutting = &build{name: "cutting", set: map[string]string{"stopWithin": "500ms", "recordWithin": "1m"}}
-	late    = &build{name: "late", set: map[string]string{"stopWithin": "500ms", "recordWithin": "2s"}} // less than a webhook is waited for
-	reading = &build{name: "reading", set: map[string]string{"stopWithin": "1m", "pieceWithin": "1500ms"}}
+	// Is the hosted service, which may call this computer (program_guard_test.go).
+	cuttingService = &build{name: "cutting-service", set: cutting.set, callsHere: true}
+	late           = &build{name: "late", set: map[string]string{"stopWithin": "500ms", "recordWithin": "2s"}} // less than a webhook is waited for
+	reading        = &build{name: "reading", set: map[string]string{"stopWithin": "1m", "pieceWithin": "1500ms"}}
 	// Each of these has one short time and the others as they are, so that whatever a test wants
 	// answered beside what is cut off needs to be no quicker than for the program itself.
 	noHeaders = &build{name: "no-headers", set: map[string]string{"headersWithin": "1500ms"}}
@@ -60,7 +62,13 @@ func installed(t *testing.T, as *build) *program {
 // sql changes the data while the program does not run.
 func (p *program) sql(t *testing.T, statements ...string) {
 	t.Helper()
-	db, err := support.Open(p.data(newData))
+	changesFile(t, p.data(newData), statements...)
+}
+
+// changesFile changes a data file that no program has open.
+func changesFile(t *testing.T, path string, statements ...string) {
+	t.Helper()
+	db, err := support.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +85,12 @@ func (p *program) sql(t *testing.T, statements ...string) {
 // rows reads the data once the program has ended, each row as one text.
 func (p *program) rows(t *testing.T, query string) (out []string) {
 	t.Helper()
-	db := openRead(t, p.data(newData))
+	return readsFile(t, p.data(newData), query)
+}
+
+func readsFile(t *testing.T, path, query string) (out []string) {
+	t.Helper()
+	db := openRead(t, path)
 	defer db.Close() // whoever has it open keeps the log beside it
 	if err := support.Each(db, query, func(row []string) error {
 		out = append(out, strings.Join(row, " "))

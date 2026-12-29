@@ -461,8 +461,12 @@ func TestWhoIsNotLetInGetsNothing(t *testing.T) { // ACT-AC33, design E2, E12
 		if g := b.giftOf(id); g != nil {
 			t.Errorf("ACT-AC33 %s got %+v", id, *g)
 		}
-		if ran := b.ran(id); ran != "" {
-			t.Errorf("ACT-AC33 %s has the runs %q", id, ran)
+		says := "" // E12: of one that was let in while the plan had no freebie, that it had none
+		if id == "without" || id == "unlimited" {
+			says = "freebie left_out plan 0"
+		}
+		if ran := b.ran(id); ran != says {
+			t.Errorf("ACT-AC33 %s has the runs %q, want %q", id, ran, says)
 		}
 	}
 	// It is lost for good to whoever came while the plan had none; those that were not let in yet get it.

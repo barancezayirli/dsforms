@@ -27,6 +27,7 @@ var notMoved = map[string]string{}
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
 	"message-fields", "reasons", "field-tick", "styles", "plan-has", "extra-rows", "step", "step-kind", "connection", "stops",
+	"made-with", "settings-tabs",
 }
 
 // madeOfAnother are pieces that two pages have and that are no part: each is the words of this part

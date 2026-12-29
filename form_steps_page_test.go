@@ -10,7 +10,7 @@ import (
 // TestWhereAVisitorLands: on the page that a step shows, as long as there is one that is on.
 func TestWhereAVisitorLands(t *testing.T) { // ACT-AC3, form.action.page, form.connect.nopage
 	t.Parallel()
-	const own, other = "https://shop.example/thanks", "https://shop.example/other?a=1"
+	const own, other, ours = "https://shop.example/thanks", "https://shop.example/other?a=1", "/f/f1/thanks"
 	r, s := testRouter(t)
 	v := admin(t, r)
 	aForm(t, s, "f1", "Quote request")
@@ -23,7 +23,7 @@ func TestWhereAVisitorLands(t *testing.T) { // ACT-AC3, form.action.page, form.c
 				form.Set("_redirect", ask)
 			}
 			a := newVisitor(t, r).post("/f/f1", form)
-			if a.status != http.StatusFound || want == "/success" && !strings.HasSuffix(a.to, "/success") || want != "/success" && a.to != want {
+			if a.status != http.StatusFound || a.to != want {
 				t.Errorf("ACT-AC3 %s, with the choice %q of the form: %d, to %q, want %q", what, ask, a.status, a.to, want)
 			}
 		}
@@ -33,13 +33,13 @@ func TestWhereAVisitorLands(t *testing.T) { // ACT-AC3, form.action.page, form.c
 		path, form := v.chooses(open, saveAction, choice, typing{page.field: to})
 		return v.lands(v.post(path, form))
 	}
-	leads("nothing is set", "/success", "/success")
+	leads("nothing is set", ours, ours)
 	picks(v.adds("f1", page), landsOwn, own)
 	leads("a page of another site", own, other)
 
 	list := v.theList("f1")
 	v.lands(v.turns(list, v.stepAt(list, 1)))
-	leads("the step is off", "/success", "/success")
+	leads("the step is off", ours, ours)
 	list = v.theList("f1")
 	v.lands(v.turns(list, v.stepAt(list, 1)))
 	leads("the step is on again", own, other)
@@ -48,7 +48,7 @@ func TestWhereAVisitorLands(t *testing.T) { // ACT-AC3, form.action.page, form.c
 	if !strings.Contains(notices(done), "Saved.") {
 		t.Errorf("form.action.page our page is chosen, and the page says %q", notices(done))
 	}
-	leads("our page is chosen", "/success", "/success")
+	leads("our page is chosen", ours, ours)
 	if all := listOf(v.theList("f1")); len(all) == 1 {
 		picks(v.opensStep("f1", 1), landsOwn, "/thanks")
 	} else { // whether our page is a step that stays in the list, nobody has drawn
@@ -62,7 +62,7 @@ func TestWhereAVisitorLands(t *testing.T) { // ACT-AC3, form.action.page, form.c
 	if err := s.RemoveStep(all[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	leads("the step is removed", "/success", "/success")
+	leads("the step is removed", ours, ours)
 }
 
 // TestTheCodeSaysWhereVisitorsLand while no page of their own is set, and leads to where one is.

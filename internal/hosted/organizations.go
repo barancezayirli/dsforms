@@ -255,6 +255,20 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 	o.Render(w, "organization.html", d)
 }
 
+// SettingsHead is what stands over the settings of the organization that are not its name and
+// its data.
+func (o *Organization) SettingsHead(r *http.Request) (handler.SettingsHead, error) {
+	_, me, owners, err := o.people(r)
+	if err != nil {
+		return handler.SettingsHead{}, err
+	}
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		return handler.SettingsHead{}, err
+	}
+	return handler.SettingsHead{Name: organization.Name, You: youAre(me, owners), Data: o.Can(r, roles.TakeAll)}, nil
+}
+
 // Data is the tab where an owner takes everything of the organization along.
 func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
 	organization, err := o.Main.Organization(o.ID)

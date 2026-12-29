@@ -128,6 +128,13 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
 CREATE INDEX IF NOT EXISTS idx_runs_step ON runs(step_id, state, ended_at);
 
+-- What the owner of this data chose about how it is shown to visitors (settings.go). A name
+-- that is not here was never chosen.
+CREATE TABLE IF NOT EXISTS settings (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 -- What a form gives to whoever fills it in (freebies.go): a file, or a link where that is not ''.
 -- The id stays when it is replaced. One that is given after another was removed has a new one.
 CREATE TABLE IF NOT EXISTS freebies (

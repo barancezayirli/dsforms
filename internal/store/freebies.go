@@ -372,7 +372,8 @@ func soundFreebies(ours *sql.DB) error {
 	return nil
 }
 
-// WithoutFreebie is an Allowance of a plan that has no freebie: what is let in by it gets none.
+// WithoutFreebie is an Allowance of a plan that has no freebie: what is let in by it gets none,
+// and where its form gives one, a run says that the plan has none.
 func (a Allowance) WithoutFreebie() Allowance {
 	a.noFreebie = true
 	return a
@@ -380,10 +381,9 @@ func (a Allowance) WithoutFreebie() Allowance {
 
 // give notes, in the write that lets a message in, that it gets what its form gives, if that
 // gives anything, and writes the run of its email where it has an address. A message gets it once.
+// By an Allowance without the freebie it gets nothing but a run that was left out for the plan,
+// and it gets nothing later either.
 func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage bool) error {
-	if a.noFreebie {
-		return nil
-	}
 	var freebieID string
 	err := tx.QueryRow("SELECT id FROM freebies WHERE form_id = ?", formID).Scan(&freebieID)
 	if errors.Is(err, ErrNotFound) {
@@ -391,6 +391,14 @@ func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage boo
 	}
 	if err != nil {
 		return fmt.Errorf("what its form gives: %w", err)
+	}
+	// A message with a run has had its answer: what the plan did not have is not sent later.
+	var had bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ? AND step_id = ?)", submissionID, StepFreebie).Scan(&had); err != nil || had {
+		return err
+	}
+	if a.noFreebie {
+		return noteFreebieRun(tx, formID, submissionID, RunIsOut, WhyPlan, "", dbconn.Timestamp(orNow(a.now)))
 	}
 	var fields map[string]string
 	if err := json.Unmarshal([]byte(data), &fields); err != nil {
@@ -410,9 +418,15 @@ func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage boo
 	if n == 0 || sender.Blank(email) {
 		return nil
 	}
-	if _, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place) "+
-		"SELECT "+newRunID+", ?, ?, ?, coalesce(max(place), 0) + 1 FROM steps WHERE form_id = ?",
-		submissionID, StepFreebie, StepFreebie, formID); err != nil {
+	return noteFreebieRun(tx, formID, submissionID, RunWaits, "", "", "")
+}
+
+// noteFreebieRun writes the run of the email of a message's freebie, after those of the steps of
+// its form.
+func noteFreebieRun(tx *sql.Tx, formID, submissionID string, state RunState, why Why, said, ended string) error {
+	if _, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, said, ended_at) "+
+		"SELECT "+newRunID+", ?, ?, ?, coalesce(max(place), 0) + 1, ?, ?, ?, ? FROM steps WHERE form_id = ?",
+		submissionID, StepFreebie, StepFreebie, state, why, said, ended, formID); err != nil {
 		return fmt.Errorf("write the run of its freebie: %w", err)
 	}
 	return nil

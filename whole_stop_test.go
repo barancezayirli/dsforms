@@ -32,24 +32,26 @@ type theTimesOfStops struct{ stops, visitors, held int }
 
 func TestAnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6
 	t.Parallel()
-	eachNumber(t, 1, 4, theTimesOfStops{stops: 3, visitors: 3, held: 1})
+	eachNumber(t, 1, 4, func(t *testing.T, number uint64) {
+		stopsAtRandom(t, number, theTimesOfStops{stops: 3, visitors: 3, held: 1})
+	})
 }
 
 func TestSlow_AnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6
 	t.Parallel()
-	eachNumber(t, 5, 12, theTimesOfStops{stops: 8, visitors: 6, held: 2})
+	eachNumber(t, 5, 12, func(t *testing.T, number uint64) {
+		stopsAtRandom(t, number, theTimesOfStops{stops: 8, visitors: 6, held: 2})
+	})
 }
 
 // eachNumber does it with so many numbers, or with STOPS alone.
-func eachNumber(t *testing.T, first, many uint64, times theTimesOfStops) {
+func eachNumber(t *testing.T, first, many uint64, stops func(t *testing.T, number uint64)) {
 	t.Helper()
 	if one := numberOf(t, "STOPS"); one > 0 {
 		first, many = one, 1
 	}
 	for number := first; number < first+many; number++ {
-		t.Run(fmt.Sprint(number), func(t *testing.T) {
-			stopsAtRandom(t, number, times)
-		})
+		t.Run(fmt.Sprint(number), func(t *testing.T) { stops(t, number) })
 	}
 }
 
@@ -116,9 +118,16 @@ type aVisit struct {
 	page      string // where the visitor landed
 }
 
-// stopping is an install that is stopped at random, with all that was sent to it.
+// stopping is a program that is stopped at random, with all that was sent to it: an install, or the hosted
+// service with one organization (hosted_whole_stop_test.go).
 type stopping struct {
 	*program
+	db     string                     // the data file of the form
+	root   string                     // before the addresses of its pages
+	signs  func(site string) *session // its owner in
+	before func()                     // is done before each start, nil for nothing
+	runs   time.Duration              // at most before a stop, 0 is until goesOn has seen enough
+	room   string                     // says in SQL whether one that waits may be let in now
 	t      *testing.T
 	o      *beyond
 	chance *rand.Rand
@@ -130,14 +139,40 @@ type stopping struct {
 
 func stopsAtRandom(t *testing.T, number uint64, times theTimesOfStops) {
 	t.Helper()
+	x := newStopping(t, number, installed(t, cutting))
+	x.db, x.room = x.data(newData), "0"
+	x.signs = func(site string) *session { return signIn(t, site, "ada", passphrase) }
+	s, err := store.Open(x.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.makes(s, times.stops*times.held)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	x.goesThrough(times)
+}
+
+func newStopping(t *testing.T, number uint64, p *program) *stopping {
+	t.Helper()
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("to repeat it: STOPS=%d go test . -run '^%s$'", number, strings.Split(t.Name(), "/")[0])
 		}
 	})
-	x := &stopping{program: installed(t, cutting), t: t, o: newBeyond(t).onThisComputer(), chance: rand.New(rand.NewPCG(number, 46)), cut: map[string]int{}}
+	x := &stopping{program: p, t: t, o: newBeyond(t).onThisComputer(), chance: rand.New(rand.NewPCG(number, 46)), cut: map[string]int{}}
 	x.last = append(mailingBy(x.o.box), "RATE_BURST=10000", "RATE_PER_MINUTE=10000")
-	x.makes(times.stops * times.held)
+	return x
+}
+
+// rows and sql are of the data file of the form.
+func (x *stopping) rows(t *testing.T, query string) []string { return readsFile(t, x.db, query) }
+
+func (x *stopping) sql(t *testing.T, statements ...string) { changesFile(t, x.db, statements...) }
+
+// goesThrough has it stopped so many times, and looks at everything once all is well again.
+func (x *stopping) goesThrough(times theTimesOfStops) {
+	x.t.Helper()
 	for range times.stops {
 		x.round(times)
 	}
@@ -146,13 +181,9 @@ func stopsAtRandom(t *testing.T, number uint64, times theTimesOfStops) {
 	x.isAllDone()
 }
 
-// makes gives the install a form that does everything, and messages that are held.
-func (x *stopping) makes(held int) {
+// makes gives it a form that does everything, and messages that are held.
+func (x *stopping) makes(s *store.Store, held int) {
 	x.t.Helper()
-	s, err := store.Open(x.data(newData))
-	if err != nil {
-		x.t.Fatal(err)
-	}
 	aForm(x.t, s, "f1", "Quote request")
 	if err := s.CreateWaitlist(confirmsWith("w1", "Workshop places")); err != nil {
 		x.t.Fatal(err)
@@ -166,9 +197,6 @@ func (x *stopping) makes(held int) {
 		if _, err := s.TakeHeldSubmission(written(x.t, "f1", v.id, time.Hour, map[string]string{"name": "Elif Demir", "email": v.who, "message": v.text}), 8, 6, nil, store.NoLimit()); err != nil {
 			x.t.Fatal(err)
 		}
-	}
-	if err := s.Close(); err != nil {
-		x.t.Fatal(err)
 	}
 }
 
@@ -208,7 +236,7 @@ func (x *stopping) round(times theTimesOfStops) {
 
 	site := x.start(x.t)
 	if x.owner == nil {
-		x.owner = signIn(x.t, site, "ada", passphrase)
+		x.owner = x.signs(site)
 	}
 	x.owner.site = site
 	var visits []*aVisit
@@ -300,7 +328,7 @@ func (x *stopping) cutsOff(begun map[string]bool) {
 // comes sends one message, or gives one back from the quarantine. The program can be gone meanwhile.
 func (x *stopping) comes(site string, v *aVisit, computer int) {
 	if v.id != "" {
-		resp, err := x.owner.client.PostForm(site+"/admin/quarantine/"+v.id+"/restore", url.Values{})
+		resp, err := x.owner.client.PostForm(site+x.root+"/admin/quarantine/"+v.id+"/restore", url.Values{})
 		if err == nil {
 			resp.Body.Close()
 			v.sent = resp.StatusCode == http.StatusSeeOther
@@ -333,13 +361,15 @@ func (x *stopping) comes(site string, v *aVisit, computer int) {
 func (x *stopping) goesOn(ended func(time.Duration) (int, error)) {
 	x.t.Helper()
 	const saved = " FROM runs WHERE kind = 'twenty' AND state <> 'waits'"
+	began := time.Now()
 	enough := "SELECT count(*) >= " + x.saved + saved
 	if err := support.Until("all to be tried, or the program to end", func() (bool, string, error) {
 		if _, err := ended(0); err == nil {
 			return true, "", nil
 		}
-		due := x.rows(x.t, "SELECT (SELECT count(*) FROM runs WHERE state = 'waits' AND not_before <= datetime('now')) + (SELECT count(*) FROM waitlist_entries WHERE confirm_owed = 1 AND waits_until <= datetime('now'))")[0]
-		return due == "0" || x.rows(x.t, enough)[0] == "1", due + " are due", nil
+		due := x.rows(x.t, "SELECT (SELECT count(*) FROM runs WHERE state = 'waits' AND not_before <= datetime('now')) + (SELECT count(*) FROM waitlist_entries WHERE confirm_owed = 1 AND waits_until <= datetime('now')) + (SELECT count(*) FROM submissions WHERE is_held = 2 AND "+x.room+")")[0]
+		over := x.runs > 0 && time.Since(began) > x.runs
+		return over || due == "0" || x.rows(x.t, enough)[0] == "1", due + " are due", nil
 	}); err != nil {
 		x.t.Fatalf("%v\n%s", err, x.logged())
 	}
@@ -351,6 +381,9 @@ func (x *stopping) tenMinutesLater() {
 	x.sql(x.t, "UPDATE runs SET not_before = '' WHERE state = 'waits'",
 		"UPDATE runs SET claimed_until = datetime('now', '-1 second') WHERE state = 'waits' AND claimed_until <> ''",
 		"UPDATE waitlist_entries SET sending_until = datetime('now', '-1 second') || substr(sending_until, 20) WHERE sending_until <> ''")
+	if x.before != nil {
+		x.before()
+	}
 	x.saved = x.rows(x.t, "SELECT 2 + count(*) FROM runs WHERE kind = 'twenty' AND state <> 'waits'")[0]
 }
 
@@ -361,13 +394,13 @@ func (x *stopping) goesOnToTheEnd() {
 		x.tenMinutesLater()
 		x.owner.site = x.start(x.t)
 		x.goesOn(x.ended)
-		if x.rows(x.t, "SELECT count(*) FROM runs WHERE state = 'waits'")[0] == "0" {
+		if x.rows(x.t, "SELECT (SELECT count(*) FROM runs WHERE state = 'waits') + (SELECT count(*) FROM submissions WHERE is_held = 2)")[0] == "0" {
 			return
 		}
 		x.stop()
 		x.cutsOff(map[string]bool{})
 	}
-	x.t.Fatalf("ACT-AC50 with all well there still wait %q", x.rows(x.t, "SELECT kind, tries, said FROM runs WHERE state = 'waits'"))
+	x.t.Fatalf("ACT-AC50 with all well there still wait %q", x.rows(x.t, "SELECT kind, tries, said FROM runs WHERE state = 'waits' UNION ALL SELECT 'a message', '', id FROM submissions WHERE is_held = 2"))
 }
 
 // isAllDone looks at everything that anybody has, while the program runs.

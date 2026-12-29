@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,29 +14,42 @@ import (
 // The email of a freebie (design/phase-4-after-a-submit.md E29 to E33): what it is made of, its
 // keys, whether an address has it already, "Send again", and who got it.
 
-// hasIt says whether the box of a message's gift already has this freebie of the form by another
-// message: an email of it went and its key still works, one is being sent, or one waits that was
-// written before the run mine, or at all where mine is "", and whose message is in the inbox. Asked
-// in the write that claims a run, so that of two programs one finds what the other did. With today
-// it asks the same of the freebie that the form gives now, whichever the message asked for.
-// With anyKey an email that went counts also once its key is over.
-func hasIt(q dbconn.ExecQuerier, submissionID, mine string, today, anyKey bool, now time.Time) (has bool, err error) {
-	err = q.QueryRow("SELECT EXISTS (SELECT 1 FROM gifts m JOIN gifts g ON g.form_id = m.form_id AND g.person = m.person "+
-		"AND g.freebie_id = CASE WHEN ? THEN (SELECT id FROM freebies f WHERE f.form_id = m.form_id) ELSE m.freebie_id END "+
-		"AND g.submission_id <> m.submission_id "+
-		"JOIN runs r ON r.submission_id = g.submission_id AND r.step_id = ? "+
-		"WHERE m.submission_id = ? AND m.person <> '' AND ("+
-		"r.state = 'waits' AND (r.claimed_until > ? OR (? = '' OR r.rowid < (SELECT rowid FROM runs WHERE id = ?)) "+
-		"AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = g.submission_id AND s.is_held = ?)) OR "+
-		"r.state = 'done' AND (? OR EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?))))",
-		today, StepFreebie, submissionID, dbconn.Timestamp(now), mine, mine, stateInbox, anyKey, dbconn.Timestamp(now)).Scan(&has)
+// The box of a message's gift, m, has a freebie of the form by another message where an email of
+// it went and its key still works, one is being sent, or one waits that was written before the run
+// mine, or at all where mine is "", and whose message is in the inbox. With anyKey an email that
+// went counts also once its key is over. This is the one place that says so.
+const (
+	askedByIt  = "m.freebie_id"                                            // the freebie the message asked for
+	givenToday = "(SELECT id FROM freebies f WHERE f.form_id = m.form_id)" // the one the form gives now
+)
+
+// hadByAnother is that rule as a condition on a gift m, for the freebie the SQL names, with what
+// it is asked with.
+func hadByAnother(freebie, mine string, anyKey bool, now time.Time) (string, []any) {
+	at := dbconn.Timestamp(now)
+	return "EXISTS (SELECT 1 FROM gifts g JOIN runs theirs ON theirs.submission_id = g.submission_id AND theirs.step_id = ? " +
+			"WHERE g.form_id = m.form_id AND g.person = m.person AND m.person <> '' AND g.freebie_id = " + freebie + " " +
+			"AND g.submission_id <> m.submission_id AND (" +
+			"theirs.state = 'waits' AND (theirs.claimed_until > ? OR (? = '' OR theirs.rowid < (SELECT rowid FROM runs WHERE id = ?)) " +
+			"AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = g.submission_id AND s.is_held = ?)) OR " +
+			"theirs.state = 'done' AND (? OR EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?))))",
+		[]any{StepFreebie, at, mine, mine, stateInbox, anyKey, at}
+}
+
+// hasIt says whether the box of a message's gift already has the freebie it asked for by another
+// message (hadByAnother). Asked in the write that claims a run, so that of two programs one finds
+// what the other did.
+func hasIt(q dbconn.ExecQuerier, submissionID, mine string, anyKey bool, now time.Time) (has bool, err error) {
+	had, with := hadByAnother(askedByIt, mine, anyKey, now)
+	err = q.QueryRow("SELECT EXISTS (SELECT 1 FROM gifts m WHERE m.submission_id = ? AND "+had+")",
+		append([]any{submissionID}, with...)...).Scan(&has)
 	return has, err
 }
 
 // HasByAnother says whether the box of a message's gift had the freebie, or is about to get it,
 // by another message: what the page of thanks goes by. It tells nobody that a key has run out.
 func (s *Store) HasByAnother(submissionID string, now time.Time) (bool, error) {
-	has, err := hasIt(s.conn(), submissionID, "", false, true, now)
+	has, err := hasIt(s.conn(), submissionID, "", true, now)
 	if err != nil {
 		return false, fmt.Errorf("whether they have it: %w", err)
 	}
@@ -101,31 +115,43 @@ func renewGift(tx *sql.Tx, submissionID string, now time.Time) error {
 	return err
 }
 
-// toSendAgain is the run that "Send again" would send for a message of a form, or "" where it
-// would send nothing: the message is not in the inbox of that form, it has no address, its email
-// waits or went, or its box has by another message the freebie it asked for or the one that is
-// given now. The button and the press both ask it.
-func toSendAgain(q dbconn.ExecQuerier, formID, submissionID string, now time.Time) (string, error) {
-	var inbox bool
-	if err := q.QueryRow("SELECT EXISTS (SELECT 1 FROM submissions WHERE id = ? AND is_held = ?)", submissionID, stateInbox).Scan(&inbox); err != nil || !inbox {
-		return "", err
-	}
-	var run string
-	err := q.QueryRow("SELECT r.id FROM runs r JOIN gifts g ON g.submission_id = r.submission_id "+
-		"WHERE r.submission_id = ? AND g.form_id = ? AND r.step_id = ? AND r.state IN ('failed', 'left_out') AND r.why <> ?",
-		submissionID, formID, StepFreebie, WhyNoAddress).Scan((*text)(&run))
-	if errors.Is(err, ErrNotFound) {
-		return "", nil
-	}
+// toSendAgain is, of some messages of a form, the runs that "Send again" would send, by message.
+// It has none for one that is not in the inbox of that form or has no address, whose email waits or
+// went, or whose box has by another message the freebie it asked for or the one that is given now.
+// The buttons and the press all ask it, however many messages in one question.
+func toSendAgain(q querier, formID string, messages []string, now time.Time) (send map[string]string, err error) {
+	asked, err := json.Marshal(messages)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	for _, today := range []bool{false, true} {
-		if has, err := hasIt(q, submissionID, "", today, false, now); err != nil || has {
-			return "", err
+	own, withOwn := hadByAnother(askedByIt, "", false, now)
+	today, withToday := hadByAnother(givenToday, "", false, now)
+	with := []any{string(asked), StepFreebie, formID, WhyNoAddress, stateInbox}
+	// CROSS JOIN has the messages looked up one by one, whatever SQLite guesses of the tables.
+	rows, err := q.Query("WITH asked(id) AS (SELECT value FROM json_each(?)) "+
+		"SELECT m.submission_id, r.id FROM asked CROSS JOIN gifts m ON m.submission_id = asked.id "+
+		"CROSS JOIN runs r ON r.submission_id = m.submission_id AND r.step_id = ? "+
+		"WHERE m.form_id = ? AND r.state IN ('failed', 'left_out') AND r.why <> ? "+
+		"AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = m.submission_id AND s.is_held = ?) "+
+		"AND NOT "+own+" AND NOT "+today, slices.Concat(with, withOwn, withToday)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	send = map[string]string{}
+	for rows.Next() {
+		var message, run string
+		if err := rows.Scan(&message, &run); err != nil {
+			return nil, err
 		}
+		send[message] = run
 	}
-	return run, nil
+	return send, rows.Err()
+}
+
+// querier is a database, or a write in it, that is asked for rows.
+type querier interface {
+	Query(string, ...any) (*sql.Rows, error)
 }
 
 // SendFreebieAgain has the email of a message that did not get it tried once more, and no more than
@@ -133,8 +159,8 @@ func toSendAgain(q dbconn.ExecQuerier, formID, submissionID string, now time.Tim
 // changes, where toSendAgain has none.
 func (s *Store) SendFreebieAgain(formID, submissionID string, now time.Time) (run string, ok bool, err error) {
 	err = s.write("send a freebie again", func(tx *sql.Tx) error {
-		var err error
-		if run, err = toSendAgain(tx, formID, submissionID, now); err != nil || run == "" {
+		send, err := toSendAgain(tx, formID, []string{submissionID}, now)
+		if run = send[submissionID]; err != nil || run == "" {
 			return err
 		}
 		// With all the tries used one more is the last, whatever becomes of it.
@@ -258,23 +284,27 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 	if len(list) > limit {
 		list, more = list[:limit], true
 	}
-	// Asked as each line is made, as "Send again" asks it when pressed.
+	// Asked of the whole page at once, as "Send again" asks it of one when pressed.
+	var unsentOnes []string
+	for _, of := range left[:len(list)] {
+		for _, u := range of {
+			unsentOnes = append(unsentOnes, u.run.SubmissionID)
+		}
+	}
+	send, err := toSendAgain(s.conn(), formID, unsentOnes, now)
+	if err != nil {
+		return nil, false, fmt.Errorf("who got the freebie of %s: %w", formID, err)
+	}
 	for i := range list {
 		line := &list[i]
-		for _, u := range left[i] {
-			id, err := toSendAgain(s.conn(), formID, u.run.SubmissionID, now)
-			if err != nil {
-				return nil, false, fmt.Errorf("who got the freebie of %s: %w", formID, err)
-			}
-			if id == "" {
-				continue
-			}
-			line.Again = u.run.SubmissionID
-			// Left out since the box had it, which it has no more: only that it was not sent holds.
-			if line.Run.Why == WhyHasIt {
-				line.Run.Why, line.Run.Said = "", ""
-			}
-			break
+		at := slices.IndexFunc(left[i], func(u unsent) bool { return send[u.run.SubmissionID] != "" })
+		if at < 0 {
+			continue
+		}
+		line.Again = left[i][at].run.SubmissionID
+		// Left out since the box had it, which it has no more: only that it was not sent holds.
+		if line.Run.Why == WhyHasIt {
+			line.Run.Why, line.Run.Said = "", ""
 		}
 	}
 	return list, more, nil

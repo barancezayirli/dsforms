@@ -21,6 +21,17 @@ those beyond the program at a moment.
 agent. Twenty has one. E12 wants what is left out said. The store is told that there is no freebie, so it
 notes no run (`allows` in `internal/hosted/limits.go`).
 
+**Stopped at random, on the service too** (`hosted_whole_stop_test.go`): `TestTheServiceIsStoppedAtRandom`, about
+2 s beside the build, and `TestSlow_TheServiceIsStoppedAtRandom` (12 numbers). The visitors, the stops and the
+checks are those of `whole_stop_test.go`. Added is the way in that only the service has: messages wait over the
+limit, on arrival or given back from the quarantine, and are let in between two kills by a bigger plan or by the
+night. The first start is always a night with room for some of them.
+- The program is built with the two lines of its guard about this computer replaced (`program_guard_test.go`),
+  as the held clock is, or it would reach none of those that stand here.
+- A new month frees nobody: a message counts in the month in which it began to wait.
+- What a start does not come to in Twenty it leaves to its next look, 45 s later, so a run has 8 s before a stop.
+- Wrong builds, all red: freed without steps, without the freebie, with its steps twice, a night that deletes who waits.
+
 **Proved already, not written again**
 - Twenty alone: `TestAPlanWithoutTwenty`, `TestTwentyIsNotAddedWithoutThePlan`, `TestWhileThePlanCanNotBeReadARunWaits`.
 - The freebie alone: `TestAPlanThatLosesTheFreebieTakesNoneBack`, `TestAnEmailThatWaitsGoesByThePlanAsItIsThen`.
@@ -37,11 +48,8 @@ notes no run (`allows` in `internal/hosted/limits.go`).
   freebie's email without asking the plan, an email counted twice, an update that gives Twenty, old settings
   that become no steps, a sending that counts who had left, a leaving that writes nothing.
 
-**With T44** (tried on a throwaway merge with 282662f5): the test of the name is green, and
-`TestAFreebieThatThePlanDoesNotHaveIsSaid` stays red. `isPlain` in `freebie_support_test.go` allows no name
-on the plain page, so it has to be widened with T44. Until then these are red there:
-`TestAPlanThatLosesTheFreebieTakesNoneBack`, `TestThreeThingsThatAPlanLosesAndHasAgain` and
-`TestTwoOrganizationsWithTheSameVisitor`.
+**With T44** (merged from `phase-4/t44-lists`): the test of the name is green. `isPlain` takes whether the page
+has the name, and each caller says so.
 
 **Not run:** the full suite, the browser specs, and Linux (no test here uses synctest).
 

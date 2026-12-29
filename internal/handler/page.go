@@ -207,6 +207,7 @@ var navGroups = map[string]string{
 	"tokens":     "System",
 	"account":    "System",
 	"backups":    "System",
+	"settings":   "System",
 
 	"organization": "System",
 	"members":      "System",

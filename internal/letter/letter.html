@@ -106,6 +106,9 @@ The sizes, the gaps and the box's radius of 18px are those of the pictures
 {{- with .Last}}
 <p class="q" style="margin:8px 6px 0;font-size:13.5px;color:#5a707c"><a class="l" href="{{.URL}}" style="color:#075f9c">{{.Text}}</a></p>
 {{- end}}
+{{- if .MadeWith}}
+<p class="q" style="margin:18px 6px 0;font-size:13.5px;color:#5a707c">{{.Named}}</p>
+{{- end}}
 </div>
 </td></tr></table>
 </body>

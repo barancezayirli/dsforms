@@ -443,6 +443,7 @@ var dataTables = []string{
 	"waitlists", "waitlist_entries", "broadcasts", "deliveries", "submissions_fts",
 	"tally",                                           // it goes with the messages it counts
 	"freebies", "freebie_files", "gifts", "gift_keys", // a key opens one freebie, and goes on working (ACT-AC39)
+	"settings",      // the switch of the name before visitors is as in the copy (ACT-R19)
 	"steps", "runs", // what waits in a copy is ended as it is restored (E44 of phase 4)
 	"connections",    // whoever has a backup has the key, and the guide says so (phase 4, §6)
 	"runs_taken_off", // goes with runs: whom the owner took off, or a later try would add them (T37)

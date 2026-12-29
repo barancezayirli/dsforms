@@ -323,7 +323,7 @@ func TestAFormThatIsSentAgainShowsTheGiftOfItsFirstTry(t *testing.T) { // ACT-AC
 	form := filledInOnce(t, v, "f1", "zz-spam "+casino)
 	for range 3 {
 		at := land("a message that is held", v, 21, chrome, form)
-		isPlain(t, "ACT-AC33 a message that is held, sent again", v.get(at))
+		isPlain(t, "ACT-AC33 a message that is held, sent again", v.get(at), false)
 	}
 	if now := gifts(); now != had {
 		t.Errorf("ACT-AC33 a held message was sent three times, and there are %s gifts, want %s", now, had)
@@ -341,7 +341,7 @@ func TestAFormThatIsSentAgainShowsTheGiftOfItsFirstTry(t *testing.T) { // ACT-AC
 	if again := land("the second try, once its address is blocked", late, 31, chrome, form); again != at {
 		t.Errorf("ACT-AC33 the form is sent again once its address is blocked, and leads to %q, want %q as the first time", again, at)
 	}
-	isPlain(t, "ACT-AC33 another message from there", late.get(land("another message from there", late, 32, chrome, filledInOnce(t, late, "f1", "zz-later"))))
+	isPlain(t, "ACT-AC33 another message from there", late.get(land("another message from there", late, 32, chrome, filledInOnce(t, late, "f1", "zz-later"))), false)
 }
 
 // TestAGiftIsShownToNobodyElse: whoever has the words of a message has not its key, and a key is one

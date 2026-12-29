@@ -42,6 +42,7 @@ var boxHas = []struct {
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "1", "bytes": "%PDF\x00\xff"},
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "2", "bytes": "\r\n"},
 	}},
+	{"settings", []record{{"name": "zz-setting", "value": "zz-set"}}},
 	{"connections", []record{{"kind": "twenty", "address": "https://zz-crm.example", "api_key": "zz-key", "key_until": "2028-01-02 03:04:05",
 		"since": "2027-01-02 03:04:05", "lost_at": "2027-03-01 03:04:05", "lost_why": "zz-ended"}}},
 	// Beside those that the forms were given, one that is off.
@@ -192,6 +193,7 @@ var comesBack = map[string]string{
 	"gifts":            "submission_id form_id freebie_id name email person key on_page until", // keys from before still work (ACT-AC39)
 	"gift_keys":        "key submission_id until",                                              // as those do
 	"steps":            "id form_id place kind is_on target fields",
+	"settings":         "name value", // the switch of the name before visitors is as in the copy (ACT-R19)
 	"connections":      "kind address api_key key_until since lost_at lost_why",
 	"runs":             "id submission_id step_id kind place tries",
 	"runs_taken_off":   "run_id waitlist_id",

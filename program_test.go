@@ -30,12 +30,15 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 	t.Helper()
 	itself, err := filepath.Abs(os.Args[0])
 	counts := flag.Lookup("test.gocoverdir").Value.String()
-	if b.unraced || b.clocked {
+	if b.unraced || b.clocked || b.callsHere {
 		itself, counts = path+".test", ""
 		var out []byte
 		args := []string{"test", "-c", "-o", itself}
 		if b.clocked {
 			args = append(args, "-vet=off", "-overlay", clockedFiles(t)) // vet reads no overlay
+		}
+		if b.callsHere {
+			args = append(args, "-vet=off", "-overlay", openToThisComputer(t))
 		}
 		if out, err = exec.Command("go", append(args, ".")...).CombinedOutput(); err != nil {
 			err = fmt.Errorf("%w\n%s", err, out)
