@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/sheet"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -341,7 +342,7 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, func(s store.Submission) ([]string, map[string]string) {
-		return []string{s.ID, s.CreatedAt.Format("2006-01-02T15:04:05Z"), s.IP, strconv.FormatBool(s.Read)}, s.Data
+		return []string{s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read)}, s.Data
 	})
 	if err != nil {
 		// Nothing can be done for this response — a 200 and part of the body have

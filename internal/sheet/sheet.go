@@ -8,8 +8,12 @@ import (
 	"io"
 	"iter"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
+
+// Stamp is a moment as every file that is handed out has it.
+func Stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // Write writes a header and rows, each name and value as text (csvSafe), and
 // reports whether all of it was written. Every CSV the app writes goes through it,

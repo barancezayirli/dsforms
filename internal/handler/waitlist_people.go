@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/sheet"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -179,9 +180,9 @@ func (h *WaitlistHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at", "left_at"}, entries, func(e store.WaitlistEntry) ([]string, map[string]string) {
 		left := "" // for who is on the list
 		if !e.LeftAt.IsZero() {
-			left = e.LeftAt.Format("2006-01-02T15:04:05Z")
+			left = sheet.Stamp(e.LeftAt)
 		}
-		return []string{strconv.Itoa(e.Position), e.Email, e.CreatedAt.Format("2006-01-02T15:04:05Z"), left}, e.Data
+		return []string{strconv.Itoa(e.Position), e.Email, sheet.Stamp(e.CreatedAt), left}, e.Data
 	})
 	if err != nil {
 		log.Printf("waitlist export: waitlist %s download is truncated: %v", id, err)
