@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -161,6 +162,11 @@ func stillAtStripe(db *service.Main, runs func(id string) (bool, error)) (bool, 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
 func serveHosted(cfg config.Config) {
+	// It holds hundreds of databases open, and what it no longer uses is collected sooner than
+	// Go does by itself. Whoever set GOGC decided for themselves (design E12).
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
 	db, err := service.Open(cfg.Hosted.Dir)
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
