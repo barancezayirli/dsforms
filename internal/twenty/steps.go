@@ -203,11 +203,20 @@ func (d *Doer) save(ctx context.Context, line *line, conn store.Connection, run 
 	return steps.Outcome{Is: steps.Done, Said: said}
 }
 
-// came is what a call that failed makes of its run.
-func (d *Doer) came(line *line, conn store.Connection, err error) steps.Outcome {
+// Said is why a call failed, as a sentence without its full stop: what a run keeps, and what a
+// page says of the same failure.
+func Said(err error) string {
+	if errors.Is(err, reach.ErrRefused) {
+		err = reach.ErrRefused // without where it was going
+	}
 	said := err.Error()
 	first, n := utf8.DecodeRuneInString(said)
-	said = string(unicode.ToUpper(first)) + said[n:]
+	return string(unicode.ToUpper(first)) + said[n:]
+}
+
+// came is what a call that failed makes of its run.
+func (d *Doer) came(line *line, conn store.Connection, err error) steps.Outcome {
+	said := Said(err)
 	var slow SlowDown
 	switch {
 	case errors.Is(err, errWaiting):
