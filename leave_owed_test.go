@@ -226,6 +226,69 @@ func TestNobodyGetsAnOwedConfirmationTwiceHoweverTheProgramEnds(t *testing.T) { 
 	}
 }
 
+// TestAStopLosesNoFirstConfirmation: somebody has just signed up, and the install is stopped in order
+// while their confirmation is on its way. What was not handed over is owed, and goes once after the
+// start. What the mail server has may have arrived, and does not go again.
+func TestAStopLosesNoFirstConfirmation(t *testing.T) { // ACT-R20, F7
+	t.Parallel()
+	const who, marker = "hannah@example.com", "marker@example.com"
+	for when, tc := range map[string]struct {
+		at   string
+		owed string // after the stop
+	}{
+		"before a word was said":  {"", "1"},
+		"before it had the email": {"RCPT", "1"},
+		"before it had answered":  {".", "0"},
+	} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			var reached atomic.Bool
+			says := func(step string) string {
+				if step != tc.at {
+					return ""
+				}
+				reached.Store(true)
+				return "hold"
+			}
+			box := postbox.Start(t, &postbox.Box{Step: says, Answer: func(postbox.Mail) string { return says(".") }})
+			p := installed(t, cutting)
+			p.sql(t, "INSERT INTO waitlists (id, name, confirm_subject, confirm_body) VALUES ('wl', 'Places', 'You are in', 'Thank you.')")
+			p.last = mailingBy(box)
+			site := p.start(t)
+			if a := sends(site, "/w/wl", 1, url.Values{"email": {who}}); a.err != nil || a.status != http.StatusOK {
+				t.Fatalf("the sign-up: %+v", a)
+			}
+			p.until(t, "the confirmation to be that far", func() (bool, string) { return reached.Load(), "not yet" })
+			p.stops(t, site, syscall.SIGTERM)
+			p.ends(t)
+			if got := p.rows(t, "SELECT confirm_owed FROM waitlist_entries"); !slices.Equal(got, []string{tc.owed}) {
+				t.Fatalf("ACT-R20 after the stop the sign-up has confirm_owed %q, want %s", got, tc.owed)
+			}
+
+			// One that is owed and comes after it in the list: once that has gone, the round was at both.
+			p.sql(t, "INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip, confirm_owed) VALUES ('marker', 'wl', '"+marker+"', '{}', '', 1)")
+			after := postbox.Open(t)
+			p.path, p.last = patient.path(t), mailingBy(after)
+			site = p.start(t)
+			db := openRead(t, p.data(newData))
+			p.until(t, "no confirmation to be owed", func() (bool, string) {
+				n := value(t, db, owedNow)
+				return n == "0", n + " are"
+			})
+			db.Close()
+			p.stops(t, site, syscall.SIGTERM)
+			p.endsWithAllDone(t)
+			had := map[string]int{}
+			for _, m := range slices.Concat(box.Got(), box.Held(), after.Got()) {
+				had[m.To[0]]++
+			}
+			if want := map[string]int{who: 1, marker: 1}; !maps.Equal(had, want) {
+				t.Errorf("ACT-R20 the confirmations are %v, want %v", had, want)
+			}
+		})
+	}
+}
+
 // TestASignUpDuringARoundIsConfirmedOnce: the round is at one that is owed, and slow, as others sign
 // up and one more that is owed is found by the next.
 func TestASignUpDuringARoundIsConfirmedOnce(t *testing.T) { // ACT-R20
