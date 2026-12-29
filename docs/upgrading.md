@@ -136,6 +136,11 @@ password. Your forms keep their addresses.
 **Name and look.** The pages say Formward and look new, in light and in dark.
 In a container the command is now `./formward`. `./dsforms` still works.
 
+**After a submit.** A form's email address, webhook and page after a message are
+now actions under [After a submit](after-a-submit.md). You have nothing to do. An
+email or a notice that had waited unsent for over a day is not sent: the
+message's page says it failed, and has **Try again**.
+
 **Email subjects.** If a mail filter uses the old subject, change the filter.
 
 - A new message was `[DSForms] New submission: Contact`. It is now `[Formward] New submission: Contact`.
