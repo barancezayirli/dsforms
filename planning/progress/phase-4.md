@@ -16,3 +16,11 @@
 - 2026-12-28 12:20 T38: what a form accepts is built in the rules, the store and the submit path (09976301); the rules for saving are next, then the pages
 - 2026-12-28 13:32 T32 is built (cd57d597): a run is written with its message, claimed, sent and tried again; whoever ends last takes the note of an organization away. Its tests are being judged and its strict review runs
 - 2026-12-28 13:52 T32's strict review: nothing lost for good, three important and five small finds, all taken; their tests are being written
+- 2026-12-28 16:27 T32 done, merged 5c8f8af3
+- 2026-12-28 18:23 T43 done, merged c71f60d1; 18:31 T38, 3d83f1b1; 18:47 T35, ba52d92c; 18:50 T40, 8cf20f76
+- 2026-12-28 20:18 T34 done, merged 3e78c6e9; 22:39 T39, a6b19d7a; 22:45 T45, 88d76577; 22:56 T37, adec8484
+- 2026-12-29 00:29 T36 done, merged b99961ae; 02:04 T41, aae9e051; 02:35 T42, 9e1b35b5; 03:46 T44, 7ac8e05a; 03:48 T46, 43ab4004
+- 2026-12-29 04:06 pushed 11dd6782; the end of the phase begins: four readers over the whole range, the tests of all 52 criteria read one by one
+- 2026-12-29 05:07 to 06:16 their findings are mended and merged: sending 6c7df0fa, pages and export 07cd805d, five missing tests db70f8e3, guides 50bba70f
+- 2026-12-29 06:03 the affected run finds a payment test that fails now and then, also at 11dd6782: the program notes a choice before it closes what waits for the bank. Being turned round, with 88 moments as its test
+- 2026-12-29 07:24 the round by hand: a 19 of 19, b 21 of 21, c 58 drawn states and 18 undrawn; what differs is decided (planning/reports/phase-4-after-a-submit.md, section 5) and being built in one round
