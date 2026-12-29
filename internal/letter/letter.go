@@ -151,27 +151,12 @@ func endsAWord(text string) bool {
 	return text == "" || unicode.IsSpace(r) || strings.ContainsRune(".,;:!?)]", r)
 }
 
-// longestName is the most characters a waitlist email has of a person's name.
-const longestName = 100
-
-// emailName is a person's name as a waitlist email has it. A signup needs no
-// proof that the address is one's own, so what a stranger typed as a name is one
-// line of what can be seen, cut short, and left out when it holds an address.
-// What is judged is what is sent. The blanks behind dots don't count to the cut.
-func emailName(name string) string {
-	name = sender.Cut(visible(name), longestName)
-	if holdsAddress(name) {
-		return ""
-	}
-	return apartAtDots(name)
-}
-
 // ForWaitlist is the email a waitlist sends to one person, the confirmation and
 // an email to everyone alike: the waitlist's name at the top, and the owner's
 // subject and text with the person filled in. It returns the subject too, which
 // is the waitlist's name when nothing is left of it.
 func ForWaitlist(waitlist, subject, body string, p Person) (string, Letter) {
-	p.Name = emailName(p.Name)
+	p.Name = Name(p.Name)
 	var title strings.Builder
 	for _, s := range fill(subject, p) {
 		title.WriteString(s.Text)
