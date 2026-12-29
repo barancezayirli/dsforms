@@ -52,7 +52,7 @@ func (s *Store) LinksAtWork(ids []string, now time.Time) (map[string]bool, error
 	}
 	links := map[string]bool{}
 	if err := s.linksAtWork(now, func(message string) { links[message] = true },
-		"SELECT value FROM json_each(?)", string(asked)); err != nil {
+		"WITH mine(id) AS (SELECT value FROM json_each(?))", string(asked)); err != nil {
 		return nil, fmt.Errorf("links at work: %w", err)
 	}
 	return links, nil
@@ -62,15 +62,15 @@ func (s *Store) LinksAtWork(ids []string, now time.Time) (map[string]bool, error
 // and nobody else's.
 func (s *Store) HeldLinksAtWork(now time.Time) (is bool, err error) {
 	if err := s.linksAtWork(now, func(string) { is = true },
-		"SELECT id FROM submissions WHERE is_held = ?", stateHeld); err != nil {
+		"WITH mine(id) AS (SELECT id FROM submissions WHERE is_held = ?)", stateHeld); err != nil {
 		return false, fmt.Errorf("links of held messages: %w", err)
 	}
 	return is, nil
 }
 
-// linksAtWork tells at of each message of mine, a query of ids with one value, that has a key
-// which is not over and still gives its freebie. The CROSS JOINs have mine read first, and each
-// gift by its id, so that it costs what mine does.
+// linksAtWork tells at of each message of mine that has a key which is not over and still gives
+// its freebie. mine is the clause that names their ids, with one value: it reads no message. The
+// CROSS JOINs have mine read first, and each gift by its id, so that it costs what mine does.
 func (s *Store) linksAtWork(now time.Time, at func(message string), mine string, of any) error {
 	moment := dbconn.Timestamp(now)
 	type one struct {
@@ -84,7 +84,7 @@ func (s *Store) linksAtWork(now time.Time, at func(message string), mine string,
 			at(o.gift.SubmissionID)
 		}
 		return nil
-	}, "WITH mine(id) AS ("+mine+") SELECT g.submission_id, g.freebie_id, f.id, f.name, coalesce(f.link, '') "+
+	}, mine+" SELECT g.submission_id, g.freebie_id, f.id, f.name, coalesce(f.link, '') "+
 		"FROM mine CROSS JOIN gifts g ON g.submission_id = mine.id CROSS JOIN freebies f ON f.form_id = g.form_id "+
 		"WHERE g.until > ? OR EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?)",
 		of, moment, moment)
