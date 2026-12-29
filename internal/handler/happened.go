@@ -116,14 +116,15 @@ func sentences(all []string) string {
 
 // What is said after "Try again".
 const (
-	triedAgain   = "Tried again."
-	alreadySent  = "It is being sent already."
-	sentBefore   = "It was sent before."
-	messageGone  = "This message is not in the inbox any more."
-	stepSwitched = "This step is switched off. Nothing was sent."
-	stepRemoved  = "This step was removed. Nothing was sent."
-	notTriedAway = "That could not be done. Nothing was sent."
-	nothingSent  = "Nothing was sent."
+	triedAgain     = "Tried again."
+	alreadySent    = "It is being sent already."
+	sentBefore     = "It was sent before."
+	messageGone    = "This message is not in the inbox any more."
+	stepSwitched   = "This step is switched off. Nothing was sent."
+	stepRemoved    = "This step was removed. Nothing was sent."
+	notTriedAway   = "That could not be done. Nothing was sent."
+	nothingSent    = "Nothing was sent."
+	triedAndFailed = "It was tried just now and failed."
 )
 
 // TryAgain handles the button of a step that failed: one more try of that step, and of no
@@ -221,7 +222,9 @@ func (h *AdminHandler) whyNot(w http.ResponseWriter, run store.Run) (there bool)
 		h.tell(w, "error", stepRemoved)
 	case now.State == store.RunWaits:
 		h.tell(w, "success", alreadySent)
-	default:
+	case now.State == store.RunFails: // somebody else's try, which ended before this was read
+		h.tell(w, "error", triedAndFailed)
+	case now.State == store.RunIsOut:
 		h.tell(w, "error", nothingSent)
 	}
 	return true
