@@ -151,6 +151,7 @@ var learnsOfALimit = map[string]string{
 	"internal/hosted/limits.go allows":           "gives nothing to what is let in while the plan has no freebie; the section of the freebie has the box (limitPlaces)",
 	"internal/handler/form_freebie.go whoGetsIt": "gives the box of NotInPlan, whose words are on notInPlan: TestEachLimitLeadsAnOwnerToThePlans",
 	"internal/handler/submit_thanks.go emailed":  "says nothing of an email that the plan has none for; the section of the freebie has the box (limitPlaces)",
+	"internal/hosted/plan_mail.go MayGive":       "says what becomes of the email of one message, in the words of told.go leftOut: on namesNoWay",
 	"internal/hosted/agents.go Agents":           "gives whom to ask with the answer, to agentsBox and planOfAgents: TestAnAgentIsToldWhoCanChangeThePlan",
 	"mcp.go planOfAgents":                        "refuses with AgentsNotInPlan: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/mcpserver/tools.go withHidden":     "tells HiddenWhy: TestAnAgentIsToldWhoCanChangeThePlan",

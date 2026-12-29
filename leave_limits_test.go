@@ -26,36 +26,46 @@ func leavesAndIsBack(t *testing.T, r http.Handler, s *store.Store, n int, list, 
 	isOut(t, "ACT-AC46 who comes back", s, list, email, false)
 }
 
-// TestAnInstallConfirmsEachListThatSomebodyJoins: only who comes back is of the three a day, whom a
-// stranger can sign up again and again. Those are counted for the address, on whichever list.
-func TestAnInstallConfirmsEachListThatSomebodyJoins(t *testing.T) { // ACT-AC46, E39
+// TestAnInstallConfirmsThreeListsThatSomebodyJoinsInADay: joining and coming back count alike, for the
+// address and on whichever list, since a stranger can do both for somebody. The sign-up holds all the
+// same, and what was left out does not come later.
+func TestAnInstallConfirmsThreeListsThatSomebodyJoinsInADay(t *testing.T) { // ACT-AC46, E39
 	t.Parallel()
 	onAClockThatStands(t, func(t *testing.T) {
-		const lists, who = 9, "hannah@example.com"
+		const lists, who = 8, "hannah@example.com"
 		k := &thanks{}
 		r, s := thanking(t, "", lists, k)
-		joined := 0
-		joins := func(when string, want int) {
+		joined, back := 0, 0
+		joins := func(want int) {
 			t.Helper()
 			joined++
-			email := []string{who, "Hannah@example.com"}[joined%2]
-			if a := writes(t, r, joined, fmt.Sprint("/w/w", joined), asJSON, "email="+email); a.status != http.StatusOK {
+			list, email := fmt.Sprint("w", joined), []string{who, "Hannah@example.com"}[joined%2]
+			if a := writes(t, r, joined, "/w/"+list, asJSON, "email="+email); a.status != http.StatusOK {
 				t.Errorf("ACT-AC46 list %d is answered %d", joined, a.status)
 			}
+			isOut(t, "ACT-AC46 who joins", s, list, email, false)
 			time.Sleep(time.Minute)
-			k.went(t, fmt.Sprintf("ACT-AC46 list %d %s:", joined, when), map[string]int{who: want})
+			k.went(t, fmt.Sprintf("ACT-AC46 list %d:", joined), map[string]int{who: want})
 		}
-		for n := range 6 {
-			joins("of one day", n+1)
-		}
-		for n := range 5 {
-			leavesAndIsBack(t, r, s, 20+n, fmt.Sprint("w", n%3+1), []string{who, "Hannah@example.com"}[n%2])
+		isBack := func(want int) {
+			t.Helper()
+			back++
+			leavesAndIsBack(t, r, s, 20+back, "w1", "Hannah@example.com")
 			time.Sleep(time.Minute)
-			k.went(t, fmt.Sprintf("ACT-AC46 back for time %d, after six lists:", n+1), map[string]int{who: 6 + min(n+1, 3)})
+			k.went(t, fmt.Sprintf("ACT-AC46 back for time %d:", back), map[string]int{who: want})
 		}
-		for n := range 3 {
-			joins("after coming back too often", 9+n+1)
-		}
+		joins(1)
+		joins(2)
+		isBack(3)
+		joins(3)
+		isBack(3)
+		joins(3)
+		time.Sleep(24 * time.Hour)
+		k.went(t, "ACT-AC46 a day later, what was left out:", map[string]int{who: 3})
+		joins(4)
+		isBack(5)
+		joins(6)
+		joins(6)
 	})
 }
 
@@ -72,21 +82,21 @@ func TestThreeInAnyDayMeansTwentyFourHours(t *testing.T) { // ACT-AC46, E39
 		const who = "hannah@example.com"
 		k := &thanks{}
 		r, s := thanking(t, "", 1, k)
-		if a := writes(t, r, 1, "/w/w1", asJSON, "email="+who); a.status != http.StatusOK {
-			t.Fatalf("the sign-up is answered %d", a.status)
-		}
-		time.Sleep(time.Minute)
 		var went []int
 		for n := range triesOfTwoDays {
 			before := k.count(who)
-			leavesAndIsBack(t, r, s, 2+n, "w1", who)
+			if n > 0 {
+				leavesAndIsBack(t, r, s, 2+n, "w1", who)
+			} else if a := writes(t, r, 1, "/w/w1", asJSON, "email="+who); a.status != http.StatusOK { // the first of the three
+				t.Fatalf("the sign-up is answered %d", a.status)
+			}
 			time.Sleep(betweenTries)
 			if k.count(who) > before {
 				went = append(went, n)
 			}
 		}
 		if !slices.Equal(went, theThreeOf) {
-			t.Errorf("ACT-AC46 of %d times that somebody comes back, each 61 minutes after the one before, these are confirmed: %v, want %v", triesOfTwoDays, went, theThreeOf)
+			t.Errorf("ACT-AC46 of %d times that somebody signs up or comes back, each 61 minutes after the one before, these are confirmed: %v, want %v", triesOfTwoDays, went, theThreeOf)
 		}
 	})
 }
@@ -142,15 +152,15 @@ func TestAConfirmationLeftOutForTheLimitIsLogged(t *testing.T) { // ACT-AC46, AC
 	_ = l.signsUp(1, who, "Hannah")
 	l.settled()
 	link := leaveLink(t, l.s, "w1", who)
-	for n := range 3 {
+	for n := range 2 {
 		leavesAndIsBack(t, l.r, l.s, 2+n, "w1", who)
 		l.settled()
 	}
-	l.got("ACT-AC46 back three times", who, 4)
+	l.got("ACT-AC46 signed up, and back twice", who, 3)
 	said.Reset()
 	leavesAndIsBack(t, l.r, l.s, 9, "w1", who)
 	l.settled()
-	l.got("ACT-AC46 back once more", who, 4)
+	l.got("ACT-AC46 back once more", who, 3)
 	keptOut(t, "a confirmation that is left out", said.String(), "confirmation", link)
 	if strings.Contains(strings.ToLower(said.String()), who) {
 		t.Errorf("ACT-AC46 the log has the address:\n%.2000s", said.String())

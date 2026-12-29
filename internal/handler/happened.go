@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/sender"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -41,7 +42,7 @@ const lineTime = "Jan 2, 15:04"
 
 var kindIcons = map[store.StepKind]string{
 	store.StepEmail: "envelope-simple", store.StepSlack: "slack-logo", store.StepDiscord: "discord-logo", store.StepWaitlist: "users-three", store.StepWebhook: "webhooks-logo",
-	store.StepTwenty: "user-plus",
+	store.StepTwenty: "user-plus", store.StepFreebie: "package",
 }
 
 // happened is what the page of a message says of its steps.
@@ -62,7 +63,7 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 		// reads at once as it will after the try where it has none. One that is being sent may
 		// be counted already, so the plan is not asked about it.
 		unsure := false
-		if run.Kind == store.StepEmail && run.Step == store.StepIsOn && !claimed && (stands == runs.StandsOnWay || stands == runs.StandsTried) {
+		if (run.Kind == store.StepEmail || run.Kind == store.StepFreebie) && run.Step == store.StepIsOn && !claimed && (stands == runs.StandsOnWay || stands == runs.StandsTried) {
 			why, known := noEmail()
 			if unsure = !known; why != "" {
 				run.State, run.Why = store.RunIsOut, why
@@ -108,10 +109,22 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 		if run.State != store.RunWaits && !run.At.IsZero() {
 			line.At = run.At.UTC().Format(lineTime)
 		}
-		if may && run.State == store.RunFails && run.Step == store.StepIsOn {
+		// That of a freebie is sent again from "Who got it".
+		if may && run.State == store.RunFails && run.Step == store.StepIsOn && run.Kind != store.StepFreebie {
 			line.Again, line.Name = run.ID, runs.Name(run.Kind)
 		}
 		data.Lines = append(data.Lines, line)
+	}
+	// A message that got a freebie with no address has no run of an email.
+	if !slices.ContainsFunc(all, func(run store.RunNow) bool { return run.Kind == store.StepFreebie }) {
+		gift, err := h.Store.GiftOf(message)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+		case logged("submission detail: the gift of a message", err):
+			data.Unread = true
+		case sender.Blank(gift.Email):
+			data.Lines = append(data.Lines, happenedLine{Icon: "prohibit", Title: runs.Title(store.StepFreebie, runs.StandsNotDone), Why: sentences([]string{runs.NoAddress})})
+		}
 	}
 	return data
 }

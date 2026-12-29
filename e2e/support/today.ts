@@ -77,6 +77,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   'a new action, a webhook': { words: ['Send to a webhook', 'We send each message there as JSON.'], controls: ['All actions', 'Address', 'Save action', 'Send a test'] },
   'an action': { words: ['Show a page', "Simple, and it fits your visitor's light or dark setting."], controls: ['All actions', 'Our thank-you page', 'A page of your own', 'Address', 'Save action', 'See our page'] },
   'form freebie': { words: ['/f/', 'Give something back', 'A price list, a guide or a discount page, for whoever fills in the form.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Add a freebie'] }, // T41, form.freebie.none
+  'who got the freebie': { words: ['Who got it', 'Nobody yet', 'People who fill in the form show here with the time they got it.'], controls: ['Freebie'] }, // T42, form.recipients.none
   'thanks of a form': { words: ['Thanks, that came through', 'You can close this page.'], controls: [] }, // T41, public.thanks.plain
   'thanks of a form, a key that nobody has': { words: ['Thanks, that came through', 'You can close this page.'], controls: [] },
   'form ready-made': { words: ['/f/', 'Your form', 'The fields come from', 'Put it on your site', 'Paste this where the form should be.', '/embed.js', 'Preview'],

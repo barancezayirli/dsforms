@@ -1,7 +1,10 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import type { Dialog, Download, Page } from '@playwright/test';
 import { expectAccessible, expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
+import { emailsEnded } from './support/happened.ts';
+import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { getsOne, gives, newForm } from './support/made.ts';
 import { button, field, main, says, tabsTo } from './support/parts.ts';
 import { signIn } from './support/signin.ts';
@@ -137,6 +140,61 @@ for (const javaScriptEnabled of [true, false]) {
   });
 }
 
+// The freebie by email, and who got it (T42 of phase 4). What is sent, once, and what a line says is in freebie_email_test.go
+// and freebie_recipients_test.go.
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`by email, with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, () => {
+    let mail: KeptMail;
+    test.beforeAll(async () => { mail = await keptMail(); });
+    test.afterAll(() => mail.stop());
+
+    test('ACT-AC34, ACT-AC38, form.recipients.failed: the email leads to the file, and "Send again" sends another, by keyboard', async ({ startOwn, browser }) => {
+      const app = await startOwn({ SMTP_HOST: mail.host, SMTP_PORT: String(mail.port), SMTP_FROM: 'forms@example.com' });
+      const theirs = await browser.newContext({ baseURL: app.url, javaScriptEnabled });
+      const owner = await browser.newContext({ baseURL: app.url, javaScriptEnabled });
+      try {
+        const [visitor, admin] = [await theirs.newPage(), await owner.newPage()];
+        await signIn(admin);
+        const id = await newForm(admin, { name: 'Contact' });
+        const content = Buffer.from('a list');
+        await gives(admin, id, { name: 'Price list 2027.pdf', content });
+        const email = `elif-${javaScriptEnabled}@example.com`;
+        const onThePage = await getsOne(admin, id, { name: 'Elif Demir', email });
+        const opens = async (n: number): Promise<string> => {
+          const { subject, text } = await mail.letter(email, n);
+          expect(subject).toBe('Your price list for 2027');
+          expect(text).toContain('Hi Elif Demir,');
+          const link = /https?:\/\/[^\s<>]+\/thanks\/[\w-]+/.exec(text)?.[0];
+          expect(link, `the email leads to the freebie: ${text}`).toBeDefined();
+          const path = new URL(link!).pathname;
+          await visitor.goto(path);
+          expect((await downloads(visitor)).content.equals(content), 'the same bytes').toBe(true);
+          return path;
+        };
+        const first = await opens(1);
+        expect(first, 'the email has a key of its own').not.toBe(onThePage);
+
+        const list = `${section(id)}/recipients`;
+        await emailsEnded(admin, join(app.folder, 'app.db'), list, [email], /email failed/);
+        const again = button(admin, /^Send again/);
+        await again.focus();
+        await admin.keyboard.press('Enter');
+        const second = await opens(2);
+        expect(second, 'the second email has another').not.toBe(first);
+        await expect.poll(async () => {
+          await admin.goto(list);
+          return main(admin).innerText();
+        }, 'the line says that it was sent').not.toMatch(/email failed/);
+        await expect(again, 'and has no button').toHaveCount(0);
+        expect(new URL(admin.url()).pathname).toBe(list);
+      } finally {
+        await theirs.close();
+        await owner.close();
+      }
+    });
+  });
+}
+
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
 
@@ -223,6 +281,35 @@ test.describe('in an app of its own', () => {
       asked.length = 0;
     }
   });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`ACT-AC34, form.freebie.file: "See the email" shows it, runs nothing that was typed, and gives nothing, in ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      const typed = '</title><img src=x onerror="alert(1)"><script>alert(2)</script>';
+      await gives(page, id, { name: `${'Preisliste'.repeat(9)}.pdf`, content: Buffer.from('a list') }, { subject: `Prices ${typed}`, text: `Hi {{name}}, ${typed}` });
+      page.context().on('dialog', (dialog) => {
+        throw new Error(`something of the text ran: ${dialog.message()}`);
+      });
+      await page.goto(section(id));
+      const link = main(page).getByRole('link', { name: 'See the email' });
+      await expect(link).toBeVisible();
+      const to = await link.getAttribute('href');
+      let given = 0;
+      page.on('download', () => given++);
+      for (const { width } of [wide, phone, { width: 320 }]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect((await page.goto(to!))?.status()).toBe(200);
+        await expect(page.getByText(`Hi`, { exact: false }).filter({ hasText: typed }).first()).toBeVisible();
+        await expectNoSidewaysScroll(page);
+      }
+      await page.locator('a').first().click();
+      await page.waitForLoadState();
+      await expect(page.getByText('Here is your freebie.')).toHaveCount(0);
+      expect(given, 'files that came').toBe(0);
+    });
+  }
 
   test('ACT-AC33: a page of the web that a form gives is downloaded and never shown, whatever it is called', async ({ page }) => {
     await signIn(page);

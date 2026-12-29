@@ -145,7 +145,20 @@ func leftOut() (names []string) {
 	names = []string{
 		"Ada\r\nevil.example", "Ada @ Boxworks", "@", "Awww.Ada", "WWW.", "www. Ada", "WwW\u3002Ada", "www\u2024Ada", "www\ufe52Ada",
 		"Ada 3.5", "Ada.4", "1.1.1.1", "\u0661.\u0662", "ada-.bob", "ada_.bob", "a.b", "A.b",
-		strings.Repeat("a", 90) + " evil.example", // cut inside of it
+		strings.Repeat("a", 90) + " evil.example",
+
+		// a slash, or what looks like one: it reads as an address (T42, design E31)
+		"Shop.Evil.Co.Uk/x", "Ada B./Bob", "Ada: Bob / Eve", "// Ada", "/", "evil\uff0fx", "evil\u2044x", "evil\u2215x", "Ada /\u200b/ Bob",
+
+		// a line break, and what an email has as one
+		"Ada\nBob", "Ada \r\n\r\n\t Lovelace", "Ada\rBob", "Ada\u2028Bob", "Ada\u2029Bob", "Ada\u0085Bob", "Ada\vBob", "Ada\fBob",
+
+		// more than four digits, in whichever script: it can be called
+		"Call 0800 123", "+49 170 1234567", "Ada 12345", "1 2 3 4 5", "1\u200b2\u200b3\u200b4\u200b5", "Ada \u0661\u0662\u0663\u0664\u0665", "\uff11\uff12\uff13\uff14\uff15", "Ada 1\u06622\u06633", "\u2460\u2461\u2462\u2463\u2464",
+
+		// longer than 60 characters
+		strings.Repeat("ğ", 61), strings.Repeat("ğ", 100), strings.Repeat("ğ", 101), strings.Repeat("J.", 50), strings.Repeat("Win a prize today ", 9),
+		strings.Repeat("w", 59) + "👩\u200d👩\u200d👧", "a" + strings.Repeat("\u0301", 60), strings.Repeat("a b ", 16),
 
 		// a letter and its accent, typed as one character or as two
 		"caf\u00e9.example", "cafe\u0301.example", "Rene\u0301.4",
@@ -175,22 +188,22 @@ var kept = map[string]string{
 	"Ph.D., Ada": "Ph. D., Ada", "Ada .5": "Ada . 5", "Ada.+1": "Ada. +1", "Ada.<b>": "Ada. <b>",
 	"Ada\u2024Bob\ufe52Eve": "Ada\u2024 Bob\ufe52 Eve", "Ada.\u0301x": "Ada. \u0301x", "Ada.\u24d2\u24de\u24dc": "Ada. \u24d2\u24de\u24dc", "Ada.👩\u200d🚀": "Ada. 👩\u200d🚀",
 	"J.R.R. Tolkien": "J. R. R. Tolkien", "J.R.R.Tolkien": "J. R. R. Tolkien", "Dr.Who": "Dr. Who", "DR.WHO": "DR. WHO", "St.John": "St. John",
-	"J.Smith": "J. Smith", "Ph.D. Ada": "Ph. D. Ada", "Evil.Com": "Evil. Com", "EVIL.COM": "EVIL. COM", "Shop.Evil.Co.Uk/x": "Shop. Evil. Co. Uk/x",
+	"J.Smith": "J. Smith", "Ph.D. Ada": "Ph. D. Ada", "Evil.Com": "Evil. Com", "EVIL.COM": "EVIL. COM", "Shop.Evil.Co.Uk": "Shop. Evil. Co. Uk",
 	"И.Иванов": "И. Иванов", "د.أحمد": "د. أحمد", "田.太郎": "田. 太郎", "田。太郎": "田。 太郎", "Ada\uff0eBob\uff61Eve": "Ada\uff0e Bob\uff61 Eve",
 	"(Ada).Bob": "(Ada). Bob", "(Ada).bob": "(Ada). bob", "Ada..Bob": "Ada.. Bob",
-	strings.Repeat("J.", 50): strings.TrimSpace(strings.Repeat("J. ", 50)), // a hundred characters, before the blanks
+	strings.Repeat("J.", 30): strings.TrimSpace(strings.Repeat("J. ", 30)), // sixty characters, before the blanks
 
 	// What nobody sees goes.
 	"A\u00adda\u200b": "Ada", "\u202eAda\u202c": "Ada", "\ufeffAda \u2060Bob": "Ada Bob", "Dr.\u200bWho": "Dr. Who", "Ada\u200d": "Ada", "Ada \u200d Bob": "Ada Bob",
 	"\u200cAda": "Ada", "Ada\U000e0063\U000e006f\U000e006d": "Ada", "\u3164": "", "\u200b\u200d": "",
-	strings.Repeat("\u200b", 100) + "Ada": "Ada",
+	strings.Repeat("\u200b", 100) + "Ada": "Ada", "\u2066Ada\u2069 \u202dBob\u202c": "Ada Bob",
 }
 
 // asTyped are names that don't change by a letter.
 var asTyped = []string{
-	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "Ada (Jr.)", "J.-P. Sartre", "J._P.", "Ada B.!", "“Ada B.”", "Ada B.: Bob", "Ada B./Bob", "Ada B.…", "1. FC Köln",
+	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "Ada (Jr.)", "J.-P. Sartre", "J._P.", "Ada B.!", "“Ada B.”", "Ada B.: Bob", "Ada B.…", "1. FC Köln", "Class of 2027", "Ada 3rd", "2Pac", "Ada\u0661\u0662\u0663\u0664",
 	"Yılmaz Ö.", "Ж. Иванов", "Γ. Παπαδόπουλος", "د. أحمد", "山田 太郎", "महेश कुमार", "김민준", "ד\"ר כהן", "Rene\u0301",
-	"O'Brien-Smith, Ada", "Ada: Bob / Eve", "wwwilma", "www", "<b>Dora</b> & Co", "http", "https:", "// Ada",
+	"Elif Demir", "O'Brien", "Ayşe-Nur Yılmaz", "🌻", "O'Brien-Smith, Ada", "Ada: Bob, Eve", "wwwilma", "www", "<b>Dora", "http", "https:",
 	// The two joiners belong to the word or the picture they stand in.
 	"علی\u200cرضا", "ශ\u0dca\u200dර\u0dd3", "क\u094d\u200dष", "👩\u200d🚀 Ada", "👩🏽\u200d🚀", "👨\u200d👩\u200d👧 Eve",
 	// So does what makes a picture of a sign, and a flag of its letters.
@@ -238,6 +251,8 @@ func without(s string, drop func(rune) bool) string {
 	}, s)
 }
 
+const slashes = "/\u2044\u2215\uff0f"
+
 const dots = ".\u3002\uff0e\uff61\u2024\ufe52"
 
 // dotAndSign is a dot with punctuation right behind it, which is no dot itself.
@@ -272,42 +287,51 @@ func FuzzANameLeadsNowhere(f *testing.F) {
 		if sent == "" {
 			return
 		}
+		digits := 0
+		for _, c := range typed {
+			if unicode.IsNumber(c) {
+				digits++
+			}
+		}
+		if n := len([]rune(without(strings.Join(strings.Fields(typed), " "), unseen))); digits > 4 || n > 60 || strings.ContainsAny(typed, slashes) {
+			t.Errorf("design E31 the name %q reads %q, and it has %d characters with %d digits, or a slash", typed, sent, n, digits)
+		}
 		gone := func(r rune) bool { return unseen(r) || unicode.IsSpace(r) }
 		said, all := without(sent, gone), without(typed, gone)
-		if start, cut := strings.CutSuffix(said, "…"); said != all && !(cut && strings.HasPrefix(all, start)) {
+		if said != all {
 			t.Errorf("T10-N5 the name %q reads %q, which is something else", typed, sent)
 		}
 		clean := without(typed, func(r rune) bool { return unseen(r) || unicode.IsControl(r) && !unicode.IsSpace(r) })
-		if n := len(dotAndSign.FindAllString(clean, -1)); !strings.HasSuffix(sent, "…") && len(dotAndSign.FindAllString(seen, -1)) != n {
+		if n := len(dotAndSign.FindAllString(clean, -1)); len(dotAndSign.FindAllString(seen, -1)) != n {
 			t.Errorf("T10-F4 the name %q reads %q, with a blank between a dot and a sign", typed, sent)
 		}
-		plain := typed == strings.Join(strings.Fields(typed), " ") && len([]rune(typed)) <= 100 &&
-			!strings.ContainsAny(typed, dots) && !strings.ContainsFunc(typed, unseen)
+		plain := typed == strings.Join(strings.Fields(typed), " ") && len([]rune(typed)) <= 60 && digits <= 4 &&
+			!strings.ContainsAny(typed, dots+slashes) && !strings.ContainsFunc(typed, unseen)
 		if plain && sent != typed {
 			t.Errorf("T10-N5 the name %q reads %q, want it as it was typed", typed, sent)
 		}
 	})
 }
 
-// T10-N1: a name is one line of at most 100 characters, cut as a list cuts it.
-// T10-N5: what nobody sees is not counted, and what is cut off is not looked at.
-func TestANameIsOneLineOfAHundredCharacters(t *testing.T) {
+// T10-N1, design E31: a name is one line of at most 60 characters, and one that is longer is left out,
+// not cut short. T10-N5: what nobody sees is not counted.
+func TestANameIsOneLineOfSixtyCharacters(t *testing.T) { // ACT-AC37
 	t.Parallel()
 	for typed, want := range map[string]string{
-		strings.Repeat("ğ", 100):                       strings.Repeat("ğ", 100),
-		strings.Repeat("ğ", 100) + "\n":                strings.Repeat("ğ", 100),
-		strings.Repeat("ğ", 101):                       strings.Repeat("ğ", 100) + "…",
-		strings.Repeat("ğ", 100) + "\u200b\u00ad":      strings.Repeat("ğ", 100),
-		strings.Repeat("\u200bğ", 100):                 strings.Repeat("ğ", 100),
-		strings.Repeat("w", 99) + "👩‍👩‍👧":              strings.Repeat("w", 99) + "…",
-		strings.Repeat("Win a prize today ", 9):        strings.TrimSpace(strings.Repeat("Win a prize today ", 5)) + " Win a priz…",
-		"  Ada \r\n\r\n\t Lovelace\u2028":              "Ada Lovelace",
-		strings.Repeat("Ada ", 40) + "evil.example":    strings.TrimSpace(strings.Repeat("Ada ", 25)) + "…",
-		strings.Repeat("a", 95) + " https://a.example": strings.Repeat("a", 95) + " http…",
-		strings.Repeat("a", 94) + " evil.example":      strings.Repeat("a", 94) + " evil.…",
+		strings.Repeat("ğ", 60):                                 strings.Repeat("ğ", 60),
+		strings.Repeat("ğ", 60) + " \t":                         strings.Repeat("ğ", 60),
+		strings.Repeat("ğ", 60) + "\u200b\u00ad":                strings.Repeat("ğ", 60),
+		strings.Repeat("\u200bğ", 60):                           strings.Repeat("ğ", 60),
+		strings.Repeat("ğ", 61):                                 "",
+		strings.Repeat("ğ", 100):                                "",
+		"  Ada \t\u00a0 Lovelace\u3000":                         "Ada Lovelace",
+		"Ada" + strings.Repeat(" ", 100) + "Lovelace":           "Ada Lovelace",
+		strings.TrimSpace(strings.Repeat("Ada ", 15)) + "!":     strings.TrimSpace(strings.Repeat("Ada ", 15)) + "!",
+		strings.Repeat("Ada ", 40) + "evil.example":             "",
+		strings.Repeat("a", 58) + " https://a.example/zz-later": "",
 	} {
 		if got := called(t, typed); got != want {
-			t.Errorf("T10-N1 the name %q reads %q, want %q", typed, got, want)
+			t.Errorf("design E31 the name %q reads %q, want %q", typed, got, want)
 		}
 	}
 }

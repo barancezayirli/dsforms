@@ -314,6 +314,10 @@ func (r *Runner) now() time.Time {
 }
 
 // kindOf is what the log of a stop calls a step.
+// needsMailServer says that a step of a kind is not done at all where there is no mail server.
+// A waitlist step still puts the person on the list there.
+func needsMailServer(k store.StepKind) bool { return k == store.StepEmail || k == store.StepFreebie }
+
 func kindOf(k store.StepKind) string {
 	if sendsEmail(k) {
 		return "email"
@@ -326,7 +330,9 @@ func kindOf(k store.StepKind) string {
 
 // sendsEmail says whether a step of a kind hands an email to the mail server, which may take
 // its time.
-func sendsEmail(k store.StepKind) bool { return k == store.StepEmail || k == store.StepWaitlist }
+func sendsEmail(k store.StepKind) bool {
+	return k == store.StepEmail || k == store.StepWaitlist || k == store.StepFreebie
+}
 
 // inOrderOfArrival says whether the message of a run has to be done in its turn by a look: a
 // waitlist gives its numbers in the order in which people come.
@@ -617,7 +623,7 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	doer := r.Do[string(run.Kind)]
 	if doer == nil {
-		if run.Kind == store.StepEmail {
+		if needsMailServer(run.Kind) {
 			return Outcome{Is: LeftOut, Why: store.WhyNoServer, Said: "No mail server is set up"}
 		}
 		return Outcome{Is: LeftOut, Why: store.WhyNobodyDoes, Said: "Nothing here does this step"}

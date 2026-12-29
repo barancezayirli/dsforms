@@ -317,10 +317,13 @@ func GiftOfSent(s *Store, form, sentKey string, data map[string]string, now time
 // Folder is where the database of s lies, and what is put aside for it.
 func Folder(s *Store) (string, error) { return s.folder() }
 
-// Gift is who got a freebie of a form with this key, whether it still works or not. Returns
-// ErrNotFound if nobody of that form has it.
+// Gift is who got a freebie of a form with this key, that of the page or of an email, whether it
+// still works or not. Until is that of the key. Returns ErrNotFound if nobody of that form has it.
 func (s *Store) Gift(form, key string) (Gift, error) {
-	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE key = ? AND form_id = ?", key, form))
+	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE key = ? AND form_id = ? "+
+		"UNION ALL SELECT g.submission_id, g.form_id, g.freebie_id, g.name, g.email, k.key, g.on_page, k.until "+
+		"FROM gift_keys k JOIN gifts g ON g.submission_id = k.submission_id WHERE k.key = ? AND g.form_id = ?",
+		key, form, key, form))
 	if err != nil {
 		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
 	}
@@ -399,8 +402,8 @@ func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage boo
 		return err
 	}
 	email := sender.Email(fields)
-	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
-		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor))))
+	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+", person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
+		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
 	if err != nil {
 		return fmt.Errorf("write its gift: %w", err)
 	}
