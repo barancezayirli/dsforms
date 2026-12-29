@@ -32,12 +32,13 @@
             {{range .From}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
           </select>
           <svg class="i" aria-hidden="true"><use href="#ph-arrow-right"/></svg>
-          <select name="to" aria-label="Where row {{.N}} goes in Twenty" {{if .Wrong}}aria-invalid="true"{{end}}>
+          <select name="to" aria-label="Where row {{.N}} goes in Twenty" {{if .Wrong}}aria-invalid="true" aria-describedby="map-wrong"{{end}}>
             {{range .To}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
           </select>
         </div>
         {{end}}
       </div>
+      {{with .Twice}}<span class="field-error" id="map-wrong"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
     </div>
     {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}
     <div class="cluster">

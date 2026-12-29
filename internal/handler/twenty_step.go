@@ -51,6 +51,7 @@ type twentyStepData struct {
 	Box          map[string]any
 	Notice       map[string]any
 	Rows         []mapRow
+	Twice        string // which place two fields have that takes one
 	Gone         []string
 	NotYet       string
 	Differs      bool
@@ -421,7 +422,11 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 	show := func() { h.Render(w, "form_step_twenty.html", data) }
 	warn := func(text string) { data.Notice = map[string]any{"Kind": "warning", "Icon": "warning", "Text": text} }
 	if says != "" {
-		warn(says)
+		if twice != "" {
+			data.Twice = says
+		} else {
+			warn(says)
+		}
 		show()
 		return
 	}
