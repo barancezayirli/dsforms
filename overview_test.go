@@ -599,7 +599,7 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	if d.work == nil {
 		d.work = untilTheEnd(t)
 	}
-	d.store, d.everyone, d.limits = s, roles.Everything(), handler.NoLimits{}
+	d.store, d.everyone, d.limits, d.noRounds = s, roles.Everything(), handler.NoLimits{}, true // see testRouterWith
 	return routes(d), s
 }
 

@@ -34,6 +34,14 @@ func (r *running) marks(n int, id string) {
 	}))
 }
 
+// noLimitsAt is what an install has, by the folder's clock.
+type noLimitsAt struct {
+	handler.NoLimits
+	now func() time.Time
+}
+
+func (n noLimitsAt) Now() time.Time { return n.now() }
+
 // givesBack presses "Not spam" for these, and returns once it is answered. On an install there
 // are no limits, and nothing is ever sent again by itself.
 func (r *running) givesBack(n int, install bool, ids ...string) {
@@ -43,7 +51,7 @@ func (r *running) givesBack(n int, install bool, ids ...string) {
 			Limits: hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now)}
 		h.Hosted = !install
 		if install {
-			h.Limits = handler.NoLimits{}
+			h.Limits = noLimitsAt{now: r.now}
 		}
 		req := httptest.NewRequest("POST", "/admin/quarantine/picked", strings.NewReader(url.Values{"do": {"restore"}, "ids": ids}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
