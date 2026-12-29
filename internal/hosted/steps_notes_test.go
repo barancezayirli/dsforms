@@ -74,7 +74,7 @@ var waysIn = map[string][]wayIn{
 	// letIn does, as above, once their notes are written (TestTheRoundNotesTheStepsOfManyAtOnce).
 	"internal/hosted Background.toLetIn":        {},
 	"internal/handler AdminHandler.again":       {}, // which lets nothing in: TestTryAgainIsNotedWheneverTheProgramIsKilled
-	"internal/handler AdminHandler.TryAllAgain": {}, // which lets nothing in: TestTheButtonNotesWhatIsDueOnce
+	"internal/handler AdminHandler.TryAllAgain": {}, // which lets nothing in: TestTryingAllAgainIsNotedWheneverTheProgramIsKilled
 }
 
 type wayIn struct {

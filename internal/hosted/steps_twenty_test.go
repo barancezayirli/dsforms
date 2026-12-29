@@ -246,3 +246,30 @@ func TestWhatIsDueGoesOutWhileAHundredAreSaved(t *testing.T) { // ACT-AC20, ACT-
 		r.stops()
 	})
 }
+
+// TestTryingAllAgainIsNotedWheneverTheProgramIsKilled, at each step of the press and of the tries: from the
+// first moment that a step waits again its organization is noted, or nobody opens it after the start.
+func TestTryingAllAgainIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-AC19, ACT-AC14, E5, E58
+	t.Parallel()
+	f := newFolder(t, 1)
+	s := &slowTwenty{folder: f, Twenty: twentytest.New(t), keys: map[int]string{}}
+	s.saves(0, s.Key)
+	s.comes(0, support.Plenty, night.Add(-day), "m1", "m2")
+	s.sql(0, "UPDATE runs SET state = 'failed', why = 'tries', tries = 5, ended_at = '2026-12-21 04:20:00' WHERE kind = 'twenty'")
+	var waited atomic.Int64
+	t.Cleanup(func() {
+		if waited.Load() == 0 {
+			t.Error("it was never killed while a step waits, so this tests nothing")
+		}
+	})
+	killedAtEach(t, f, func(r *running) {
+		r.meetsWith(0, "/admin/twenty/again", nil, r.asServed)
+	}, func(t *testing.T, f *left) {
+		if waits := f.list(0, "SELECT count(*) FROM runs WHERE state = 'waits'"); waits != "0" {
+			waited.Add(1)
+			if f.notes() != "1" {
+				t.Errorf("E58 %s steps wait after the button, and nobody is noted to have one", waits)
+			}
+		}
+	})
+}
