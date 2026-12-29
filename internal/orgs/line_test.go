@@ -87,6 +87,39 @@ func TestWhoeverGivesUpLeavesTheLine(t *testing.T) { // ORG-AC30, E12
 	}
 }
 
+// TestAVisitorGetsInWhereTheWorkBehindGivesUp: other work has an organization opened, a visitor comes to
+// it meanwhile, and the work gives up before it is open. The visitor has it once it is, and nobody else is
+// kept out.
+func TestAVisitorGetsInWhereTheWorkBehindGivesUp(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, func(o *orgs.Options) {
+			o.Now = time.Now
+			o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 9, 5
+			o.Ready = func(one *orgs.Org) error {
+				if one.ID == "b" {
+					time.Sleep(3 * time.Second)
+				}
+				return nil
+			}
+		}, "a", "b")
+		has := w.stays(w.Use, "a")
+		happens(t, "a visitor to have the usual place", has.in)
+		ctx, over := context.WithTimeout(t.Context(), 2*time.Second)
+		defer over()
+		work := begin(func() error { return w.UseBehind(ctx, "b", func(*orgs.Org) error { return nil }) })
+		time.Sleep(time.Second)
+		visitor := w.stays(w.Use, "b")
+		if err := ends(t, "the work that gives up", work); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("it is told %v, so this tests nothing", err)
+		}
+		happens(t, "the visitor to get in", visitor.in)
+		visitor.ends(t)
+		has.ends(t)
+		w.must(w.Close())
+	})
+}
+
 // TestWhoHasNothingLeftIsNotInTheLine: a list of emails had its last piece and leaves the place. Its sender
 // looks once more while it is being closed, and somebody waits. Nobody comes for the list again, so the
 // place is theirs.

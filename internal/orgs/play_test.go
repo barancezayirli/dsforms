@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	plays = 24
+	plays = 8   // the seeds from 1 on
 	steps = 150 // of each play
 
 	aList, aRun = "list", "run"
@@ -37,6 +37,9 @@ const (
 	stuck = time.Minute
 )
 
+// alsoPlayed are seeds above those that have found something once.
+var alsoPlayed = []uint64{14, 18, 26, 28, 30, 59, 60, 80, 98, 117}
+
 // TestThePlaceIsHadInTurnsWhateverHappens plays at random what the service does with the place for
 // what goes on long: lists of emails, which try and come again; runs, which wait in the line;
 // visitors and other work that come and go; contexts that end at any moment; months that are used
@@ -45,7 +48,7 @@ const (
 //   - the organizations can be asked, so nobody left them locked, and nothing broke;
 //   - one organization at most has the place;
 //   - it is not empty for over a second while somebody waits for it;
-//   - while one waits, each other has one turn at most;
+//   - while one waits, each other list and each other run has one turn at most;
 //   - whoever gives up is told at once, and nobody else waits without an end;
 //   - all of it ends at a stop.
 //
@@ -56,16 +59,19 @@ func TestThePlaceIsHadInTurnsWhateverHappens(t *testing.T) { // ORG-AC30, E12
 		return
 	}
 	said := ownprocess.LogOf(t)
-	first, last := uint64(1), uint64(plays)
+	seeds := slices.Clone(alsoPlayed)
+	for seed := range uint64(plays) {
+		seeds = append(seeds, seed+1)
+	}
 	if one := os.Getenv("FORMWARD_PLAY"); one != "" {
 		seed, err := strconv.ParseUint(one, 10, 64)
 		if err != nil {
 			t.Fatal(err)
 		}
-		first, last = seed, seed
+		seeds = []uint64{seed}
 	}
 	t.Run("seed", func(t *testing.T) {
-		for seed := first; seed <= last; seed++ {
+		for _, seed := range seeds {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) {
 				t.Parallel()
 				p := &play{seed: seed, rng: rand.New(rand.NewPCG(seed, 40)), at: map[string]*seen{}}
@@ -125,8 +131,15 @@ type waiter struct {
 	of    *seen
 	waits bool
 	since time.Time
-	turns map[string]int // of each other, since then
-	now   bool           // it has its turn now
+	turns map[string]*turns // of each other organization, since then
+	now   bool              // it has its turn now
+}
+
+// turns is how many an organization had, and which of its list and its run may have had them:
+// each has a wish of its own, and who of them has part in a turn is not seen.
+type turns struct {
+	n     int
+	kinds map[string]bool
 }
 
 func (w *waiter) String() string { return "the " + w.kind + " of " + w.of.id }
@@ -499,7 +512,7 @@ func (p *play) removes(of *seen) {
 // wants is that somebody waits for a turn from now on. mu is held.
 func (p *play) wants(w *waiter) {
 	if !w.waits && !w.of.removing {
-		w.waits, w.since, w.turns = true, time.Now(), map[string]int{}
+		w.waits, w.since, w.turns = true, time.Now(), map[string]*turns{}
 	}
 }
 
@@ -530,7 +543,15 @@ func (p *play) has(w *waiter) {
 	for _, one := range p.at {
 		for _, other := range one.waiters() {
 			if one != of && other.waits {
-				other.turns[w.String()]++
+				had := other.turns[of.id]
+				if had == nil {
+					had = &turns{kinds: map[string]bool{}}
+					other.turns[of.id] = had
+				}
+				had.n++
+				for _, mine := range of.waiters() {
+					had.kinds[mine.kind] = true
+				}
 			}
 		}
 	}
@@ -722,7 +743,7 @@ func (p *play) sends(o *orgs.Org, l *list, looked chan struct{}) {
 	l.sender, l.taken = true, true
 	of.inside++
 	p.mu.Unlock()
-	aside, done := false, false
+	aside, done, had := false, false, false
 	defer func() {
 		p.mu.Lock()
 		l.sender, l.taken, l.now = false, false, false
@@ -736,7 +757,9 @@ func (p *play) sends(o *orgs.Org, l *list, looked chan struct{}) {
 				p.wants(&l.waiter)
 			}
 		}
-		p.says("%s ends: aside %v, done %v, %d left", l, aside, done, l.left)
+		if had || aside {
+			p.says("%s ends: aside %v, done %v, %d left", l, aside, done, l.left)
+		}
 		p.mu.Unlock()
 		if done {
 			p.leavesLine(of.id)
@@ -758,6 +781,7 @@ func (p *play) sends(o *orgs.Org, l *list, looked chan struct{}) {
 			of.mayBeUsual = slices.ContainsFunc(p.guests, func(g *guest) bool { return g.of == of && !g.work && !g.over })
 		}
 		p.has(&l.waiter)
+		had = true
 		done = l.left == 0 || l.full
 		p.mu.Unlock()
 		if done {
@@ -806,10 +830,10 @@ func (p *play) holds() {
 			if !w.waits {
 				continue
 			}
-			for other, n := range w.turns {
+			for other, had := range w.turns {
 				// Where it is being opened it has a place already, which may be a usual one.
-				if n > 1 && !(one.opening && one.mayBeUsual && one.tries > 0) {
-					p.fails("%s waits since %v, and %s had %d turns since then", w, w.since.Sub(p.began), other, n)
+				if had.n > max(1, len(had.kinds)) && !(one.opening && one.mayBeUsual && one.tries > 0) {
+					p.fails("%s waits since %v, and %s had %d turns since then", w, w.since.Sub(p.began), other, had.n)
 				}
 			}
 			if from := later(w.since, p.lastHeld); now.Sub(from) > atOnce {

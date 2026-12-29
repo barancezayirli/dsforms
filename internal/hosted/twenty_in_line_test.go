@@ -3,12 +3,14 @@ package hosted_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
+	"github.com/barancezayirli/formward/internal/twenty/twentytest"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -154,6 +156,51 @@ func TestARunThatWaitsBeginsAsSoonAsItMay(t *testing.T) { // ACT-AC20, ORG-AC30,
 				if tries := s.list(waits, "SELECT max(tries) FROM runs WHERE kind = '"+string(store.StepTwenty)+"'"); tries != "1" {
 					t.Errorf("E17 the run has %s tries, want the one", fmt.Sprint(tries))
 				}
+			})
+		})
+	}
+}
+
+// TestARunKeepsItsTurnBesideAListWhoseMonthIsUsedUp: eight organizations have long lists, which go on in
+// turns. One more has a message for its Twenty, and a list that may send nothing any more. The message
+// waits for one email of each other list, and not until those are through.
+func TestARunKeepsItsTurnBesideAListWhoseMonthIsUsedUp(t *testing.T) { // ACT-AC20, ORG-AC30, PAY-AC19, E12, E17
+	t.Parallel()
+	const lists, people, one = 8, 60, 1
+	for what, full := range map[string]bool{"without a list": false, "with one that may send nothing": true} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := newSlowTwenty(t, 2+lists)
+				s.saves(one, s.KeyWithout())
+				for n := 2; n < 2+lists; n++ {
+					s.writes(n, people)
+					s.due(s.now(), n)
+				}
+				if full {
+					s.writes(one, 1)
+					s.hasEmails(one, 0)
+					s.due(s.now(), one)
+				}
+				s.answersInTurn(func(line string) error {
+					if strings.HasSuffix(line, " News") {
+						time.Sleep(oneTakes)
+					}
+					return nil
+				})
+				r := s.starts(setup{clock: time.Now, open: 1, behind: 5, atOnce: 2, polls: day, turns: &twenty.Turns{Guard: s.Guard()}})
+				leave := r.stays(r.orgs.Use, 0)
+				r.Start()
+				support.Passes(3 * time.Minute)
+				s.waits(one, inTwenty, "m1")
+				s.must(r.base.StepsDue(s.ids[one], time.Now()))
+				// The next look at what is due, and then a turn of each.
+				support.Passes(theLooks + (lists+1)*(oneTakes+time.Second))
+				if len(s.Live(twentytest.People)) == 0 {
+					t.Errorf("E17 Twenty has nothing of the message, and %d of %d emails to lists went out", len(s.newsInTurn()), lists*people)
+				}
+				leave()
+				r.stops()
 			})
 		})
 	}
