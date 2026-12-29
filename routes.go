@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -44,6 +45,8 @@ type serverDeps struct {
 	confirms handler.ConfirmationMailer
 	webhook  handler.WebhookSender
 	worker   handler.BroadcastNotifier
+	// guard says what Twenty's client may call: anything on an install (reach.Guard.Open).
+	guard reach.Guard
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore

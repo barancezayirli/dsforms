@@ -184,6 +184,13 @@ func (tw *Twenty) KeyWithout(rights ...string) string {
 	return name
 }
 
+// AddKey is a key that somebody made elsewhere, with the smallest role that is enough: a test that
+// goes by what stands in a key writes it itself.
+func (tw *Twenty) AddKey(name string) {
+	like := tw.KeyWithout()
+	tw.locked(func() { tw.keys[name] = tw.keys[like]; delete(tw.keys, like) })
+}
+
 // EndKey has the time of a key run out, and WithdrawKey is somebody taking it back.
 func (tw *Twenty) EndKey(name string)      { tw.locked(func() { tw.keys[name].ended = true }) }
 func (tw *Twenty) WithdrawKey(name string) { tw.locked(func() { tw.keys[name].withdrawn = true }) }
