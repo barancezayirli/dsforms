@@ -136,18 +136,25 @@ func (m *Main) StepsDue(organization string, at time.Time) error {
 }
 
 // StepsDueOfMany is StepsDue of many in one write, for a round that waits until they are
-// written. One that can't be noted keeps no other out. The answer has why, by organization,
-// and is empty when all are noted.
+// written. One that can't be noted keeps no other out. A write that fails as a whole, as one
+// does that got no turn, is tried once more. The answer has why, by organization, and is empty
+// when all are noted.
 func (m *Main) StepsDueOfMany(organizations []string, at time.Time) (failed map[string]error) {
-	failed = map[string]error{}
-	err := m.write(func(tx *sql.Tx) error {
-		for _, organization := range organizations {
-			if err := noteDueTo(tx, "steps_due", organization, at); err != nil {
-				failed[organization] = fmt.Errorf("note a step that is due: %w", err)
+	note := func() error {
+		failed = map[string]error{}
+		return m.write(func(tx *sql.Tx) error {
+			for _, organization := range organizations {
+				if err := noteDueTo(tx, "steps_due", organization, at); err != nil {
+					failed[organization] = fmt.Errorf("note a step that is due: %w", err)
+				}
 			}
-		}
-		return nil
-	})
+			return nil
+		})
+	}
+	err := note()
+	if err != nil {
+		err = note()
+	}
 	if err != nil { // none of them is written
 		for _, organization := range organizations {
 			failed[organization] = fmt.Errorf("note a step that is due: %w", err)
