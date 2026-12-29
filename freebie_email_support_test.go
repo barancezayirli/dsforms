@@ -105,12 +105,26 @@ func (g *giving) startsAgain() {
 	g.t.Helper()
 	g.sql("UPDATE runs SET not_before = '' WHERE state = 'waits'")
 	m := &mail.Mailer{Host: g.box.Host, Port: g.box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
-	g.r = routes(serverDeps{
-		store: g.s, templates: shippedTemplates(g.t), mailer: m, sendMailer: m, webhook: webhook.NewSender(), everyone: roles.Everything(), limits: handler.NoLimits{},
-		cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600}, work: untilTheEnd(g.t),
-	})
+	d := depsOf(g.t, g.s)
+	d.mailer, d.sendMailer = m, m
+	g.r = routes(d)
 	g.v = admin(g.t, g.r)
 	g.settled()
+}
+
+// withoutMail is startsAgain with no mail server set.
+func (g *giving) withoutMail() {
+	g.t.Helper()
+	g.r = routes(depsOf(g.t, g.s))
+	g.v = admin(g.t, g.r)
+}
+
+// depsOf is what the program starts with on this data, but for a mail server.
+func depsOf(t *testing.T, s *store.Store) serverDeps {
+	return serverDeps{
+		store: s, templates: shippedTemplates(t), webhook: webhook.NewSender(), everyone: roles.Everything(), limits: handler.NoLimits{}, work: untilTheEnd(t),
+		cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 200, RatePerMinute: 600},
+	}
 }
 
 // settled waits until no email of a freebie waits any more, but for one that a try put off.
