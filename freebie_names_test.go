@@ -56,7 +56,8 @@ func TestANameStandsAlikeInEveryEmailToAStranger(t *testing.T) { // ACT-AC37, E3
 				}
 				e.Says(t, greets)
 				if name.reads == "" {
-					e.NeverSays(t, "evil", "0800", "Lovelace", "ğğğ", "Bcc")
+					// Each with a sign that no key of a freebie has: a key is random letters, and now and then has "Bcc".
+					e.NeverSays(t, "Bcc:", "@evil", "www.evil", "evil.", "evil/e", "evil example", "evil\u3002", "evil\uff0e", "evil\uff0f", "0800 123", "Lovelace", "ğğğ")
 				}
 			}
 		}

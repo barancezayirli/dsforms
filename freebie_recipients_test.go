@@ -73,6 +73,34 @@ func TestNobodyGotItYet(t *testing.T) { // ACT-AC38, form.recipients.none
 	}
 }
 
+// TestWhoGotItIsReachedOnceTheFreebieIsRemoved: the list is kept, so the page that gives nothing leads
+// there, but only where it has somebody.
+func TestWhoGotItIsReachedOnceTheFreebieIsRemoved(t *testing.T) { // ACT-AC38
+	t.Parallel()
+	g := newGiving(t)
+	aForm(t, g.s, "f2", "Contact")
+	leads := func(when, page string, want ...string) {
+		t.Helper()
+		a := must(t, g.v.get(page), http.StatusOK)
+		if len(hrefs(a, "Add a freebie")) != 1 {
+			t.Fatalf("ACT-AC38 %s the page is not the one that gives nothing: %q", when, mainOf(a).words)
+		}
+		if got := hrefs(a, "Who got it"); !slices.Equal(got, want) {
+			t.Errorf("ACT-AC38 %s \"Who got it\" leads to %q, want %q", when, got, want)
+		}
+	}
+	g.asks("Elif Demir", "elif@example.com")
+	if err := g.s.RemoveFreebie("f1"); err != nil {
+		t.Fatal(err)
+	}
+	leads("with the freebie removed", itsFreebie, whoGotIt)
+	_, lines := g.whoGot()
+	lineFor(t, "ACT-AC38 with the freebie removed", lines, "Elif Demir")
+	leads("of another form, which gave nobody anything,", "/admin/forms/f2/freebie")
+	g.sql("PRAGMA foreign_keys = ON", "DELETE FROM submissions")
+	leads("with the messages deleted", itsFreebie)
+}
+
 // TestWhoGotItSaysWhenAndHow: a line for each person, the latest first, with the latest time.
 func TestWhoGotItSaysWhenAndHow(t *testing.T) { // ACT-AC38, form.recipients.filled, .failed
 	t.Parallel()
