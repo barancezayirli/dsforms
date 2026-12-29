@@ -13,26 +13,20 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // question.spec.ts.
 
 test.describe('with mistakes in it', () => {
-  for (const [name, path, button, named] of [
-    ['a new form', () => '/admin/forms/new', 'Create form', true],
-    ['After a submit', (id: string) => `/admin/forms/${id}/after`, 'Save changes', false],
+  for (const [name, path, button, wrong, says] of [
+    // A browser would send this address, whose mailbox has a sign too many.
+    ['a new form', () => '/admin/forms/new', 'Create form', { Name: '   ', 'Send an email to': `${'a'.repeat(65)}@shop.example` }, ['Type a name, so you can tell your forms apart.', 'This is not an email address.']],
+    ['After a submit', (id: string) => `/admin/forms/${id}/after`, 'Save changes', { 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' }, ['Redirect must be a full http(s) URL', 'Webhook URL must use http or https.']],
   ] as const) {
     test(`GRD-AC26: ${name}, with mistakes in it: all are said at once, and the first has the focus`, async ({ page, seeded }) => {
       await signIn(page);
       await page.goto(path(seeded.form.id));
-      if (named) await page.getByLabel('Name').fill('Contact');
-      await page.getByLabel('Redirect after submit').fill('shop.example/thanks');
-      await page.getByLabel('Webhook URL').fill('ftp://hooks.example/x');
+      for (const [label, value] of Object.entries(wrong)) await page.getByLabel(label).fill(value);
       await page.getByRole('button', { name: button }).click();
-      await expect(page.getByText('Redirect must be a full http(s) URL')).toBeVisible();
-      await expect(page.getByText('Webhook URL must use http or https.')).toBeVisible();
-      await expect(page.getByLabel('Redirect after submit')).toHaveValue('shop.example/thanks');
-      await expect(page.getByLabel('Redirect after submit'), 'the first mistake').toBeFocused();
-      if (!named) return;
-      await page.getByLabel('Name').fill('   ');
-      await page.getByRole('button', { name: button }).click();
-      await expect(page.getByText('Form name is required.')).toBeVisible();
-      await expect(page.getByLabel('Name'), 'the first mistake').toBeFocused();
+      for (const words of says) await expect(page.getByText(words)).toBeVisible();
+      const [first, second] = Object.entries(wrong) as [[string, string], [string, string]];
+      await expect(page.getByLabel(second[0])).toHaveValue(second[1]);
+      await expect(page.getByLabel(first[0]), 'the first mistake').toBeFocused();
     });
   }
 });
@@ -224,7 +218,7 @@ test.describe('in an app of its own', () => {
     const redirect = `https://shop.example/thanks?q="a"&copy=<b>&amp;c='d'`;
     for (const kind of ['forms', 'waitlists']) {
       const made = await page.request.post(`/admin/${kind}/new`, { form: { name: 'Contact', redirect }, maxRedirects: 0 });
-      await page.goto(kind === 'forms' ? made.headers()['location'].replace(/edit$/, 'connect') : made.headers()['location']);
+      await page.goto(kind === 'forms' ? made.headers()['location'].replace(/[a-z]+$/, 'connect') : made.headers()['location']);
       await page.evaluate(() => navigator.clipboard.writeText(''));
       await page.getByRole('button', { name: kind === 'forms' ? 'Copy the form' : 'Copy snippet', exact: true }).click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), kind).not.toBe('');

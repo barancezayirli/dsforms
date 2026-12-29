@@ -66,9 +66,32 @@ export const actions: Record<string, Action[]> = {
       await page.goto('/admin/forms/new');
       await field(page, 'Name').fill('Made here');
       await button(page, 'Create form').click();
-      await page.waitForURL(/\/admin\/forms\/[^/]+\/edit$/);
+      await page.waitForURL(/\/admin\/forms\/[^/]+\/connect$/);
       await says(page, 'Form created.');
-      await expect(field(page, 'Name')).toHaveValue('Made here');
+      await expect(main(page)).toContainText('Made here');
+    } },
+    { name: 'make a form that is ready-made', post: '/admin/forms/new', run: async ({ page }) => {
+      await page.goto('/admin/forms/new');
+      await field(page, 'Name').fill('Made here');
+      await main(page).getByText('Give me a ready-made form', { exact: true }).click();
+      await button(page, 'Create form').click();
+      await page.waitForURL(/\/admin\/forms\/[^/]+\/ready$/);
+      await says(page, 'Form created.');
+    } },
+    { name: 'say what is in the ready-made form', post: '/admin/forms/{id}/ready', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/ready`);
+      await field(page, 'Title').fill('Ask for a quote');
+      await main(page).getByText('Dark', { exact: true }).click();
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(field(page, 'Title')).toHaveValue('Ask for a quote');
+      await expect(main(page).getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+      await expect(page.frameLocator('iframe').getByRole('heading', { name: 'Ask for a quote' })).toBeVisible();
+    } },
+    { name: 'open the ready-made form alone', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/ready`);
+      await page.goto((await main(page).getByRole('link', { name: 'Open it' }).getAttribute('href'))!);
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     } },
     { name: "change a form's name", post: '/admin/forms/{id}/edit', run: async ({ page, d }) => {
       await page.goto(`${inbox(d)}/edit`);
