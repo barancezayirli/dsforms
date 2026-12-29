@@ -1,14 +1,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/ownprocess"
@@ -50,19 +52,25 @@ func hostedSender(t *testing.T) (*webhook.Sender, *ownnet.Net) {
 // TestAnAddressInsideIsRefusedAtItsField.
 func TestAHostedTestSaysOneSentenceForAllButANumber(t *testing.T) { // ORG-AC28, ORG-R17, ACT-AC3, E14
 	t.Parallel()
-	sender, n := hostedSender(t)
-	patience := sender.Client.Timeout
-	r, s := routerWith(t, serverDeps{webhook: sender})
-	v := admin(t, r)
-	aForm(t, s, "f1", "Contact")
+	const slow = "93.184.215.15"
+	_, n := hostedSender(t)
+	n.Name("slow.example", slow)
+	h := theService(t, func(d *hostedDeps) {
+		d.cfg.Hosted.Own, d.guard.Lookup = []netip.Prefix{netip.MustParsePrefix("116.203.10.20/32")}, n.Lookup
+		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
+		d.guard.Connect = func(with *net.Dialer, ctx context.Context, network, address string) (net.Conn, error) {
+			if strings.HasPrefix(address, slow+":") {
+				return nil, os.ErrDeadlineExceeded // as after the time that is given to an address
+			}
+			return n.Connect(with, ctx, network, address)
+		}
+	})
+	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact"})
+	v := h.as(h.ada, h.acme)
 	page := v.adds("f1", kindNamed(store.StepWebhook))
 	says := map[string][]string{}
 	tries := func(address string) string {
 		t.Helper()
-		sender.Client.Timeout = patience
-		if strings.HasSuffix(address, "/silent") {
-			sender.Client.Timeout = 50 * time.Millisecond
-		}
 		a := plainly(v.lands(v.press(page, sendATest, typing{"Address": address})))
 		if got, _ := stands(t, a, "Address"); got != address || strings.Contains(beside(a, "target"), address) || strings.Contains(beside(a, "target"), "inside.example") {
 			t.Errorf("ORG-AC28 of %q the page shows %q in its field, or beside it", address, got)
@@ -71,7 +79,7 @@ func TestAHostedTestSaysOneSentenceForAllButANumber(t *testing.T) { // ORG-AC28,
 	}
 	for what, address := range map[string]string{
 		"a name that leads inside": "http://inside.example/", "the service's own": "http://forms.example/f/f1", "sent on inside": "http://hook.example/inside",
-		"a closed port": "http://hook.example:81/", "an unknown name": "http://nobody.example/", "no answer in time": "http://hook.example/silent",
+		"a closed port": "http://hook.example:81/", "an unknown name": "http://nobody.example/", "no answer in time": "http://slow.example/",
 	} {
 		told := tries(address)
 		if !strings.Contains(told, notArrived) || !strings.Contains(told, "could not be reached") || strings.Contains(told, cameThrough) {

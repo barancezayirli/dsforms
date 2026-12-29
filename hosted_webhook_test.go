@@ -127,7 +127,7 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 
 	// An address that is inside by itself is refused at its field, and one that leads there when it is
 	// called. Each has one sentence.
-	atTheField, called := map[string]bool{}, map[string]bool{}
+	atTheField, called, ofOurOwn := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i, address := range []string{"http://127.0.0.1/", "http://" + private + "/", "http://inside.example/", "http://" + own + "/f/f1", "http://[::ffff:127.0.0.1]/"} {
 		for _, format := range []string{"generic", "slack", "discord"} {
 			form := fmt.Sprintf("in-%d-%s", i, format)
@@ -139,7 +139,11 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 			if strings.Contains(address, "inside.example") {
 				sentences = called
 			}
-			sentences[test] = true
+			if strings.Contains(address, own) { // a public address, which either may refuse
+				ofOurOwn[test] = true
+			} else {
+				sentences[test] = true
+			}
 			// They go out after the answer, and the sender gives each its line.
 			line := "webhook of form " + form + ": "
 			if err := support.Until(fmt.Sprint(each-1, " refusals of ", form), func() (bool, string, error) {
@@ -163,6 +167,12 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 	called[sendsAll("closed", "http://hook.example:81/", "generic")] = true
 	if len(called) != 1 || len(atTheField) != 1 {
 		t.Errorf("ORG-AC28 the test of a webhook has more than one sentence: %q, and at its field %q", slices.Collect(maps.Keys(called)), slices.Collect(maps.Keys(atTheField)))
+	}
+
+	for test := range ofOurOwn {
+		if !called[test] && !atTheField[test] {
+			t.Errorf("ORG-AC28 of the service's own address a third sentence is told: %q", test)
+		}
 	}
 
 	for _, format := range []string{"generic", "slack", "discord"} {

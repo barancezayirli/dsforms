@@ -62,8 +62,11 @@ func saysWhatIsWrong(t *testing.T, where string, a answer, field, typed, says st
 	}
 }
 
-// browserTakes is a text without what a browser takes out of a field of one line.
-func browserTakes(s string) string { return strings.NewReplacer("\r", "", "\n", "").Replace(s) }
+// browserTakes is a text as a field of one line shows it: without line breaks, and with a sign in
+// the place of what no page can hold.
+func browserTakes(s string) string {
+	return strings.NewReplacer("\r", "", "\n", "", "\x00", "\uFFFD").Replace(s)
+}
 
 // TestAMistakeIsSaidAtItsField, of a new step and of one that is there, saved and tested alike.
 // Nothing is saved, and nothing is sent.
@@ -108,7 +111,7 @@ func TestAPageToLandOnIsOne(t *testing.T) { // ACT-AC3, ORG-AC29, form.action.pa
 		wrong[what] = to
 	}
 	for _, to := range slices.Concat(leadsto.Elsewhere, leadsto.Unplain) {
-		if to != "https://evil.example/" { // an owner may have a page on any site
+		if to != "https://evil.example/" && to == strings.TrimSpace(to) { // an owner may have a page on any site, and blanks at the ends are cut
 			wrong[to] = to
 		}
 	}

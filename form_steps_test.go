@@ -300,7 +300,7 @@ func TestTwoTabsAddTheTenth(t *testing.T) { // ACT-AC2, E43
 // TestASwitchIsWhatItSaid: it says which way it was pressed, so an older tab turns nothing round.
 func TestASwitchIsWhatItSaid(t *testing.T) { // ACT-R3, ACT-AC4, ACT-AC9, E8, E9
 	t.Parallel()
-	v, s, server, at := aChat(t)
+	v, s, server, at := aChatOf(t, noRounds())
 	aForm(t, s, "f1", "Quote request")
 	ofSteps(t, s, "f1", "slack "+at+"/a/zz1", "webhook "+at+"/b/zz2")
 	comes := func(id string) { accepted(t, s, "f1", id, 0, map[string]string{"name": "Ada"}) }
@@ -528,7 +528,7 @@ func TestAStepFailsWhileItsNewestRunHas(t *testing.T) { // ACT-AC1, E65, form.ac
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r, s := testRouter(t)
+			r, s := testRouterWith(t, func(d *serverDeps) { d.work = noRounds() })
 			v := admin(t, r)
 			aForm(t, s, "f1", "Quote request")
 			ids := ofSteps(t, s, "f1", "email a@example.com", "slack https://hooks.slack.example/zzsecret-9f3k")
@@ -562,7 +562,7 @@ func TestTheNewestIsTheOneThatEndedLast(t *testing.T) { // ACT-AC1, E65
 	t.Parallel()
 	now := time.Now().UTC().Truncate(time.Second)
 	for first, want := range map[string]bool{"works": true, "fails": false} {
-		r, s := testRouter(t)
+		r, s := testRouterWith(t, func(d *serverDeps) { d.work = noRounds() })
 		v := admin(t, r)
 		aForm(t, s, "f1", "Quote request")
 		id := ofSteps(t, s, "f1", "slack https://hooks.slack.example/zz1")[0]

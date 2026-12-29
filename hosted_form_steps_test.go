@@ -229,14 +229,19 @@ func TestATestEmailGoesOnlyWhereSomebodySaidYes(t *testing.T) { // ACT-R3, ORG-A
 		w.settled()
 		return a
 	}
+	w.settled()
+	has, err := w.main.EmailsUsed(w.acme) // the emails that asked for a yes
+	if err != nil {
+		t.Fatal(err)
+	}
 	if says := notices(tries(w.ada.Username)); tests(w.ada.Username) != 1 || says == "" || strings.Contains(says, notArrived) {
 		t.Errorf("ACT-R3 a test to somebody of the organization: %d went, and the page says %q", tests(w.ada.Username), says)
 	}
-	w.emailsUsed("ACT-R3 after a test email", 1)
+	w.emailsUsed("ACT-R3 after a test email", has+1)
 	if a := tries(stranger); tests(stranger) != 0 || notices(a) == "" || strings.Contains(notices(a), cameThrough) {
 		t.Errorf("ORG-AC36 a test to somebody who said nothing: %d went, and the page says %q", tests(stranger), notices(a))
 	}
-	w.emailsUsed("PAY-R17 after a test that did not go", 1)
+	w.emailsUsed("PAY-R17 after a test that did not go", has+1)
 
 	// Saved, the step asks them, as the address in Basics does.
 	links := w.links()

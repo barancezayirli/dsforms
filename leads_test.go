@@ -110,6 +110,9 @@ func TestAPostLeadsToAPlainAddressOrToThePageOfItsForm(t *testing.T) { // ORG-AC
 			"/admin/forms/f1/after/new/page": {"show": {"own"}, "target": {to}},
 			"/admin/waitlists/w1/edit":       {"name": {"Launch"}, "redirect": {to}},
 		} {
+			if form.Has("show") && to != strings.TrimSpace(to) {
+				continue // blanks at its ends are cut there, and it is another
+			}
 			if a := owner.post(path, form); a.status != 200 || a.to != "" {
 				t.Errorf("ORG-AC29 %s takes %q: %d, to %q", path, to, a.status, a.to)
 			}

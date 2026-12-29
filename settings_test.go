@@ -20,7 +20,7 @@ import (
 // can still be read.
 func noSaves(t *testing.T, s *store.Store) {
 	t.Helper()
-	for _, table := range []string{"forms", "waitlists"} {
+	for _, table := range []string{"forms", "waitlists", "steps"} {
 		if _, err := s.DB().Exec("CREATE TRIGGER no_" + table + " BEFORE UPDATE ON " + table + " BEGIN SELECT RAISE(ABORT, 'zz-disk'); END"); err != nil {
 			t.Fatal(err)
 		}

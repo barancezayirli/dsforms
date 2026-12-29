@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/webhook"
 )
 
@@ -291,12 +292,26 @@ func (s *aServer) got() []string {
 // aChat is an install that can reach one server, which takes everything, and the address of it.
 func aChat(t *testing.T) (v *visitor, s *store.Store, server *aServer, at string) {
 	t.Helper()
+	return aChatOf(t, untilTheEnd(t))
+}
+
+// noRounds is the work of a program in which nobody looks for runs that wait, so that a test has
+// them for itself.
+func noRounds() *underway.Work {
+	w := new(underway.Work)
+	w.Stop()
+	return w
+}
+
+// aChatOf is aChat with its own work in the background.
+func aChatOf(t *testing.T, work *underway.Work) (v *visitor, s *store.Store, server *aServer, at string) {
+	t.Helper()
 	server = new(aServer)
 	net := newMemoryNetwork(t)
 	at = net.serve(server.takes)
 	sender := webhook.NewSender()
 	sender.Client.Transport = net.transport()
-	r, s := routerWith(t, serverDeps{webhook: sender})
+	r, s := routerWith(t, serverDeps{webhook: sender, work: work})
 	return admin(t, r), s, server, at
 }
 

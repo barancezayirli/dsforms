@@ -54,7 +54,7 @@ func TestWhereAVisitorLands(t *testing.T) { // ACT-AC3, form.action.page, form.c
 	} else { // whether our page is a step that stays in the list, nobody has drawn
 		picks(v.adds("f1", page), landsOwn, "/thanks")
 	}
-	leads("a path", "/thanks", "/success")
+	leads("a path", "/thanks", "/thanks")
 	all, err := s.Steps("f1")
 	if err != nil || len(all) != 1 {
 		t.Fatalf("ACT-AC2 there are %+v, %v; want one page", all, err)

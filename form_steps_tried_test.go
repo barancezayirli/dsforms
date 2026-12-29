@@ -112,7 +112,9 @@ func TestATestIsSaidOnce(t *testing.T) { // GRD-R13
 	v, s, _, at := aChat(t)
 	aForm(t, s, "f1", "Quote request")
 	ofSteps(t, s, "f1", "webhook "+at+"/one")
-	v.triesStep("f1", 1)
+	if a := v.triesStep("f1", 1); !strings.Contains(notices(a), cameThrough) {
+		t.Fatalf("GRD-R13 the test did not arrive: %q", notices(a))
+	}
 	for _, page := range []answer{v.opensStep("f1", 1), v.theList("f1")} {
 		if says := notices(page); says != "" {
 			t.Errorf("GRD-R13 opened again, %s still says %q", page.path, says)

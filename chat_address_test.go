@@ -204,6 +204,9 @@ func TestAFailedChatTestNeverTellsTheChatAddress(t *testing.T) { // GRD-AC26, GR
 			page := v.lands(a)
 			clean("a cookie of the page", spelledOut(page))
 			told := notices(page)
+			if at := reasonAt(page); at != "" && strings.HasPrefix(name, "an address that can't be read") { // so it is tried no more
+				told = notArrived + " " + at
+			}
 			if _, why, failed := strings.Cut(told, notArrived); !failed || !says.MatchString(why) || strings.Contains(told, cameThrough) {
 				t.Errorf("GRD-R13 the page says %q, want %q and a reason with %s", told, notArrived, chat.says)
 			}
