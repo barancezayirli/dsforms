@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -377,5 +379,62 @@ func TestAGiftIsShownToNobodyElse(t *testing.T) { // ACT-AC33, E50
 		if key := freebieKeyOf(t, "ACT-AC33 "+what, a.to); a.status != http.StatusFound || key == "" || key == first {
 			t.Errorf("ACT-AC33 %s: %d to %q, want a gift of its own", what, a.status, a.to)
 		}
+	}
+}
+
+// TestAFileThatComesWithoutWhatIsChosenCounts: a script sends a file and leaves "give" out, where the
+// form gives a link. The file is what it wants to give, and one that can't be is refused with why.
+func TestAFileThatComesWithoutWhatIsChosenCounts(t *testing.T) { // ACT-AC32, design E34
+	t.Parallel()
+	words := []entry{text("subject", "New words"), text("text", "New text")}
+	first := func(name string, n int64) *feed { // the words come first
+		head, tail := around(chosen("file", name, ""), words...)
+		return everyByte(t, head, n, tail)
+	}
+	last := func(name string, n int64) *feed {
+		head, _ := around(chosen("file", name, ""))
+		_, after := inParts(words...)
+		return everyByte(t, head, n, "\r\n"+after)
+	}
+	const tooLarge = `big\.pdf is (?:[0-9.]+|over 10) MB\. Choose a file up to 10 MB, or give a link\.`
+	for what, tc := range map[string]struct {
+		body *feed
+		why  string // at the field of the file, "" where it is saved
+		now  string // what the form gives then, "" for what it gave
+	}{
+		"a small one":                             {first("new.pdf", 10), "", "new.pdf||New words|New text|" + fmt.Sprintf("%x", content[:10])},
+		"a small one, before the words":           {last("new.pdf", 10), "", "new.pdf||New words|New text|" + fmt.Sprintf("%x", content[:10])},
+		"one of 11 MB":                            {first("big.pdf", 11<<20), tooLarge, ""},
+		"one of 11 MB, before the words":          {last("big.pdf", 11<<20), tooLarge, ""},
+		"one that is longer than is read":         {first("big.pdf", 41<<20), tooLarge, ""},
+		"an empty one":                            {first("new.pdf", 0), `new\.pdf is empty\. Choose another file\.`, ""},
+		"none, so the new words are for the link": {first("", 0), "", "The guide|https://boxworks.example/guide|New words|New text|"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			r, s := testRouter(t)
+			aForm(t, s, "f1", "Contact")
+			if err := s.SaveFreebie(store.Freebie{FormID: "f1", Link: "https://boxworks.example/guide", Name: "The guide", Subject: "Old", Text: "Old", Since: time.Now()}, nil); err != nil {
+				t.Fatal(err)
+			}
+			before := givenBy(t, s, "f1")
+			a := admin(t, r).saves(itsFreebie, inPartsType, tc.body)
+			now, want := givenBy(t, s, "f1"), cmp.Or(tc.now, before)
+			if now != want {
+				t.Errorf("ACT-AC32 the form gives %.200q, want %.200q", now, want)
+			}
+			if tc.why == "" {
+				if a.status != http.StatusFound {
+					t.Errorf("ACT-AC32 it is answered %d %q, want it saved", a.status, mainOf(a).words)
+				}
+				return
+			}
+			if a.to != "" || a.status >= 500 {
+				t.Fatalf("ACT-AC32 it is answered %d to %q, want the page with why", a.status, a.to)
+			}
+			if !regexp.MustCompile(tc.why).MatchString(a.words) || !isAtField(a, "file") {
+				t.Errorf("ACT-AC32 the page does not say %s at the file: %q", tc.why, mainOf(a).words)
+			}
+		})
 	}
 }

@@ -431,6 +431,13 @@ func TestThePageOfWhoAsksAgainGoesByTheEmailThatTheyHave(t *testing.T) { // ACT-
 			g.startsAgain()
 			g.got("ACT-AC36", who, 1)
 		}, true},
+		// The page says it to whoever asks for the first time, and would tell the two apart.
+		"went out, and its key is over": {func(g *giving, first string) {
+			g.mailSays("")
+			g.startsAgain()
+			g.got("ACT-AC36", who, 1)
+			g.sql("UPDATE gift_keys SET until = datetime('now', '-1 hours') WHERE submission_id = '"+first+"'", "UPDATE gifts SET until = datetime('now', '-1 hours') WHERE submission_id = '"+first+"'")
+		}, true},
 		"failed for good": {func(g *giving, first string) {
 			g.sql("UPDATE runs SET state = 'failed', why = 'tries', not_before = '' WHERE kind = 'freebie' AND submission_id = '" + first + "'")
 		}, false},
