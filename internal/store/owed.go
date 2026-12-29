@@ -88,10 +88,11 @@ func (s *Store) SettleConfirmations() error {
 func (s *Store) ClaimEntry(id string, now time.Time, tried int) (e WaitlistEntry, ok bool, err error) {
 	err = s.write("claim sign-up", func(tx *sql.Tx) error {
 		var waitlist string
+		at, far := dbconn.Moment(now)
 		err := tx.QueryRow("UPDATE waitlist_entries SET send_tries = send_tries + (sending_until <> ''), "+
 			"sending_until = ? || CASE WHEN sending_until <> '' THEN ? ELSE '' END WHERE id = ? AND "+entryOwed+
-			" AND send_tries <= ? AND send_tries + (sending_until <> '') < ? AND sending_until < ? RETURNING waitlist_id",
-			dbconn.Timestamp(now.Add(SendingFor)), countedTry, id, tried, SendTries, dbconn.Timestamp(now)).Scan(&waitlist)
+			" AND send_tries <= ? AND send_tries + (sending_until <> '') < ? AND "+dbconn.Unclaimed("sending_until")+" RETURNING waitlist_id",
+			dbconn.Timestamp(now.Add(SendingFor)), countedTry, id, tried, SendTries, at, far).Scan(&waitlist)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
