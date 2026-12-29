@@ -52,7 +52,7 @@ var theTable = []struct {
 		"GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/on",
 		"POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link",
 		"GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie/remove",
-		"GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again",
+		"GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again",
 		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},

@@ -21,8 +21,11 @@ New tests are red at an assertion or the one stub, and pass on a rough build in 
 - A few emails a day for an address (3 of an organization, 10 of all, with the confirmations of waitlists; "+" counts as the same). A restore sends nothing by itself.
 - A name that says more than a name is left out: a link, a line break, a "/", many digits, over 60 characters.
 
+- "See the email" (`freebie_seen_test.go`): `GET /admin/forms/{id}/freebie/email`, the email itself, for who may change the form; 404 where nothing is given. It has the words that a visitor of its made-up name and address (at `example.com`) gets, and its button leads to the page of thanks without a key. It is there also with no mail server or no email in the plan.
+- "Send again" for a message that is held, spam, deleted, of another form or never there: 404 and "not in the inbox any more", as "Try again" does (`messageGone`), and nothing changes. The claim's own check stays.
+
 ## Not drawn, so the owner sees a picture first
-"Email not sent" and "on its way" as tags, and their reasons; "No address"; the answer after "Send again"; the freebie's line on a message; a long list in pages; the error at subject and text. **Question:** "See the email" has no case and no picture of where it leads. My pick: after a picture, so no test.
+"Email not sent" and "on its way" as tags, and their reasons; "No address"; the answer after "Send again"; the freebie's line on a message; a long list in pages; the error at subject and text.
 
 ## Hints
 - Decide "has it already" in the transaction that claims the run, not when the message is stored: only there do two programs see each other. `takeUpRuns` has to renew the key's time.
@@ -32,6 +35,6 @@ New tests are red at an assertion or the one stub, and pass on a rough build in 
 - T36 (messages by agents), T37 and T45 meet it in `steps.go`, `told.go` and `plan_mail.go`.
 
 ## Wrong builds, and what was not run
-- 26 wrong builds of the rough one, each run by name: 25 are caught. The last lets "Send again" from an old page through for a message that is held; the claim stops it, so no email goes, and nothing tests that press beyond it.
+- 34 wrong builds of the rough one, each run by name: 33 are caught. The other takes away a second guard in the store, which the refusal at the press hides.
 - Two gaps they showed are closed: whoever was spam for nine days has 30 days from being let in again, and an email the mail server refuses is not counted by the month.
 - Not run: whole suites, `-race`, `TestSlow_`, the browser specs that name no freebie. The state "no subject and no text" (`e2e/support/pages.ts`) passed on the rough build but for its look: the field stood 4 px under the head at Shift+Tab.
