@@ -103,7 +103,11 @@ type DueMail = DueNote
 // whoever takes a note away takes the one that was read and no later one. When one that is
 // due earlier is there, that moment stays.
 func (m *Main) noteDue(table, organization string, at time.Time) error {
-	res, err := m.db.Exec("INSERT INTO "+table+" (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
+	return noteDueTo(m.db, table, organization, at)
+}
+
+func noteDueTo(to dbconn.ExecQuerier, table, organization string, at time.Time) error {
+	res, err := to.Exec("INSERT INTO "+table+" (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
 		dbconn.Timestamp(at), organization)
 	return dbconn.Reached(res, err, noOrganization(organization))
@@ -129,6 +133,27 @@ func (m *Main) StepsDue(organization string, at time.Time) error {
 		return fmt.Errorf("note a step that is due: %w", err)
 	}
 	return nil
+}
+
+// StepsDueOfMany is StepsDue of many in one write, for a round that waits until they are
+// written. One that can't be noted keeps no other out. The answer has why, by organization,
+// and is empty when all are noted.
+func (m *Main) StepsDueOfMany(organizations []string, at time.Time) (failed map[string]error) {
+	failed = map[string]error{}
+	err := m.write(func(tx *sql.Tx) error {
+		for _, organization := range organizations {
+			if err := noteDueTo(tx, "steps_due", organization, at); err != nil {
+				failed[organization] = fmt.Errorf("note a step that is due: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil { // none of them is written
+		for _, organization := range organizations {
+			failed[organization] = fmt.Errorf("note a step that is due: %w", err)
+		}
+	}
+	return failed
 }
 
 // StepsToDo is the notes of steps whose moment has come, the longest due first.
