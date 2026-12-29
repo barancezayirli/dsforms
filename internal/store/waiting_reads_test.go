@@ -176,6 +176,7 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[*int]():             (*int)(nil),
 		reflect.TypeFor[Step]():             Step{ID: "zz", FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com"},
 		reflect.TypeFor[Why]():              WhyPlan,
+		reflect.TypeFor[bool]():             true,
 		reflect.TypeFor[Freebie]():          w.given,
 		reflect.TypeFor[io.Reader]():        &again{},
 		reflect.TypeFor[io.Writer]():        &told,

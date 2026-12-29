@@ -165,7 +165,34 @@ func withoutQuoted(s string) string {
 
 // fromHead is the "From" of a head with an address in it.
 func fromHead(name, address string) string {
-	switch written, asItIs := headText(name); {
+	written, asItIs := headText(name)
+	return writtenFrom(written, asItIs, address)
+}
+
+// underName is head, the "From" that senderOf made of from and user, with name in place of the
+// configured one, and head as it is where no address is known to put it before. name is what
+// somebody typed, so nothing in it is taken as an encoded word.
+func underName(name, head, from, user string) string {
+	typed := sender.Setting(oneLine(from))
+	_, address, found := findSender(typed)
+	switch _, login, err := sender.ReadAddress(user); {
+	case found:
+		address = quoted(address)
+	case err == nil && strings.Contains(login, "@"):
+		address = quoted(login)
+	case word.MatchString(typed) && strings.Contains(typed, "@"):
+		address = typed
+	default:
+		return head
+	}
+	name = oneLine(name)
+	written := words(name)
+	return writtenFrom(written, written == name, address)
+}
+
+// writtenFrom is the "From" of a head with a name that is written for one.
+func writtenFrom(written string, asItIs bool, address string) string {
+	switch {
 	case written == "":
 		return address
 	case asItIs:

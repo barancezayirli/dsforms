@@ -30,6 +30,11 @@ type Letter struct {
 	FootLink  *Link  // after the foot
 	Leave     string // the whole address at which its reader leaves a waitlist, after all else; "" in any other email
 
+	// MadeWith has our name stand at the very end, in an email to a visitor who may see it.
+	MadeWith bool
+	// Sender is the name that the sender has in place of the configured one, "" for that one.
+	Sender string
+
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
 }
@@ -56,8 +61,8 @@ func LeaveAt(site, waitlistID, key string) string {
 	return strings.TrimRight(site, "/") + "/w/" + waitlistID + "/leave/" + key
 }
 
-// leaveIt is what the link is called.
-const leaveIt = "Leave the list"
+// leaveIt is what the link is called, and madeWith what names us.
+const leaveIt, madeWith = "Leave the list", "Made with Formward"
 
 // Person is who a waitlist email goes to.
 type Person struct {

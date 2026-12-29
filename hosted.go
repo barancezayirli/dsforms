@@ -473,7 +473,8 @@ func (h *hosting) ready(o *orgs.Org) error {
 				settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
-				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete}
+				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete,
+				head: page.SettingsHead}
 		},
 		limits:  h.behind.Limits(o),
 		judge:   h.judge,
@@ -482,6 +483,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 			of, err := h.main.Organization(o.ID)
 			return of.Name, err
 		},
+		named:    h.behind.MadeWith(o),
 		consents: h.accounts.Consents(h.behind, o.ID),
 		mayTest: func() string {
 			if h.tests.Allow(o.ID) {

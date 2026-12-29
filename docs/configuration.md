@@ -73,6 +73,13 @@ the first 1,000 characters of the message, a button that opens the message, and 
 link to the form's settings. A long name is cut in the title and kept whole
 among the fields.
 
+## "Made with Formward"
+
+On an install it is off. Under **Settings** in the menu, its switch puts "Made
+with Formward" at the end of the emails to your visitors: the confirmation of a
+sign-up and what you write to a waitlist. Emails to you and to your own people
+stay as they are.
+
 ## Spam filtering
 
 Submissions are scored, not silently dropped. Anything at or above the threshold

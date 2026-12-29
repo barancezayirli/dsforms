@@ -194,7 +194,7 @@ func limitPlaces() []aPlace {
 			return v.askedBy(h.app("Assistant"))
 		}, nil, -1, nil},
 
-		{"the name before visitors", offIsNotIn, onPage("/settings/branding"), onlyMembers, -1, nil},
+		{"the name before visitors", offIsNotIn, onPage("/settings/branding"), onlyMembers, -1, []string{"internal/handler/admin_branding.go may"}},
 	}
 }
 

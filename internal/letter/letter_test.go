@@ -66,7 +66,8 @@ func filled(say func(n int) string) (letter.Letter, int) {
 	}
 	fill(reflect.ValueOf(&l).Elem())
 	l.Button.URL, l.FootLink.URL, l.Leave = button, change, ""
-	return l, n - 3
+	l.Sender = "" // the sender's name, which stands in the head and in neither version
+	return l, n - 4
 }
 
 var marker = regexp.MustCompile(`word\d{3}`)

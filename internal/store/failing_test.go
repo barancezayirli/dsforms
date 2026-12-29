@@ -161,6 +161,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"FieldRules":               func(w *world) (any, error) { return w.FieldRules("f1") },
+		"NameChosen":               func(w *world) (any, error) { on, chosen, err := w.NameChosen(); return []bool{on, chosen}, err },
 		"Accepting": func(w *world) (any, error) {
 			rules, trap, err := w.Accepting("f1")
 			return []any{rules, trap}, err
@@ -320,6 +321,7 @@ func methods() map[string]dbfail.Method[*world] {
 			return w.SaveFreebie(Freebie{FormID: "f1", Subject: "New", Since: time.Now()}, nil)
 		},
 		"RemoveFreebie": func(w *world) error { return w.RemoveFreebie("f1") },
+		"ChooseName":    func(w *world) error { return w.ChooseName(true) },
 	}
 	out := map[string]dbfail.Method[*world]{
 		// Asked again: there is nothing to do, or something was seen before.
