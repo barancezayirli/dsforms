@@ -93,7 +93,7 @@ func (p LeavePage) Words() []Piece {
 		// Nothing is drawn for this one: the list is named, and no sentence is made up.
 		return []Piece{{Text: Isolate(p.List), Strong: true}}
 	}
-	return []Piece{{Text: "Open it again from the newest email. If it still fails, answer that email and ask to be taken off."}}
+	return []Piece{{Text: "Open it again from the newest email. If it still fails, ask the people who sent it to take you off."}}
 }
 
 // LeaveHandler answers GET, HEAD and POST at /w/{waitlistID}/leave/{key}.
