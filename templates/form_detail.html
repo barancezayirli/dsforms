@@ -76,7 +76,7 @@
               data-confirm="Delete the ticked submissions? This cannot be undone."
               data-confirm-one="Delete 1 submission? This cannot be undone."
               data-confirm-many="Delete {n} submissions? This cannot be undone."
-              data-confirm-link="{{linkStops 1}}" data-confirm-links="{{linkStops 2}}">
+              data-confirm-linked="{{linkStops true}}">
         <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
       </button>
     </div>
@@ -114,7 +114,7 @@
           {{- if $.Can "delete"}}
           <td class="cell-delete">
             <form method="POST" action="{{$.Root}}/admin/submissions/{{.ID}}/delete{{$.Place}}"
-                  data-confirm="Delete this submission? This cannot be undone.{{if index $.Links .ID}}{{linkStops 1}}{{end}}">
+                  data-confirm="Delete this submission? This cannot be undone.{{linkStops (index $.Links .ID)}}">
               <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission from {{isolate $who}}">
                 <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>
               </button>

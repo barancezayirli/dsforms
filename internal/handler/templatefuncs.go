@@ -148,14 +148,12 @@ func PayShut(nothingPaid bool) string {
 	return said + " Try again in a few minutes."
 }
 
-// LinkStops is what the question before a delete adds, where so many of those who wrote still
-// have a link to a freebie that works: it goes with the message.
-func LinkStops(links int) string {
-	switch links {
-	case 0:
+// LinkStops is what the question before a delete adds, where what is deleted has a link
+// to a freebie that still works: it goes with the message. One sentence is true for one and for
+// many, and where nobody ever got the key that was made for them.
+func LinkStops(some bool) string {
+	if !some {
 		return ""
-	case 1:
-		return " Their download link stops working, too."
 	}
-	return " Their download links stop working, too."
+	return " Any download link they got stops working, too."
 }
