@@ -198,6 +198,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── fields                      what a form accepts: any field, or the chosen ones
+        ├── freebie                     the rules for what a form gives: its file or link
         ├── urlsafe                     which URLs we hand out or call
         ├── reach                       calling an address that somebody typed: the guard
         ├── twenty                      the calls to Twenty, on reach and sender
@@ -222,7 +223,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `handler` → access, auth, backup, dbconn, fields, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `takeout` (the file with everything of an organization) → fields, screen, service, sheet, store
+- `takeout` (the file with everything of an organization) → fields, screen, sender, service, sheet, store
 - `sheet` (the one writer of CSV, for a download and for that file) → sender
 - `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
@@ -230,8 +231,9 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, underway, urlsafe
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
-- `store` → access, dbconn, fields, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
+- `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, steps, store
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender

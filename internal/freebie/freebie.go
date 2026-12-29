@@ -2,22 +2,107 @@
 // (T41 of phase 4). It reads and writes nothing.
 package freebie
 
+import (
+	"bytes"
+	"math"
+	"net/url"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+)
+
 // Most is how many bytes the file may have: 10 MB.
 const Most = 10 << 20
 
+// What a name keeps: every computer takes so much, with a folder before it.
+const mostBytes, mostUnits = 180, 100
+
+// mostEnding is how long the ending of a name may be and still be kept when the name is cut.
+const mostEnding = 20
+
 // Name is the name that a file is kept and downloaded under, made of the one that it was sent with:
 // the last part of its path, without what can't be seen, and short enough for every computer.
-func Name(sent string) string { panic("todo") }
+func Name(sent string) string {
+	name := strings.TrimRight(seen(sent), " .")
+	name = strings.TrimLeft(name, " ")
+	if strings.HasPrefix(name, ".") { // nothing but an ending
+		name = "freebie." + strings.TrimLeft(name, " .")
+	}
+	if name == "" {
+		return "freebie"
+	}
+	ending := path.Ext(name)
+	if len(ending) > mostEnding {
+		ending = ""
+	}
+	start := strings.TrimSuffix(name, ending)
+	start = sender.Fit(start, mostBytes-len(ending), mostUnits-len(ending))
+	return strings.TrimRight(start, " .") + ending
+}
+
+// seen is the last part of a path, without what nobody sees.
+func seen(sent string) string {
+	name := strings.Map(func(r rune) rune {
+		if sender.Unseen(r) || sender.Breaks(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(sent, ""))
+	return name[strings.LastIndexAny(name, `/\`)+1:]
+}
+
+// The endings of what runs when it is opened, on one computer or another.
+var programs = []string{
+	".apk", ".app", ".appx", ".bash", ".bat", ".bin", ".cmd", ".com", ".command", ".cpl", ".deb", ".dll",
+	".dmg", ".exe", ".hta", ".ipa", ".jar", ".js", ".jse", ".lnk", ".msc", ".msi", ".msix", ".msp",
+	".php", ".pif", ".pkg", ".pl", ".ps1", ".psm1", ".py", ".rb", ".reg", ".rpm", ".run", ".scpt",
+	".scr", ".sh", ".vbe", ".vbs", ".wsf", ".wsh", ".zsh",
+}
+
+// How a program begins: of Windows, of Linux, of a Mac, and a script that says what runs it.
+var beginnings = [][]byte{
+	[]byte("MZ\x90\x00"), []byte("MZP\x00"), []byte("\x7fELF"), []byte("#!"),
+	[]byte("\xfe\xed\xfa\xce"), []byte("\xfe\xed\xfa\xcf"), []byte("\xce\xfa\xed\xfe"), []byte("\xcf\xfa\xed\xfe"),
+	[]byte("\xca\xfe\xba\xbe"),
+}
 
 // Program says whether a file is a program or a script, by the name it was sent with or by its
 // first bytes.
-func Program(sent string, first []byte) bool { panic("todo") }
+func Program(sent string, first []byte) bool {
+	ending := strings.ToLower(path.Ext(strings.TrimRight(seen(sent), " .")))
+	return slices.Contains(programs, ending) || slices.ContainsFunc(beginnings, func(b []byte) bool {
+		return bytes.HasPrefix(first, b)
+	})
+}
 
 // Link says whether this can be given as a link: a full http or https address without a password.
-func Link(typed string) bool { panic("todo") }
+func Link(typed string) bool {
+	if strings.ContainsFunc(typed, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return false
+	}
+	u, err := url.Parse(typed)
+	return err == nil && urlsafe.HTTPScheme(typed) && u.Hostname() != "" && u.User == nil
+}
+
+const mega = 1 << 20
 
 // Size is how a page says how large a file is, as in "1.8 MB".
-func Size(bytes int64) string { panic("todo") }
+func Size(bytes int64) string {
+	if bytes < mega/10 {
+		return strconv.FormatInt((bytes+1023)/1024, 10) + " KB"
+	}
+	return megabytes(math.Round(float64(bytes) * 10 / mega))
+}
 
 // Over is Size for a file that is too large. It is rounded up, so that it never says "10 MB".
-func Over(bytes int64) string { panic("todo") }
+func Over(bytes int64) string { return megabytes(math.Ceil(float64(bytes) * 10 / mega)) }
+
+// megabytes says so many tenths of a megabyte.
+func megabytes(tenths float64) string {
+	return strconv.FormatFloat(tenths/10, 'f', -1, 64) + " MB"
+}

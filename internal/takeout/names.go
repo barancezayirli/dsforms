@@ -8,8 +8,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 const (
@@ -19,17 +20,6 @@ const (
 	// The name of the file itself is shorter still.
 	mostOfAnOrganization = 60
 )
-
-// cut is s as far as it has at most so many bytes, and as many UTF-16 units.
-func cut(s string, bytes, signs int) string {
-	n := 0
-	for i, r := range s {
-		if n += utf16.RuneLen(r); n > signs || i+utf8.RuneLen(r) > bytes {
-			return s[:i]
-		}
-	}
-	return s
-}
 
 // kept is a name as a part of a path that Windows, macOS and Linux take, or "".
 func kept(name string) string {
@@ -43,7 +33,7 @@ func kept(name string) string {
 		return r
 	}, strings.ToValidUTF8(name, "-"))
 	// Windows drops a dot or a blank at the end.
-	return strings.Trim(cut(strings.Trim(name, " ."), mostBytes, mostSigns), " .")
+	return strings.Trim(sender.Fit(strings.Trim(name, " ."), mostBytes, mostSigns), " .")
 }
 
 // fileName is the name of the file for the n-th of a list, which is called name. The number
@@ -62,7 +52,7 @@ func Name(organization string, made time.Time) string {
 	words := strings.FieldsFunc(strings.ToLower(organization), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
 	})
-	name := strings.Trim(cut(strings.Join(words, "-"), mostBytes, mostOfAnOrganization), "-")
+	name := strings.Trim(sender.Fit(strings.Join(words, "-"), mostBytes, mostOfAnOrganization), "-")
 	if name == "" {
 		name = "organization"
 	}
