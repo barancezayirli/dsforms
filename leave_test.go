@@ -292,7 +292,7 @@ func noOnesLinks(t *testing.T, s *store.Store) map[string]string {
 }
 
 // TestALinkOfNobodySaysTheSameWhateverIsWrong, or it would tell who is on a list.
-func TestALinkOfNobodySaysTheSameWhateverIsWrong(t *testing.T) { // ACT-AC43, E40
+func TestALinkOfNobodySaysTheSameWhateverIsWrong(t *testing.T) { // ACT-AC43, E40, D18
 	t.Parallel()
 	r, s, _ := public(t, nil)
 	links := noOnesLinks(t, s)
@@ -310,7 +310,7 @@ func TestALinkOfNobodySaysTheSameWhateverIsWrong(t *testing.T) { // ACT-AC43, E4
 		if got := buttonsOf(first); len(got) != 0 {
 			t.Errorf("ACT-AC43 %s, a link of nobody has the buttons %q", how, got)
 		}
-		first.saysAll(t, "ACT-AC43 "+how, noLink, "Open it again from the newest email. If it still fails, answer that email and ask to be taken off.")
+		first.saysAll(t, "ACT-AC43 "+how, noLink, "Open it again from the newest email. If it still fails, ask the people who sent it to take you off.")
 		for what, path := range links {
 			if is := sameAnswer(first, ask(path)); is != "" {
 				t.Errorf("ACT-AC43 %s, a link %s and one that was never made: %s", how, what, is)

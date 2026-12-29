@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -438,6 +439,70 @@ func TestNoNameOfAFieldBreaksAReadyMadeForm(t *testing.T) { // ACT-R15, ACT-AC31
 	thanked(t, "a form with odd names", v.sends("/f/f1", chrome, urlencoded, form.Encode()))
 	if got, n := lastOf(t, s, "/f/f1"); n != 1 || !maps.Equal(got.fields, want) {
 		t.Errorf("ACT-R15 of %d messages the last is %q, want %q", n, got.fields, want)
+	}
+}
+
+// TestTheReadyMadeFormIsToldTheLabelsInTheAnswerItself: a header has no room for them, and what stands between a
+// browser and us may turn away an answer whose headers are long. A program is told what it always was.
+func TestTheReadyMadeFormIsToldTheLabelsInTheAnswerItself(t *testing.T) { // ACT-R15, ACT-AC30
+	t.Parallel()
+	r, s := testRouter(t)
+	odd := []string{"phone_number", "__proto__", "constructor", "labels", "fields", "error", `"><b>&amp;`, "שם_מלא", "お名前", "id=1&b=2", "a: b\\c", "😀 how_many", strings.Repeat("ж", 200)}
+	var many []string
+	for n := range fields.Most {
+		many = append(many, fmt.Sprintf("%d_%s", n, strings.Repeat("длинное_имя_", 15)))
+	}
+	size := map[string]int{}
+	for form, names := range map[string][]string{"one": {"phone_number"}, "odd": odd, "many": many} {
+		aForm(t, s, form, "Contact")
+		var list []fields.Field
+		for _, name := range names {
+			list = append(list, needed(name, fields.Text))
+		}
+		choose(t, s, form, "zz-trap", list...)
+		v := newVisitor(t, r)
+		page, typed := readyForm(t, v, form)
+		want := map[string]string{} // as they are read on the form itself
+		var wrong []aWrong
+		for _, one := range controls(t, page, "zz-trap") {
+			want[one.name] = one.label
+			wrong = append(wrong, aWrong{one.name, one.label, isMissing})
+		}
+		if len(want) != len(names) {
+			t.Fatalf("ACT-R15 %s: the form asks for %d fields, want %d", form, len(want), len(names))
+		}
+
+		a := v.postSaying(map[string]string{"Accept": asJSON, "Formward-Form": "1"}, "/f/"+form, typed)
+		var said struct {
+			Error          string
+			Fields, Labels map[string]string
+		}
+		if err := json.Unmarshal([]byte(a.body), &said); err != nil || a.status != http.StatusUnprocessableEntity || said.Error == "" || len(said.Fields) != len(names) {
+			t.Errorf("ACT-R15 %s: it is answered %d %.300q, %v; want 422 with %d fields", form, a.status, a.body, err, len(names))
+		}
+		for name, label := range want {
+			// Blanks are read as one on a page.
+			if got := strings.Join(strings.Fields(said.Labels[name]), " "); got != label || said.Fields[name] != isMissing {
+				t.Errorf("ACT-R15 %s: of %.40q it is told %q and the label %.60q, want %q and %.60q as on the form", form, name, said.Fields[name], got, isMissing, label)
+			}
+		}
+		if len(said.Labels) != len(names) {
+			t.Errorf("ACT-R15 %s: it is told %d labels, want %d", form, len(said.Labels), len(names))
+		}
+		for name, values := range a.header {
+			for _, one := range values {
+				size[form] += len(name) + len(one)
+			}
+		}
+		if got := a.header.Values("Formward-Labels"); len(got) != 0 {
+			t.Errorf("ACT-R15 %s: the labels are in a header, of %d bytes", form, len(got[0]))
+		}
+		saysTheFields(t, "ACT-R15 "+form+", a program", asJSON, v.sends("/f/"+form, asJSON, urlencoded, typed.Encode()), wrong...)
+	}
+	for form, n := range size {
+		if n > size["one"]+20 { // how long the answer is has more digits
+			t.Errorf("ACT-R15 the headers of %q are %d bytes, and with one field %d: they grow with the names", form, n, size["one"])
+		}
 	}
 }
 

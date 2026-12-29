@@ -120,7 +120,7 @@ for (const [name, { of, starts }] of Object.entries(programs)) {
         allowStatus(404);
         await page.goto(`${link}x`);
         await heading(page, 'This link does not work');
-        await expect(main(page)).toContainText('Open it again from the newest email. If it still fails, answer that email and ask to be taken off.');
+        await expect(main(page)).toContainText('Open it again from the newest email. If it still fails, ask the people who sent it to take you off.');
         await whole(page, 0);
       } finally {
         await app.stop();

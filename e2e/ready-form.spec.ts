@@ -381,6 +381,28 @@ for (const { what, taken, first, wrong, right, keeps } of [
   });
 }
 
+// Where something else answers for the form as it is now, the fields that are not in it are told above it, by the labels in the answer.
+test('ACT-R15, ACT-AC30: fields that could not be brought in are told by their labels, whatever they are called and however many', async ({ page, ownApp, allowStatus }) => {
+  allowStatus(422);
+  await signIn(page);
+  const id = await readyForm(page);
+  await page.goto(`/f/${id}/form`);
+  await fillIn(page);
+  const taken: [name: string, label: string][] = [['phone_number', 'Phone number'], ['__proto__', 'Proto'], ['constructor', 'Constructor'], ['"><b>', '"><b>'], ['дата_рождения', 'Дата рождения'], ['お名前', 'お名前'],
+    ...Array.from({ length: 24 }, (_, n): [string, string] => [`${'длинное_имя_'.repeat(15)}${n}`, `Д${'длинное имя '.repeat(15).slice(1)}${n}`])];
+  await choose(page, id, [...drawnFields, ...taken.map(([name]): Row => [name, 'text', true])]);
+  await page.route(`**/f/${id}/form`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><title>Sign in to this network</title>' }));
+  const answer = page.waitForResponse((r) => r.request().method() === 'POST');
+  await press(page).click();
+  expect(Object.keys(await (await answer).allHeaders()), 'no header has the labels').not.toContain('formward-labels');
+  const box = page.locator('[data-ready-failed]');
+  await expect(box).toBeVisible();
+  for (const [name, label] of taken) await expect(box, `${name.slice(0, 40)} by its label`).toContainText(`${label}: ${isMissing}`);
+  await expect(page.locator('main b')).toHaveCount(0);
+  await stillTyped(page);
+  expect(kept(ownApp, id)).toEqual([]);
+});
+
 test('ACT-AC30: a form that was closed while it was open says so above what was typed', async ({ page, ownApp, allowStatus }) => {
   allowStatus(404);
   await signIn(page);
