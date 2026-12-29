@@ -180,6 +180,43 @@ func TestAMessagePutsItsPersonOnTheWaitlist(t *testing.T) { // ACT-AC21, ACT-R11
 	}
 }
 
+// TestALineSaysWhereThePersonIs: on the waitlist, whether this step put them there or they were on it.
+func TestALineSaysWhereThePersonIs(t *testing.T) { // ACT-AC21, ACT-AC22, ACT-R6 (lead, 2026-12-28)
+	t.Parallel()
+	f := newListed(t, 2)
+	f.hasList("quiet", "Autumn", 0, false)
+	f.has(toList("quiet"))
+	id := f.asks("Ada", "ada@example.com")
+	again := f.asks("Ada", "ada@example.com")
+	for _, one := range []struct {
+		message string
+		n       int
+		words   string
+	}{{id, 1, numberOn(3)}, {id, 2, numberOn(1)}, {again, 1, alreadyOn}, {again, 2, alreadyOn}} {
+		if line := f.opens(one.message).lineOf(t, "ACT-R6", one.n, 2); !line.done || !strings.HasPrefix(line.words, "On the waitlist") || !strings.Contains(line.words, one.words) {
+			t.Errorf("ACT-R6 the line reads %q (done: %v), want \"On the waitlist\" and %q", line.words, line.done, one.words)
+		}
+	}
+}
+
+// TestAStepDoesWhatItSaysNow, also where it was given another list between two tries: the person is on
+// both, with the confirmation of the one that the step has now.
+func TestAStepDoesWhatItSaysNow(t *testing.T) { // ACT-AC21, E8 (lead, 2026-12-28)
+	t.Parallel()
+	f := newListed(t, 0)
+	f.hasList("w2", "Autumn", 1, true)
+	f.mailSays("451 zz-later")
+	id := f.asks("Ada", "ada@example.com")
+	f.sql("UPDATE runs SET state = 'failed', why = 'tries', tries = 5, not_before = ''", "UPDATE steps SET target = 'w2'")
+	f.mailSays("")
+	_ = f.v.lands(f.v.post(againAt("", "f1", id, f.run(id, 1)), nil))
+	f.ends(id, 1)
+	f.hasOn("E8", "w1", 0, "1 ada@example.com Ada")
+	f.hasOn("E8", "w2", 1, "2 ada@example.com Ada")
+	f.wrote("E8", "ada@example.com: Hi Ada, you are number 2.")
+	f.theLine("E8", id, 1, 1, "done", numberOn(2))
+}
+
 // TestAListWithoutAConfirmationSendsNone, and nobody is told of one that is missing.
 func TestAListWithoutAConfirmationSendsNone(t *testing.T) { // ACT-AC21, default
 	t.Parallel()

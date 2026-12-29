@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -179,6 +180,25 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 			}
 			if !strings.Contains(c.reads, theyLeft) && !strings.Contains(c.reads, alreadyOn) || c.first && !strings.Contains(c.reads, theyLeft) {
 				t.Errorf("ACT-AC22 %s: the line reads %q", where, c.reads)
+			}
+		}},
+		"the owner removes them": {nil, func(s *store.Store, one aList) bool {
+			all, err := s.ListEntries(one.list)
+			if err == nil && len(all) == 2 { // behind the one who was on it
+				err = s.DeleteEntry(one.list, all[slices.IndexFunc(all, func(e store.WaitlistEntry) bool { return e.Email == one.who })].ID)
+			}
+			broke = err
+			return len(all) == 2
+		}, func(t *testing.T, where string, c came) {
+			if !c.did {
+				onceOnIt(t, where, c)
+				return
+			}
+			if c.row != "0" || c.letters > 1 {
+				t.Errorf("ACT-AC22 %s: the list has %s lines of them, and %d confirmations went out; want them to stay off", where, c.row, c.letters)
+			}
+			if c.first && (c.letters != 0 || !strings.HasPrefix(c.stands, "left_out ") || !strings.Contains(c.reads, ownerRemoved)) {
+				t.Errorf("ACT-AC22 %s: the step is %q, reads %q and sent %d confirmations; want it left out, %q and none", where, c.stands, c.reads, c.letters, ownerRemoved)
 			}
 		}},
 		"the waitlist is deleted": {nil, func(s *store.Store, one aList) bool { broke = s.DeleteWaitlist(one.list); return true }, func(t *testing.T, where string, c came) {
