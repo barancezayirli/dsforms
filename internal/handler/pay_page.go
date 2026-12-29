@@ -53,6 +53,7 @@ type ExtraPick struct {
 // PayData is the page before the payment page.
 type PayData struct {
 	PageData
+	Stops              []Stops
 	Plan               string // its name
 	Action, Cancel     string
 	Every, Today, Next string

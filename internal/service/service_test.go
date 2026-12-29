@@ -75,9 +75,13 @@ func (w *world) must(err error) {
 	}
 }
 
-// settings is a change that says everything.
-func settings(forms, users, messages, days, emails int, agents bool) plan.Change {
-	return support.SwitchedOn(plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Emails: &emails, Agents: &agents})
+// settings is a change that says everything: has is for each feature.
+func settings(forms, users, messages, days, emails int, has bool) plan.Change {
+	c := plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Emails: &emails}
+	for _, f := range plan.AllFeatures {
+		c = support.Switch(c, f, has)
+	}
+	return c
 }
 
 func (w *world) plan(id string, c plan.Change) service.Plan {

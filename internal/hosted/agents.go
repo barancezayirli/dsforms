@@ -7,6 +7,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -31,7 +32,7 @@ var (
 // Agents is what the plan says now, and where it has none, whom to ask.
 func (a AgentPages) Agents() (bool, handler.More, error) {
 	may, err := a.Main.InForce(a.ID)
-	if err != nil || may.Agents {
+	if err != nil || may.Has(plan.Agents) {
 		return err == nil, handler.More{}, err
 	}
 	more, err := a.More()

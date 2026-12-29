@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -272,9 +273,8 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		d.Next = append(d.Next, handler.FixStep{Day: handler.Day(again), Says: "We try again."})
 	}
 	goes := handler.Isolate(organization.Name) + " goes to the " + handler.Unmarked(first.Name) + " plan"
-	if has.Emails > 0 && then.Emails == 0 {
-		goes += " and email stops"
-	}
+	what, nameShows := goesWith(has, then)
+	goes += thenStops(nil, what, nameShows)
 	if standing.Disputed {
 		gone, err := o.Behind.lapsesOf(standing.Prices)
 		if err != nil {
@@ -282,7 +282,17 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		}
 		switch name := handler.Isolate(organization.Name); {
 		case gone.back != "":
-			goes = name + " goes back to the " + gone.back + " plan" + gone.andStops()
+			// Compared with the plan that they go back to, and what stays beside it.
+			staying := slices.DeleteFunc(slices.Clone(t.extras), func(b bought) bool { return slices.Contains(gone.stopIDs, b.extra.ID) })
+			then, err := o.then(gone.to, staying, ends)
+			if err != nil {
+				return d, err
+			}
+			what, nameShows := goesWith(has, then)
+			if gone.stopsEmail { // named by the extra that gives them
+				what = slices.DeleteFunc(what, func(one string) bool { return one == "email" })
+			}
+			goes = name + " goes back to the " + gone.back + " plan" + thenStops(gone.stops, what, nameShows)
 		case len(gone.stops) > 0:
 			goes = gone.stopping() + ", and the " + gone.stays + " plan stays"
 		}

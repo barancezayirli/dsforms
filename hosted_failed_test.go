@@ -198,10 +198,11 @@ func next(t *testing.T, a answer) string {
 func TestThePageThatPutsAPaymentRight(t *testing.T) { // PAY-AC26, PAY-R12, design E11, E30, plan.failed.pay
 	t.Parallel()
 	c, ada := aFailedOne(t, stripetest.Refused, "small", "mail")
+	c.sets("small", withNone) // so that email alone stops, as in the drawing. What else can: hosted_stops_test.go
 	const (
 		failed  = "February 1 The payment failed. Everything still works."
 		again   = "February 8 We try again."
-		theLast = "February 15 Acme zz-acme goes to the Start plan and email stops. Nothing is deleted."
+		theLast = "February 15 Acme zz-acme goes to the Start plan. Email stops. Nothing is deleted."
 	)
 	a := c.fix(ada)
 	a.saysAll(t, "plan.failed.pay", "Fix your payment", "The bank said no to Visa ending in 0341 on February 1.")

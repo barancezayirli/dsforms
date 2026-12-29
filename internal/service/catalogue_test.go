@@ -26,8 +26,8 @@ func catalogue() pay.Catalogue {
 	return pay.Catalogue{
 		Plans: []pay.Plan{
 			{Offer: sold("prod_start", 0, 1), Name: "Start (made up)", First: true, Forms: 3, Users: 4, Submissions: 5, HeldDays: 14, Emails: 6},
-			{Offer: sold("prod_small", 1100, 2), Name: "Small (made up)", Forms: 13, Users: 14, Submissions: 15, HeldDays: 15, Emails: 16, Agents: true},
-			{Offer: sold("prod_big", 3300, 3), Name: "Big (made up)", Forms: 33, Users: 34, Submissions: 35, HeldDays: 16, Emails: 36, Agents: true},
+			{Offer: sold("prod_small", 1100, 2), Name: "Small (made up)", Forms: 13, Users: 14, Submissions: 15, HeldDays: 15, Emails: 16, Agents: true, Twenty: true, Freebie: true, OwnName: true},
+			{Offer: sold("prod_big", 3300, 3), Name: "Big (made up)", Forms: 33, Users: 34, Submissions: 35, HeldDays: 16, Emails: 36, Agents: true, Twenty: true, Freebie: true, OwnName: true},
 		},
 		Extras: []pay.Extra{{Offer: sold("prod_mail", 700, 1), Name: "Email (made up)", Emails: 430}},
 	}
@@ -368,7 +368,7 @@ func TestADatabaseFromBeforeTakesWhatIsSold(t *testing.T) { // PAY-AC5, design Â
 	w.Main = w.opened()
 	w.takesOver()
 	same(t, "PAY-AC5 on sale are", w.onSale(), "Start Small Big + Email")
-	same(t, "PAY-AC5 an organization from before has", w.inForce(w.named("on both")), planned("Emails for both", 9, 9, 9, 14, 1000, true))
+	same(t, "PAY-AC5 an organization from before has", w.inForce(w.named("on both")), but(planned("Emails for both", 9, 9, 9, 14, 1000, true), from3))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
 	w.must(w.Close())
 	w.Main = w.opened()
