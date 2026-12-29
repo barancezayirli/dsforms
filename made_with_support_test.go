@@ -101,6 +101,9 @@ var (
 	anyName  = regexp.MustCompile(`(?i)formward`)
 	itsIcon  = regexp.MustCompile(`(?i)<link[^>]+rel="?[^">]*icon`)
 	aComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+
+	// ourLine is the name on a page, whole. Where it leads is TestTheNameLeadsToOnePlace.
+	ourLine = regexp.MustCompile(`<p class="made-with">Made with <a href="[^"]+" target="_blank" rel="noopener noreferrer">Formward</a></p>`)
 )
 
 // saysItOnce fails unless a page of a visitor has the name once, or not at all. The words of the owner

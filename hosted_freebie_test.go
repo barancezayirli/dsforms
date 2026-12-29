@@ -58,7 +58,7 @@ func TestAKeyOpensTheGiftOfOneOrganization(t *testing.T) { // ACT-AC33, ACT-AC32
 
 	key, never := freebieKeyOf(t, "ACT-AC33", path), strings.Repeat("b", len(freebieKeyOf(t, "ACT-AC33", path)))
 	crossed, unknown := v.get("/f/f9/thanks/"+key), v.get("/f/f9/thanks/"+never)
-	isPlain(t, "ACT-AC33 the key of one at a form of the other", crossed)
+	isPlain(t, "ACT-AC33 the key of one at a form of the other", crossed, true)
 	if differs := sameAnswer(withoutKey(crossed, key), withoutKey(unknown, never)); differs != "" {
 		t.Errorf("ACT-AC33 a key of another organization can be told from one that nobody has: %s", differs)
 	}
@@ -98,7 +98,7 @@ func TestAPlanThatLosesTheFreebieTakesNoneBack(t *testing.T) { // ACT-R16, desig
 	if a.status != http.StatusFound {
 		t.Fatalf("ACT-R16 a message after it is answered %d", a.status)
 	}
-	isPlain(t, "ACT-R16 who comes after it is lost", later.get(a.to))
+	isPlain(t, "ACT-R16 who comes after it is lost", later.get(a.to), true)
 	if _, a := fillsIn(t, h, 3, "f1", asJSON, elif+"+zz-later"); a.status != http.StatusOK || strings.Contains(a.body, "list.pdf") {
 		t.Errorf("ACT-R16 a program after it is told %d %q", a.status, a.body)
 	}
@@ -153,7 +153,7 @@ func TestWhileThePlanCanNotBeReadTheFreebieWaits(t *testing.T) { // ACT-R16, des
 		t.Fatalf("ACT-R16 a message meanwhile is answered %d", a.status)
 	}
 	at := a.to
-	isPlain(t, "ACT-R16 who comes while the plan can't be read", meanwhile.get(at))
+	isPlain(t, "ACT-R16 who comes while the plan can't be read", meanwhile.get(at), false)
 	owner := h.as(h.ada, h.acme)
 	if page := owner.get(owner.root + itsFreebie); strings.Contains(page.words, "not in your plan") {
 		t.Errorf("ACT-R16 the plan can't be read, and the section says that it lacks something: %q", mainOf(page).words)
@@ -167,7 +167,7 @@ func TestWhileThePlanCanNotBeReadTheFreebieWaits(t *testing.T) { // ACT-R16, des
 	if got := h.gotOne(h.acme, "zz-meanwhile"); got != "0 on the page, 1 by email" {
 		t.Errorf("ACT-R16 the plan can be read again, and who came meanwhile got %s, want it by email", got)
 	}
-	isPlain(t, "design E29 the page of who came meanwhile", meanwhile.get(at))
+	isPlain(t, "design E29 the page of who came meanwhile", meanwhile.get(at), true)
 }
 
 // TestWhoWaitsOverTheLimitSeesThePlainPage: as whoever is held or trapped does, and gets the
@@ -197,7 +197,7 @@ func TestWhoWaitsOverTheLimitSeesThePlainPage(t *testing.T) { // ACT-AC33, desig
 				answers[what] = withoutKeyIn(answers[what], key)
 			}
 		}
-		isPlain(t, "ACT-AC33 who waits", pages["waiting"])
+		isPlain(t, "ACT-AC33 who waits", pages["waiting"], true)
 		for _, what := range []string{"held", "trapped"} {
 			if differs := sameAnswer(answers["waiting"], answers[what]); differs != "" {
 				t.Errorf("ACT-AC33 who waits can be told from who is %s: %s", what, differs)
