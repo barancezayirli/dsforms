@@ -215,7 +215,8 @@
 
   /* — an address that is not named as the address ————————————————————————
      Each row of the fields has the words, hidden. They show where its kind is Email and no row
-     has the name that data-not-theirs gives, as the server draws them. */
+     has the name that data-not-theirs gives, as the server draws them. A screen reader is told
+     when they come at a field, by the status of the form, and not again while they stay. */
   document.addEventListener('input', function (e) {
     var form = closest(e.target, 'form');
     var notes = form ? $$('[data-not-theirs]', form) : [];
@@ -223,10 +224,16 @@
     var named = $$('.line-name input', form).some(function (box) {
       return withoutBlankEnds(box.value).toLowerCase() === notes[0].getAttribute('data-not-theirs');
     });
+    var come = null;
     notes.forEach(function (note) {
       var kind = $('select', note.parentNode);
+      var was = note.hidden;
       note.hidden = named || kind.value !== 'email';
+      if (was && !note.hidden) come = note;
       if (note.hidden) kind.removeAttribute('aria-describedby');
       else kind.setAttribute('aria-describedby', note.id);
     });
+    var said = $('p[role="status"]', form);
+    if (come) said.textContent = come.textContent;
+    else if (notes.every(function (note) { return note.hidden; })) said.textContent = '';
   });
