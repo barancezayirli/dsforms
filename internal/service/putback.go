@@ -61,7 +61,8 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 		`SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?1
 		UNION SELECT email FROM former_emails WHERE organization_id = ?1
 			AND user_id IN (SELECT user_id FROM members WHERE organization_id = ?1)
-		UNION SELECT email FROM notice_addresses WHERE organization_id = ?1`,
+		UNION SELECT email FROM notice_addresses WHERE organization_id = ?1
+			AND (said_yes IS NOT NULL OR said_no IS NOT NULL OR link_hash IS NOT NULL)`,
 		organization)
 	if err != nil {
 		p.Close()

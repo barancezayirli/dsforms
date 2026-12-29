@@ -57,7 +57,7 @@ type BackgroundOptions struct {
 	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
-	Site     string // the service's own address, for the link to leave a waitlist
+	Site     string // the service's own address, for the links to leave a waitlist and to end emails
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.

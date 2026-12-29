@@ -535,10 +535,9 @@ BEGIN
         SELECT OLD.organization_id, id, username FROM users WHERE id = OLD.user_id
         AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id);
     -- A yes that one of their addresses said here ends with them, and so does a link that
-    -- asks for one. A no stays: it is the address's own.
-    DELETE FROM notice_addresses WHERE organization_id = OLD.organization_id AND said_no IS NULL AND email IN
-        (SELECT email FROM former_emails WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id);
-    UPDATE notice_addresses SET link_hash = NULL, until = NULL, sent_hash = NULL
+    -- asks for one. The row stays: a no is the address's own, and the link in an email from
+    -- before still ends what a later yes starts.
+    UPDATE notice_addresses SET said_yes = NULL, link_hash = NULL, until = NULL, sent_hash = NULL
         WHERE organization_id = OLD.organization_id AND email IN
         (SELECT email FROM former_emails WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id);
     INSERT OR IGNORE INTO leavers (organization_id, email)

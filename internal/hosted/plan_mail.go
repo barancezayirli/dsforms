@@ -287,6 +287,14 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	if err != nil {
 		return err
 	}
+	// Counting waits its turn to write, and a no may have been answered meanwhile: the yes of
+	// an address outside is read last, and what was counted is given back where it is gone.
+	if outside != "" {
+		if _, err = p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt); err != nil {
+			after(err)
+			return err
+		}
+	}
 	err = send()
 	after(err)
 	return err
