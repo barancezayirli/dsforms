@@ -37,10 +37,7 @@ notes no run (`allows` in `internal/hosted/limits.go`).
   freebie's email without asking the plan, an email counted twice, an update that gives Twenty, old settings
   that become no steps, a sending that counts who had left, a leaving that writes nothing.
 
-**With T44** (tried on a throwaway merge with 282662f5): the test of the name is green, and
-`TestAFreebieThatThePlanDoesNotHaveIsSaid` stays red. `isPlain` in `freebie_support_test.go` allows no name
-on the plain page, so it has to be widened with T44. Until then these are red there:
-`TestAPlanThatLosesTheFreebieTakesNoneBack`, `TestThreeThingsThatAPlanLosesAndHasAgain` and
-`TestTwoOrganizationsWithTheSameVisitor`.
+**With T44** (merged from `phase-4/t44-lists`): the test of the name is green. `isPlain` takes whether the page
+has the name, and each caller says so.
 
 **Not run:** the full suite, the browser specs, and Linux (no test here uses synctest).
