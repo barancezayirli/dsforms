@@ -289,6 +289,7 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		return slices.DeleteFunc(slices.Clone(is), func(one string) bool { return slices.Contains(was, one) })
 	}
 	want := []string{
+		"connections.address", "connections.api_key", "connections.key_until", "connections.kind", "connections.lost_at", "connections.lost_why", "connections.since",
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
 		"forms.came_in", "forms.chosen_fields", "forms.steps_made", "forms.trap",
 		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",

@@ -32,6 +32,8 @@ var boxHas = []struct {
 		{"form_id": "f-stays", "place": "2", "name": "zz-email", "kind": "email"},
 		{"form_id": "f-back", "place": "1", "name": "zz-message", "kind": "number"}, // chosen once, and any field is accepted again
 	}},
+	{"connections", []record{{"kind": "twenty", "address": "https://zz-crm.example", "api_key": "zz-key", "key_until": "2028-01-02 03:04:05",
+		"since": "2027-01-02 03:04:05", "lost_at": "2027-03-01 03:04:05", "lost_why": "zz-ended"}}},
 	// Beside those that the forms were given, one that is off.
 	{"steps", []record{{"id": "st-off", "form_id": "f-stays", "place": "9", "kind": "webhook", "is_on": "0",
 		"target": "https://hook.example/zz-off", "fields": `{"zz":1}`}}},
@@ -162,6 +164,7 @@ var comesBack = map[string]string{
 	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap",
 	"form_fields":      "form_id place name kind required",
 	"steps":            "id form_id place kind is_on target fields",
+	"connections":      "kind address api_key key_until since lost_at lost_why",
 	"runs":             "id submission_id step_id kind place tries",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text",
 	"spam_signals":     "id submission_id rule field match_text weight",

@@ -22,6 +22,7 @@ type StepKind string
 
 const (
 	StepEmail   StepKind = "email"
+	StepTwenty  StepKind = "twenty" // the person who wrote, as a contact there
 	StepSlack   StepKind = "slack"
 	StepDiscord StepKind = "discord"
 	StepWebhook StepKind = "webhook"
@@ -30,7 +31,7 @@ const (
 
 // StepKinds is every kind there is. One that nobody does fails
 // TestEveryKindOfAStepHasSomebodyWhoDoesIt.
-var StepKinds = []StepKind{StepEmail, StepSlack, StepDiscord, StepWebhook, StepPage}
+var StepKinds = []StepKind{StepEmail, StepTwenty, StepSlack, StepDiscord, StepWebhook, StepPage}
 
 // MaxSteps is how many steps a form has at most, those that are off among them.
 const MaxSteps = 10

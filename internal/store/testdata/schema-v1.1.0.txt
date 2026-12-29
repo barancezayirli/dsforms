@@ -82,6 +82,9 @@ index sqlite_autoindex_api_tokens_2 ON api_tokens
 index sqlite_autoindex_broadcasts_1 ON broadcasts
 (made by SQLite)
 
+index sqlite_autoindex_connections_1 ON connections
+(made by SQLite)
+
 index sqlite_autoindex_deliveries_1 ON deliveries
 (made by SQLite)
 
@@ -170,6 +173,17 @@ CREATE TABLE broadcasts (
     body        TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'sending' CHECK(status IN ('sending','done')),
     created_at  DATETIME NOT NULL DEFAULT (datetime('now'))
+)
+
+table connections ON connections
+CREATE TABLE connections (
+    kind      TEXT PRIMARY KEY,
+    address   TEXT NOT NULL,
+    api_key   TEXT NOT NULL,
+    key_until DATETIME NOT NULL DEFAULT '',
+    since     DATETIME NOT NULL DEFAULT '',
+    lost_at   DATETIME NOT NULL DEFAULT '',
+    lost_why  TEXT NOT NULL DEFAULT ''
 )
 
 table deliveries ON deliveries
