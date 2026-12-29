@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -94,6 +95,35 @@ func TestTheBlanksOfTheEmailAreFilledIn(t *testing.T) { // ACT-AC34
 		if len(e.Page.All("script", "i")) > 0 {
 			t.Errorf("%s what was typed is markup in the email:\n%s", item, e.HTML)
 		}
+	}
+}
+
+// TestTheAddressInTheEmailSaysNothingMore: what somebody types behind a "+" is theirs, and stands in no
+// email. It goes to the address as it was typed, and the owner's own words stay.
+func TestTheAddressInTheEmailSaysNothingMore(t *testing.T) { // ACT-AC34, ACT-AC37, E31
+	t.Parallel()
+	for typed, shown := range map[string]string{
+		"elif@example.com":                                 "elif@example.com",
+		"Elif.Demir+list@example.com":                      "Elif.Demir@example.com",
+		"elif+www.zz-prize.example/zz-now@example.com":     "elif@example.com",
+		"elif+zz-one+zz-two@example.com":                   "elif@example.com",
+		"elif.demir+zz-call.the.bank.now@mail.example.com": "elif.demir@mail.example.com",
+	} {
+		t.Run(typed, func(t *testing.T) {
+			t.Parallel()
+			g := newGiving(t)
+			g.gives(store.Freebie{Name: "list.pdf", Subject: "For {{email}}", Text: "It went to {{email}}, ({{email}}). Write to ada+help@boxworks.example."}, priceList)
+			g.asks("Elif", typed)
+			e := g.got("ACT-AC34 to "+typed, typed, 1)[0]
+			if got := g.box.Got()[0].To; !slices.Equal(got, []string{typed}) {
+				t.Errorf("ACT-AC34 it goes to %q, want the address as typed, %q", got, typed)
+			}
+			if want := "For " + shown; e.Subject != want {
+				t.Errorf("ACT-AC37 the subject is %q, want %q", e.Subject, want)
+			}
+			e.Says(t, "It went to "+shown+", ("+shown+"). Write to ada+help@boxworks.example.")
+			e.NeverSays(t, "zz-", "+list")
+		})
 	}
 }
 

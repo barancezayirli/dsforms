@@ -291,3 +291,60 @@ func TestWhoHasItNoMoreCanBeSentItAgain(t *testing.T) { // ACT-AC36, ACT-AC38
 		}
 	})
 }
+
+// TestNoTwoEmailsToOnePersonAreUnderWay: the first message was spam as the second came, and is let in while
+// the email of the second is being sent. When that one fails, or whoever sent it is gone, the person can
+// still get it, once.
+func TestNoTwoEmailsToOnePersonAreUnderWay(t *testing.T) { // ACT-AC35, ACT-AC36, ACT-AC38
+	t.Parallel()
+	underWay := func(t *testing.T) *box {
+		b, _ := inFile(t)
+		b.gives("f1", "list.pdf", []byte("a list"))
+		b.asked("first", "elif@example.com")
+		b.must(second(b.HoldByHand("first", "ada", b.limits(9, 9))))
+		b.asked("second", "elif@example.com")
+		if _, _, mine, err := b.ClaimRun(b.emailRun("second"), b.now); err != nil || !mine {
+			t.Fatalf("the second is claimed: %v, %v", mine, err)
+		}
+		b.release(9, "first")
+		return b
+	}
+	t.Run("it is sent", func(t *testing.T) {
+		t.Parallel()
+		b := underWay(t)
+		b.now = b.now.Add(ClaimedFor - time.Minute)
+		if b.claimsGift("first") {
+			t.Error("ACT-AC36 a second email goes while the first is under way")
+		}
+		b.must(second(b.EmailKey("second")))
+		b.must(b.RunDone(b.emailRun("second"), "", b.now))
+		if on := b.button(); on != "" || b.again("first") || b.again("second") {
+			t.Errorf("ACT-AC38 once one was sent there is a button for %q, or one is sent again", on)
+		}
+	})
+	t.Run("it fails", func(t *testing.T) {
+		t.Parallel()
+		b := underWay(t)
+		if b.claimsGift("first") {
+			t.Error("ACT-AC36 a second email goes while the first is under way")
+		}
+		b.must(b.RunFailed(b.emailRun("second"), WhyTries, "", b.now, time.Time{}))
+		if b.button() == "" || !b.again("first") || b.again("second") || !b.claimsGift("first") {
+			t.Error("ACT-AC38 after the one under way failed the person can't be sent one, or is sent two")
+		}
+	})
+	t.Run("whoever sent it is gone", func(t *testing.T) {
+		t.Parallel()
+		b := underWay(t)
+		b.now = b.now.Add(ClaimedFor + time.Second)
+		n := 0
+		for _, id := range []string{"first", "second", "first"} {
+			if b.claimsGift(id) {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("ACT-AC36 once the claim is over %d emails go, want one", n)
+		}
+	})
+}
