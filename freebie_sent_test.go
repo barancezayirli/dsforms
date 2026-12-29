@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -314,6 +315,20 @@ func TestAFormThatIsSentAgainShowsTheGiftOfItsFirstTry(t *testing.T) { // ACT-AC
 	if now := gifts(); now != had {
 		t.Errorf("ACT-AC33 a held message was sent three times, and there are %s gifts, want %s", now, had)
 	}
+	// The address is blocked between the two tries, so a second one that is no try of the first is held.
+	late := newVisitor(t, r)
+	form = filledInOnce(t, late, "f1", "zz-late")
+	at := land("the first try", late, 31, chrome, form)
+	if freebieKeyOf(t, "ACT-AC33 the first try", at) == "" {
+		t.Fatalf("ACT-AC33 the first try leads to %q, which gives nothing", at)
+	}
+	if _, err := s.AddFilterRule(screen.KindBlock, screen.TypeEmail, "ada@example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	if again := land("the second try, once its address is blocked", late, 31, chrome, form); again != at {
+		t.Errorf("ACT-AC33 the form is sent again once its address is blocked, and leads to %q, want %q as the first time", again, at)
+	}
+	isPlain(t, "ACT-AC33 another message from there", late.get(land("another message from there", late, 32, chrome, filledInOnce(t, late, "f1", "zz-later"))))
 }
 
 // TestAGiftIsShownToNobodyElse: whoever has the words of a message has not its key, and a key is one

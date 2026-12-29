@@ -360,6 +360,15 @@ func TestAProgramInACopyIsGivenToNobody(t *testing.T) { // ACT-AC39, ACT-AC32, F
 	if page := next.get(a.to); page.status != http.StatusOK || strings.Contains(page.words, "setup.exe") || !strings.Contains(page.words, came) {
 		t.Errorf("ACT-AC32 F1 whoever comes next: %d %q, want thanks and no program", page.status, page.words)
 	}
+	// One that is called a document is known by its first bytes.
+	const program = "MZ\x90\x00zz-ab" // as long as the file was
+	kind, body = uploadOf(t, madeSo(t, copied, support.AFreebie{What: "a program called list.pdf", Do: fmt.Sprintf("UPDATE freebie_files SET bytes = x'%x'", program)}))
+	if a := admin(t, r).saves(putBackAt, kind, body); a.status != http.StatusFound || !strings.Contains(a.to, "/admin/login") {
+		t.Fatalf("ACT-AC39 F1 a copy with a program called list.pdf: %d to %q, want it to be put back", a.status, a.to)
+	}
+	if a := v.get(path + "/file"); a.status == http.StatusOK || strings.Contains(a.body, "zz-ab") {
+		t.Errorf("ACT-AC32 F1 whoever has a key gets the program that is called list.pdf: %d", a.status)
+	}
 }
 
 // TestAStartRemovesAFileThatWasPutAside: a program that was killed while it read a freebie leaves it
