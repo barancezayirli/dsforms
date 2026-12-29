@@ -350,7 +350,8 @@ for (const javaScriptEnabled of [true, false]) {
       await heading(theirs, /^You get the new messages of/);
       await page.goto(here);
       await expect(field(page, 'To')).toHaveValue(stranger);
-      await expect(button(page, 'Send the link again')).toHaveCount(0);
+      await expect(button(page, /^Send the link/), 'with no link out it would read "Send the link"').toHaveCount(0);
+      await expect(main(page)).not.toContainText('gets no emails yet');
     } finally {
       await hosted.stop();
       await mail.stop();
