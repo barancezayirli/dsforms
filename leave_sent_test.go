@@ -62,7 +62,7 @@ func startsOn(t *testing.T, path string, k *thanks) (r http.Handler, s *store.St
 	t.Cleanup(work.Stop)
 	sending, cut := context.WithCancel(context.Background())
 	t.Cleanup(cut)
-	r, s = routerWith(t, serverDeps{confirms: k, work: work, sending: sending, cfg: config.Config{DBPath: path, RateBurst: 100000, RatePerMinute: 100000}})
+	r, s = withItsRounds(t, serverDeps{confirms: k, work: work, sending: sending, cfg: config.Config{DBPath: path, RateBurst: 100000, RatePerMinute: 100000}})
 	return r, s, func() {
 		t.Helper()
 		work.Stop()
