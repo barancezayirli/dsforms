@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -267,13 +268,20 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 		return err
 	}
 	send := func() error { return p.emails.SendNotification(form, sub) }
-	if outside {
+	if outside != "" {
 		organization, err := p.b.o.Main.Organization(p.organization)
 		p.b.say("the name for an email of a message", p.organization, err)
 		if err != nil {
 			return handler.ErrHeldBack
 		}
-		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name), "") }
+		// Without its link none goes, so the key is made first.
+		key, err := p.b.o.Main.NoticeEndKey(p.organization, outside)
+		p.b.say("the link that ends the emails of an address", p.organization, err)
+		if err != nil {
+			return handler.ErrHeldBack
+		}
+		ends := strings.TrimRight(p.b.o.Site, "/") + noticeEndPath + key
+		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name), ends) }
 	}
 	after, err := p.count(emails)
 	if err != nil {

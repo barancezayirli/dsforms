@@ -64,7 +64,11 @@ func (h *AdminHandler) yesBox(formID, address string) (box map[string]any, degra
 	if c.Nowhere {
 		return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": []Piece{{Text: nowhere}}}, false
 	}
-	words := []Piece{{Text: c.Address + " gets no emails yet.", Strong: true}}
+	stands := " gets no emails yet."
+	if c.SaidNo && !c.LinkOut {
+		stands = " said no to these emails." // not drawn
+	}
+	words := []Piece{{Text: c.Address + stands, Strong: true}}
 	button, failed := "Send the link", false
 	switch {
 	case c.LinkOut:

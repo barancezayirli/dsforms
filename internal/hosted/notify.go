@@ -24,21 +24,26 @@ const newMessagesTab = "New messages"
 // mayGet says whether an address gets a message that came at that moment. err is nil where it
 // does, handler.ErrLeftOut for one that says no yes or said it later, and handler.ErrHeldBack
 // where it can't be read, which the log says once; what names no one address is left to the
-// sender, which refuses it. outside says that whoever gets it is nobody in the organization.
-func (b *Background) mayGet(organization, address string, came time.Time) (outside bool, err error) {
+// sender, which refuses it. outside is the address, as it is kept, where whoever gets it is
+// nobody in the organization, and "" for a member.
+func (b *Background) mayGet(organization, address string, came time.Time) (outside string, err error) {
 	key, ok := service.Written(address)
 	if !ok {
-		return false, nil
+		return "", nil
 	}
 	stands, err := b.o.Main.NoticeAddress(organization, key)
 	b.say("may an address get the messages", organization, err)
 	switch {
 	case err != nil:
-		return false, handler.ErrHeldBack
+		return "", handler.ErrHeldBack
+	case stands.SaidNo:
+		return "", handler.LeftOut{Reason: store.WhySaidNo, Said: "The address said no to these emails"}
 	case !stands.Gets(came):
-		return false, handler.LeftOut{Reason: store.WhyNotAgreed, Said: "The address has not said yes"}
+		return "", handler.LeftOut{Reason: store.WhyNotAgreed, Said: "The address has not said yes"}
+	case stands.Own:
+		return "", nil
 	}
-	return !stands.Own, nil
+	return key, nil
 }
 
 // askable is an address that a link can be sent to: the one address of what was typed, and
@@ -89,7 +94,7 @@ func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
 	if err != nil {
 		return c, err
 	}
-	return handler.Consent{Address: to, Needed: stands.Needs(), LinkOut: stands.LinkOut || onItsWay, Failed: failed}, nil
+	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed}, nil
 }
 
 // Gets says whether an address gets a message that came then, by the rule of mayGet.
@@ -151,7 +156,7 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 	stands, err := n.a.Store.NoticeAddress(n.organization, key)
 	var organization service.Organization
 	if err == nil {
-		if !stands.Needs() || !again && (stands.LinkOut || n.a.linkOnItsWay(sending)) {
+		if !stands.Needs() || !again && (stands.SaidNo || stands.LinkOut || n.a.linkOnItsWay(sending)) {
 			return handler.NoLink, ""
 		}
 		organization, err = n.a.Store.Organization(n.organization)
