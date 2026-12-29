@@ -96,7 +96,8 @@ func second[T any](_ T, err error) error        { return err }
 func third[T, U any](_ T, _ U, err error) error { return err }
 
 // someOwed leaves s1 to be told of, s2 as somebody is at telling of it, chen owed a
-// confirmation, and bea as somebody is at sending hers.
+// confirmation, bea as somebody is at sending hers, and amir as one that is owed his and whose
+// sending was cut off.
 func (w *world) someOwed(t *testing.T) {
 	t.Helper()
 	for _, one := range []string{
@@ -104,6 +105,7 @@ func (w *world) someOwed(t *testing.T) {
 		"UPDATE submissions SET sending_until = '9999-01-01 00:00:00' WHERE id = 's2'",
 		"UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = 'chen'",
 		"UPDATE waitlist_entries SET sending_until = '9999-01-01 00:00:00' WHERE id = 'bea'",
+		"UPDATE waitlist_entries SET confirm_owed = 1, sending_until = '9999-01-01 00:00:00' WHERE id = 'amir'",
 		"INSERT INTO steps (id, form_id, place, kind, target) VALUES ('zz-one', 'f1', 8, 'email', 'ada@example.com'), ('zz-two', 'f1', 9, 'slack', 'https://hooks.example/a')",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place) VALUES ('zz-waits', 's0', 'zz-one', 'email', 8)",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place, tries, claimed_until) VALUES ('zz-begun', 's1', 'zz-one', 'email', 8, 1, '9999-01-01 00:00:00')",
@@ -261,10 +263,11 @@ func methods() map[string]dbfail.Method[*world] {
 		"RunFailed": func(w *world) error {
 			return w.RunFailed("zz-begun", "", "No answer", time.Now(), time.Now().Add(time.Minute))
 		},
-		"RunLeftOut":      func(w *world) error { return w.RunLeftOut("zz-begun", WhyPlan, "", time.Now()) },
-		"RunPutBack":      func(w *world) error { return w.RunPutBack("zz-begun", time.Time{}) },
-		"AgainRun":        func(w *world) error { return second(w.AgainRun("zz-failed", time.Now())) },
-		"OweConfirmation": func(w *world) error { return w.OweConfirmation("bea") },
+		"RunLeftOut":          func(w *world) error { return w.RunLeftOut("zz-begun", WhyPlan, "", time.Now()) },
+		"RunPutBack":          func(w *world) error { return w.RunPutBack("zz-begun", time.Time{}) },
+		"AgainRun":            func(w *world) error { return second(w.AgainRun("zz-failed", time.Now())) },
+		"OweConfirmation":     func(w *world) error { return w.OweConfirmation("bea") },
+		"SettleConfirmations": func(w *world) error { return w.SettleConfirmations() },
 	}
 	out := map[string]dbfail.Method[*world]{
 		// Asked again: there is nothing to do, or something was seen before.

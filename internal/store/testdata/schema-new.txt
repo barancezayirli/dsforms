@@ -58,6 +58,9 @@ CREATE INDEX idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), c
 index idx_waitlist_entries_email ON waitlist_entries
 CREATE INDEX idx_waitlist_entries_email ON waitlist_entries(waitlist_id, email COLLATE NOCASE)
 
+index idx_waitlist_entries_leave_key ON waitlist_entries
+CREATE INDEX idx_waitlist_entries_leave_key ON waitlist_entries(waitlist_id, leave_key) WHERE leave_key <> ''
+
 index idx_waitlist_entries_owed ON waitlist_entries
 CREATE INDEX idx_waitlist_entries_owed ON waitlist_entries(confirm_owed) WHERE confirm_owed = 1
 
