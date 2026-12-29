@@ -134,6 +134,8 @@ type Background struct {
 	// freedSoFar counts how often the place came free, or its turn became another's: a list
 	// that was turned away while it was being tried missed that, and is tried again.
 	freedSoFar atomic.Int64
+	// Under mu: a look at those is going on, and another was asked for since it began.
+	lookGoes, lookAsked bool
 
 	// limitMail has one sending of the emails of limits wait for its turn for each
 	// organization.
@@ -236,7 +238,13 @@ func NewBackground(o BackgroundOptions) *Background {
 	// A list that stands aside is come to as soon as the place is free.
 	o.Orgs.WhenPlaceToStayIsFree(func() {
 		b.freedSoFar.Add(1)
-		o.Work.Go("", func() { b.sendTurnedAway(context.Background()) })
+		b.mu.Lock()
+		going := b.lookGoes
+		b.lookGoes, b.lookAsked = true, going
+		b.mu.Unlock()
+		if !going {
+			o.Work.Go("", func() { b.lookAtTurnedAway(context.Background()) })
+		}
 	})
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	b.till.nobody = make(chan struct{}, 1)
@@ -1402,6 +1410,26 @@ func (b *Background) sendTurnedAway(ctx context.Context) {
 	b.mu.Unlock()
 	if len(of) > 0 {
 		b.sendDue(untilStop{ctx, b.o.Work}, func(id string) bool { return of[id] })
+	}
+}
+
+// lookAtTurnedAway is sendTurnedAway until nobody has asked since it began: what is asked
+// for while a look goes on is one look after it, however often that is.
+func (b *Background) lookAtTurnedAway(ctx context.Context) {
+	over := false
+	defer func() {
+		if !over { // it broke: the next to ask begins anew
+			b.mu.Lock()
+			b.lookGoes = false
+			b.mu.Unlock()
+		}
+	}()
+	for !over {
+		b.sendTurnedAway(ctx)
+		b.mu.Lock()
+		over = !b.lookAsked
+		b.lookAsked, b.lookGoes = false, !over
+		b.mu.Unlock()
 	}
 }
 
