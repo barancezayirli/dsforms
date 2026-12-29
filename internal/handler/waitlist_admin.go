@@ -134,7 +134,7 @@ func (d waitlistFormData) AddressFields() []map[string]any {
 func (d waitlistFormData) EmailFields() []map[string]any {
 	return []map[string]any{
 		{"Name": "confirm_subject", "Label": "Subject", "Value": d.Waitlist.ConfirmSubject, "Placeholder": "You are number {{position}}"},
-		{"Name": "confirm_body", "Label": "Text", "Type": "textarea", "Value": d.Waitlist.ConfirmBody,
+		{"Name": "confirm_body", "Label": "Text", "Type": "textarea", "Rows": 5, "Value": d.Waitlist.ConfirmBody,
 			"Placeholder": "Hi {{name}},\n\nyou are number {{position}} on the list.", "Hint": "You can use {{name}}, {{email}} and {{position}}."},
 	}
 }

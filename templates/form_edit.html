@@ -211,7 +211,7 @@
       <div class="card">
         <span class="card-title">The email</span>
         {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Autofocus" ($.First "subject") "Error" ($.At "subject"))}}
-        {{template "field" (dict "Name" "text" "Label" "Text" "Type" "textarea" "Value" .Text "Hint" .Hint "Autofocus" ($.First "text") "Error" ($.At "text"))}}
+        {{template "field" (dict "Name" "text" "Label" "Text" "Type" "textarea" "Rows" 5 "Value" .Text "Hint" .Hint "Autofocus" ($.First "text") "Error" ($.At "text"))}}
         <div class="cluster">
           <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
         </div>
