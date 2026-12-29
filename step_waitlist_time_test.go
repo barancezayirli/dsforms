@@ -201,6 +201,57 @@ func TestTryAgainSendsOnlyTheConfirmationThatIsMissing(t *testing.T) { // ACT-AC
 	f.theLine("ACT-AC21", id, 1, 1, "done", numberOn(3))
 }
 
+// addsUntilCutOff is a program at its data file whose form puts people on a waitlist, killed or stopped in
+// order while the confirmation of ada@example.com, the third on the list, is with the mail server
+// (at, of silentFrom). box has what that server got.
+func addsUntilCutOff(t *testing.T, at string, killed bool) (p *program, box *postbox.Box) {
+	t.Helper()
+	p = installed(t, cutting)
+	p.sql(t, "INSERT INTO forms (id, name) VALUES ('zz', 'Quote request')",
+		"INSERT INTO waitlists (id, name, confirm_subject, confirm_body) VALUES ('wl', 'Places', 'You are in', 'You are number {{position}}.')",
+		"INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES ('e1', 'wl', 'p1@example.com', '{}', '')",
+		"INSERT INTO steps (id, form_id, place, kind, is_on, target) VALUES ('s1', 'zz', 1, 'waitlist', 1, 'wl')")
+	box, reached := silentFrom(t, at)
+	p.last = mailingBy(box)
+	site := p.start(t)
+	asks := func(n int, email string) {
+		t.Helper()
+		if a := sends(site, "/f/zz", n, url.Values{"email": {email}, "message": {"Is there a place left?"}}); a.err != nil || a.status != http.StatusOK {
+			t.Fatalf("a message: %+v", a)
+		}
+	}
+	asks(1, "first@example.com") // the mail server keeps the second email
+	p.until(t, "the first confirmation", func() (bool, string) { return len(box.Got()) == 1, fmt.Sprint(len(box.Got())) })
+	asks(2, "ada@example.com")
+	p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached.Load(), "not yet" })
+	if killed {
+		p.stop()
+		p.sql(t, "UPDATE runs SET claimed_until = datetime('now', '-1 second') WHERE claimed_until <> ''") // the ten minutes are over
+	} else {
+		p.stops(t, site, syscall.SIGTERM)
+		p.ends(t)
+	}
+	return p, box
+}
+
+// doesTheRest starts the program again, with a mail server that takes every email, and ends it once
+// no step waits.
+func doesTheRest(t *testing.T, p *program) (after *postbox.Box) {
+	t.Helper()
+	after = postbox.Open(t)
+	p.path, p.last = patient.path(t), mailingBy(after)
+	site := p.start(t)
+	db := openRead(t, p.data(newData))
+	p.until(t, "no step to wait", func() (bool, string) {
+		n := value(t, db, "SELECT count(*) FROM runs WHERE state = 'waits'")
+		return n == "0", n + " do"
+	})
+	db.Close()
+	p.stops(t, site, syscall.SIGTERM)
+	p.endsWithAllDone(t)
+	return after
+}
+
 // TestAStepThatIsCutOffPutsThePersonOnTheListOnce: the program is killed or stopped in order while
 // the confirmation is with the mail server, which has said nothing, or has it all and not answered.
 // After the next start the same step goes on: the person keeps the place, and the confirmation is
@@ -211,48 +262,14 @@ func TestAStepThatIsCutOffPutsThePersonOnTheListOnce(t *testing.T) { // ACT-AC21
 		for how, killed := range map[string]bool{"killed": true, "stopped": false} {
 			t.Run(how+" "+when, func(t *testing.T) {
 				t.Parallel()
-				p := installed(t, cutting)
-				p.sql(t, "INSERT INTO forms (id, name) VALUES ('zz', 'Quote request')",
-					"INSERT INTO waitlists (id, name, confirm_subject, confirm_body) VALUES ('wl', 'Places', 'You are in', 'You are number {{position}}.')",
-					"INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES ('e1', 'wl', 'p1@example.com', '{}', '')",
-					"INSERT INTO steps (id, form_id, place, kind, is_on, target) VALUES ('s1', 'zz', 1, 'waitlist', 1, 'wl')")
-				box, reached := silentFrom(t, at)
-				p.last = mailingBy(box)
-				site := p.start(t)
-				asks := func(n int, email string) {
-					t.Helper()
-					if a := sends(site, "/f/zz", n, url.Values{"email": {email}, "message": {"Is there a place left?"}}); a.err != nil || a.status != http.StatusOK {
-						t.Fatalf("a message: %+v", a)
-					}
-				}
-				asks(1, "first@example.com") // the mail server keeps the second email
-				p.until(t, "the first confirmation", func() (bool, string) { return len(box.Got()) == 1, fmt.Sprint(len(box.Got())) })
-				asks(2, "ada@example.com")
-				p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached.Load(), "not yet" })
-				if killed {
-					p.stop()
-					p.sql(t, "UPDATE runs SET claimed_until = datetime('now', '-1 second') WHERE claimed_until <> ''") // the ten minutes are over
-				} else {
-					p.stops(t, site, syscall.SIGTERM)
-					p.ends(t)
-				}
+				p, box := addsUntilCutOff(t, at, killed)
 				const onIt = "SELECT email FROM waitlist_entries ORDER BY rowid"
 				want := []string{"p1@example.com", "first@example.com", "ada@example.com"}
 				if got := p.rows(t, onIt); !slices.Equal(got, want) {
 					t.Errorf("ACT-AC21 after it ended there are %q on the list, want %q", got, want)
 				}
 
-				after := postbox.Open(t)
-				p.path, p.last = patient.path(t), mailingBy(after)
-				site = p.start(t)
-				db := openRead(t, p.data(newData))
-				p.until(t, "no step to wait", func() (bool, string) {
-					n := value(t, db, "SELECT count(*) FROM runs WHERE state = 'waits'")
-					return n == "0", n + " do"
-				})
-				db.Close()
-				p.stops(t, site, syscall.SIGTERM)
-				p.endsWithAllDone(t)
+				after := doesTheRest(t, p)
 				if got := p.rows(t, onIt); !slices.Equal(got, want) {
 					t.Errorf("ACT-AC21 after the next start there are %q on the list, want %q", got, want)
 				}
