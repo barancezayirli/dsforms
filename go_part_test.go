@@ -90,20 +90,102 @@ func TestDark(t *testing.T) { t.Error("it stays dark") }
 func TestShut(t *testing.T) { t.Run("for good", func(t *testing.T) { time.Sleep(time.Hour) }) }
 `,
 	})
-	cmd := exec.Command("go", "test", "-json", "-timeout", "2s", "./internal/vault")
+	said := logOfFailure(t, dir, "./internal/vault")
+	for _, words := range []string{"it stays dark", "panic: test timed out after 2s", "vault_test.go:10", "still running at the end:", "internal/vault TestShut/for_good\n", "fail\tshop.example/app/internal/vault"} {
+		if !strings.Contains(said, words) {
+			t.Errorf("F5 it doesn't say %q:\n%s", words, said)
+		}
+	}
+}
+
+// logOfFailure is what the script says of tests that fail, or are broken off after two seconds.
+func logOfFailure(t *testing.T, dir string, packages ...string) string {
+	t.Helper()
+	cmd := exec.Command("go", append([]string{"test", "-json", "-timeout", "2s"}, packages...)...)
 	cmd.Dir = dir
 	lines, err := cmd.Output()
 	if err == nil {
-		t.Fatal("the hour is over in two seconds, so this tests nothing")
+		t.Fatal("nothing failed within two seconds, so this tests nothing")
 	}
 	file := filepath.Join(dir, "saved.jsonl")
 	if err := os.WriteFile(file, lines, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	said, _ := script(t, dir, "scripts/test-log.sh", file)
-	for _, words := range []string{"it stays dark", "panic: test timed out after 2s", "vault_test.go:10", "still running at the end:", "internal/vault TestShut/for_good\n", "fail\tshop.example/app/internal/vault"} {
-		if !strings.Contains(said, words) {
-			t.Errorf("F5 it doesn't say %q:\n%s", words, said)
+	return said
+}
+
+// TestTheLogSaysWhatBrokeAPackageOff: go test -json has a panic under the test that wrote last, which here has passed. The
+// stacks of our own code come first, and what is too long to read is counted.
+func TestTheLogSaysWhatBrokeAPackageOff(t *testing.T) { // T2-AC2, F5
+	t.Parallel()
+	dir := coverProject(t, coverConf, map[string]string{
+		"internal/vault/vault_test.go": `package vault
+
+import (
+	"testing"
+	"time"
+)
+
+func TestShut(t *testing.T) { t.Parallel(); time.Sleep(time.Hour) }
+
+func TestOpen(t *testing.T) { t.Parallel(); time.Sleep(time.Second); t.Log("zz-quiet") }
+`,
+		// A line that only looks like one, and then a test that says why it fails.
+		"internal/lamp/lamp_test.go": `package lamp
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestLit(t *testing.T) { os.Stdout.WriteString("panic: zz-only a word\n") }
+
+func TestDark(t *testing.T) { t.Error("it stays dark") }
+
+func TestMany(t *testing.T) {
+	for range 200 {
+		go time.Sleep(time.Hour)
+	}
+	time.Sleep(time.Hour)
+}
+`,
+		"internal/desk/desk_test.go":   "package desk\n\nimport \"testing\"\n\nfunc TestTill(t *testing.T) { panic(\"zz-no till\") }\n",
+		"internal/ruler/ruler_test.go": "package ruler\n\nimport (\n\t\"sync\"\n\t\"testing\"\n)\n\nfunc TestLock(t *testing.T) { new(sync.Mutex).Unlock() }\n",
+	})
+	said := logOfFailure(t, dir, "./internal/vault")
+	inTurn(t, said, "internal/vault broke off:\npanic: test timed out after 2s", "vault.TestShut(", "testing.(*M).startAlarm", "still running at the end:", "internal/vault TestShut\n")
+	for _, words := range []string{"zz-quiet", "left out"} {
+		if strings.Contains(said, words) {
+			t.Errorf("F5 it says %q:\n%s", words, said)
 		}
+	}
+	said = logOfFailure(t, dir, "./internal/lamp")
+	inTurn(t, said, "it stays dark", "internal/lamp broke off:\npanic: test timed out after 2s", "lamp.TestMany", "more lines, which are left out here\n", "fail\tshop.example/app/internal/lamp")
+	if n := strings.Count(said, "\n"); n < 400 || n > 420 {
+		t.Errorf("F5 it says %d lines, want 400 of the stacks and few others", n)
+	}
+	if strings.Contains(said, "zz-only a word") {
+		t.Errorf("F5 it says what is no panic:\n%s", said)
+	}
+	// Go books these under the test that they ended, which is told of as one that failed too.
+	said = logOfFailure(t, dir, "./internal/desk", "./internal/ruler")
+	inTurn(t, said, "internal/desk broke off:\npanic: zz-no till", "desk.TestTill(", "internal/ruler broke off:\nfatal error: sync: unlock of unlocked mutex", "ruler.TestLock(")
+	if n := strings.Count(said, "panic: zz-no till"); n != 1 {
+		t.Errorf("F5 it says the panic %d times, want once:\n%s", n, said)
+	}
+}
+
+// inTurn fails unless a log has all of these, each after the one before.
+func inTurn(t *testing.T, said string, all ...string) {
+	t.Helper()
+	rest := said
+	for _, words := range all {
+		_, after, found := strings.Cut(rest, words)
+		if !found {
+			t.Fatalf("F5 it doesn't say %q, or not in this place:\n%s", words, said)
+		}
+		rest = after
 	}
 }
