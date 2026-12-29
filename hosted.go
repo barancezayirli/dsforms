@@ -422,7 +422,7 @@ func newDoor(d hostedDeps) *door {
 			return nil
 		}})
 
-	r := newRouterFor(d.work, databaseAnswers(d.work, d.main), d.templates, root, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
+	r := newRouterFor(d.work, databaseAnswers(d.work, d.main), d.templates, root, true, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
 	var success handler.AdminHandler
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
