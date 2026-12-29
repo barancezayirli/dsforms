@@ -48,3 +48,43 @@ func TestOneMailboxAtGmailIsOne(t *testing.T) { // ACT-AC36, ACT-R17
 		}
 	}
 }
+
+// TestDotsAreNotCountedWhereADomainMayBeGmail: one beyond ASCII can be another spelling of it, in wide letters
+// say. The box itself stays exact there: two people at such a domain are two.
+func TestDotsAreNotCountedWhereADomainMayBeGmail(t *testing.T) { // ACT-R17, ACT-AC36
+	t.Parallel()
+	for _, domain := range []string{"ｇｍａｉｌ．ｃｏｍ", "ｇｍａｉｌ.com", "gmail。com", "ＧＭＡＩＬ．ＣＯＭ", "xn--bcher-kva.example", "bücher.example"} {
+		one := sender.CountedBox("elifdemir@" + domain)
+		for _, typed := range []string{"elif.demir@", "el.ifdemir@", "E.lif.Demir+x.y@"} {
+			if got := sender.CountedBox(typed + domain); got != one {
+				t.Errorf("ACT-R17 %q is counted as %q, and without dots as %q", typed+domain, got, one)
+			}
+		}
+		if sender.CountedBox("elif@"+domain) == one {
+			t.Errorf("ACT-R17 two names at %q share a count", domain)
+		}
+		if sender.Mailbox("elif.demir@"+domain) == sender.Mailbox("elifdemir@"+domain) {
+			t.Errorf("ACT-AC36 with a dot and without are one box at %q", domain)
+		}
+	}
+}
+
+// TestADotAtTheEndOfTheDomainIsNoOtherBox: such an address is not taken, or is the same as without.
+func TestADotAtTheEndOfTheDomainIsNoOtherBox(t *testing.T) { // ACT-R17, ACT-AC36
+	t.Parallel()
+	one := sender.Mailbox("elifdemir@gmail.com")
+	for _, typed := range []string{"elif.demir@gmail.com.", "elifdemir@gmail.com.", "elif.demir@GMAIL.COM. ", "<elif.demir@gmail.com.>", "elif.demir@gmail.com .", "elif.demir@gmail.com. (Elif)",
+		"elif.demir@gmail.com..", "elif.demir@gmail.com. .", "elif.demir@gmail.com...", "elif.demir@googlemail.com.", "elif.demir@googlemail.com.."} {
+		for _, install := range []bool{false, true} {
+			to, err := sender.OneAddress(typed, install)
+			if err != nil {
+				continue
+			}
+			for _, address := range []string{typed, to} {
+				if box, counted := sender.Mailbox(address), sender.CountedBox(address); box != one || counted != one {
+					t.Errorf("ACT-R17 on an install %v: %q is taken, and is the box %q, counted as %q, want %q", install, address, box, counted, one)
+				}
+			}
+		}
+	}
+}
