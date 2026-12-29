@@ -37,12 +37,18 @@ export function beside(file: string, act: (db: DatabaseSync) => void): void {
   }
 }
 
+/**
+ * When a step that waits is tried next, so that no test meets it: in six hours. The program takes a time that is more
+ * than seven hours ahead for one of a clock that was wrong, and tries the step at once.
+ */
+export const notSoon = () => new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+
 /** The longest address of a step there is here: no page may show any of it. */
 const secret = `https://hooks.example/zz-secret-${'k'.repeat(120)}`;
 
 /**
  * Gives a message five steps: one that was done, one that failed, one that waits for its first try, one that waits for
- * its third, and one that was left out. The next look at it is far away, so they stay so while a page is looked at.
+ * its third, and one that was left out. Neither of those that wait is tried soon, so they stay so while a page is looked at.
  * On the hosted service an email failed: what is kept of it names a server, and no page there may (ORG-AC29).
  */
 export function fiveSteps(file: string, form: string, message: string, { hosted = false } = {}): void {
@@ -51,8 +57,8 @@ export function fiveSteps(file: string, form: string, message: string, { hosted 
     const rows: [kind: string, state: string, why: string, tries: number, said: string, notBefore: string, endedAt: string][] = [
       ['email', 'done', '', 1, 'Sent', '', '2026-12-21 04:19:07'],
       hosted ? ['email', 'failed', 'refused', 1, 'The mail server refused it', '', '2026-12-21 04:20:00'] : ['slack', 'failed', 'refused', 1, 'It was not taken', '', '2026-12-21 04:20:00'],
-      ['discord', 'waits', '', 0, '', '2031-01-02 03:04:05', ''],
-      ['webhook', 'waits', '', 2, 'It was not taken', '2031-01-02 03:04:05', ''],
+      ['discord', 'waits', '', 0, '', notSoon(), ''],
+      ['webhook', 'waits', '', 2, 'It was not taken', notSoon(), ''],
       ['email', 'left_out', hosted ? 'used_up' : 'no_server', 0, hosted ? 'The emails of the month are used up' : 'No mail server is set up', '', '2026-12-21 04:22:00'],
     ];
     for (const [n, [kind, state, why, tries, said, notBefore, endedAt]] of rows.entries()) {

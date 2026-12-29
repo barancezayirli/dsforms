@@ -111,8 +111,15 @@ func TestHostedSaysOnlyThatItCouldNotBeDelivered(t *testing.T) { // ACT-AC11, AC
 		where["the page"] = h.body
 		where["the panel"] = happenedOn(must(t, opened(ada, ada.root+"/admin/forms/f1/submissions/"+id), http.StatusOK)).body
 		where["an agent's answer"] = f.asks(token, "get_submission", map[string]any{"submission_id": id})
-		if said := where["an agent's answer"]; !strings.Contains(said, "could not be delivered") || strings.Contains(said, "403") {
-			t.Errorf("E14 an agent is told %.900s, want of the chat only that it could not be delivered", said)
+		// The reasons alone: an id or a time may have the same three digits.
+		var reasons []string
+		for _, one := range regexp.MustCompile(`reason\\*":\\*"([^"\\]*)`).FindAllStringSubmatch(where["an agent's answer"], -1) {
+			reasons = append(reasons, one[1])
+		}
+		if said := strings.Join(reasons, "; "); !strings.Contains(said, "could not be delivered") || regexp.MustCompile(`403|(?i)status|forbidden`).MatchString(said) {
+			t.Errorf("E14 an agent is told the reasons %q, want of the chat only that it could not be delivered", said)
+		} else if names := regexp.MustCompile(`(?i)\bserver\b`); names.MatchString(said) || names.MatchString(h.words) {
+			t.Errorf("ORG-AC29 the page says %q and an agent is told %q, and nobody here has a server", h.words, said)
 		}
 		page := f.presses(ada, id, 2)
 		where["the page after \"Try again\""] = page.body

@@ -99,6 +99,32 @@ func TestAnOpenMessageSaysWhatEachStepDid(t *testing.T) { // ACT-AC11, ACT-R6, A
 	})
 }
 
+// TestALaterTryIsNotSaidToBeDone, of each kind: one that waits for it says when it is, and one that
+// somebody is at says so, whatever came of the try before.
+func TestALaterTryIsNotSaidToBeDone(t *testing.T) { // ACT-AC11, E4
+	t.Parallel()
+	f := newFollowed(t, emailTo("me@people.example"), store.Step{Kind: store.StepSlack, On: true, Target: "https://hooks.example/a"},
+		store.Step{Kind: store.StepDiscord, On: true, Target: "https://hooks.example/b"}, store.Step{Kind: store.StepWebhook, On: true, Target: "https://hooks.example/c"})
+	accepted(t, f.s, "f1", "m1", time.Hour, map[string]string{"message": "Tea boxes"})
+	next := time.Now().UTC().Add(70 * time.Minute)
+	f.sql("UPDATE runs SET tries = 2, said = 'It was not taken', not_before = '" + next.Format(time.DateTime) + "'")
+	h := f.opens("m1")
+	for n := range 4 {
+		if one := h.lineOf(t, "E4", n+1, 4); one.done || one.again != nil || saysDone.MatchString(one.words) || !strings.Contains(one.words, atHour(next)) {
+			t.Errorf("E4 one that waits for its third try reads %q (done: %v, a button: %v), want when that is, and not that it was done", one.words, one.done, one.again != nil)
+		}
+	}
+	f.sql("UPDATE runs SET tries = 3, not_before = '2026-12-21 04:20:00', claimed_until = '" + time.Now().UTC().Add(5*time.Minute).Format(time.DateTime) + "'")
+	h = f.opens("m1")
+	for n := range 4 {
+		one := h.lineOf(t, "E4", n+1, 4)
+		one.isBeingTried(t, "E4 at its third try")
+		if saysDone.MatchString(one.words) {
+			t.Errorf("E4 at its third try it reads %q, as if it was done", one.words)
+		}
+	}
+}
+
 // TestEachReasonIsToldApart: what a person can do about it is another thing for each.
 func TestEachReasonIsToldApart(t *testing.T) { // ACT-AC11, ACT-R6, E8, E10, E44, E60
 	t.Parallel()
