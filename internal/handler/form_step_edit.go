@@ -405,10 +405,7 @@ func (h *AdminHandler) tryStep(ctx context.Context, form store.Form, kind store.
 	if kind == store.StepEmail {
 		return said(h.tryMail(ctx, form, sub, target))
 	}
-	form.WebhookURL, form.WebhookFormat = target, string(kind)
-	if kind == store.StepWebhook {
-		form.WebhookFormat = "generic"
-	}
+	form = form.SendingTo(kind, target)
 	start := time.Now()
 	sentOn, err := h.tryWebhook(form, sub)
 	switch {

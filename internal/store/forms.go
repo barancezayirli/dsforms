@@ -162,6 +162,16 @@ func noteForBefore(tx *sql.Tx, formID string) error {
 	return err
 }
 
+// SendingTo is the form as the chat or webhook step of a kind tells of its messages: to target,
+// in the form that the kind has. Its test message and every run of it send by this.
+func (f Form) SendingTo(kind StepKind, target string) Form {
+	f.WebhookURL, f.WebhookFormat = target, string(kind)
+	if kind == StepWebhook {
+		f.WebhookFormat = "generic"
+	}
+	return f
+}
+
 // columns are where a row of formColumns is read into.
 func (f *Form) columns() []any {
 	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold, &f.Trap, &f.OnlyChosen, &f.ReadyTitle, &f.ReadyButton, &f.ReadyThanks, &f.ReadyColours}

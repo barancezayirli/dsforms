@@ -77,7 +77,10 @@ const (
 	CutOff = "It was cut off, so it may have arrived"
 	// FarAhead is how far ahead of a clock a time of a run can rightly be. One that is farther
 	// off was written by a clock that was wrong, and puts nothing off.
-	FarAhead = 7 * time.Hour
+	FarAhead = dbconn.FarAhead
+	// pauseRow is how late after a pause a try may come and be of the same row of pauses
+	// (RunFailed). Later than that, nobody was asking: the program was off.
+	pauseRow = 15 * time.Minute
 )
 
 // Due says whether a run that waits is to be tried at a moment: its time has come and nobody
@@ -89,8 +92,8 @@ func (r Run) Due(now time.Time) bool {
 
 // The statements about the moment at which a run is. Their marks are bound to ago and far: the
 // moment, and the farthest that a right clock can have named.
-const (
-	unclaimed = "(claimed_until < ? OR claimed_until > ?)"
+var (
+	unclaimed = dbconn.Unclaimed("claimed_until")
 	dueNow    = "(not_before <= ? OR not_before > ?) AND " + unclaimed
 )
 
@@ -132,9 +135,7 @@ func (w *when) Scan(src any) error {
 }
 
 // moment is now and the farthest time a right clock names, as the statements take them.
-func moment(now time.Time) (at, far string) {
-	return dbconn.Timestamp(now), dbconn.Timestamp(now.Add(FarAhead))
-}
+func moment(now time.Time) (at, far string) { return dbconn.Moment(now) }
 
 // stamp is a time as it is stored, "" for none.
 func stamp(t time.Time) string {
@@ -235,6 +236,13 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 			if has {
 				return endRun(tx, id, RunIsOut, WhyHasIt, "They have it already", now)
 			}
+		}
+		if !r.PutOff.IsZero() && now.Sub(r.NotBefore) > pauseRow {
+			// The row of pauses is broken: the day of them begins anew with the next one.
+			if _, err := tx.Exec("UPDATE runs SET why = '', ended_at = '' WHERE id = ?", id); err != nil {
+				return err
+			}
+			r.Why, r.PutOff = "", time.Time{}
 		}
 		until := now.Add(ClaimedFor)
 		if _, err := tx.Exec("UPDATE runs SET claimed_until = ?, tries = tries + 1, kind = ? WHERE id = ?", dbconn.Timestamp(until), kind, id); err != nil {
@@ -344,8 +352,11 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 		if err != nil || !waits {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), not_before = ?, claimed_until = '' WHERE id = ?",
-			stamp(notBefore), id); err != nil {
+		// One that was put off keeps its time and its row of pauses, which ClaimRun alone ends:
+		// being put back says nothing of whether the other program still asks for one.
+		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), claimed_until = '', "+
+			"not_before = CASE why WHEN ? THEN not_before ELSE ? END WHERE id = ?",
+			WhyPutOff, stamp(notBefore), id); err != nil {
 			return err
 		}
 		if spam {

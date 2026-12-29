@@ -188,46 +188,100 @@ func TestAStepTakesNothingOfTheMonth(t *testing.T) { // ACT-AC21, E25, E1
 	f.counts("E25 after both", f.acme, service.Tally{Accepted: 2})
 }
 
-// TestWhoWaitsForRoomGoesOnWaiting: their own sign-up came over the month's limit. A message of
-// theirs that was let in does not put them before the others.
-func TestWhoWaitsForRoomGoesOnWaiting(t *testing.T) { // ACT-AC22, default
-	t.Parallel()
-	f := newJoinsAcme(t, 0)
-	thanked(t, "a sign-up", writes(t, f.hosted, 1, "/w/w1", chrome, "email="+lena+"&name=Hers"))
-	f.settled()
-	const hers = "SELECT id || ' ' || email || ' ' || data || ' ' || waits_until FROM waitlist_entries WHERE email LIKE 'lena@%'"
-	before := f.ofAcme(hers)
-	if f.ofAcme("SELECT waits_until FROM waitlist_entries WHERE email = ?", lena) == "" {
-		t.Fatalf("her sign-up is %s, want that it waits", before)
+// waitForRoom has two sign up over the month's limit, she as the second, so that number 3 is taken. Then a
+// held message of hers, in capitals, is given back: it is the one message there is room for, and its step
+// adds her.
+func (f *joinsAcme) waitForRoom() {
+	f.t.Helper()
+	for n, who := range []string{"other@example.org", lena} {
+		thanked(f.t, "a sign-up", writes(f.t, f.hosted, n+1, "/w/w1", chrome, "email="+who+"&name=Hers"))
 	}
-	// Somebody who may read her message gives it back: it was held, and has room.
+	f.settled()
+	if n := f.ofAcme("SELECT count(*) FROM waitlist_entries WHERE waits_until <> ''"); n != "2" {
+		f.t.Fatalf("%s sign-ups wait, want both", n)
+	}
 	f.in(f.acme, func(s *store.Store) {
-		held(t, s, "j1", "hers", time.Minute, map[string]string{"name": "Lena", "email": "LENA@example.org", "message": "look"})
+		held(f.t, s, "j1", "hers", time.Minute, map[string]string{"name": "Lena", "email": "LENA@example.org", "message": "look"})
 	})
 	f.except(f.acme, plan.Change{Messages: number(1)})
 	ada := f.as(f.ada, f.acme)
 	ada.lands(ada.post(ada.root+"/admin/quarantine/hers/restore", nil))
 	f.settled()
 	if is := f.ofAcme("SELECT is_held FROM submissions WHERE id = 'hers'"); is != "0" {
-		t.Fatalf("her message has is_held %s, want it in the inbox", is)
+		f.t.Fatalf("her message has is_held %s, want it in the inbox", is)
 	}
-	if now := f.ofAcme(hers); now != before {
-		t.Errorf("ACT-AC22 her sign-up is %s, was %s", now, before)
-	}
-	f.reads("ACT-AC22", "hers", 1, 1, alreadyOn)
-	if n := len(lettersTo(f.box, lena)) + len(lettersTo(f.box, "LENA@example.org")); n != 0 {
-		t.Errorf("ACT-AC22 while she waits she gets %d confirmations, want none", n)
-	}
-	f.counts("ACT-AC22", f.acme, service.Tally{Accepted: 1})
+}
 
-	// Her sign-up is let in by itself, and has its own confirmation, once.
+// TestWhoWaitsForRoomIsOnTheListByTheirMessage: their own sign-up came over the month's limit, and then a
+// message of theirs is counted whose step puts them on that list. They are on it from then on, with the
+// place that they had and with their confirmation, and take nothing more of the month. Else they were told
+// nothing, and were deleted a month later as one who waits.
+func TestWhoWaitsForRoomIsOnTheListByTheirMessage(t *testing.T) { // ACT-AC22, ACT-AC21, E12, E25
+	t.Parallel()
+	f := newJoinsAcme(t, 0)
+	f.waitForRoom()
+	f.hasOn("ACT-AC22", "w1", "4 "+lena+" Hers")
+	f.reads("ACT-AC22", "hers", 1, 1, numberOn(4))
+	if who := f.ofAcme("SELECT group_concat(email) FROM waitlist_entries WHERE waits_until <> ''"); who != "other@example.org" {
+		t.Errorf("ACT-AC22 there wait %s, want the other one alone", who)
+	}
+	has := func(when string, letters int) {
+		t.Helper()
+		if n := len(lettersTo(f.box, lena)) + len(lettersTo(f.box, "LENA@example.org")); n != letters {
+			t.Errorf("ACT-AC21 %s she has %d confirmations, want %d", when, n, letters)
+		}
+	}
+	has("on the list by her message", 1)
+	f.counts("E25 her message alone", f.acme, service.Tally{Accepted: 1})
+
+	// With more room the other one comes in and is counted, and nothing more of her is.
 	f.except(f.acme, plan.Change{Messages: number(5)})
 	f.behind.LookAtChanges(context.Background())
-	mailTo(t, f.box, lena, 1)
+	mailTo(t, f.box, "other@example.org", 1)
 	f.settled()
-	if n := len(lettersTo(f.box, lena)); n != 1 {
-		t.Errorf("ACT-AC22 once she is let in she has %d confirmations, want one", n)
+	has("once the other one was let in", 1)
+	f.counts("E25 once the other one was let in", f.acme, service.Tally{Accepted: 2})
+	f.later(62 * 24 * time.Hour)
+	for range 2 {
+		f.behind.Round(context.Background())
+		f.behind.SendMail(context.Background())
+		f.settled()
 	}
+	f.hasOn("ACT-AC22 two months later", "w1", "3 other@example.org Hers", "4 "+lena+" Hers")
+	has("two months later", 1)
+}
+
+// TestWhoWaitedIsConfirmedThoughTheStepBrokeOff between putting them on the list and the email: the next
+// try finds them on it, and they still have had no email.
+func TestWhoWaitedIsConfirmedThoughTheStepBrokeOff(t *testing.T) { // ACT-AC22, ACT-AC21, E4, E5
+	t.Parallel()
+	f := newJoinsAcme(t, 0)
+	// The link to leave that stands in the email can't be made.
+	f.in(f.acme, func(s *store.Store) {
+		if _, err := s.DB().Exec("CREATE TRIGGER zz_full BEFORE UPDATE OF leave_key ON waitlist_entries WHEN new.email LIKE 'lena@%' BEGIN SELECT RAISE(ABORT, 'zz-disk'); END"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f.waitForRoom()
+	f.hasOn("ACT-AC22 after the first try", "w1", "4 "+lena+" Hers")
+	if n := len(lettersTo(f.box, lena)); n != 0 {
+		t.Fatalf("she has %d emails without a link to leave", n)
+	}
+	f.in(f.acme, func(s *store.Store) {
+		if _, err := s.DB().Exec("DROP TRIGGER zz_full"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for range 3 {
+		f.later(11 * time.Minute)
+		f.behind.SendMail(context.Background())
+		f.settled()
+	}
+	if n := len(lettersTo(f.box, lena)); n != 1 {
+		t.Errorf("ACT-AC21 after the next tries she has %d confirmations, want one", n)
+	}
+	f.reads("ACT-AC22 after the next tries", "hers", 1, 1, numberOn(4))
+	f.counts("E25", f.acme, service.Tally{Accepted: 1})
 }
 
 // TestAConfirmationOfAStepGoesLaterWithNobodyThere: it was refused for now, and the service tries

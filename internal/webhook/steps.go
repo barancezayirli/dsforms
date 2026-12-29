@@ -14,11 +14,7 @@ import (
 // of the run. Every try of one run has the same Formward-Run in its head, so that a webhook that
 // gets it twice can tell.
 func (s *Sender) Do(ctx context.Context, run store.Run, m steps.Message) steps.Outcome {
-	form := m.Form
-	form.WebhookURL, form.WebhookFormat = run.Target, string(run.Kind)
-	if run.Kind == store.StepWebhook {
-		form.WebhookFormat = "generic"
-	}
+	form := m.Form.SendingTo(run.Kind, run.Target)
 	if form.WebhookURL == "" {
 		return steps.Outcome{Is: steps.Refused, Said: "No address is set"}
 	}
@@ -50,8 +46,7 @@ func (s *Sender) Do(ctx context.Context, run store.Run, m steps.Message) steps.O
 	default:
 		out.Said = err.Error()
 	}
-	// One that a stop cut off keeps saying so, for whoever has to tell it from a failure.
-	if s.guarded && !errors.Is(err, context.Canceled) {
+	if s.guarded {
 		out.Said = errUntold.Error()
 		out.Err = s.log(form, m.Submission, err)
 	}
