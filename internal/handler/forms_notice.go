@@ -16,6 +16,7 @@ import (
 type Consent struct {
 	Address string // as it is written to
 	Needed  bool   // no message goes there before a yes
+	SaidNo  bool   // the address ended the emails itself, and nobody there said yes since
 	LinkOut bool   // a link is out that works
 	Failed  bool   // the last link could not be sent
 	Nowhere bool   // no email can be sent to what is written there

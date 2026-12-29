@@ -249,27 +249,29 @@ func TestAnAddressThatIsNowhere(t *testing.T) { // ORG-AC36
 type twoKinds struct {
 	*mailbox
 	went []string
+	ends []string // the links that end the emails to whom each went, "" to somebody of the organization
 	says error
 }
 
-func (k *twoKinds) keeps(kind string, form store.Form, sub store.Submission) error {
+func (k *twoKinds) keeps(kind string, form store.Form, sub store.Submission, ends string) error {
 	if k.says == nil {
+		k.ends = append(k.ends, ends)
 		k.went = append(k.went, kind+" to "+form.EmailTo+" of "+sub.ID)
 	}
 	return k.says
 }
 
 func (k *twoKinds) SendNotification(form store.Form, sub store.Submission) error {
-	return k.keeps("the one for its people", form, sub)
+	return k.keeps("the one for its people", form, sub, "")
 }
 
-func (k *twoKinds) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
-	return k.keeps("the one of "+organization, form, sub)
+func (k *twoKinds) SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error {
+	return k.keeps("the one of "+organization, form, sub, ends)
 }
 
 // mailed is what became of a message to an address that came then.
 func (y *yeses) mailed(k *twoKinds, to string, came time.Time) (string, error) {
-	k.went = nil
+	k.went, k.ends = nil, nil
 	err := y.b.Mail(y.id, k).SendNotification(store.Form{ID: "f", EmailTo: to}, store.Submission{ID: "m", CreatedAt: came})
 	return strings.Join(k.went, ", "), err
 }
@@ -338,6 +340,7 @@ func TestWhatCanNotBeReadIsHeldBack(t *testing.T) { // ORG-AC36, ORG-R16, design
 	q := dbfail.Watch(t, y.main.DB())
 	for to, least := range map[string]int{outside: 3, "mia@people.example": 2} { // the plan, the address, and the name
 		send := func() { _, _ = y.mailed(k, to, now) }
+		q.Unwatched(send) // the first email to an address has its link made (notify_end_test.go)
 		all := q.During(nil, send)
 		if len(k.went) != 1 || all < least {
 			t.Fatalf("to %s went %q after %d questions, so this tests nothing", to, k.went, all)

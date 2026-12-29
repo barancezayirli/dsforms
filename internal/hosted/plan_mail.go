@@ -230,7 +230,7 @@ type planned struct {
 // withContext is what of the Emails of the program ends a send with a context.
 type withContext interface {
 	Sending(ctx context.Context) func(store.Form, store.Submission) error
-	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string) error
+	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string, string) error
 }
 
 // Within is p for one send of a message, which the end of ctx ends where the sender of the
@@ -253,8 +253,8 @@ func (e endsWith) SendNotification(form store.Form, sub store.Submission) error 
 	return e.ends.Sending(e.ctx)(form, sub)
 }
 
-func (e endsWith) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
-	return e.ends.SendingOutside(e.ctx)(form, sub, organization)
+func (e endsWith) SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error {
+	return e.ends.SendingOutside(e.ctx)(form, sub, organization, ends)
 }
 
 func (p planned) SendNotification(form store.Form, sub store.Submission) error {
@@ -273,7 +273,7 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 		if err != nil {
 			return handler.ErrHeldBack
 		}
-		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name)) }
+		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name), "") }
 	}
 	after, err := p.count(emails)
 	if err != nil {

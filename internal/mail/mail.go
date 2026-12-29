@@ -42,8 +42,9 @@ func (m *Mailer) SendNotification(form store.Form, sub store.Submission) error {
 }
 
 // SendNotificationOutside is SendNotification to an address that said yes to the messages of
-// an organization and is nobody in it.
-func (m *Mailer) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
+// an organization and is nobody in it. ends is the whole address of the link in its foot by
+// which it ends these emails.
+func (m *Mailer) SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error {
 	return m.sendNewMessage(form, sub, organization)
 }
 

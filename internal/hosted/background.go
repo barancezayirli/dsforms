@@ -31,8 +31,9 @@ type Outbox interface {
 // Emails is what such an email is put together and handed over by.
 type Emails interface {
 	Outbox
-	// SendNotificationOutside is SendNotification to whoever is nobody in the organization.
-	SendNotificationOutside(form store.Form, sub store.Submission, organization string) error
+	// SendNotificationOutside is SendNotification to whoever is nobody in the organization, with
+	// the whole address of the link that ends these emails.
+	SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error
 }
 
 // Nightly is something that is done of every organization once a night.
