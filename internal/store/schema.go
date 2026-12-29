@@ -53,6 +53,18 @@ CREATE TABLE IF NOT EXISTS steps (
 );
 CREATE INDEX IF NOT EXISTS idx_steps_form_id ON steps(form_id, place);
 
+-- What a step of one kind is connected with, one for each kind (connections.go). lost_at is ''
+-- while it holds.
+CREATE TABLE IF NOT EXISTS connections (
+    kind      TEXT PRIMARY KEY,
+    address   TEXT NOT NULL,
+    api_key   TEXT NOT NULL,
+    key_until DATETIME NOT NULL DEFAULT '',
+    since     DATETIME NOT NULL DEFAULT '',
+    lost_at   DATETIME NOT NULL DEFAULT '',
+    lost_why  TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS submissions (
     id             TEXT PRIMARY KEY,
     form_id        TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,

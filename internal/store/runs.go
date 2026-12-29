@@ -325,15 +325,21 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 	})
 }
 
+// again has the runs that which picks, and that failed, tried once more each, in one write:
+// those alone whose step is on and whose message is in the inbox.
+func (s *Store) again(which string, with any) (int, error) {
+	return dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
+		"claimed_until = '', tries = max(tries, ?) WHERE "+which+" AND state = 'failed' "+
+		"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) "+
+		"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)", RunTries, with, stateInbox))
+}
+
 // AgainRun has a run that failed tried once more, and no other. mine is false, and nothing of
 // the run changes, where it did not fail, somebody else asked first, its step is off or gone,
 // or its message is not in the inbox. All of that is asked in the one write.
 func (s *Store) AgainRun(id string, now time.Time) (mine bool, err error) {
 	// With all the tries used one more is the last, whatever becomes of it.
-	n, err := dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
-		"claimed_until = '', tries = max(tries, ?) WHERE id = ? AND state = 'failed' "+
-		"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) "+
-		"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)", RunTries, id, stateInbox))
+	n, err := s.again("id = ?", id)
 	if err != nil {
 		return false, fmt.Errorf("try a run again: %w", err)
 	}

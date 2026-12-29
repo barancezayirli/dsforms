@@ -49,16 +49,22 @@ type Step struct {
 	Place  int // from 1, from top to bottom
 	Kind   StepKind
 	On     bool
-	Target string // the address, or the page
+	Target string  // the address, or the page
+	Fields Mapping // what goes where, of a step to Twenty (mapped.go)
 }
 
 // stepOrder is the order of the steps of a form, which its index gives.
 const stepOrder = " ORDER BY place, rowid"
 
-const stepColumns = "id, form_id, place, kind, is_on, target"
+const stepColumns = "id, form_id, place, kind, is_on, target, fields"
 
 func scanStep(row dbconn.RowScanner) (one Step, err error) {
-	return one, row.Scan(&one.ID, &one.FormID, &one.Place, (*text)(&one.Kind), &one.On, (*text)(&one.Target))
+	var fields text
+	if err := row.Scan(&one.ID, &one.FormID, &one.Place, (*text)(&one.Kind), &one.On, (*text)(&one.Target), &fields); err != nil {
+		return one, err
+	}
+	one.Fields = readMapping(string(fields))
+	return one, nil
 }
 
 func stepsOf(q dbconn.Querier, formID string) ([]Step, error) {
@@ -82,9 +88,13 @@ func kept(kind StepKind, target string) string {
 	return target
 }
 
-// room says whether a list has room for a step of a kind: a form has so many, and one page.
+// single says whether a form has one step of a kind at most.
+func single(kind StepKind) bool { return kind == StepPage || kind == StepTwenty }
+
+// room says whether a list has room for a step of a kind: a form has so many, and of some
+// kinds one (single).
 func room(all []Step, kind StepKind) error {
-	if kind == StepPage && slices.ContainsFunc(all, func(o Step) bool { return o.Kind == StepPage }) {
+	if single(kind) && slices.ContainsFunc(all, func(o Step) bool { return o.Kind == kind }) {
 		return ErrStepTwice
 	}
 	if len(all) >= MaxSteps {
@@ -110,9 +120,9 @@ func appendStep(tx *sql.Tx, one Step) (Step, error) {
 		return one, err
 	}
 	one.ID, one.Target = uuid.NewString(), kept(one.Kind, one.Target)
-	err = tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, target) "+
-		"VALUES (?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM steps WHERE form_id = ?), ?, ?, ?) RETURNING place",
-		one.ID, one.FormID, one.FormID, one.Kind, one.On, one.Target).Scan(&one.Place)
+	err = tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, target, fields) "+
+		"VALUES (?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM steps WHERE form_id = ?), ?, ?, ?, ?) RETURNING place",
+		one.ID, one.FormID, one.FormID, one.Kind, one.On, one.Target, one.Fields.column()).Scan(&one.Place)
 	return one, err
 }
 
@@ -130,25 +140,25 @@ func (s *Store) AddStep(one Step) (made Step, err error) {
 	return made, nil
 }
 
-// SaveStep changes the kind, the target and whether it is on of the step with this id, and no
-// other. ErrNotFound says that there is none.
+// SaveStep changes the kind, the target, what goes where and whether it is on of the step with
+// this id, and no other. ErrNotFound says that there is none.
 func (s *Store) SaveStep(one Step) error {
 	return s.write("save step", func(tx *sql.Tx) error {
 		form, err := formOfStep(tx, one.ID)
 		if err != nil {
 			return err
 		}
-		if one.Kind == StepPage {
+		if single(one.Kind) {
 			all, err := stepsOf(tx, form)
 			if err != nil {
 				return err
 			}
-			if slices.ContainsFunc(all, func(o Step) bool { return o.Kind == StepPage && o.ID != one.ID }) {
+			if slices.ContainsFunc(all, func(o Step) bool { return o.Kind == one.Kind && o.ID != one.ID }) {
 				return ErrStepTwice
 			}
 		}
-		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, target = ? WHERE id = ?",
-			one.Kind, one.On, kept(one.Kind, one.Target), one.ID); err != nil {
+		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, target = ?, fields = ? WHERE id = ?",
+			one.Kind, one.On, kept(one.Kind, one.Target), one.Fields.column(), one.ID); err != nil {
 			return err
 		}
 		if !one.On {
