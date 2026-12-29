@@ -280,11 +280,15 @@ func (r *Runner) now() time.Time {
 
 // kindOf is what the log of a stop calls a step.
 func kindOf(k store.StepKind) string {
-	if k == store.StepEmail {
+	if sendsEmail(k) {
 		return "email"
 	}
 	return "webhook"
 }
+
+// sendsEmail says whether a step of a kind hands an email to the mail server, which may take
+// its time.
+func sendsEmail(k store.StepKind) bool { return k == store.StepEmail || k == store.StepWaitlist }
 
 // job is the runs of one message that are about to be done, each counted as under way.
 type job struct {
@@ -574,7 +578,7 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	// The context is made in here too: it asks Until, which is somebody else's code.
 	err = safe.Error(func() error {
 		has := ownTime
-		if run.Kind == store.StepEmail {
+		if sendsEmail(run.Kind) {
 			has = emailTime
 		}
 		ctx, cancel := context.WithTimeout(r.until(), has)

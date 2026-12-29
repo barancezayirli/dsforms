@@ -39,15 +39,16 @@ func StandsOf(run store.Run, claimed bool) Stands {
 
 // titles are what a line is called, by the kind of its step and where it stands.
 var titles = map[store.StepKind][5]string{
-	store.StepEmail:   {"Email sent", "Email not sent", "Email is on its way", "Email is on its way", "Email not sent yet"},
-	store.StepSlack:   {"Posted to Slack", "Not posted to Slack", "On its way to Slack", "On its way to Slack", "Not posted to Slack yet"},
-	store.StepDiscord: {"Posted to Discord", "Not posted to Discord", "On its way to Discord", "On its way to Discord", "Not posted to Discord yet"},
-	store.StepWebhook: {"Sent to your webhook", "Not sent to your webhook", "On its way to your webhook", "On its way to your webhook", "Not sent to your webhook yet"},
+	store.StepEmail:    {"Email sent", "Email not sent", "Email is on its way", "Email is on its way", "Email not sent yet"},
+	store.StepSlack:    {"Posted to Slack", "Not posted to Slack", "On its way to Slack", "On its way to Slack", "Not posted to Slack yet"},
+	store.StepDiscord:  {"Posted to Discord", "Not posted to Discord", "On its way to Discord", "On its way to Discord", "Not posted to Discord yet"},
+	store.StepWaitlist: {"Added to the waitlist", "Waitlist step not done", "On its way to the waitlist", "On its way to the waitlist", "Waitlist step not done yet"},
+	store.StepWebhook:  {"Sent to your webhook", "Not sent to your webhook", "On its way to your webhook", "On its way to your webhook", "Not sent to your webhook yet"},
 }
 
 // Name is what a step of a kind is called.
 func Name(kind store.StepKind) string {
-	if name := map[store.StepKind]string{store.StepEmail: "Email", store.StepSlack: "Slack", store.StepDiscord: "Discord", store.StepWebhook: "Webhook"}[kind]; name != "" {
+	if name := map[store.StepKind]string{store.StepEmail: "Email", store.StepSlack: "Slack", store.StepDiscord: "Discord", store.StepWaitlist: "Waitlist", store.StepWebhook: "Webhook"}[kind]; name != "" {
 		return name
 	}
 	return "Step"
@@ -127,6 +128,12 @@ func leftOut(why store.Why, hosted bool) string {
 		return "The address has not been confirmed yet"
 	case store.WhySpam:
 		return "It was spam"
+	case store.WhyNoAddress:
+		return "No email address"
+	case store.WhyLeft:
+		return "Left the list"
+	case store.WhyTakenOff:
+		return "Removed from the waitlist"
 	}
 	return "Nothing here does this step"
 }

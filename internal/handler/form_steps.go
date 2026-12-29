@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"cmp"
 	"log"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -23,6 +25,7 @@ var stepPages = []KindPage{
 	{store.StepEmail, "Send an email", "to you or a colleague", true},
 	{store.StepSlack, "Post to Slack", "in a channel", true},
 	{store.StepDiscord, "Post to Discord", "in a channel", true},
+	{store.StepWaitlist, "Add to a waitlist", "one of yours", false},
 	{store.StepWebhook, "Send to a webhook", "as JSON, to any address", true},
 	{store.StepPage, "Show a page", "where the visitor lands", false},
 }
@@ -89,6 +92,25 @@ type stepsData struct {
 	Unread  bool
 }
 
+// listNames is the names of the waitlists by their ids, asked once however many steps have
+// one, and nil where none has or they can't be read.
+func (h *AdminHandler) listNames(all []store.Step, data *formEditData) map[string]string {
+	if !slices.ContainsFunc(all, func(o store.Step) bool { return o.Kind == store.StepWaitlist }) {
+		return nil
+	}
+	lists, err := h.Store.ListWaitlists()
+	if err != nil {
+		log.Printf("form settings: waitlists: %v", err)
+		data.Degraded = true
+		return nil
+	}
+	names := map[string]string{}
+	for _, one := range lists {
+		names[one.ID] = one.Name
+	}
+	return names
+}
+
 // stepList adds the list to the section "After a submit".
 func (h *AdminHandler) stepList(data *formEditData) {
 	id := data.Form.ID
@@ -105,8 +127,15 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		log.Printf("form settings: failed steps of %s: %v", logline.ID(id), err)
 		data.Degraded = true
 	}
+	lists := h.listNames(all, data)
 	for i, one := range all {
 		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: saysOf(one), Icon: stepLooks[one.Kind].icon}
+		if one.Kind == store.StepWaitlist {
+			row.Says = ""
+			if lists != nil {
+				row.Says = cmp.Or(lists[one.Target], waitlistRowGone)
+			}
+		}
 		row.Up, row.Down, row.Switch = moveName("up", row.Title, row.Index), moveName("down", row.Title, row.Index), switchName(row.Title, row.Index)
 		if n := failing[one.ID]; n > 0 {
 			row.Failing = true

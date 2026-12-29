@@ -472,6 +472,8 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/broadcaster/broadcaster.go sendOne":          held,
 		"internal/handler/waitlist_submit.go sendConfirmation": held,
 		"internal/handler/owed.go Do":                          held,
+		"internal/handler/step_waitlist.go Do":                 held,                                                                                  // T37
+		"internal/store/quarantine.go scanHeldExtra":           "by the id of the message, and what JSON says of its data; the step writes such data", // T37
 		"internal/handler/confirm_owed.go Send":                "the panic alone and its type, by the id of the sign-up",
 		"internal/handler/confirm_owed.go All":                 install + ", by the id of the sign-up and with what its mail server answered",
 		"internal/handler/form_step_edit.go tryMail":           "by the id of the form; the service takes the addresses out of the answer, TestTheServiceLogsNoAddress",

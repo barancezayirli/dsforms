@@ -322,6 +322,7 @@ func routes(d serverDeps) *chi.Mux {
 	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
+	runner.Do[string(store.StepWaitlist)] = handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL}
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {

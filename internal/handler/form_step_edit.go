@@ -53,8 +53,13 @@ type stepFormData struct {
 	Hint               template.HTML
 	Notice             map[string]any // how a test went, or why nothing was added
 	AsksYes            map[string]any
-	Differs            bool // what is typed is not what is stored
-	NotYet             string
+	// Lists are the waitlists to choose from, of a step of that kind, Options what the field
+	// offers, and Gone that the step's own one is none of them.
+	Lists   []store.WaitlistSummary
+	Options []map[string]any
+	Gone    bool
+	Differs bool // what is typed is not what is stored
+	NotYet  string
 }
 
 // StepPath is what of the address of the page's form stands after "after/".
@@ -176,6 +181,41 @@ func (h *AdminHandler) stepData(w http.ResponseWriter, r *http.Request, form sto
 	return data
 }
 
+// chooses adds the waitlists to choose from to the page of a step of that kind, and answers
+// where they can't be read. stored is the target that the step has, "" for a new one.
+func (h *AdminHandler) chooses(w http.ResponseWriter, data *stepFormData, stored string) bool {
+	if data.Kind.Kind != store.StepWaitlist {
+		return true
+	}
+	lists, err := h.Store.ListWaitlists()
+	if err != nil {
+		h.Broke(w, fmt.Errorf("waitlists, for a step: %w", err))
+		return false
+	}
+	data.Lists, data.Type = lists, "select"
+	data.Gone = stored != "" && !slices.ContainsFunc(lists, func(l store.WaitlistSummary) bool { return l.ID == stored })
+	picked := strings.TrimSpace(data.Target)
+	if !slices.ContainsFunc(lists, func(l store.WaitlistSummary) bool { return l.ID == picked }) {
+		data.Options = []map[string]any{{"Value": "", "Label": "Choose a waitlist", "Picked": true}}
+	}
+	for _, l := range lists {
+		data.Options = append(data.Options, map[string]any{"Value": l.ID, "Label": l.Name, "Picked": l.ID == picked})
+	}
+	return true
+}
+
+// chosen is the waitlist that was chosen, or what is wrong with what was sent.
+func (d stepFormData) chosen(typed string) (target, wrong string) {
+	id := strings.TrimSpace(typed)
+	if slices.ContainsFunc(d.Lists, func(l store.WaitlistSummary) bool { return l.ID == id }) {
+		return id, ""
+	}
+	if d.Gone && id == "" {
+		return "", waitlistIsGone
+	}
+	return "", chooseWaitlist
+}
+
 // NewStep is the empty page of a kind.
 func (h *AdminHandler) NewStep(w http.ResponseWriter, r *http.Request) {
 	kind, ok := h.kindOf(w, r)
@@ -195,6 +235,9 @@ func (h *AdminHandler) NewStep(w http.ResponseWriter, r *http.Request) {
 	if kind.Kind == store.StepEmail {
 		data.Type = addressType("", !h.Hosted)
 	}
+	if !h.chooses(w, &data, "") {
+		return
+	}
 	h.Render(w, "form_step.html", data)
 }
 
@@ -211,6 +254,9 @@ func (h *AdminHandler) StepPageOf(w http.ResponseWriter, r *http.Request) {
 	}
 	data := h.stepData(w, r, form, kind, step.ID, step.Target, step.Target != "")
 	h.shows(&data, step.Target)
+	if !h.chooses(w, &data, step.Target) {
+		return
+	}
 	h.Render(w, "form_step.html", data)
 }
 
@@ -258,9 +304,17 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 	typed := r.PostFormValue("target")
 	own := r.PostFormValue("show") != "ours"
 	testing := r.PostFormValue("do") == "test" // never saves, also of a kind that offers none
-	target, wrong := h.checkStep(kind.Kind, typed, own, testing && kind.Tested, stored)
 	data := h.stepData(w, r, form, kind, stored.ID, typed, own)
 	h.shows(&data, stored.Target)
+	if !h.chooses(w, &data, stored.Target) {
+		return
+	}
+	var target, wrong string
+	if kind.Kind == store.StepWaitlist {
+		target, wrong = data.chosen(typed)
+	} else {
+		target, wrong = h.checkStep(kind.Kind, typed, own, testing && kind.Tested, stored)
+	}
 	// What is on the page and not stored is asked about before it is lost.
 	data.Differs = typed != "" && target != stored.Target || kind.Kind == store.StepPage && !own && stored.Target != ""
 	if wrong != "" {

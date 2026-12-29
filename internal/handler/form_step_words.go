@@ -23,6 +23,9 @@ const (
 	basicsFull = "This form has 10 actions. Remove one to add an address."                    // not drawn
 	unsavedYet = "Not saved yet. Press Save action to keep it."                               // not drawn
 
+	waitlistRowGone = "This waitlist is gone" // not drawn
+	chooseWaitlist  = "Choose a waitlist."    // not drawn
+
 	addressChanged = "This address was changed in the meantime. "                         // not drawn; only of a page that said what it showed
 	addressAgain   = "Nothing was saved. Press Save changes again to use what you typed." // not drawn
 	addressNow     = "It is %s now. "                                                     // not drawn
@@ -74,11 +77,12 @@ type stepLook struct {
 }
 
 var stepLooks = map[store.StepKind]stepLook{
-	store.StepEmail:   {icon: "envelope", row: "Send me an email", label: "To", subject: "The email"},
-	store.StepSlack:   {icon: "slack-logo", label: "Webhook address", placeholder: "https://hooks.slack.com/services/...", subject: "Slack", hint: "In Slack: make an app at api.slack.com/apps, turn on Incoming Webhooks, add one to a channel, and copy its address."}, // hint not drawn
-	store.StepDiscord: {icon: "discord-logo", label: "Webhook address", placeholder: "https://discord.com/api/webhooks/...", subject: "Discord", hint: "In Discord: channel settings, then Integrations."},
-	store.StepWebhook: {icon: "webhooks-logo", label: "Address", subject: "The webhook", hint: "We send each message there as JSON."},
-	store.StepPage:    {icon: "arrow-right", label: "Address", hint: pageHint},
+	store.StepEmail:    {icon: "envelope", row: "Send me an email", label: "To", subject: "The email"},
+	store.StepSlack:    {icon: "slack-logo", label: "Webhook address", placeholder: "https://hooks.slack.com/services/...", subject: "Slack", hint: "In Slack: make an app at api.slack.com/apps, turn on Incoming Webhooks, add one to a channel, and copy its address."}, // hint not drawn
+	store.StepDiscord:  {icon: "discord-logo", label: "Webhook address", placeholder: "https://discord.com/api/webhooks/...", subject: "Discord", hint: "In Discord: channel settings, then Integrations."},
+	store.StepWaitlist: {icon: "users-three", label: "Waitlist", subject: "The waitlist", hint: "The person gets a position, and that list's confirmation email."},
+	store.StepWebhook:  {icon: "webhooks-logo", label: "Address", subject: "The webhook", hint: "We send each message there as JSON."},
+	store.StepPage:     {icon: "arrow-right", label: "Address", hint: pageHint},
 }
 
 // failingWords is what the notice above the list says of a step that fails, not drawn but for

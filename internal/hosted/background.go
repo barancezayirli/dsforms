@@ -809,12 +809,14 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	// organization open.
 	limits := NewLimits(b.o.Main, o.ID, o.Store, b.o.Work, b.o.Now)
 	var notifier handler.Notifier
+	var confirms handler.ConfirmationMailer
 	if mail != nil {
-		notifier = mail
+		notifier, confirms = mail, mail
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
 	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
+	r.Do[string(store.StepWaitlist)] = handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site}
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
 	r.Trouble = func(err error) {

@@ -202,6 +202,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Left":                     func(w *world) (any, error) { return w.Left("w1", "dana@example.com") },
 		"Linked":                   func(w *world) (any, error) { return w.Linked("w1", w.leftLink) },
 		"EntryOf":                  func(w *world) (any, error) { return w.EntryOf("w1", "amir@example.com") },
+		"FormsOfWaitlist":          func(w *world) (any, error) { return w.FormsOfWaitlist("w1") }, // T37
 		"LeaveKey, of who has one": func(w *world) (any, error) { return w.LeaveKey("w1", "amir@example.com") },
 	}
 }
