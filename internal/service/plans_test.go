@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -534,6 +535,7 @@ func TestAnOrganizationHasNoMoreFormsThanItsPlan(t *testing.T) { // ORG-AC18, OR
 func TestWhatIsGoneIsNotReadToCountWhatIsThere(t *testing.T) { // ORG-AC18, ORG-R12
 	t.Parallel()
 	w := newWorld(t)
+	dbfail.ManyConnections(w.DB(), "it asks for each index while it reads the steps of a plan")
 	_, files := astcheck.Package(t, ".")
 	asked := 0
 	for path, f := range files {

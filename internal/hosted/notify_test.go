@@ -541,3 +541,26 @@ func TestTooManyLinksOfOneOrganization(t *testing.T) { // ORG-AC36, design E17
 	other := y.beside("Harbour")
 	other.link(last) // the address itself has all of its day
 }
+
+// TestALinkIsMadeWithOneConnection: whether an address may have one more is asked inside the write that
+// keeps the link, which holds a connection of the main database. A second that is waited for there
+// fails the test with the name of who waits (dbfail.OneConnection).
+func TestALinkIsMadeWithOneConnection(t *testing.T) { // T32, E12, ORG-AC36
+	t.Parallel()
+	y := newYeses(t)
+	dbfail.OneConnection(t, y.main.DB())
+	asked := 0
+	for answer := handler.LinkSent; answer == handler.LinkSent; asked++ {
+		if asked > 100 {
+			t.Fatal("ORG-AC36 an address gets as many links as are asked for")
+		}
+		answer, _ = y.Ask(outside, y.by, true)
+		y.waits()
+		if answer != handler.LinkSent && answer != handler.NoMoreLinks && answer != handler.TooManyLinks {
+			t.Fatalf("link %d is answered %d, want that it is sent, or that there are no more", asked+1, answer)
+		}
+	}
+	if n := y.mails(); n != asked-1 || n < 1 {
+		t.Errorf("ORG-AC36 %d emails went for %d questions, want one for each but the last", n, asked)
+	}
+}
