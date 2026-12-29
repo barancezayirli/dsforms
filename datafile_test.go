@@ -197,7 +197,7 @@ func TestANewInstallHasItsDataUnderTheNewName(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		form := regexp.MustCompile(`^/admin/forms/([^/]+)/edit$`).FindStringSubmatch(resp.Header.Get("Location"))
+		form := regexp.MustCompile(`^/admin/forms/([^/]+)/connect$`).FindStringSubmatch(resp.Header.Get("Location"))
 		if form == nil {
 			t.Fatalf("making a form: %s to %q", resp.Status, resp.Header.Get("Location"))
 		}
