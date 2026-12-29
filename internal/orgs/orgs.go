@@ -131,8 +131,10 @@ type Orgs struct {
 	// behind is how many of held are in a place of the work behind, and staying how many
 	// of those UseToStay has a part in.
 	behind, staying int
-	wishes          []wish // the line for the place of UseToStay, the next first
+	line            line   // for the place of UseToStay
 	stayFree        func() // WhenPlaceToStayIsFree
+	// after is what is to be called once mu is given back (unlock).
+	after []func()
 }
 
 // held is one organization that is being opened, is open, or is being closed.
@@ -147,7 +149,7 @@ type held struct {
 	// or until a visitor is the only kind of user it has. works is how many of users are
 	// work behind, and stays says that UseToStay has a part in it.
 	behind, stays bool
-	works         int
+	works, runs   int    // runs is how many of works came by UseToStay
 	usual         func() // Org.WhenUsual
 	// had says that what goes on long has begun a piece, and leaving that it is to be closed
 	// (stay.go).
@@ -175,7 +177,7 @@ func New(o Options) *Orgs {
 	if o.Limits.Wait == 0 {
 		o.Limits.Wait = patience
 	}
-	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{})}
+	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{}), line: line{now: o.Now}}
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
 	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), func() { a.closeUnused() })
 	return a
@@ -256,30 +258,17 @@ func (a *Orgs) UseToStay(ctx context.Context, id string, do func(*Org) error) er
 	return a.use(ctx, id, aStaying, do)
 }
 
-func (a *Orgs) use(ctx context.Context, id string, by who, do func(*Org) error) error {
+func (a *Orgs) use(ctx context.Context, id string, by who, do func(*Org) error) (err error) {
 	path, err := a.path(id)
 	if err != nil {
 		return err
 	}
+	defer a.callIsOver(id, by, &err)
 	h, err := a.take(ctx, id, path, by)
-	// Whoever gives up leaves the line, or those behind would wait for one that never comes.
-	// TryToStay is different where the place is another's: there its turn is kept.
-	if err != nil && (by == aStaying || by == aTrying && !errors.Is(err, ErrNoPlace)) {
-		a.LeaveLine(id)
-	}
 	if err != nil {
 		return fmt.Errorf("organization %s: %w", id, err)
 	}
-	defer a.letGo(h, by)
-	if by == aStaying {
-		defer func() {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if h.err != nil || h.org == nil || h.behind && !h.stays {
-				a.wishesNoMore(id)
-			}
-		}()
-	}
+	defer a.letGo(id, h, by)
 	select {
 	case <-h.ready:
 	default:
@@ -312,7 +301,7 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 		h := a.held[id]
 		if h != nil && h.closing == nil {
 			a.joins(id, h, by)
-			a.mu.Unlock()
+			a.unlock()
 			return h, nil
 		}
 		var wait <-chan struct{}
@@ -329,7 +318,7 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 			a.held[id] = h
 			// In the background, so that whoever goes away need not wait for it.
 			a.o.Work.Go("", func() { a.open(id, path, h) })
-			a.mu.Unlock()
+			a.unlock()
 			return h, nil
 		} else {
 			wait = a.changed
@@ -339,7 +328,7 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 		}
 		// Whoever wants to stay and finds no place stands in the line for it.
 		if h == nil && (by == aStaying || by == aTrying) {
-			a.wishesToStay(id)
+			a.line.ask(wisher{by.kind(), id})
 			if by == aTrying && shut == "" {
 				a.mu.Unlock()
 				return nil, ErrNoPlace
@@ -378,22 +367,12 @@ func (a *Orgs) joins(id string, h *held, by who) {
 		}
 	default:
 		h.works++
-		if by != aStaying && by != aTrying || !h.behind {
-			break
-		}
-		switch {
-		case h.stays:
-		case a.mayStay(id):
-			h.stays = true
-			a.staying++
-			a.wishesNoMore(id)
-		default:
-			a.wishesToStay(id)
+		if by != aWork {
+			a.comesToStay(id, h, by)
 		}
 	}
-	// One in a usual place needs no turn.
 	if !h.behind {
-		a.wishesNoMore(id)
+		a.needsNone(id)
 	}
 }
 
@@ -410,11 +389,11 @@ func (a *Orgs) leavesBehind(h *held) {
 		a.staying--
 		a.free()
 		if a.stayFree != nil {
-			a.stayFree()
+			a.after = append(a.after, a.stayFree)
 		}
 	}
 	if h.usual != nil {
-		h.usual()
+		a.after = append(a.after, h.usual)
 	}
 }
 
@@ -428,7 +407,7 @@ func (a *Orgs) place(id string, by who) (room, ofWork bool, shut string) {
 		return true, false, ""
 	}
 	if by != aVisitor && a.behind < a.o.Limits.Behind && len(a.held) < a.o.Limits.Most+a.o.Limits.Behind &&
-		(by != aStaying && by != aTrying || a.mayStay(id)) {
+		(by == aWork || a.staying == 0 && a.line.turnOf(id)) {
 		return true, true, ""
 	}
 	for id, h := range a.held {
@@ -455,13 +434,16 @@ func (a *Orgs) free() {
 	a.changed = make(chan struct{})
 }
 
-func (a *Orgs) letGo(h *held, by who) {
+func (a *Orgs) letGo(id string, h *held, by who) {
 	now := a.o.Now()
 	a.mu.Lock()
 	h.users--
 	h.used = now
 	if by != aVisitor {
 		h.works--
+	}
+	if by == aStaying {
+		h.runs--
 	}
 	over := false
 	switch {
@@ -470,10 +452,10 @@ func (a *Orgs) letGo(h *held, by who) {
 		over = !a.closed && (h.behind || len(a.held)-a.behind > a.o.Limits.Open)
 	case h.behind && h.works == 0: // visitors stay in it
 		a.leavesBehind(h)
-		a.wishesNoMore(h.org.ID)
+		a.needsNone(id)
 		a.free()
 	}
-	a.mu.Unlock()
+	a.unlock()
 	if over {
 		a.closeUnused()
 	}
@@ -498,7 +480,7 @@ func (a *Orgs) open(id, path string, h *held) {
 			h.err = err
 			a.drop(id, h) // the next to ask tries again
 		}
-		a.mu.Unlock()
+		a.unlock()
 		close(h.ready)
 	}()
 	org, err = a.ready(id, path, h)
@@ -664,7 +646,7 @@ func (a *Orgs) unused() map[string]*held {
 // gone lets whoever waits for one that was closed open it again.
 func (a *Orgs) gone(id string, h *held) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	defer a.unlock()
 	close(h.closing)
 	a.drop(id, h)
 }

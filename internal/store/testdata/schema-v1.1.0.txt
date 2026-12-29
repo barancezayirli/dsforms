@@ -10,6 +10,9 @@ CREATE INDEX idx_broadcasts_waitlist_id ON broadcasts(waitlist_id)
 index idx_deliveries_broadcast_id ON deliveries
 CREATE INDEX idx_deliveries_broadcast_id ON deliveries(broadcast_id)
 
+index idx_deliveries_next ON deliveries
+CREATE INDEX idx_deliveries_next ON deliveries(status, attempts)
+
 index idx_deliveries_status ON deliveries
 CREATE INDEX idx_deliveries_status ON deliveries(status)
 
