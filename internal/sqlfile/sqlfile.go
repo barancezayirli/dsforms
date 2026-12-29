@@ -253,7 +253,7 @@ func FreeRoom(dir string) (uint64, error) {
 	return uint64(s.Bavail) * uint64(s.Bsize), nil
 }
 
-// Rooms is what the files that are being written on a disk still take, so that two don't both
+// Rooms is what the files that are being written still take, so that two on one disk don't both
 // count the same free bytes. The zero Rooms is ready.
 type Rooms struct {
 	// Disk is which disk a folder is on; nil asks the system.
@@ -280,6 +280,9 @@ func (r *Rooms) take(free func(dir string) (uint64, error), file string, of func
 	}
 	owed := int64(0)
 	for other, all := range r.needs {
+		if !r.sharesDisk(file, other) {
+			continue
+		}
 		// What is written is gone from what is free. It is read first: a byte that is written
 		// between the two is then counted twice, not missed.
 		if written, err := os.Stat(other); err == nil {
@@ -304,6 +307,28 @@ func (r *Rooms) take(free func(dir string) (uint64, error), file string, of func
 		defer r.mu.Unlock()
 		delete(r.needs, file)
 	}, 0, nil
+}
+
+// sharesDisk says whether two files are written on one disk, by their folders. Where that can't
+// be said they are taken to be: what is counted for nothing refuses one that had room, and what
+// is missed fills the disk.
+func (r *Rooms) sharesDisk(a, b string) bool {
+	disk := r.Disk
+	if disk == nil {
+		disk = diskOf
+	}
+	of, errOf := disk(filepath.Dir(a))
+	other, errOther := disk(filepath.Dir(b))
+	return errOf != nil || errOther != nil || of == other
+}
+
+// diskOf is the number of the disk that holds dir.
+func diskOf(dir string) (uint64, error) {
+	var s syscall.Stat_t
+	if err := syscall.Stat(dir, &s); err != nil {
+		return 0, err
+	}
+	return uint64(s.Dev), nil
 }
 
 // TakeRest takes for file all that Left has, by one reading of the free room: for what does not
