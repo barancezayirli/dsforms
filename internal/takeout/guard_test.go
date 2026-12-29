@@ -33,6 +33,10 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 
 	"forms.chosen_fields": {"forms.csv", "accepts", "1", "chosen fields"},
 	"forms.trap":          {"forms.csv", "trap", "zz_trap", "zz_trap"},
+	"forms.ready_title":   {"forms.csv", "ready_title", "zz title", "zz title"},
+	"forms.ready_button":  {"forms.csv", "ready_button", "zz button", "zz button"},
+	"forms.ready_thanks":  {"forms.csv", "ready_thanks", "zz thanks", "zz thanks"},
+	"forms.ready_colours": {"forms.csv", "ready_colours", "dark", "dark"},
 
 	"form_fields.form_id":  {"fields.csv", "form_id", "", "zz-form"},
 	"form_fields.place":    {"fields.csv", "place", "1", "1"},
@@ -113,11 +117,13 @@ var notInTheFile = map[string]string{
 	"steps.id":         ofAStep, "steps.form_id": ofAStep, "steps.place": ofAStep, "steps.kind": ofAStep, "steps.is_on": ofAStep, "steps.target": ofAStep, "steps.fields": ofAStep,
 	"runs.id": onItsWay, "runs.submission_id": onItsWay, "runs.step_id": onItsWay, "runs.kind": onItsWay, "runs.place": onItsWay, "runs.state": onItsWay, "runs.why": onItsWay,
 	"runs.tries": onItsWay, "runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.said": onItsWay, "runs.ended_at": onItsWay,
+	"runs_taken_off.run_id": onItsWay, "runs_taken_off.waitlist_id": onItsWay, // that a step is not to put them back (T37)
 	"submissions.is_held":     "which of the files a message stands in",
 	"submissions.unread_text": "of a held one over the plan the file has the number alone",
 	"submissions.waits_until": forWaits, "waitlist_entries.waits_until": forWaits,
 	"submissions.held_until": "until when a held one is kept follows from the plan",
 	"submissions.notified":   onItsWay, "submissions.chat_notice": onItsWay, "submissions.send_tries": onItsWay, "submissions.sending_until": onItsWay,
+	"submissions.sent_key":   "whether a message is a second try, and it says nothing of who sent it",
 	"submissions.chat_tries": onItsWay, "submissions.chat_until": onItsWay,
 	"waitlist_entries.confirm_owed": onItsWay, "waitlist_entries.send_tries": onItsWay, "waitlist_entries.sending_until": onItsWay,
 	"waitlist_entries.leave_key": "whoever has it takes that person off the list",

@@ -49,7 +49,22 @@ type turnedAway struct {
 	// A program gets error in JSON, or bare as plain text where a program has
 	// always had that.
 	error, bare string
+	// why tells the ready-made form apart what the plain words of a program do not.
+	why string
 }
+
+// The headers between the ready-made form and the address that it sends to.
+const (
+	// readyHeader is what that form sends, and whyHeader what it may be told in return.
+	readyHeader = "Formward-Form"
+	whyHeader   = "Formward-Refused"
+	nextHeader  = "Formward-Next"
+	// labelsHeader has the label of each field that is named as wrong.
+	labelsHeader = "Formward-Labels"
+)
+
+// fromReadyForm says whether the script of a ready-made form sends this.
+func fromReadyForm(r *http.Request) bool { return r.Header.Get(readyHeader) != "" }
 
 const (
 	goBack   = "Go back to the form, "
@@ -70,15 +85,15 @@ var (
 	tooMany = turnedAway{status: http.StatusTooManyRequests, icon: "warning", title: "Too many tries",
 		advice: goBack + "wait a minute and try again.", error: "too many requests"}
 	tooLong = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "That was too long",
-		advice: goBack + "make it shorter and send it again.", bare: "bad request"}
+		advice: goBack + "make it shorter and send it again.", bare: "bad request", why: "too-long"}
 	notReadable = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "The form could not be read",
 		advice: "Go back to the form and send it again." + tellOwner, bare: "bad request"}
 	// noFields is a post with nothing in it that can be read, which may well be
 	// the website's doing: it never says that the visitor left it empty.
 	noFields = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "Nothing could be read",
-		advice: "Please tell the owner of the website.", bare: "no form data"}
+		advice: "Please tell the owner of the website.", bare: "no form data", why: "empty"}
 	badAddress = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "Check the email address",
-		advice: goBack + "correct the email address and send it again." + tellOwner, bare: "invalid email"}
+		advice: goBack + "correct the email address and send it again." + tellOwner, bare: "invalid email", why: "address"}
 	noAddress = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "An email address is needed",
 		advice: goBack + "fill in your email address and send it again." + tellOwner, bare: "email is required"}
 )
@@ -104,6 +119,9 @@ func (p VisitorPages) refuse(w http.ResponseWriter, r *http.Request, sent string
 		w.Header().Set("Retry-After", auth.RetryAfter)
 	}
 	if wantsJSON(r) {
+		if what.why != "" && fromReadyForm(r) {
+			w.Header().Set(whyHeader, what.why)
+		}
 		if what.bare != "" {
 			http.Error(w, what.bare, what.status)
 			return

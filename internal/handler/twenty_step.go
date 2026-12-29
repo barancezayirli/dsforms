@@ -28,11 +28,17 @@ const (
 	// messagesRead is how many of the latest messages name fields.
 	messagesRead = 50
 	// A page repeats its choices in every row, and others than the owner choose how many there
-	// are and how long they are: the messages of visitors, and whoever is at the address.
-	// mostPlaces is how many fields of one's own are offered at most, and the two sizes are
-	// what the names of visitors' messages and those of Twenty may take of a row, in bytes.
+	// are and how long they are: the messages of visitors, and whoever is at the address. All
+	// sizes are in bytes as they are written on a page (choiceBytes).
+	//
+	// mostPlaces is how many fields of one's own are offered at most; the next two are what
+	// the names of visitors' messages and those of Twenty may take of a row; mostChoices is
+	// what the choices of all rows of a page take together, and mostRows has room for each
+	// field of a form in both of the places that take several.
 	mostPlaces             = 100
 	namesOfARow, ownOfARow = 6000, 12000
+	mostChoices            = 1_400_000
+	mostRows               = 2 * fields.Most
 )
 
 // usualFields are offered where a form has not chosen which fields it accepts.
@@ -59,7 +65,9 @@ type twentyStepData struct {
 	Box          map[string]any
 	Notice       map[string]any
 	Rows         []mapRow
-	Twice        string // which place two fields have that takes one
+	Twice        string   // which place two fields have that takes one
+	Left         []string // what is said where choices are left out
+	formHasMore  bool
 	Gone         []string
 	NotYet       string
 	Differs      bool
@@ -114,9 +122,6 @@ type asked struct {
 	away  bool
 }
 
-// takesText says whether a field of Twenty takes what a visitor typed.
-func takesText(f twenty.Field) bool { return f.Type == "TEXT" || f.Type == "PHONES" }
-
 // askTwenty reads the connection, and asks Twenty for its fields where the connection holds.
 func (h *AdminHandler) askTwenty(ctx context.Context, closed bool) (a asked, err error) {
 	a.conn, a.there, err = h.Store.Connection(store.StepTwenty)
@@ -138,7 +143,7 @@ func (h *AdminHandler) askTwenty(ctx context.Context, closed bool) (a asked, err
 		a.away = true
 	default:
 		a.known = true
-		a.own = slices.DeleteFunc(all, func(f twenty.Field) bool { return !takesText(f) })
+		a.own = slices.DeleteFunc(all, func(f twenty.Field) bool { return !twenty.TakesText(f) })
 	}
 	return a, nil
 }
@@ -154,23 +159,26 @@ func (h *AdminHandler) loseTwenty(a *asked) {
 
 // formFields are the fields of a form that can be chosen: those that it has chosen, or else the
 // usual ones and those of its latest messages that were let in. chosen says which of the two.
-func (h *AdminHandler) formFields(form string) (all []string, chosen bool, err error) {
+func (h *AdminHandler) formFields(form string) (all []string, chosen, more bool, err error) {
 	rules, err := h.Store.FieldRules(form)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	if !rules.Any {
 		for _, f := range rules.List {
 			all = append(all, f.Name)
 		}
-		return all, true, nil
+		return all, true, false, nil
 	}
 	latest, err := h.Store.ListSubmissionsPaged(form, messagesRead, 0)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	all = slices.Clone(usualFields)
-	size := len(strings.Join(all, ""))
+	size := 0
+	for _, name := range all {
+		size += choiceBytes(name, name)
+	}
 	for _, one := range latest {
 		names := make([]string, 0, len(one.Data))
 		for name := range one.Data {
@@ -178,13 +186,34 @@ func (h *AdminHandler) formFields(form string) (all []string, chosen bool, err e
 		}
 		slices.Sort(names)
 		for _, name := range names {
-			if name != "" && !slices.Contains(all, name) && len(all) < fields.Most &&
-				utf8.RuneCountInString(name) <= fields.MostOfAName && size+len(name) <= namesOfARow {
-				all, size = append(all, name), size+len(name)
+			if name == "" || slices.Contains(all, name) {
+				continue
+			}
+			if len(all) < fields.Most && short(name) && size+choiceBytes(name, name) <= namesOfARow {
+				all, size = append(all, name), size+choiceBytes(name, name)
+			} else {
+				more = true
 			}
 		}
 	}
-	return all, false, nil
+	return all, false, more, nil
+}
+
+// short says whether a text is no longer than the name of a field can be.
+func short(text string) bool { return utf8.RuneCountInString(text) <= fields.MostOfAName }
+
+// choiceBytes is how many bytes a choice takes on a page: its value and its label, each as a page
+// writes it, and what stands around them.
+func choiceBytes(value, label string) int {
+	n := len(value) + len(label) + 60
+	for _, text := range []string{value, label} {
+		for i := range len(text) {
+			if strings.IndexByte("\x00\"&'+<>", text[i]) >= 0 {
+				n += 4
+			}
+		}
+	}
+	return n
 }
 
 // placeOfField is where a field goes on a new page: by its name, or "" for nowhere.
@@ -227,13 +256,17 @@ func places(a asked, stored []store.Mapped) []Option {
 	n, size := 0, 0
 	for _, f := range a.own {
 		mapped := slices.ContainsFunc(stored, func(m store.Mapped) bool { return m.Type != "" && m.To == f.Name })
+		label := f.Label
 		if !mapped {
-			if n == mostPlaces || size+len(f.Name)+len(f.Label) > ownOfARow {
+			took := choiceBytes(ownPlace+f.Name, label)
+			if n == mostPlaces || !short(f.Name) || !short(label) || size+took > ownOfARow {
 				continue
 			}
-			n, size = n+1, size+len(f.Name)+len(f.Label)
+			n, size = n+1, size+took
+		} else if !short(label) {
+			label = string([]rune(label)[:fields.MostOfAName])
 		}
-		add(ownPlace+f.Name, f.Label)
+		add(ownPlace+f.Name, label)
 	}
 	for _, row := range stored {
 		if row.Type != "" {
@@ -256,13 +289,6 @@ func rowsOf(offered []string, stored []store.Mapped, newStep bool) (rows []picke
 			froms = append(froms, row.From)
 		}
 	}
-	// No more rows than a form can have fields: of those that are offered and not mapped, the
-	// last give way.
-	for i := len(offered) - 1; i >= 0 && len(froms) > fields.Most; i-- {
-		if !slices.ContainsFunc(stored, func(m store.Mapped) bool { return m.From == froms[i] }) {
-			froms = slices.Delete(froms, i, i+1)
-		}
-	}
 	for _, from := range froms {
 		if newStep {
 			rows = append(rows, picked{from, placeOfField(from)})
@@ -278,22 +304,69 @@ func rowsOf(offered []string, stored []store.Mapped, newStep bool) (rows []picke
 			rows = append(rows, picked{from, ""})
 		}
 	}
-	return rows, froms
+	// What is stored can have more: the form's own fields stand first, and stay.
+	return rows[:min(len(rows), mostRows)], froms
 }
 
-// shows fills in the choices of the rows, and marks those of the places in wrong.
-func (d *twentyStepData) shows(rows []picked, froms []string, to []Option, wrong string) {
+// shows fills in the choices of the rows, marks those of the places in wrong, and says where
+// some are left out.
+func (d *twentyStepData) shows(rows []picked, froms []string, to []Option, a asked, wrong string) {
+	names := make([]Option, len(froms))
+	for i, from := range froms {
+		names[i] = Option{Value: from, Label: from}
+	}
+	// Each of the two choices of a row has its half of the row's part of a page.
+	part := mostChoices / max(len(rows), 1) / 2
 	for i, row := range rows {
 		one := mapRow{N: i + 1, Wrong: wrong != "" && row.to == wrong}
-		for _, from := range froms {
-			one.From = append(one.From, Option{Value: from, Label: from, Picked: from == row.from})
-		}
-		for _, o := range to {
-			o.Picked = o.Value == row.to
-			one.To = append(one.To, o)
-		}
+		one.From = fitting(names, part, func(o Option) bool { return o.Value == row.from }, row.from)
+		one.To = fitting(to, part, func(o Option) bool {
+			return o.Value == row.to || !strings.HasPrefix(o.Value, ownPlace)
+		}, row.to)
 		d.Rows = append(d.Rows, one)
 	}
+	if len(d.Rows) == 0 {
+		return
+	}
+	first := d.Rows[0]
+	offered := func(value string) bool {
+		return slices.ContainsFunc(first.To, func(o Option) bool { return o.Value == value })
+	}
+	if slices.ContainsFunc(a.own, func(f twenty.Field) bool { return !offered(ownPlace + f.Name) }) {
+		own := 0
+		for _, o := range first.To {
+			if strings.HasPrefix(o.Value, ownPlace) {
+				own++
+			}
+		}
+		d.Left = append(d.Left, fmt.Sprintf(moreOfTwenty, own))
+	}
+	if d.formHasMore || len(first.From) < len(froms) {
+		d.Left = append(d.Left, fmt.Sprintf(moreOfTheForm, len(first.From)))
+	}
+}
+
+// fitting are the choices of one row: those that have to be there, and of the others the first
+// that find room in so many bytes. picked is the value that is chosen.
+func fitting(all []Option, room int, must func(Option) bool, picked string) (some []Option) {
+	for _, o := range all {
+		if must(o) {
+			room -= choiceBytes(o.Value, o.Label)
+		}
+	}
+	full := false
+	for _, o := range all {
+		if !must(o) {
+			took := choiceBytes(o.Value, o.Label)
+			if full = full || took > room; full {
+				continue
+			}
+			room -= took
+		}
+		o.Picked = o.Value == picked
+		some = append(some, o)
+	}
+	return some
 }
 
 // goneOf says what of the stored rows is not there any more, in the form or in Twenty.
@@ -343,7 +416,7 @@ func (h *AdminHandler) stepView(w http.ResponseWriter, r *http.Request, form sto
 	data.Box, data.Closed = h.twentyBox(r)
 	a, err := h.askTwenty(r.Context(), data.Closed)
 	if err == nil {
-		offered, chosen, err = h.formFields(form.ID)
+		offered, chosen, data.formHasMore, err = h.formFields(form.ID)
 	}
 	if err != nil {
 		h.Broke(w, fmt.Errorf("twenty step of form %s: %w", logline.ID(form.ID), err))
@@ -372,7 +445,7 @@ func (h *AdminHandler) twentyStepShown(w http.ResponseWriter, r *http.Request, f
 	stored := step.Fields.Rows()
 	rows, froms := rowsOf(offered, stored, step.ID == "")
 	data.Gone = goneOf(stored, offered, chosen, a)
-	data.shows(rows, froms, places(a, stored), "")
+	data.shows(rows, froms, places(a, stored), a, "")
 	h.Render(w, "form_step_twenty.html", data)
 }
 
@@ -393,14 +466,17 @@ func sentRows(r *http.Request) (rows []picked) {
 // place that was chosen for two fields, and takes one.
 func mapped(rows []picked, froms []string, to []Option, a asked, stored []store.Mapped) (all []store.Mapped, says, twice string) {
 	count := map[string]int{}
+	seen := map[picked]bool{}
 	for _, row := range rows {
 		at := slices.IndexFunc(to, func(o Option) bool { return o.Value == row.to })
 		if at < 0 || !slices.Contains(froms, row.from) {
 			return nil, notOffered, ""
 		}
-		if row.to == "" {
+		// One field to one place is there once.
+		if row.to == "" || seen[row] {
 			continue
 		}
+		seen[row] = true
 		one := store.Mapped{From: row.from, To: row.to}
 		if name, own := strings.CutPrefix(row.to, ownPlace); own {
 			one.To, one.Label = name, to[at].Label
@@ -450,7 +526,7 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 		all, says, twice = nil, fieldsChanged, ""
 	}
 	data.Gone = goneOf(before, offered, chosen, a)
-	data.shows(rows, froms, to, twice)
+	data.shows(rows, froms, to, a, twice)
 	data.Differs = says != "" || store.MapTo(all) != stored.Fields
 	show := func() { h.Render(w, "form_step_twenty.html", data) }
 	warn := func(text string) { data.Notice = map[string]any{"Kind": "warning", "Icon": "warning", "Text": text} }
@@ -463,6 +539,11 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 		show()
 		return
 	}
+	// Where Twenty is not in the plan nothing is asked of it, and nothing saved: the page says so.
+	if data.Closed {
+		show()
+		return
+	}
 	if testing {
 		data.Notice = h.testTwenty(r.Context(), &a, all)
 		if a.there && !a.conn.LostAt.IsZero() {
@@ -471,10 +552,6 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 		if data.Differs {
 			data.NotYet = unsavedYet
 		}
-		show()
-		return
-	}
-	if data.Closed {
 		show()
 		return
 	}
@@ -543,7 +620,7 @@ func (h *AdminHandler) testTwenty(ctx context.Context, a *asked, rows []store.Ma
 		return failed(fmt.Sprintf(mayNotSee, sqlfile.List(rights.Unread)))
 	}
 	for _, row := range rows {
-		if row.Type != "" && !slices.ContainsFunc(fields, func(f twenty.Field) bool { return f.Name == row.To && takesText(f) }) {
+		if row.Type != "" && !slices.ContainsFunc(fields, func(f twenty.Field) bool { return f.Name == row.To && twenty.TakesText(f) }) {
 			return failed(fmt.Sprintf(fieldGoneThere, row.Label))
 		}
 	}

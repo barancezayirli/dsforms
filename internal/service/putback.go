@@ -51,7 +51,7 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 			AND user_id NOT IN (SELECT user_id FROM members WHERE organization_id = ?1)
 			AND email NOT IN (SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?1))
 		WHERE email COLLATE NOCASE NOT IN
-			(SELECT email FROM notice_addresses WHERE organization_id = ?1 AND said_yes IS NOT NULL)`,
+			(SELECT email FROM notice_addresses WHERE organization_id = ?1 AND (said_yes IS NOT NULL OR said_no IS NOT NULL))`,
 		organization)
 	if err != nil {
 		p.Close()
@@ -61,7 +61,10 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 		`SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?1
 		UNION SELECT email FROM former_emails WHERE organization_id = ?1
 			AND user_id IN (SELECT user_id FROM members WHERE organization_id = ?1)
-		UNION SELECT email FROM notice_addresses WHERE organization_id = ?1`,
+		UNION SELECT email FROM notice_addresses WHERE organization_id = ?1
+			-- but not the row that stays of who left, which has no answer any more
+			AND (said_yes IS NOT NULL OR said_no IS NOT NULL OR email NOT IN (SELECT email FROM former_emails
+				WHERE organization_id = ?1 AND user_id NOT IN (SELECT user_id FROM members WHERE organization_id = ?1)))`,
 		organization)
 	if err != nil {
 		p.Close()

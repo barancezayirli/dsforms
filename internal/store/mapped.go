@@ -1,6 +1,9 @@
 package store
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // What goes where, of a step that hands the person who wrote to another program: it is kept in
 // the step, in the order of its page.
@@ -43,14 +46,24 @@ func MapTo(all []Mapped) Mapping {
 	return Mapping(text)
 }
 
-// Rows are the rows in the order of the page. What can't be read maps nothing: the list of a
+// Rows are the rows in the order of the page, and one field to one place is there once. What can't be read maps nothing: the list of a
 // form is shown all the same, and choosing again mends it.
 func (m Mapping) Rows() []Mapped {
 	var held rows
 	if err := json.Unmarshal([]byte(m), &held); err != nil {
 		return nil
 	}
-	return held.Rows
+	type place struct {
+		from, to string
+		own      bool
+	}
+	seen := map[place]bool{}
+	return slices.DeleteFunc(held.Rows, func(row Mapped) bool {
+		at := place{row.From, row.To, row.Type != ""}
+		twice := seen[at]
+		seen[at] = true
+		return twice
+	})
 }
 
 // none is the column of a step that maps nothing, which is its default.

@@ -58,6 +58,7 @@ var needNoQuestion = map[string]string{
 	"/verify/again":                             "sends an email again",
 	"/verify/*":                                 "the page is the question: confirm, or close it",
 	"/notify/*":                                 "the page is the question: send them here, or close it",
+	"/notify/end/*":                             "the page is the question: end these emails, or close it",
 	"/admin/forms/*/send-link":                  "sends an email again, with a new link",
 	"/address/*":                                "the page is the question: use the new address, or close it",
 	"/invite":                                   "the page is the question: join, or no thanks",
@@ -83,6 +84,8 @@ var needNoQuestion = map[string]string{
 	"/admin/members/invites/*/back":             "takes an invite back, which can be sent again",
 	" do=leave":                                 "the page is the question: leave the waitlist, or close it",
 	" do=join":                                  "takes back the leaving, and the same link leaves again",
+	"/admin/forms/*/ready":                      "saves what was typed, which can be typed again",
+	"/f/*":                                      "a visitor sends what they typed, as with any form of a website",
 }
 
 // unasked says which forms that change something could be sent without a

@@ -41,6 +41,15 @@ type Doer struct {
 	// Plan says whether the plan has Twenty, and known is false where that can't be read. nil is
 	// an install, which has it.
 	Plan func() (has, known bool)
+
+	hurried bool // a run whose line is taken waits in the data at once (Hurried)
+}
+
+// Hurried is d for whoever holds a place that others wait for (steps.Waiter).
+func (d *Doer) Hurried() steps.Doer {
+	one := *d
+	one.hurried = true
+	return &one
 }
 
 // patience is how long a run waits for the one before it of the same connection, which leaves
@@ -83,6 +92,9 @@ func (d *Doer) Do(ctx context.Context, run store.Run, m steps.Message) steps.Out
 	select {
 	case line.one <- struct{}{}:
 	default:
+		if d.hurried {
+			return waits(time.Time{})
+		}
 		select {
 		case line.one <- struct{}{}:
 		case <-time.After(patience):
@@ -240,13 +252,16 @@ func person(m steps.Message, rows []store.Mapped) Person {
 	return p
 }
 
+// TakesText says whether a field of Twenty takes what a visitor typed.
+func TakesText(f Field) bool { return f.Type == textType || f.Type == phoneType }
+
 // asTheyAre gives each of more the field as Twenty has it now. gone is the label of the first
 // that it has no more, or has as something that takes no text.
 func asTheyAre(fields []Field, more []More) (gone string) {
 	for i, one := range more {
 		at := -1
 		for j, field := range fields {
-			if field.Name == one.Field.Name && (field.Type == textType || field.Type == phoneType) {
+			if field.Name == one.Field.Name && TakesText(field) {
 				at = j
 			}
 		}

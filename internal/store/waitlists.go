@@ -101,11 +101,14 @@ func (s *Store) UpdateWaitlist(wl Waitlist) error {
 // DeleteWaitlist deletes a waitlist and its entries/broadcasts (cascade).
 // Returns ErrNotFound if no waitlist with the given ID exists.
 func (s *Store) DeleteWaitlist(id string) error {
-	res, err := s.conn().Exec("DELETE FROM waitlists WHERE id = ?", id)
-	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
-		return fmt.Errorf("delete waitlist: %w", err)
-	}
-	return nil
+	// Its people go with it, so the runs that put them there are noted in the same write.
+	return s.write("delete waitlist", func(tx *sql.Tx) error {
+		if err := noteTakenOff(tx, "e.waitlist_id = ?", id); err != nil {
+			return err
+		}
+		res, err := tx.Exec("DELETE FROM waitlists WHERE id = ?", id)
+		return dbconn.Reached(res, err, ErrNotFound)
+	})
 }
 
 // CountEntries returns the number of entries on a waitlist.
@@ -207,10 +210,10 @@ func (s *Store) DeleteEntry(waitlistID, id string) error {
 		if err != nil {
 			return fmt.Errorf("its waiting emails: %w", err)
 		}
-		// Of who left, the step says that they left, and finds it so by itself.
+		// Of who left, a step says that they left, and finds that by itself.
 		if left == "" {
-			if err := takenOff(tx, id, waitlistID, time.Now()); err != nil {
-				return fmt.Errorf("the step that put them on it: %w", err)
+			if err := noteTakenOff(tx, "e.id = ? AND e.waitlist_id = ?", id, waitlistID); err != nil {
+				return err
 			}
 		}
 		res, err := tx.Exec("DELETE FROM waitlist_entries WHERE id = ? AND waitlist_id = ? AND "+onList, id, waitlistID)

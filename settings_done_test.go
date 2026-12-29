@@ -38,8 +38,12 @@ func TestWhatWasDoneInTheSettingsIsSaidOnceAndHasTheFocus(t *testing.T) { // GRD
 		{"an app disconnected", idOf("SELECT '/admin/tokens/grants/' || id || '/delete' FROM oauth_grants"), nil, `(?i)\bdisconnected\b`},
 		{"the password changed", "/admin/account/password", url.Values{"current_password": {"admin"}, "new_password": {good}, "confirm_password": {good}}, `(?i)\b(?:updated|changed)\b`},
 	} {
+		stands := "" // what the page says whatever was done
+		if did.path == "/admin/forms/new" {
+			stands = "Visitors land on our thank-you page. To send them to a page of your own, set it first. Set a page" // ACT-AC1
+		}
 		a := must(t, said(t, v, v.post(did.path, did.sent)), 200)
-		if says := notices(a); !regexp.MustCompile(did.says).MatchString(says) || strings.Contains(a.body, "notice-error") {
+		if says := strings.TrimSuffix(notices(a), " | "+stands); !regexp.MustCompile(did.says).MatchString(says) || strings.Contains(a.body, "notice-error") {
 			t.Errorf("%s: %s says %q, want %s", did.what, a.path, says, did.says)
 		}
 		var focus []string
@@ -54,8 +58,8 @@ func TestWhatWasDoneInTheSettingsIsSaidOnceAndHasTheFocus(t *testing.T) { // GRD
 		if did.path == addToken {
 			continue // opened again its page says something else: new_token_test.go
 		}
-		if says := notices(must(t, v.get(a.path), 200)); says != "" {
-			t.Errorf("%s: opened again, %s says %q", did.what, a.path, says)
+		if says := notices(must(t, v.get(a.path), 200)); says != stands {
+			t.Errorf("%s: opened again, %s says %q, want %q", did.what, a.path, says, stands)
 		}
 	}
 }

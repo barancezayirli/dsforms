@@ -70,8 +70,10 @@ func (d WaitlistDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.
 		return d.failedAt(list.ID, err)
 	case joined.Left:
 		return leftTheList()
+	case joined.TakenOff:
+		return runs.Outcome{Is: runs.LeftOut, Why: store.WhyTakenOff, Said: "Removed from the list"}
 	case joined.Waits:
-		return runs.Outcome{Is: runs.Done, Said: alreadyOnList}
+		return runs.Outcome{Is: runs.Done, Said: alreadyOnList, Nothing: true}
 	}
 	entry, err := d.Store.EntryOf(list.ID, email)
 	if errors.Is(err, store.ErrNotFound) {
@@ -82,14 +84,14 @@ func (d WaitlistDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.
 	}
 	// One that an earlier try of this run made still gets its confirmation.
 	if joined.Already && entry.ID != id {
-		return runs.Outcome{Is: runs.Done, Said: alreadyOnList}
+		return runs.Outcome{Is: runs.Done, Said: alreadyOnList, Nothing: true}
 	}
 	said := fmt.Sprintf("Number %d on the list", joined.Position)
 	switch {
 	case list.ConfirmSubject == "":
-		return runs.Outcome{Is: runs.Done, Said: said}
+		return runs.Outcome{Is: runs.Done, Said: said, Nothing: true}
 	case d.Mail == nil:
-		return runs.Outcome{Is: runs.Done, Said: said + noConfirmed}
+		return runs.Outcome{Is: runs.Done, Said: said + noConfirmed, Nothing: true}
 	}
 	key, err := d.Store.LeaveKey(list.ID, entry.Email)
 	if errors.Is(err, store.ErrNotFound) {
@@ -108,7 +110,7 @@ func (d WaitlistDoer) handOver(list store.Waitlist, entry store.WaitlistEntry, p
 	var until *HeldBackFor
 	switch {
 	case errors.Is(err, ErrLeftOut):
-		return runs.Outcome{Is: runs.Done, Said: said + noConfirmed}
+		return runs.Outcome{Is: runs.Done, Said: said + noConfirmed, Nothing: true}
 	case errors.Is(err, ErrHeldBack):
 		out := runs.Outcome{Is: runs.NotYet, Said: "Whether it may be sent can't be said"}
 		if errors.As(err, &until) {

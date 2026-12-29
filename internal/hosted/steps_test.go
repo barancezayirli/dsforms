@@ -232,6 +232,31 @@ func TestWhyAnEmailIsLeftOut(t *testing.T) { // ACT-R7, E12, E13, PAY-E15, PAY-E
 				return s.SaveStep(all[0])
 			})
 		}, "email left_out not_agreed", false},
+		"the address said no": {func(f *folder) {
+			const to = "said-no@people.example"
+			f.by(func(m *service.Main) error {
+				asked, err := m.NewNoticeLink(f.ids[0], to, time.Now().AddDate(50, 0, 0), false, func() (func(), bool) { return func() {}, true })
+				if err == nil {
+					_, _, err = m.SayYes(asked.Secret)
+				}
+				if err != nil {
+					return err
+				}
+				key, err := m.NoticeEndKey(f.ids[0], to)
+				if err == nil {
+					_, err = m.SayNo(key)
+				}
+				return err
+			})
+			f.fills(0, func(s *store.Store) error {
+				all, err := s.Steps("f0")
+				if err != nil {
+					return err
+				}
+				all[0].Target = to
+				return s.SaveStep(all[0])
+			})
+		}, "email left_out said_no", false},
 		"the plan can't be read": {func(f *folder) { f.sql(-1, breaks) }, "email waits", true},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -352,6 +352,7 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.InvitesTo(f.mia.ID)
 			return none(len(all), err)
 		},
+		"LookAtNoticeEnd":  func(f *filled) error { return refused(second(f.LookAtNoticeEnd(f.endsNotice))) },
 		"LookAtNoticeLink": func(f *filled) error { return refused(second(f.LookAtNoticeLink(f.notice))) },
 		"ToLookAt": func(f *filled) error {
 			all, err := f.ToLookAt()
@@ -392,6 +393,8 @@ func notThere() map[string]func(f *filled) error {
 		"Join":               func(f *filled) error { return refused(second(f.Join(f.toShare, f.mia.ID))) },
 		"JoinInvited":        func(f *filled) error { return refused(second(f.JoinInvited(f.toMia, f.mia.ID))) },
 		"JoinAnew":           func(f *filled) error { return refused(third(f.JoinAnew(f.forNew, "another passphrase", "2027-02"))) },
+		"SayNo":              func(f *filled) error { return refused(second(f.SayNo(f.endsNotice))) },
+		"NoticeEndKey":       func(f *filled) error { return refused(second(f.NoticeEndKey(f.id, "agreed@x.example"))) },
 		"SayYes":             func(f *filled) error { return refused(third(f.SayYes(f.notice))) },
 	}
 }
