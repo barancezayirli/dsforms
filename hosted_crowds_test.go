@@ -515,14 +515,32 @@ func (c *crowd) besideARound(t *testing.T, other *crowd) {
 
 // noLonger fails when visitors waited clearly longer than those of the same moment who had
 // nothing else beside them.
+//
+// On a slow disk with twice as many organizations as may be open, about half of them find theirs
+// open, with a round and without. The others wait until another is closed for it. Without a round
+// one is closed after the other, so nearly everybody stands in that line, and the few who are in
+// are answered at once. A round opens organizations beside the usual number, and then many are
+// closed together: more visitors are in at a time, and more are answered. So the slower part of
+// them waits less than without a round, and the quicker half longer, by some tenths of a second
+// in the middle: mostly those who write, for the turn to write to the main database. That is so
+// too with a round that only opens each and writes nothing. It is not so of every round.
+//
+// So the middle one is no measure of what a round holds up. The quickest tenth shows what holds
+// up everybody. The mean says how many are answered in a time, as each comes again at once: it
+// may not be twice as long, only that little longer. The 95 of 100 show who waits long.
 func noLonger(t *testing.T, waits, than []time.Duration) {
 	t.Helper()
 	const more = 250 * time.Millisecond
-	for _, part := range []int{50, 95} {
-		if here, there := waits[len(waits)*part/100], than[len(than)*part/100]; here > 2*there+more {
-			t.Errorf("ORG-AC30 beside a round %d of 100 visitors were answered within %v, and without one within %v", part, here, there)
+	clearly := func(what string, here, there, most time.Duration) {
+		t.Helper()
+		if here > most {
+			t.Errorf("ORG-AC30 beside a round %s %v, and without one %v: want at most %v", what, here, there, most)
 		}
 	}
+	tenth, middling, late := longestOf(than, 10), mean(than), longestOf(than, 95)
+	clearly("the quickest tenth of the visitors was answered within", longestOf(waits, 10), tenth, 2*tenth+more)
+	clearly("a visitor waited in the mean", mean(waits), middling, middling+more)
+	clearly("95 of 100 visitors were answered within", longestOf(waits, 95), late, 2*late+more)
 }
 
 // TestARoundWhileVisitorsWriteOnASlowDisk and the slow one: closing a database is what takes
