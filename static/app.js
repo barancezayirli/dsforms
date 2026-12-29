@@ -223,7 +223,7 @@
   var hintStatus = null;
   if ($('[data-not-theirs]')) {
     hintStatus = document.createElement('p');
-    hintStatus.className = 'unseen';
+    hintStatus.classList.add('unseen');
     hintStatus.setAttribute('role', 'status');
     document.body.appendChild(hintStatus);
   }
