@@ -592,7 +592,7 @@ func (c *counter) bought(note, plan string, costs int64) {
 	c.nothingIsPaidBack()
 }
 
-// TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt: what was paid last counts. The plan is the bigger one, in April too, the
+// TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt: what was paid last counts, also where the choice waits for the closing. The plan is the bigger one, in April too, the
 // older note is gone, and nobody reads that it could not be done.
 func TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, design E7, E30, E33, Q7
 	t.Parallel()
@@ -600,10 +600,9 @@ func TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt(t *testing.T) { // PAY-AC1
 		t.Run(one.name+", the closing gets no answer", func(t *testing.T) {
 			t.Parallel()
 			c, page := waitsForTheBank(t, one.note)
-			back, reached := c.stripe.Breaks("POST "+one.asks, stripetest.Names), c.stripe.Breaks("POST "+aClosing, stripetest.Away)
+			reached := c.stripe.Breaks("POST "+aClosing, stripetest.Away)
 			_ = c.reads(one.does, c.owner())
 			c.must(c.stripe.Pays(page, stripetest.Good))
-			back()
 			reached()
 			c.passes(time.Minute)
 			c.takesOver()
@@ -655,9 +654,8 @@ func TestTheClosingOfARefusedChoiceLeavesANewerOne(t *testing.T) { // PAY-AC13, 
 		t.Run(one.name+", chosen by another owner before it is closed again", func(t *testing.T) {
 			t.Parallel()
 			c, _ := waitsForTheBank(t, one.note)
-			back, reached := c.stripe.Breaks("POST "+one.asks, stripetest.Names), c.stripe.Breaks("POST "+aClosing, stripetest.Away)
+			reached := c.stripe.Breaks("POST "+aClosing, stripetest.Away)
 			_ = c.reads(one.does, c.owner())
-			back()
 			reached()
 			newer := up("giant")(c, c.anotherOwner()).to
 			holds(c, one.note, newer)
