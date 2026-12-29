@@ -44,15 +44,16 @@ type beyond struct {
 	box *postbox.Box
 
 	mu   sync.Mutex
-	at   map[string]string   // the address of each but the mail server
-	says map[string]int      // the status that one answers instead of taking it
+	at   map[string]string // the address of each but the mail server
+	says map[string]int    // the status that one answers instead of taking it
+	met  map[string]func(text string)
 	came map[string][]string // what the chats and the webhook took
 }
 
 // newBeyond is a world in a network of the test's own, over https alone, as the service reaches it.
 func newBeyond(t *testing.T) *beyond {
 	t.Helper()
-	o := &beyond{Twenty: twentyForTheService(t), t: t, at: map[string]string{"twenty": twentyOverHTTPS}, says: map[string]int{}, came: map[string][]string{}}
+	o := &beyond{Twenty: twentyForTheService(t), t: t, at: map[string]string{"twenty": twentyOverHTTPS}, says: map[string]int{}, met: map[string]func(string){}, came: map[string][]string{}}
 	for i, who := range []string{"slack", "discord", "webhook"} {
 		name, number := who+".example.com", fmt.Sprintf("93.184.215.%d", 20+i)
 		o.Net.Name(name, number)
@@ -60,13 +61,13 @@ func newBeyond(t *testing.T) *beyond {
 		o.at[who] = "https://" + name + "/zz-" + who
 	}
 	o.Before = func(twentytest.Request) http.HandlerFunc {
-		if status := o.answer("twenty"); status > 0 {
+		if status := o.answer("twenty", ""); status > 0 {
 			return twentytest.Page(status, "text/plain", "zz-not-now")
 		}
 		return nil
 	}
-	o.box = postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string {
-		if status := o.answer("mail"); status > 0 {
+	o.box = postbox.Open(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+		if status := o.answer("mail", m.Raw); status > 0 {
 			return fmt.Sprint(status, " not now")
 		}
 		return ""
@@ -94,7 +95,7 @@ func (o *beyond) onThisComputer() *beyond {
 
 func (o *beyond) takes(who string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if status := o.answer(who); status > 0 {
+		if status := o.answer(who, ""); status > 0 {
 			w.WriteHeader(status)
 			return
 		}
@@ -108,7 +109,21 @@ func (o *beyond) takes(who string) http.HandlerFunc {
 	}
 }
 
-func (o *beyond) answer(who string) int {
+// meets has something done each time that one of them is asked, before it answers. Of an email it gets the
+// text. nil ends that.
+func (o *beyond) meets(who string, do func(text string)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.met[who] = do
+}
+
+func (o *beyond) answer(who, text string) int {
+	o.mu.Lock()
+	do := o.met[who]
+	o.mu.Unlock()
+	if do != nil {
+		do(text)
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.says[who]
