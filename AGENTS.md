@@ -238,11 +238,12 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
-  from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, and the
-  program's root, which says what the guard guards. No handler does
+  from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, `handler`, which
+  asks it about an address before it is saved, and the program's root, which says what the guard guards
 - `twenty` (alone knows Twenty: its requests, what each answer means, the step that saves a person
   there and the turns of all who call it) → reach, sender, steps, store.
-  `handler` doesn't import it: it declares what it needs, and the program's root makes the client
+  `handler` imports it for the pages of the connection and of the step; the program's root makes the
+  `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
