@@ -315,11 +315,11 @@ func SendsFreebies(r *runs.Runner, mail ConfirmationMailer, data FreebieData, si
 	}
 }
 
-// FewADay is mail that an address somebody typed gets no more of in a day than count has room for,
-// which the confirmations of sign-ups share. One that was surely not handed over is given back.
-// It is the limit of an install; a plan's mailer has its own.
+// FewADay is mail that an address somebody typed gets no more of in a day than count has room for:
+// the confirmations of sign-ups and the emails of a freebie together. One that was surely not handed
+// over is given back. It is the limit of an install; a plan's mailer has its own.
 func FewADay(mail ConfirmationMailer, count *ratelimit.Daily) ConfirmationMailer {
-	if isNil(mail) || count == nil {
+	if isNil(mail) {
 		return mail
 	}
 	return fewADay{mail, count}

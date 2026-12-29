@@ -6,6 +6,7 @@
 - "Has it already" is decided in the transaction that claims the run (`hasIt`), by `gifts.person` (`sender.Mailbox`).
 - The doer (`handler/freebie_mail.go`): what is given when it goes, one address only, plan, month, day, stop and five tries as every step.
 - A day's emails count by `sender.CountedBox`: all domains beyond ASCII (also `xn--`) are one for what stands before the "@".
+- An install: `handler.FewADay` wraps the one mailer of strangers (confirmations, the submit's step when merged, freebie): three in 24 hours by `CountedBox`. The separate count of who comes back is gone.
 - Store: `GiftLines` for "Who got it", `SendFreebieAgain` for the button. Neither has a caller yet.
 
 ## For part 2
@@ -17,7 +18,9 @@
 ## Red
 - The T42 tests that open a page of thanks or of the list.
 - `internal/handler`: `TestWhatAVisitorTypesIsTextInTheConfirmation`, `TestANameInTheSubjectOfTheConfirmation`. They want a long name cut and a line break or "/" kept; E31 and ACT-AC37 now leave such a name out. The test author's to change.
-- `internal/hosted`: `TestWhoeverWaitsForATurnOpensNothing` fails the same way without this build.
+- Older tests that count no first sign-up on an install, against `stranger_day_test.go`, for the lead: `TestWhoLeftAndSignsUpAgain` (leave_sending_test.go), `TestAnInstallConfirmsEachListThatSomebodyJoins` and `TestAConfirmationLeftOutForTheLimitIsLogged` (leave_limits_test.go), `TestAnInstallSendsEachTestAndEachConfirmation` (hosted_tests_sent_test.go).
+- `TestEveryoneWhoWritesToAStrangerIsCounted` names `freebie_mail.go Do`; it is `owed.go Do` now.
+- `TestWhoeverWaitsForATurnOpensNothing` (internal/hosted) and `TestACopyWithoutRoomIsRefusedBeforeItIsRead` fail the same way without this build.
 
 ## Words that are not drawn
 "Freebie sent", "Freebie not sent", "Freebie not sent yet", "The address has had its emails of today", "They have it already", "It is no longer given", "No address".
