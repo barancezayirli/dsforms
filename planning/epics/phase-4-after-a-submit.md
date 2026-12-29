@@ -142,8 +142,8 @@ Produces: the parts `step`, `step-kind` and `connection` in templates/parts.html
 #### Criteria
 - [x] ACT-AC1
 - [x] ACT-AC2
-- [ ] ACT-AC3
-- [ ] ACT-AC4
+- [x] ACT-AC3
+- [x] ACT-AC4
 - [x] ACT-AC9
 - [x] ACT-AC10
 
@@ -222,7 +222,7 @@ Produces: table `connections`; `store.Connection`, `store.TryMissed(kind)`
 
 #### Criteria
 - [x] ACT-AC2, for Twenty
-- [ ] ACT-AC3, for Twenty
+- [x] ACT-AC3, for Twenty
 - [x] ACT-AC15
 - [x] ACT-AC16
 - [x] ACT-AC19
@@ -264,7 +264,7 @@ Produces: nothing
 
 #### Criteria
 - [x] ACT-AC2, for a waitlist
-- [ ] ACT-AC3, for a waitlist
+- [x] ACT-AC3, for a waitlist
 - [x] ACT-AC21
 - [x] ACT-AC22
 
@@ -356,9 +356,9 @@ Produces: `GET /f/{form}/form`; the part `ready-form`
 - ACT-AC51: a new form with each of the two choices, with an error first, and with a limit reached → the choice is kept, and the form opens on Ready-made form or on Connect (default)
 
 #### Criteria
-- [ ] ACT-AC27
+- [x] ACT-AC27
 - [x] ACT-AC28
-- [ ] ACT-AC29
+- [x] ACT-AC29
 - [x] ACT-AC30
 - [x] ACT-AC31
 - [x] ACT-AC51
@@ -635,4 +635,4 @@ Produces: nothing
 
 #### Criteria
 - [x] ACT-AC48
-- [ ] ACT-AC50
+- [x] ACT-AC50
