@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
@@ -371,5 +373,74 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	inOneFile(t, openOld(t, again))
 	if was, is := whole(after), whole(again); was != is {
 		t.Errorf("GRD-R3 a second start changed what the file is made of:\n%s\nwas\n%s", is, was)
+	}
+}
+
+// TestNothingThatAFormDoesSpeaksOfTheService: each page of an install whose form does everything, with each
+// step done and with each refused, the visitor's page, and every email that came of it.
+func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, PAY-AC42
+	t.Parallel()
+	for name, mails := range map[string]bool{"all goes well": true, "nothing does, and no mail server": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o, c := wholeWay(t, mails, priceList)
+			if !mails {
+				for _, who := range []string{"slack", "discord", "webhook", "twenty"} {
+					o.answers(who, http.StatusNotFound)
+				}
+			}
+			v, page := fillsInThere(t, c.r, 1, "f1", typedBy("Elif Demir", "elif@example.com"))
+			id := value(t, c.s.DB(), "SELECT id FROM submissions")
+			c.tries(id)
+			check := func(what, text string) {
+				t.Helper()
+				// The one price is that of the list that is given.
+				text = strings.NewReplacer("Price list 2027", "", "the price list, please", "").Replace(text)
+				if found := speaksOfTheService(text); len(found) > 0 {
+					t.Errorf("ACT-AC50 %s says %s", what, strings.Join(found, "\n\t"))
+				}
+			}
+			all := everyPage(c, id)
+			areAllPages(t, c.r, all)
+			for _, path := range all {
+				a := must(t, c.v.get(path), http.StatusOK)
+				check(path, a.words)
+				if strings.Contains(a.body, "/admin/plan") {
+					t.Errorf("ACT-AC50 %s leads to a plan", path)
+				}
+			}
+			check("the visitor's page", must(t, v.get(page.path), http.StatusOK).words)
+			got := o.box.Got()
+			for _, m := range got {
+				e := m.Open(t)
+				check("the email "+e.Subject, allOf(e))
+			}
+			if want := map[bool]int{true: 3}[mails]; len(got) != want {
+				t.Errorf("ACT-AC50 there are %d emails, want %d", len(got), want)
+			}
+		})
+	}
+}
+
+// areAllPages fails for each page behind the sign-in that is none of these addresses.
+func areAllPages(t *testing.T, r http.Handler, paths []string) {
+	t.Helper()
+	apart := []string{
+		"/admin/login",
+		"/admin/forms/{id}/export", "/admin/waitlists/{id}/export", "/admin/backups/export", // files
+		"/admin/waitlists/{id}/broadcasts/{bid}", // the letters have their own test
+	}
+	any := regexp.MustCompile(`\\\{\w+\\\}`)
+	if err := chi.Walk(r.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if method != http.MethodGet || !strings.HasPrefix(route, "/admin") || slices.Contains(apart, route) {
+			return nil
+		}
+		is := regexp.MustCompile("^" + any.ReplaceAllString(regexp.QuoteMeta(route), `[^/]+`) + `(\?.*)?$`)
+		if !slices.ContainsFunc(paths, is.MatchString) {
+			t.Errorf("nobody looks at the page %s: name it in everyPage", route)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

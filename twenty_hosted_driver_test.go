@@ -28,7 +28,7 @@ var certOfTwenty = func() tls.Certificate {
 	if err != nil {
 		panic(err)
 	}
-	about := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "zz-made-up"}, DNSNames: []string{"crm.example.com"},
+	about := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "zz-made-up"}, DNSNames: []string{"crm.example.com", "slack.example.com", "discord.example.com", "webhook.example.com", "hooks.example.com"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(20, 0, 0), IsCA: true, BasicConstraintsValid: true}
 	der, err := x509.CreateCertificate(rand.Reader, about, about, &key.PublicKey, key)
 	if err != nil {
