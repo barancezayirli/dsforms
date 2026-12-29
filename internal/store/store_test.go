@@ -93,7 +93,7 @@ func TestTheSectionsSaveAForm(t *testing.T) {
 	s := mustNew(t)
 	f := Form{ID: "form-1", Name: "Old", EmailTo: "old@example.com"}
 	_ = s.CreateForm(f)
-	if err := errors.Join(s.SaveBasics(f.ID, "New", "new@example.com"), s.SaveAfterSubmit(f.ID, "https://example.com/thanks", "", "")); err != nil {
+	if err := errors.Join(s.SaveBasics(f.ID, "New", "new@example.com"), second(s.AddStep(Step{FormID: f.ID, Kind: StepPage, On: true, Target: "https://example.com/thanks"}))); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	got, _ := s.GetForm("form-1")
@@ -167,8 +167,8 @@ func TestSavingTheWebhookFields(t *testing.T) {
 	s := mustNew(t)
 	f := Form{ID: "form-wh2", Name: "Test", EmailTo: "a@b.com"}
 	_ = s.CreateForm(f)
-	if err := s.SaveAfterSubmit(f.ID, "", "https://discord.com/api/webhooks/123/abc", "discord"); err != nil {
-		t.Fatalf("SaveAfterSubmit error = %v", err)
+	if _, err := s.AddStep(Step{FormID: f.ID, Kind: StepDiscord, On: true, Target: "https://discord.com/api/webhooks/123/abc"}); err != nil {
+		t.Fatalf("AddStep error = %v", err)
 	}
 	got, _ := s.GetForm("form-wh2")
 	if got.WebhookURL != "https://discord.com/api/webhooks/123/abc" {

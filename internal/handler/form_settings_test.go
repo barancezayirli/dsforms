@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -214,40 +213,6 @@ func TestEditFormEmailOptional(t *testing.T) {
 	f, _ := s.GetForm("f1")
 	if f.EmailTo != "" {
 		t.Errorf("EmailTo = %q, want empty", f.EmailTo)
-	}
-}
-
-func TestTestWebhookSuccess(t *testing.T) {
-	t.Parallel()
-	s, r := setupAdmin(t)
-	_ = s.CreateForm(store.Form{
-		ID: "f1", Name: "Test", EmailTo: "a@b.com",
-		WebhookURL: "https://hooks.example.com", WebhookFormat: "generic",
-	})
-	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/test-webhook", "")
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
-	}
-	var resp map[string]interface{}
-	json.NewDecoder(w.Body).Decode(&resp)
-	// noopWebhookSender always succeeds, so we should get success: true
-	if resp["success"] != true {
-		t.Errorf("success = %v, want true", resp["success"])
-	}
-}
-
-func TestTestWebhookNoWebhook(t *testing.T) {
-	t.Parallel()
-	s, r := setupAdmin(t)
-	_ = s.CreateForm(store.Form{ID: "f1", Name: "Test", EmailTo: "a@b.com"})
-	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/test-webhook", "")
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
-	}
-	var resp map[string]interface{}
-	json.NewDecoder(w.Body).Decode(&resp)
-	if resp["success"] != false {
-		t.Error("expected success=false for form without webhook")
 	}
 }
 

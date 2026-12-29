@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -200,31 +199,18 @@ func TestAFailedChatTestNeverTellsTheChatAddress(t *testing.T) { // GRD-AC26, GR
 			v := admin(t, r)
 			logged.Reset()
 
-			script := v.post("/admin/forms/f1/test-webhook", nil)
-			var told struct {
-				Success bool
-				Error   string
+			a := v.press(v.opensStep("f1", 1), sendATest, nil)
+			clean("a cookie, or where the browser is sent,", spelledOut(a))
+			page := v.lands(a)
+			clean("a cookie of the page", spelledOut(page))
+			told := notices(page)
+			if at := reasonAt(page); at != "" && strings.HasPrefix(name, "an address that can't be read") { // so it is tried no more
+				told = notArrived + " " + at
 			}
-			if err := json.Unmarshal([]byte(script.body), &told); err != nil {
-				t.Fatalf("GRD-AC26 the script is answered %.200q: %v", script.body, err)
+			if _, why, failed := strings.Cut(told, notArrived); !failed || !says.MatchString(why) || strings.Contains(told, cameThrough) {
+				t.Errorf("GRD-R13 the page says %q, want %q and a reason with %s", told, notArrived, chat.says)
 			}
-			if told.Success || !says.MatchString(told.Error) {
-				t.Errorf("GRD-AC26 the script is told success %v, %q, want a reason with %s", told.Success, told.Error, chat.says)
-			}
-			clean("the answer to the script", script.body+told.Error)
-			clean("a cookie of that answer", spelledOut(script))
-
-			page := v.send(asBrowser("POST", "/admin/forms/f1/test-webhook"))
-			clean("a cookie, or where the browser is sent,", spelledOut(page))
-			if page.to != "" {
-				page = must(t, v.get(page.to), 200)
-				clean("a cookie of the page", spelledOut(page))
-			}
-			_, why, failed := strings.Cut(page.words, "Failed: ")
-			if !failed || !says.MatchString(why) {
-				t.Errorf("GRD-R13 the page does not say \"Failed: \" and a reason with %s: %d %.200q", chat.says, page.status, page.body)
-			}
-			clean("the page, beside its field,", beside(page, "webhook_url"))
+			clean("the page, beside its field,", beside(page, "target"))
 			clean("the log", logged.String())
 		})
 	}
@@ -251,13 +237,13 @@ func TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure(t *testing.T)
 
 func TestAnAddressThatSendsOnIsSaidToBeUncertain(t *testing.T) { // GRD-AC26 (lead, 2026-12-21)
 	t.Parallel()
-	const uncertain = "Delivered. The address answered by sending us on, so check that the message arrived."
+	const uncertain = "The address answered by sending us on, so check that the message arrived."
 	reachable := newMemoryNetwork(t)
 	taken := reachable.serve(func(http.ResponseWriter, *http.Request) {})
 	for _, tt := range []struct {
 		status int
 		says   string
-	}{{200, "Delivered."}, {302, uncertain}, {303, uncertain}, {307, "Delivered."}, {308, "Delivered."}} {
+	}{{200, cameThrough}, {302, uncertain}, {303, uncertain}, {307, cameThrough}, {308, cameThrough}} {
 		t.Run(fmt.Sprint(tt.status), func(t *testing.T) {
 			t.Parallel()
 			target := reachable.serve(func(w http.ResponseWriter, _ *http.Request) {
@@ -271,20 +257,13 @@ func TestAnAddressThatSendsOnIsSaidToBeUncertain(t *testing.T) { // GRD-AC26 (le
 				t.Fatal(err)
 			}
 			v := admin(t, r)
-			page := v.send(asBrowser("POST", "/admin/forms/f1/test-webhook"))
-			if page.to != "" {
-				page = must(t, v.get(page.to), 200)
+			page := v.triesStep("f1", 1)
+			told := notices(page)
+			if !strings.Contains(told, tt.says) || strings.Contains(told, notArrived) || strings.Contains(told, "sending us on") != (tt.says == uncertain) {
+				t.Errorf("GRD-AC26 an answer of %d: the page says %q, want %q", tt.status, told, tt.says)
 			}
-			if !strings.Contains(page.words, tt.says) || tt.says != uncertain && strings.Contains(page.words, "sending us on") {
-				t.Errorf("GRD-AC26 an answer of %d: the page does not say %q alone: %.600q", tt.status, tt.says, page.words)
-			}
-			if strings.Contains(beside(page, "webhook_url"), movedTo) {
+			if strings.Contains(beside(page, "target"), movedTo) {
 				t.Errorf("GRD-AC26 an answer of %d: the page says where it leads", tt.status)
-			}
-			script := v.post("/admin/forms/f1/test-webhook", nil)
-			var told struct{ Success bool }
-			if err := json.Unmarshal([]byte(script.body), &told); err != nil || !told.Success {
-				t.Errorf("GRD-AC26 an answer of %d: the script is told %q (%v), want a success", tt.status, script.body, err)
 			}
 		})
 	}

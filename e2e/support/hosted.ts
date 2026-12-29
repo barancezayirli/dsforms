@@ -266,7 +266,7 @@ export const ofBilling: OnlyThere = {
   posts: ['/admin/plan/card', '/admin/plan/receipts', '/admin/plan/cancel', '/admin/plan/keep'],
   templates: ['plan_billing.html'],
   partsOf: { 'plan.html': { says: ['Payment and invoices'] } },
-  sentences: (file) => /\/billing\w*\.go$/.test(file),
+  sentences: (file) => /\/(billing\w*|features)\.go$/.test(file), // the question about cancelling names each feature that stops
 };
 
 /** Of a payment that failed: failed.spec.ts comes to each. Its notice is on every page of the organization, in the words of the code. */

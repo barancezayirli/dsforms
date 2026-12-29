@@ -68,7 +68,13 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   'form fields': { words: ['/f/', 'Which fields', 'Every field your form sends is kept.', 'Trap for bots'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Accept any field', 'Only the fields I choose', 'Name of the trap field', 'Save changes'],
     notOnAPhone: ['Add a field'], onlyOnAPhone: ['Add a field'] }, // hidden, at every width, while any field is accepted
   'form spam': { words: ['/f/', 'How strict', 'Nothing is thrown away.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'As for every form', 'Lenient · 9', 'Balanced · 6', 'Strict · 4', 'Save changes'] },
-  'form after a submit': { words: ['/f/'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Redirect after submit', 'Webhook URL', 'Webhook format', 'Save changes'] },
+  // Three fields until T34 of phase 4, a list since (form.actions and form.action).
+  'form after a submit': { words: ['/f/', 'What happens after a submit', 'From top to bottom. If one fails, the next ones still run.', 'A message passes the spam check', 'Nothing else yet. The message waits in the inbox.'],
+    controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Add an action'] },
+  'a new action, its kinds': { words: ['Add an action', 'What should happen after a submit?', 'to you or a colleague', 'as JSON, to any address', 'where the visitor lands'],
+    controls: ['Send an email', 'Post to Slack', 'Post to Discord', 'Send to a webhook', 'Show a page'] },
+  'a new action, a webhook': { words: ['Send to a webhook', 'We send each message there as JSON.'], controls: ['All actions', 'Address', 'Save action', 'Send a test'] },
+  'an action': { words: ['Show a page', "Simple, and it fits your visitor's light or dark setting."], controls: ['All actions', 'Our thank-you page', 'A page of your own', 'Address', 'Save action', 'See our page'] },
   'form freebie': { words: ['/f/', 'Give something back', 'A price list, a guide or a discount page, for whoever fills in the form.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Add a freebie'] }, // T41, form.freebie.none
   'thanks of a form': { words: ['Thanks, that came through', 'You can close this page.'], controls: [] }, // T41, public.thanks.plain
   'thanks of a form, a key that nobody has': { words: ['Thanks, that came through', 'You can close this page.'], controls: [] },

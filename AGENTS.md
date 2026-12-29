@@ -220,7 +220,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
@@ -684,7 +684,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `bare-start`/`bare-end`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be

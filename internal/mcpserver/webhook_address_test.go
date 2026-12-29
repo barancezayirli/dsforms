@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 // Who has the address of a webhook can post to that chat. An agent is told that a form
@@ -34,9 +35,7 @@ func (h *harness) seedChats(t *testing.T) {
 	for _, f := range theChats {
 		save := h.store.CreateForm
 		if f.ID == "contact" {
-			save = func(f store.Form) error {
-				return h.store.SaveAfterSubmit(f.ID, f.Redirect, f.WebhookURL, f.WebhookFormat)
-			}
+			save = func(f store.Form) error { return savedform.After(h.store, f) }
 		}
 		if err := save(f); err != nil {
 			t.Fatal(err)

@@ -140,7 +140,7 @@ func (a answer) buttonOf(words string) *formOn {
 			if other := els[0].attr("form"); other != "" && other != opening[0].attr("id") {
 				continue
 			}
-			if cmp.Or(says, els[0].attr("aria-label")) == words {
+			if says == words || els[0].attr("aria-label") == words {
 				found, button = &formOn{disabled: els[0].has("disabled")}, els[0]
 			}
 		}

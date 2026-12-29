@@ -174,7 +174,8 @@ func TestEachSectionIsSavedByItself(t *testing.T) { // ACT-AC52
 		"strictness": func() error { want.SpamThreshold = 4; return b.SaveStrictness("f1", 4) },
 		"after a submit": func() error {
 			want.Redirect, want.WebhookURL, want.WebhookFormat = "https://a.example/t", "https://a.example/h", "discord"
-			return b.SaveAfterSubmit("f1", "https://a.example/t", "https://a.example/h", "discord")
+			b.has("f1", "page https://a.example/t", "discord https://a.example/h")
+			return nil
 		},
 	} {
 		b.must(save())
@@ -184,7 +185,7 @@ func TestEachSectionIsSavedByItself(t *testing.T) { // ACT-AC52
 	}
 	b.accepts("after the other sections", "f1", quote, "website")
 	for what, err := range map[string]error{
-		"basics": b.SaveBasics("gone", "n", ""), "strictness": b.SaveStrictness("gone", 1), "after a submit": b.SaveAfterSubmit("gone", "", "", ""),
+		"basics": b.SaveBasics("gone", "n", ""), "strictness": b.SaveStrictness("gone", 1), "after a submit": second(b.AddStep(Step{FormID: "gone", Kind: StepPage, On: true, Target: "/t"})),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("ACT-AC52 %s of a form that is not there: %v", what, err)

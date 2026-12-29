@@ -70,6 +70,9 @@ var waysIn = map[string][]wayIn{
 		{"the night lets it in", func(r *running) { r.Round(context.Background()) }},
 		{"a bigger plan lets it in", func(r *running) { r.LookAtChanges(context.Background()) }},
 	},
+	// It asks alone, and lets nobody in (TestAskingWhetherSomebodyHasRoomLetsNobodyIn). Of whom it says so
+	// letIn does, as above, once their notes are written (TestTheRoundNotesTheStepsOfManyAtOnce).
+	"internal/hosted Background.toLetIn":  {},
 	"internal/handler AdminHandler.again": {}, // which lets nothing in: TestTryAgainIsNotedWheneverTheProgramIsKilled
 }
 

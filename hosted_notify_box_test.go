@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 // What a page and the log say of an address that said yes, or did not (T17 of phase 2).
@@ -232,7 +233,7 @@ func TestNotSpamPromisesNoEmailThatDoesNotGo(t *testing.T) { // ORG-AC36, ORG-R1
 			f, err := s.GetForm(p.form)
 			if err == nil {
 				f.WebhookURL, f.WebhookFormat = chat, "slack"
-				err = updateForm(s, f)
+				err = savedform.Save(s, f)
 			}
 			if err != nil {
 				t.Fatal(err)

@@ -151,6 +151,7 @@ var learnsOfALimit = map[string]string{
 	"mcp.go planOfAgents":                        "refuses with AgentsNotInPlan: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/mcpserver/tools.go withHidden":     "tells HiddenWhy: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/handler/limits_mail.go later":      "asks before an email goes out: on namesNoWay",
+	"internal/handler/happened.go noEmail":       "says what becomes of the email of one message, in the words of told.go leftOut: on namesNoWay",
 	"internal/handler/limits_box.go noRoom":      "gives the box of Reached, or none",
 	"internal/handler/oauth.go standsInTheWay":   "gives the box of agentsBox, or none",
 	"internal/handler/forms.go CreateForm":       "shows the page with the box of Reached again",

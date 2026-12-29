@@ -214,6 +214,7 @@ func TestEveryWayToSendAnEmailAsksTheOnePlace(t *testing.T) { // PAY-R17, ORG-R1
 	ways := map[string]string{
 		"internal/hosted/plan_mail.go":        "the one place: a message, a confirmation",
 		"internal/handler/owed.go":            "a message and a confirmation, by whatever sender it is given: on the service the one place",
+		"internal/handler/form_step_edit.go":  "the test of a step, by the sender that its messages have: on the service the one place (TestATestEmailGoesOnlyWhereSomebodySaidYes)",
 		"internal/mail/steps.go":              "the mail server's side: a run is done by it where whoever sends is the mail server itself, which the service never is",
 		"internal/broadcaster/broadcaster.go": "to a waitlist: on the service it asks the one place before each",
 		"internal/hosted/letters.go":          "about an account, an invite, a limit: never counted (PAY-AC22)",

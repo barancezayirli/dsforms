@@ -341,6 +341,7 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	}
 	was := slices.DeleteFunc(since(others(before), others(after)), func(one string) bool { return strings.Contains(one, " sqlite_autoindex_") }) // a key's, which its table brings
 	if want := []string{
+		"index idx_runs_step on runs", // phase 4: the settings of a form ask which of its steps fail (TestWhichStepsFailIsAskedOfTheirRunsAlone)
 		"index idx_runs_waiting on runs",
 		"index idx_steps_form_id on steps",
 		"index idx_submissions_waiting on submissions",

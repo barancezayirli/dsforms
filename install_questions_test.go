@@ -1,13 +1,16 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -21,13 +24,16 @@ var beforeLimits = map[string]int{
 	"/admin/backups/export": 3,
 	"/admin/forms":          7,
 	"/admin/forms/new":      3,
-	"/admin/forms/{formID}/submissions/{subID}": 7,
+	"/admin/forms/{formID}/submissions/{subID}": 9, // two more since: what each step did, and which steps are still on (ACT-AC11)
 	"/admin/forms/{id}":                         9,
 	"/admin/forms/{id}/edit":                    6,
 	"/admin/forms/{id}/connect":                 8, // T38: what an edit asked, the fields, and the last message
 	"/admin/forms/{id}/fields":                  8, // the same
 	"/admin/forms/{id}/spam":                    6,
-	"/admin/forms/{id}/after":                   6,
+	"/admin/forms/{id}/after":                   8, // T34: the form, its steps, and how their runs ended
+	"/admin/forms/{id}/after/new":               7, // the steps, to know what can be added
+	"/admin/forms/{id}/after/new/{kind}":        7,
+	"/admin/forms/{id}/after/{step}":            7,
 	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
 	"/admin/forms/{id}/freebie?add":             7,
 	"/admin/forms/{id}/export":                  4,
@@ -62,6 +68,43 @@ func kindOf(r chi.Routes, address string) string {
 		kind += "?" + strings.Join(asked, "&")
 	}
 	return kind
+}
+
+// TestWhatIsAskedDoesNotGrowWithWhatIsThere: the page of a message asks the same however many steps the
+// message has, and that of a waitlist however many are on it and have left it.
+func TestWhatIsAskedDoesNotGrowWithWhatIsThere(t *testing.T) { // ORG-AC29, ACT-AC11, ACT-AC42
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	for form, steps := range map[string]int{"few": 1, "many": 9} {
+		aForm(t, s, form, "Contact")
+		for n := range steps {
+			if _, err := s.AddStep(store.Step{FormID: form, Kind: store.StepWebhook, On: true, Target: fmt.Sprint("https://hooks.example/", n)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		accepted(t, s, form, form, time.Hour, map[string]string{"message": "About the boxes"})
+		if n := value(t, s.DB(), "SELECT count(*) FROM runs WHERE submission_id = ?", form); n != fmt.Sprint(steps) {
+			t.Fatalf("the message of %s has %s steps, want %d", form, n, steps)
+		}
+	}
+	aWaitlist(t, s, "few", "Few", 1)
+	aWaitlist(t, s, "many", "Many", 300)
+	if _, err := s.DB().Exec("UPDATE waitlist_entries SET left_at = '2027-01-02 03:04:05' WHERE waitlist_id = 'many' AND rowid % 2 = 0"); err != nil {
+		t.Fatal(err)
+	}
+	q := watchQueries(t, s)
+	for _, at := range []string{"/admin/forms/%[1]s/submissions/%[1]s", "/admin/waitlists/%s"} {
+		asks := map[string]int{}
+		for _, of := range []string{"few", "many"} {
+			page := fmt.Sprintf(at, of)
+			must(t, v.get(page), http.StatusOK) // the first time marks as seen
+			asks[of] = q.During(nil, func() { must(t, v.get(page), http.StatusOK) })
+		}
+		if asks["few"] != asks["many"] || asks["few"] == 0 {
+			t.Errorf("ORG-AC29 %s asks %d times with little there, and %d with much, want the same", at, asks["few"], asks["many"])
+		}
+	}
 }
 
 // TestAPageOfAnInstallAsksNoMoreThanItDid: nothing waits on an install and

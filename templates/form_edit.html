@@ -19,6 +19,7 @@
 {{if .Addresses.Has .Kept.ID}}
 <div class="row">
   <div class="col-main stack">
+    {{with .SetPage}}{{template "notice" (dict "Kind" "info" "Icon" "arrow-right" "Text" $.VisitorsLand "Link" . "LinkText" "Set a page")}}{{end}}
     <div class="card">
       <span class="card-title">Address</span>
       <p class="card-body">Put it in the <code>action</code> of any HTML form.
@@ -140,37 +141,37 @@
 </form>
 
 {{else if eq .Section "/after"}}
+{{with .Steps}}
 <div class="stack narrow">
-  <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/after" data-unsaved="{{if .Changed}}changed{{end}}">
-    <div class="card">
-      {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
-      {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
-      {{template "field" (dict "Name" "webhook_format" "Label" "Webhook format" "Type" "select" "Options" .Formats)}}
-      <div class="cluster">
-        <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
-      </div>
-    </div>
-  </form>
-  {{if .CanTest}}
+  {{range .Notices}}{{template "notice" .}}{{end}}
+  {{if .Unread}}
+  {{template "notice" (dict "Kind" "warning" "Text" "The actions can't be read right now. Try again.")}}
+  {{else}}
   <div class="card">
-    <!-- Tries the address that is saved, so the button goes while the field
-         shows another. A script reports the result here; without one the
-         answer is a page. -->
-    <form class="cluster" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/test-webhook" data-test-webhook>
-      <button class="btn btn-secondary" type="submit">
-        <svg class="i"><use href="#ph-webhooks-logo"/></svg>Test webhook
-      </button>
-      <span class="muted">This tries the saved address.</span>
-    </form>
-    <p class="muted" role="status" data-test-result></p>
+    <span class="card-title">What happens after a submit</span>
+    <p class="card-body">From top to bottom. If one fails, the next ones still run.</p>
+    <!-- Put in order by the handles (static/sorted.js), each drop saved at once, and by the
+         buttons without a script. -->
+    <ol class="steps" data-sorted-rows data-sorted-saves>
+      {{template "step" (dict "Start" true "Icon" "shield-check" "Title" "A message passes the spam check" "Says" "Held ones wait. Their actions run if you press \"Not spam\".")}}
+      {{range .Rows}}
+      {{template "step" (dict "Icon" .Icon "Title" .Title "Says" .Says "Off" (not .On) "Row" . "Root" $.Root "Form" $.Form.ID "Href" (print $.Root "/admin/forms/" $.Form.ID "/after/" .ID))}}
+      {{end}}
+    </ol>
+    {{if not .Rows}}<p class="muted">Nothing else yet. The message waits in the inbox.</p>{{end}}
+    <div class="cluster">
+      <a class="btn btn-primary" href="{{$.Root}}/admin/forms/{{$.Form.ID}}/after/new"><svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Add an action</a>
+    </div>
   </div>
   {{end}}
 </div>
+{{end}}
 
 {{else}}
 {{with .MailBox}}{{if .Above}}{{template "notice" .}}{{end}}{{end}}
 <div class="stack narrow">
   <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/edit" data-unsaved="{{if .Changed}}changed{{end}}">
+    <input type="hidden" name="shown" value="{{.Shown}}">
     <div class="card">
       {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
       {{template "field" (dict "Name" "email_to" "Label" "Send an email to" "Type" .AddressType "Inputmode" "email" "Value" .Form.EmailTo "Autofocus" (.First "email_to") "Placeholder" "you@example.com" "Hint" "Leave it empty to only keep messages here." "Error" (.At "email_to"))}}

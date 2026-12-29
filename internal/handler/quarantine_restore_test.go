@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -67,8 +67,8 @@ func TestQuarantineRestoreAlsoFiresTheWebhook(t *testing.T) {
 	}
 	f.WebhookURL = "https://hooks.example.com/abc"
 	f.WebhookFormat = "generic"
-	if err := updateForm(s, f); err != nil {
-		t.Fatalf("updateForm: %v", err)
+	if err := savedform.Save(s, f); err != nil {
+		t.Fatalf("saving the form: %v", err)
 	}
 	seedHeld(t, s, "h1", 6, nil)
 
@@ -117,8 +117,8 @@ func TestQuarantineRestoreFiresTheWebhookEvenWhenEmailFails(t *testing.T) {
 	}
 	f.WebhookURL = "https://hooks.example.com/abc"
 	f.WebhookFormat = "generic"
-	if err := updateForm(s, f); err != nil {
-		t.Fatalf("updateForm: %v", err)
+	if err := savedform.Save(s, f); err != nil {
+		t.Fatalf("saving the form: %v", err)
 	}
 	seedHeld(t, s, "h1", 6, nil)
 
@@ -277,10 +277,4 @@ func TestQuarantineRestoreDistinguishesGoneFromAlreadyRestored(t *testing.T) {
 			t.Errorf("flashed success (%q) for an id that never existed", msg)
 		}
 	})
-}
-
-// updateForm saves what a test says of a form, section by section, as its pages do.
-func updateForm(s *store.Store, f store.Form) error {
-	return errors.Join(s.SaveBasics(f.ID, f.Name, f.EmailTo), s.SaveStrictness(f.ID, f.SpamThreshold),
-		s.SaveAfterSubmit(f.ID, f.Redirect, f.WebhookURL, f.WebhookFormat))
 }

@@ -5,9 +5,9 @@ import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
 import { fiveSteps, happened, saysAllFive } from './happened.ts';
-import { choose, getsOne, gives, write, type Freebie, type Row } from './made.ts';
+import { addStep, choose, getsOne, gives, newForm, stepsOf, write, type Freebie, type Row } from './made.ts';
 import { menuButton, openMenu, place } from './menu.ts';
-import { field, fieldNames, fills, main, rows, says } from './parts.ts';
+import { field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { signsIn } from './signin.ts';
 import { expect, type Allows } from './test.ts';
@@ -68,6 +68,9 @@ export const pages: PageEntry[] = [
   { name: 'form freebie', route: '/admin/forms/{id}/freebie', path: (d) => `/admin/forms/${d.form.id}/freebie`, shows: (d) => d.form.name, ...seeded },
   { name: 'thanks of a form', route: '/f/{formID}/thanks', path: (d) => `/f/${d.form.id}/thanks`, ...on('seeded', false) },
   { name: 'thanks of a form, a key that nobody has', route: '/f/{formID}/thanks/{key}', path: (d) => `/f/${d.form.id}/thanks/nobody`, ...on('seeded', false) },
+  { name: 'a new action, its kinds', route: '/admin/forms/{id}/after/new', path: (d) => `/admin/forms/${d.form.id}/after/new`, ...seeded },
+  { name: 'a new action, a webhook', route: '/admin/forms/{id}/after/new/{kind}', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, ...seeded },
+  { name: 'an action', route: '/admin/forms/{id}/after/{step}', path: (d) => `/admin/forms/${d.emptyForm.id}/after/${d.step.id}`, ...seeded },
   { name: 'message', route: '/admin/forms/{formID}/submissions/{subID}', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, shows: (d) => d.message.text, ...seeded },
   { name: 'search', route: '/admin/search', path: (d) => `/admin/search?q=${encodeURIComponent(d.message.text)}`, shows: (d) => d.form.name, ...seeded },
   { name: 'search, nothing found', route: '/admin/search', path: '/admin/search?q=zzqxnothing', ...seeded },
@@ -95,6 +98,7 @@ export const templates: Record<string, string> = {
   '/admin/forms': 'dashboard.html', '/admin/forms/new': 'form_new.html', '/admin/forms/{id}': 'form_detail.html', '/admin/forms/{id}/edit': 'form_edit.html',
   '/admin/forms/{id}/connect': 'form_edit.html', '/admin/forms/{id}/fields': 'form_edit.html', '/admin/forms/{id}/spam': 'form_edit.html', '/admin/forms/{id}/after': 'form_edit.html',
   '/admin/forms/{id}/freebie': 'form_edit.html', '/f/{formID}/thanks': 'thanks.html', '/f/{formID}/thanks/{key}': 'thanks.html',
+  '/admin/forms/{id}/after/new': 'form_step_new.html', '/admin/forms/{id}/after/new/{kind}': 'form_step.html', '/admin/forms/{id}/after/{step}': 'form_step.html',
   '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
@@ -179,8 +183,28 @@ const thanks = (what: Freebie, words: string | RegExp, meanwhile?: (at: At) => P
 const withEmail = { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com', BROADCAST_MAX_ATTEMPTS: '100000' };
 /** Has the form lead its visitors to a page of its owner. */
 const landsElsewhere = async ({ page, d }: Pick<At, 'page' | 'd'>) => {
-  const saved = await page.request.post(`/admin/forms/${d.form.id}/after`, { form: { redirect: 'https://boxworks.example/thanks' }, maxRedirects: 0 });
-  expect(saved.status(), 'where it leads is saved').toBe(302);
+  await addStep(page, d.form.id, 'page', 'https://boxworks.example/thanks');
+};
+/** A form of ten actions, whose addresses have no place to break: its id. */
+const tenActions = async ({ page }: Pick<At, 'page'>) => {
+  const id = await newForm(page, { name: 'Contact' });
+  for (let n = 0; n < 7; n++) await addStep(page, id, 'webhook', `https://${'w'.repeat(60)}.example.com/${'x'.repeat(200)}${n}`);
+  await addStep(page, id, 'email', `${'n'.repeat(60)}@example.com`);
+  await addStep(page, id, 'slack', 'https://hooks.slack.example/services/T0/9f3k');
+  await addStep(page, id, 'page', `https://shop.example/${'t'.repeat(200)}`);
+  return id;
+};
+/** Has the newest runs of a step fail: only a day of tries does that by itself. */
+const fails = (app: App, form: string, step: string, times: number) => {
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  try {
+    for (let n = 0; n < times; n++) {
+      db.prepare("INSERT INTO submissions (id, form_id, data) VALUES (?, ?, '{}')").run(`failed-${n}`, form);
+      db.prepare("INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries, ended_at) VALUES (?, ?, ?, 'webhook', 1, 'failed', 'tries', 5, datetime('now'))").run(`failed-run-${n}`, `failed-${n}`, step);
+    }
+  } finally {
+    db.close();
+  }
 };
 /** Presses something that is asked about first, and leaves the question open. */
 const asks = (button: string | RegExp) => async ({ page }: At) => {
@@ -335,7 +359,44 @@ export const states: State[] = [
     await says(page, 'Its 1 message goes with it, and the address stops working.');
   } },
   { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Send an email to': wrongAddress }, 'Save changes', 'Form name is required.') },
-  { name: 'form after a submit, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full', act: send(wrongLinks, 'Save changes', 'Redirect must be a full http(s) URL') },
+  { name: 'form after a submit, several', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full', act: ({ page }) => expect(steps(page), 'an email, a chat and a page').toHaveCount(3) },
+  { name: 'form after a submit, ten with one off and one failing', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    const id = await tenActions(at);
+    const [first, , third] = await stepsOf(at.page, id);
+    await at.page.request.post(`/admin/forms/${id}/after/${first}/on`, { form: { on: 'false' }, maxRedirects: 0 });
+    fails(at.app, id, third!, 3);
+    await at.page.goto(`/admin/forms/${id}/after`);
+    await says(at.page, 'failing');
+    await says(at.page, 'off');
+  } },
+  { name: 'form after a submit, an action that is gone', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/after`, data: 'own', act: async ({ page, d }) => {
+    const id = await addStep(page, d.form.id, 'webhook', `https://crm.example/${'w'.repeat(200)}`);
+    await page.goto(`/admin/forms/${d.form.id}/after`);
+    await page.request.post(`/admin/forms/${d.form.id}/after/${id}/remove`, { maxRedirects: 0 });
+    await main(page).getByRole('button', { name: /^Move up/ }).first().click();
+    await says(page, 'This action is no longer there');
+  } },
+  { name: 'form after a submit, the list can\'t be read', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/after`, data: 'own', act: async (at) => {
+    await addStep(at.page, at.d.form.id, 'webhook', 'https://crm.example/hook');
+    const db = new DatabaseSync(join(at.app.folder, 'app.db'), { timeout: 5_000 });
+    db.exec("UPDATE steps SET place = 'zz'"); // without the table the form itself can't be read
+    db.close();
+    await at.page.reload();
+    await says(at.page, "The actions can't be read right now. Try again.");
+  } },
+  { name: 'a new action, with a page in the list', template: 'form_step_new.html', path: (d) => `${inbox(d)}/after/new`, data: 'full', act: ({ page }) => says(page, 'Already in the list') },
+  { name: 'a new action, ten in the list', template: 'form_step_new.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await at.page.goto(`/admin/forms/${await tenActions(at)}/after/new`);
+    await expect(main(at.page).getByRole('link', { name: 'Send an email' })).toHaveCount(0);
+  } },
+  ...(['email', 'slack', 'discord', 'page'] as const).map((kind): State => ({ name: `a new action, ${kind}`, template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/${kind}`, data: 'seeded' })),
+  { name: 'an action, with a mistake', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/slack`, data: 'seeded', act: send({ 'Webhook address': `hooks.example.com/${'w'.repeat(200)}` }, 'Save action', /Start the address with https:\/\//) },
+  { name: 'an action, tested and not saved', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: send({ Address: `http://127.0.0.1:9/${'w'.repeat(200)}` }, 'Send a test', /The test did not arrive\./) },
+  { name: 'an action, a question before it is removed', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    const id = await addStep(at.page, at.d.form.id, 'webhook', 'https://crm.example/hook');
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}`);
+    await asks('Remove')(at);
+  } },
   { name: 'form fields, chosen', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: accepts(someFields) },
   { name: 'form fields, with mistakes', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await accepts(someFields)(at);
@@ -394,10 +455,6 @@ export const states: State[] = [
     await says(at.page, 'Only the fields you chose are kept.');
   } },
   { name: 'form connect, nothing came yet', template: 'form_edit.html', path: (d) => `/admin/forms/${d.emptyForm.id}/connect`, data: 'seeded' },
-  { name: 'form settings, a chat address that was tried', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full', act: async ({ page }) => {
-    await main(page).getByRole('button', { name: 'Test webhook' }).click();
-    await says(page, /^Failed: /);
-  } },
   { name: 'form settings, a question with a title', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: asks('Delete form') },
 
   // Messages.

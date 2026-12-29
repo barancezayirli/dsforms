@@ -109,10 +109,10 @@ Add these hidden fields to change what happens:
 
 **Redirect rules.** `_redirect` comes from the browser, so it is only accepted
 if it is a path on this instance, or a URL on the same origin as `BASE_URL` or
-the form's configured **Redirect after submit**. Anything else falls back to that
-configured redirect — the submission is still stored either way.
+the page of the form's **Show a page** action (under **After a submit**). Anything else
+falls back to that page — the submission is still stored either way.
 
-So: point **Redirect after submit** at your own site and `_redirect` works for
+So: point **Show a page**, under **After a submit**, at your own site and `_redirect` works for
 any page on it. Without the rule, anyone could use your endpoint to bounce
 visitors from your domain to theirs.
 

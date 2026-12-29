@@ -1,7 +1,7 @@
 import type { Dialog, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { choose, newForm, type Row } from './support/made.ts';
-import { button, field, fieldNames, main, says, standInOrder } from './support/parts.ts';
+import { button, field, fieldNames, main, says, standInOrder, tabsTo } from './support/parts.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -11,21 +11,6 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // that all of it is done without a script in support/actions.ts.
 
 const three: Row[] = [['name', 'text', true], ['email', 'email', true], ['message', 'long', false]];
-
-/** Goes on with Tab until the focus is on something of this name. */
-async function tabTo(page: Page, name: RegExp): Promise<void> {
-  const passed: string[] = [];
-  for (let n = 0; n < 60; n++) {
-    await page.keyboard.press('Tab');
-    const at = await page.evaluate(() => {
-      const el = document.activeElement as HTMLInputElement;
-      return el.getAttribute('aria-label') ?? el.labels?.[0]?.textContent?.trim() ?? el.textContent?.trim() ?? '';
-    });
-    if (name.test(at)) return;
-    passed.push(at);
-  }
-  throw new Error(`Tab never comes to ${name}, but to ${passed.join(', ')}`);
-}
 
 /** Takes the last row by its handle and lays it down over the first. */
 async function moveLastUp(page: Page): Promise<void> {
@@ -74,18 +59,18 @@ test.describe('in an app of its own', () => {
     await page.keyboard.press('ArrowDown');
     await expect(main(page).getByRole('radio', { name: 'Only the fields I choose' })).toBeChecked();
     for (const [n, name] of ['size', 'topic'].entries()) {
-      await tabTo(page, /^Add a field$/);
+      await tabsTo(page, /^Add a field$/);
       await page.keyboard.press('Enter');
       await expect(fieldNames(page), 'a row more').toHaveCount(n + 1);
       await fieldNames(page).last().focus();
       await page.keyboard.type(name);
     }
     await main(page).getByRole('radio', { name: 'Only the fields I choose' }).focus();
-    for (const _ of [1, 2]) await tabTo(page, /^Move up/);
+    for (const _ of [1, 2]) await tabsTo(page, /^Move up/);
     await page.keyboard.press('Enter');
     await standInOrder(page, ['topic', 'size']);
     await main(page).getByRole('radio', { name: 'Only the fields I choose' }).focus();
-    await tabTo(page, /^Save changes$/);
+    await tabsTo(page, /^Save changes$/);
     await page.keyboard.press('Enter');
     await says(page, 'Saved.');
     await standInOrder(page, ['topic', 'size']);
@@ -123,7 +108,6 @@ test.describe('in an app of its own', () => {
       ['edit', () => field(page, 'Name').fill('Another name'), 'Spam'],
       ['fields', () => field(page, 'Name of the trap field').fill('website'), 'Basics'],
       ['spam', () => main(page).getByText('Strict · 4', { exact: true }).first().click(), 'Fields'],
-      ['after', () => field(page, 'Redirect after submit').fill('https://shop.example/thanks'), 'Connect'],
     ] as const) {
       const here = `/admin/forms/${id}/${path}`;
       const at = () => new URL(page.url()).pathname;
@@ -169,7 +153,6 @@ test.describe('in an app of its own', () => {
     for (const [what, path, before, after] of [
       ['an input', 'edit', () => field(page, 'Name').fill('Other'), () => field(page, 'Name').fill('Other words')],
       ['another choice', 'spam', () => main(page).getByText('Strict · 4', { exact: true }).first().click(), () => main(page).getByText('Lenient · 9', { exact: true }).first().click()],
-      ['a choice of a list', 'after', () => field(page, 'Redirect after submit').fill('/thanks'), () => field(page, 'Webhook format').selectOption({ index: 1 })],
       ['a moved row', 'fields', () => field(page, 'Name of the trap field').fill('website'), () => moveLastUp(page)],
     ] as const) {
       const here = `/admin/forms/${id}/${path}`;
@@ -197,7 +180,6 @@ test.describe('in an app of its own', () => {
       ['the basics', 'edit', () => field(page, 'Name').fill('Other'), save],
       ['the fields', 'fields', () => field(page, 'Name of the trap field').fill('website'), save],
       ['the score', 'spam', () => main(page).getByText('Strict · 4', { exact: true }).first().click(), save],
-      ['what follows', 'after', () => field(page, 'Redirect after submit').fill('/thanks'), save],
       ['the form is deleted', 'edit', () => field(page, 'Name').fill('Other'), async () => {
         await button(page, 'Delete form').click();
         await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click({ noWaitAfter: true });

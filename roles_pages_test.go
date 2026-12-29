@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -479,7 +480,7 @@ func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Sto
 	form, err := s.GetForm("zz-acme-f")
 	if err == nil {
 		form.EmailTo, form.WebhookURL, form.WebhookFormat = notifies, chatAddress, "slack"
-		err = updateForm(s, form)
+		err = savedform.Save(s, form)
 	}
 	if err == nil {
 		err = s.CreateUser("jonas", theirPassphrase)
