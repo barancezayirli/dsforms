@@ -1124,7 +1124,7 @@ export const ofTheService: ServiceState[] = [
   { name: 'a bigger plan whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the plan that they go back to' }, act: async (here) => {
     await toTheInvoices(here);
     await isDisputedThere(here, 'a bigger plan');
-    await says(here.page, /goes back to the Middle plan\. Nothing is deleted\.$/);
+    await says(here.page, /goes back to the Middle plan and email stops\. Nothing is deleted\.$/);
   } },
   { name: 'an extra whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the extra that stops' }, act: async (here) => {
     await toTheInvoices(here);
