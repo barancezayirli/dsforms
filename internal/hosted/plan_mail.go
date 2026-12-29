@@ -298,7 +298,7 @@ func (p planned) MayGive() (brand string, err error) {
 	case err != nil:
 		return "", handler.ErrHeldBack
 	case !may.Has(plan.Freebie):
-		return "", handler.LeftOut{Reason: store.WhyPlan, Said: "Not in your plan"}
+		return "", handler.LeftOut{Reason: store.WhyPlan, Said: "The plan has no freebie"}
 	}
 	return organization.Name, nil
 }
