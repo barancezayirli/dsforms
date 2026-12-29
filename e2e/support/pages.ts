@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
 import { emailsEnded, fiveSteps, happened, saysAllFive, sendsAgain } from './happened.ts';
-import { addStep, choose, getsOne, gives, newForm, stepsOf, write, type Freebie, type Row } from './made.ts';
+import { addStep, choose, getsOne, gives, newForm, showsName, stepsOf, write, type Freebie, type Row } from './made.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
@@ -53,6 +53,7 @@ export const pages: PageEntry[] = [
   { name: 'new user', route: '/admin/users/new', path: '/admin/users/new', ...empty },
   { name: 'new token', route: '/admin/tokens/new', path: '/admin/tokens/new', ...empty },
   { name: 'account', route: '/admin/account', path: '/admin/account', ...empty },
+  { name: 'the name before visitors', route: '/admin/settings/branding', path: '/admin/settings/branding', ...empty },
   { name: 'backups', route: '/admin/backups', path: '/admin/backups', ...empty },
   { name: 'consent, app not registered', route: '/oauth/authorize', path: '/oauth/authorize?client_id=nobody', ...on('empty', true, 400) },
 
@@ -104,7 +105,7 @@ export const templates: Record<string, string> = {
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
   '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html',
-  '/admin/account': 'account.html', '/admin/backups': 'backups.html',
+  '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html',
 };
 
 /** What a state has to work with. `d` is what `fill` made, or in an app of its own what `seed` did. */
@@ -327,6 +328,26 @@ export const states: State[] = [
     const removed = await page.request.post(`/admin/forms/${d.form.id}/freebie/remove`, { maxRedirects: 0 });
     expect(removed.status(), 'it is removed').toBe(302);
   }) },
+
+  // The same with "Made with Formward" under it (T44), and where that is switched.
+  { name: 'the name before visitors, shown', template: 'branding.html', path: '/admin/settings/branding', data: 'own', act: async ({ page }) => {
+    await main(page).getByRole('switch', { name: /Made with Formward/ }).click();
+    await expect(main(page).getByRole('switch', { name: /Made with Formward/ })).toHaveAttribute('aria-checked', 'true');
+  } },
+  { name: 'thanks of a form, with our name', template: 'thanks.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await showsName(page, true);
+    await page.goto(`/f/${d.form.id}/thanks`);
+    await expect(page.getByText('Made with Formward')).toBeVisible();
+  } },
+  { name: 'thanks, with a file and our name', template: 'thanks.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await showsName(at.page, true);
+    await thanks(aFile, 'Made with Formward')(at);
+  } },
+  { name: 'the ready-made form, with our name', template: 'public_form.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await showsName(page, true);
+    await page.goto(`/f/${d.form.id}/form`);
+    await expect(page.getByText('Made with Formward')).toBeVisible();
+  } },
 
   // The frame.
   { name: 'the frame', template: 'base.html', path: '/admin/users', data: 'full', frame: true },

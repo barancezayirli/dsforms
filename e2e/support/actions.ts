@@ -204,6 +204,18 @@ export const actions: Record<string, Action[]> = {
       await sendsAgain(page, /no mail server|email is not set up/i);
       expect(new URL(page.url()).pathname, 'it is the page of who got it').toBe(`${inbox(d)}/freebie/recipients`);
     } },
+    { name: 'show our name to visitors, and not', post: '/admin/settings/branding', run: async ({ page, d }) => {
+      for (const on of [true, false]) {
+        await page.goto('/admin/settings/branding');
+        const one = main(page).getByRole('switch', { name: /Made with Formward/ });
+        await one.click();
+        await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await page.goto('/admin/settings/branding'); // it is saved, and not only drawn
+        await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await page.goto(`/f/${d.form.id}/thanks`);
+        await expect(page.getByText('Made with Formward')).toHaveCount(on ? 1 : 0);
+      }
+    } },
     { name: 'try the address of an action', run: async ({ page, d }) => { // sent where it is saved
       await page.goto(`${inbox(d)}/after/new/slack`);
       await field(page, 'Webhook address').fill('http://127.0.0.1:9/hook');

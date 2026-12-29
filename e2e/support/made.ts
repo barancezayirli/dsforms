@@ -51,6 +51,12 @@ export async function getsOne(page: Asking, form: string, typed: Record<string, 
   return to;
 }
 
+/** Has visitors see "Made with Formward", or not, as its page sends it. `root` is that of an organization. */
+export async function showsName(page: Asking, on: boolean, root = '/admin'): Promise<void> {
+  const saved = await page.request.post(`${root}/settings/branding`, { form: { show: on ? 'on' : 'off' }, maxRedirects: 0 });
+  if (![302, 303].includes(saved.status())) throw new Error(`the switch was not moved: ${saved.status()} ${(await saved.text()).slice(0, 500)}`);
+}
+
 /** Adds something that happens after a submit, as its page sends it: its id. */
 export async function addStep(page: Asking, form: string, kind: 'email' | 'slack' | 'discord' | 'webhook' | 'page', target: string): Promise<string> {
   const had = await stepsOf(page, form);
