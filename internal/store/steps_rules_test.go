@@ -265,3 +265,37 @@ func TestBasicsIsSavedOverWhatWasShown(t *testing.T) { // ACT-AC4, E68
 		t.Errorf("ACT-AC52 Basics of a form that is not there: %v, want ErrNotFound", err)
 	}
 }
+
+// TestWhichStepsFailIsAskedOfTheirRunsAlone: a form's settings ask it each time they are shown, and the
+// runs of all forms are in one table. Nothing is read through for it, nor for switching a step off.
+func TestWhichStepsFailIsAskedOfTheirRunsAlone(t *testing.T) { // T34, E12, ACT-AC1
+	t.Parallel()
+	b, path := inFile(t)
+	step := b.has("f1", chatTo)[0]
+	b.comes("m1", 100)
+	b.must(b.RunFailed(b.claims("m1", StepSlack).ID, "", "No answer", b.now, time.Time{}))
+	b.comes("m2", 100)
+	asks, w := b.working(path)
+	for what, do := range map[string]func() error{
+		"which steps fail": func() error { return second(asks.Failing("f1")) },
+		"switching it off": func() error { return asks.SwitchOffStep(step) },
+	} {
+		w.asked = nil
+		b.must(do())
+		of := 0
+		for _, q := range slices.Clone(w.asked) {
+			if !strings.Contains(q.text, "FROM runs") && !strings.HasPrefix(q.text, "UPDATE runs") {
+				continue
+			}
+			of++
+			for _, how := range b.steps(q) {
+				if strings.HasPrefix(how, "SCAN") || strings.Contains(how, "AUTOMATIC") {
+					t.Errorf("E12 %s reads through a table (%s): %s", what, how, q.text)
+				}
+			}
+		}
+		if of == 0 {
+			t.Errorf("%s asks nothing of the runs, so this tests nothing: %v", what, w.asked)
+		}
+	}
+}

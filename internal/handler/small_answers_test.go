@@ -32,7 +32,7 @@ func TestHomeShowsThePeriodThatIsPicked(t *testing.T) { // T15-AC2
 func TestHomeOfANewInstanceSaysHowToBegin(t *testing.T) { // T15-AC2
 	t.Parallel()
 	in := newInside(t)
-	steps := func() bool { return strings.Contains(in.get("/admin").body, `<ol class="steps">`) }
+	steps := func() bool { return strings.Contains(in.get("/admin").body, `<ol class="walk">`) }
 	if a := in.get("/admin"); !steps() || strings.Contains(a.words, "on this instance") {
 		t.Errorf("T15-AC2 the first day has no steps, or counts nothing: %s", a.words)
 	}
