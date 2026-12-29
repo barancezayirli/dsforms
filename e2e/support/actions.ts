@@ -531,7 +531,6 @@ export const hooks: Record<string, string> = {
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
   'bulk-all': 'ticks what can be ticked one by one', 'bulk-count': 'says how many are ticked, which can be seen',
   ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-yes', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once, but for Remove and Leave, which ask on a page'])),
-  'question-rows': 'what stops, in the question; without a script it stands on the page that asks (billing.spec.ts)', 'question-more': 'as the one before',
   ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
   'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
   'question-more': 'what stops, in the question about a plan; the page that asks without a script says it too (billing.spec.ts)', 'question-rows': 'as the one before',

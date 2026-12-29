@@ -138,6 +138,32 @@ func TestWhatIsLetInLaterWorksFromThen(t *testing.T) { // ACT-AC35, E29
 	}
 }
 
+// TestAnEmailTriedBeforeItsMessageWasSpamWorksFromThen: its key was made by that try, and is the one in the
+// email that goes once the message is let in.
+func TestAnEmailTriedBeforeItsMessageWasSpamWorksFromThen(t *testing.T) { // ACT-AC35, E29
+	t.Parallel()
+	b, _ := inFile(t)
+	b.gives("f1", "list.pdf", []byte("a list"))
+	b.asked("m1", "elif@example.com")
+	run := b.emailRun("m1")
+	if _, _, mine, err := b.ClaimRun(run, b.now); err != nil || !mine {
+		t.Fatalf("the email is tried: %v, %v", mine, err)
+	}
+	b.must(second(b.EmailKey("m1")))
+	b.must(b.RunFailed(run, WhyTries, "", b.now, b.now.Add(time.Hour)))
+	b.must(second(b.HoldByHand("m1", "ada", b.limits(9, 9))))
+	b.now = b.now.Add(9 * 24 * time.Hour)
+	b.release(9, "m1")
+	if !b.claimsGift("m1") {
+		t.Fatal("ACT-AC35 let in, its email does not go")
+	}
+	key, err := b.EmailKey("m1")
+	b.must(err)
+	if g, err := b.Gift("f1", key); err != nil || !g.Until.Equal(b.now.Add(GiftFor).Truncate(time.Second)) {
+		t.Errorf("ACT-AC35 the key of the email works until %v, %v, want 30 days from when its message was let in", g.Until, err)
+	}
+}
+
 func TestSendAgainSendsNothingToABoxThatHasItSince(t *testing.T) { // ACT-AC36, ACT-AC38
 	t.Parallel()
 	b, _ := inFile(t)
