@@ -36,8 +36,6 @@ var inTheirPlace = map[string]string{
 
 // namesNoWay are those that name a limit and say nothing of how to get more, each with why.
 var namesNoWay = map[string]string{
-	"templates/waitlist_detail.html":                      "of people who left the waitlist, whom no plan brings back, and no limit",
-	"internal/handler/leave.go Words":                     "to somebody who left a waitlist, and no limit",
 	"templates/plan_billing.html":                         "which card pays for a plan, and no limit",
 	"internal/handler/limits_mail.go later":               "the question before an email goes out, which can hold no link: the page of one that waits has the box",
 	"internal/handler/limits_mail.go unsureWhoGetsIt":     "the same question, where the number can't be read",
