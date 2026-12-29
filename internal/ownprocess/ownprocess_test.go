@@ -144,3 +144,45 @@ func TestTheLogIsReadUntilTheTestEnds(t *testing.T) { // T15-AC2
 		t.Errorf("T15-AC2 the log itself has %q, want what was said after the test alone", got)
 	}
 }
+
+// TestANumberIsLookedForOutsideTheIDs: an id has any four digits in it now and then, and a line
+// that says the number itself is found all the same.
+func TestANumberIsLookedForOutsideTheIDs(t *testing.T) { // PAY-R15, PAY-R16
+	t.Parallel()
+	const uuid = "1af14242-7e0e-433d-93e0-12380341138f"
+	hex := strings.Repeat("a91d42425a0341f7", 4)
+	for _, tc := range []struct {
+		text, word string
+		want       bool
+	}{
+		{"organization " + uuid + ": not sent", "4242", false},
+		{"organization " + uuid + ": not sent", "0341", false},
+		{"/o/" + uuid + "/admin", "4242", false},
+		{"the key " + hex, "4242", false},
+		{"the key fwd_" + hex, "0341", false},
+		{"/leave/Ab-9x4242_QmZr0341kTwe", "4242", false},
+		{"the key KRSXG5CTMVRXEZLU4242NBXXAY", "4242", false},
+		{"person " + uuid + ", person " + uuid, "4242", false},
+
+		{"organization " + uuid + ": the card 4242", "4242", true},
+		{"organization " + uuid + ": 0341 no", "0341", true},
+		{uuid + "4242", "4242", true},
+		{"last4=4242", "4242", true},
+		{"visa-4242", "4242", true},
+		{"visa_4242_declined", "4242", true},
+		{"visa_4242_was_declined", "4242", true}, // as long as a key
+		{"the card 4242424242424242", "4242", true},
+		{"the cards " + strings.Repeat("4242424242424242", 2), "4242", true},
+		{"the invoice in_00000000004242", "4242", true},
+
+		{"organization " + uuid, uuid, true},
+		{"organization " + uuid, "1af14242", true},
+		{"the key " + hex, hex, true},
+		{"the customer cus_00000000000024", "cus_00000000000024", true},
+		{"nothing", "4242", false},
+	} {
+		if got := Says(tc.text, tc.word); got != tc.want {
+			t.Errorf("that %q says %q is %t, want %t", tc.text, tc.word, got, tc.want)
+		}
+	}
+}

@@ -3,8 +3,11 @@ package ownprocess
 import (
 	"bytes"
 	"log"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
+	"unicode"
 )
 
 // The program's log is one for the whole process: a test that reads it is not run
@@ -52,4 +55,33 @@ func Logged(do func()) string {
 	log.SetOutput(said)
 	do()
 	return said.String()
+}
+
+const (
+	aUUID = `[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`
+	inHex = `(?:[a-z]+_)?[0-9a-f]{32,}`
+)
+
+var (
+	onlyDigits = regexp.MustCompile(`^\d+$`)
+	inARow     = regexp.MustCompile(aUUID + `|` + inHex + `|[A-Za-z0-9_-]+`)
+	// The last is a key of rand.Text. In base64 are 16 or 32 bytes.
+	random   = regexp.MustCompile(`^(?:` + aUUID + `|` + inHex + `|[A-Z2-7]{26})$`)
+	inBase64 = regexp.MustCompile(`^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$`)
+)
+
+// Says is whether a log says a word. A number is looked for outside the ids and the random keys:
+// one of those has any four digits in it now and then. Every other word is looked for everywhere.
+func Says(text, word string) bool {
+	if onlyDigits.MatchString(word) {
+		text = inARow.ReplaceAllStringFunc(text, func(signs string) string {
+			// The number of a card is digits alone, and words in a row are small letters: both stay.
+			small, big := strings.ContainsFunc(signs, unicode.IsLower), strings.ContainsFunc(signs, unicode.IsUpper)
+			if random.MatchString(signs) && (small || big) || inBase64.MatchString(signs) && small && big {
+				return "(id)"
+			}
+			return signs
+		})
+	}
+	return strings.Contains(text, word)
 }

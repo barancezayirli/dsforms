@@ -163,7 +163,7 @@ func TestTheLogOfAFailedPaymentNamesNobody(t *testing.T) { // PAY-R16, PAY-AC26
 		t.Errorf("PAY-AC26 an email to an owner was refused, and the log says %q; want the organization, and why", said)
 	}
 	for _, word := range []string{"@", "zz-name", "people.example", customer, subscription, "in_0", "4242", "0341", "insufficient", "declined"} {
-		if strings.Contains(said, word) {
+		if ownprocess.Says(said, word) {
 			t.Errorf("PAY-R16 the log has %q in it: %s", word, said)
 		}
 	}
