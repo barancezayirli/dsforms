@@ -328,22 +328,27 @@ func TestThoseGivenBackTogetherAreOnTheListInTheirOrder(t *testing.T) { // ACT-A
 }
 
 // TestALineSaysThatTheWaitlistIsGone, where it is deleted while the confirmation of somebody on it is
-// still to be sent: nobody took that person off, so the step fails and counts as one that did.
+// still to be sent: the step fails and counts as one that did, also where the owner had removed that
+// person before.
 func TestALineSaysThatTheWaitlistIsGone(t *testing.T) { // ACT-R11, default
 	t.Parallel()
-	for state, back := range map[string]string{
-		"waits for its next try":                "its next try",
-		"waits, and its try did not count":      "its next try",
-		"somebody is at it":                     "its next try",
-		"every try was used up":                 "\"Try again\"",
-		"refused for good":                      "\"Try again\"",
-		"it waited in a copy that was restored": "\"Try again\"",
-		"left out as spam":                      "\"Not spam\"",
-		"done":                                  "its next try",
+	const removedFirst = "and the owner removed them"
+	for state, back := range map[string]string{ // and how it comes back
+		"waits for its next try":                  "its next try",
+		"waits, and its try did not count":        "its next try",
+		"somebody is at it":                       "its next try",
+		"every try was used up":                   "\"Try again\"",
+		"refused for good":                        "\"Try again\"",
+		"it waited in a copy that was restored":   "\"Try again\"",
+		"left out as spam":                        "\"Not spam\"",
+		"done":                                    "its next try",
+		"waits for its next try, " + removedFirst: "its next try",
+		"every try was used up, " + removedFirst:  "\"Try again\"",
 	} {
 		t.Run(state, func(t *testing.T) {
 			t.Parallel()
 			onAClockThatStands(t, func(t *testing.T) {
+				state, removed := strings.CutSuffix(state, ", "+removedFirst)
 				is, comes := aStateOf[state], aWayBack[back]
 				k := &thanks{says: func(string, int) error {
 					if is != "done" {
@@ -365,13 +370,16 @@ func TestALineSaysThatTheWaitlistIsGone(t *testing.T) { // ACT-R11, default
 				if got := peopleOf(t, s, "w1"); len(got) != 1 {
 					t.Fatalf("ACT-AC21 after the first try there are %q on the list, want Ada", got)
 				}
+				if removed {
+					ownerRemoves(t, v, s, "ada@example.com")
+				}
 				v.lands(v.post("/admin/waitlists/w1/delete", nil))
 
 				reads := func(when string) stepLine {
 					t.Helper()
 					line := happenedOn(mainOf(must(t, v.get("/admin/forms/f1/submissions/"+id), http.StatusOK))).lineOf(t, "ACT-R11 "+when, 1, 1)
 					if strings.Contains(line.words, ownerRemoved) {
-						t.Errorf("ACT-R11 %s the line reads %q, and nobody removed them", when, line.words)
+						t.Errorf("ACT-R11 %s the line reads %q, and the list is gone", when, line.words)
 					}
 					return line
 				}
