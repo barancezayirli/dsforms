@@ -214,7 +214,11 @@ func (b *bench) comes(form string, ids ...string) {
 // passes lets time go by, in which the program looks for what is due every so often, as it does.
 func (b *bench) passes(d time.Duration) {
 	b.t.Helper()
-	const often = 20 * time.Second
+	b.passesBy(d, 20*time.Second)
+}
+
+func (b *bench) passesBy(d, often time.Duration) {
+	b.t.Helper()
 	for end := time.Now().Add(d); time.Now().Before(end); {
 		b.must(b.Due(b.now()))
 		support.Passes(often)
@@ -444,6 +448,63 @@ func TestHowOftenAStepIsTried(t *testing.T) { // ACT-AC12, ACT-R7, E4
 					if one.Said == "" || one.At.IsZero() {
 						t.Errorf("ACT-R7 of the %s it says %q, at %v; want what came of it and when", one.Kind, one.Said, one.At)
 					}
+				}
+			})
+		})
+	}
+}
+
+// TestADayOfPausesIsAnUnbrokenOne: the other program asks for a pause again and again, and a run that it
+// puts off for a whole day has failed. Time in which nobody asked it, or in which it said something else,
+// is none of that day, which begins anew after it.
+func TestADayOfPausesIsAnUnbrokenOne(t *testing.T) { // ACT-R10, ACT-AC20, E17
+	t.Parallel()
+	const (
+		before = 3 * time.Hour   // how long it asks for pauses before
+		looks  = 2 * time.Minute // which are many, for days
+	)
+	nothing := func(call) steps.Outcome { return steps.Outcome{Is: steps.NotYet} }
+	for name, tc := range map[string]struct {
+		off  bool                     // the program is
+		says func(call) steps.Outcome // what each try gets between, else
+		long time.Duration
+		from time.Duration // when the last day of pauses begins at the latest
+	}{
+		"nothing between":                  {},
+		"the program was off for two days": {off: true, long: 48 * time.Hour, from: before + 48*time.Hour},
+		"its line was busy for a day":      {says: nothing, long: 24 * time.Hour, from: before + 24*time.Hour},
+		"it was away for as long as a try": {says: away, long: time.Minute, from: before + time.Minute},
+		"the program was off for a second": {off: true, long: time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			atTheBench(t, func(t *testing.T, b *bench) {
+				b.has("f1", hookTo)
+				b.comes("f1", "m1")
+				pauses := func(_ context.Context, c call) steps.Outcome {
+					if tc.says != nil && c.at >= before && c.at < before+tc.long {
+						return tc.says(c)
+					}
+					return steps.Outcome{Is: steps.NotYet, PutOff: true, NotBefore: b.now().Add(10 * time.Minute), Said: "It asked for a pause, for a day"}
+				}
+				b.answers(pauses)
+				b.Message("m1")
+				support.Passes(5 * time.Second)
+				b.passesBy(before, looks)
+				if tc.off {
+					b.kill()
+					support.Passes(tc.long)
+					b.starts()
+				}
+				b.passesBy(tc.from+23*time.Hour-time.Since(b.began), looks)
+				if ran := b.ran("m1"); !strings.HasPrefix(ran, "webhook waits ") {
+					t.Errorf("E17 after 23 hours of pauses it is %q, want that it waits", ran)
+				}
+				b.passesBy(2*time.Hour, looks)
+				all, err := b.Runs("m1")
+				b.must(err)
+				if len(all) != 1 || all[0].State != store.RunFails || all[0].Said != "It asked for a pause, for a day" {
+					t.Errorf("ACT-AC20 after 25 hours of pauses it is %+v, want that it failed and says why", all)
 				}
 			})
 		})

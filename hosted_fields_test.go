@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/fields"
@@ -74,6 +76,54 @@ func TestOnlyAnAcceptedMessageTakesAPlaceOfTheMonth(t *testing.T) { // ACT-AC25,
 	})
 	if all := said(); strings.Contains(all, "zz-") || emailed(box, "zz-dropped") > 0 {
 		t.Errorf("ACT-AC24 what is not chosen went out: %q", all)
+	}
+}
+
+// TestWhatCameBeforeTheFieldsWereChosenStaysAsItCame: a message in the inbox, one that waits for room and
+// one that is held lack a field that is needed now, have one of another kind and one that is not chosen.
+// So they stay, also where they are let in later.
+func TestWhatCameBeforeTheFieldsWereChosenStaysAsItCame(t *testing.T) { // ACT-R12, E47
+	t.Parallel()
+	h, _, _ := goesOut(t, 1)
+	came := func(topic string) map[string]string {
+		return map[string]string{"topic": topic, "size": "zz-large", "more": "blue"}
+	}
+	for n, topic := range []string{"first.", "second."} {
+		thanked(t, topic, writes(t, h, n, "/f/f1", chrome, url.Values{"topic": {topic}, "size": {"zz-large"}, "more": {"blue"}}.Encode()))
+	}
+	h.in(h.acme, func(s *store.Store) { held(t, s, "f1", "third", time.Minute, came("third.")) })
+	stands := func(when, want string) {
+		t.Helper()
+		h.in(h.acme, func(s *store.Store) {
+			for topic := range strings.SplitSeq("first. second. third.", " ") {
+				var is map[string]string
+				of := value(t, s.DB(), "SELECT data FROM submissions WHERE data LIKE '%'||?||'%'", topic)
+				if err := json.Unmarshal([]byte(of), &is); err != nil || !maps.Equal(is, came(topic)) {
+					t.Errorf("E47 %s %s is %s, want it as it came", when, topic, of)
+				}
+			}
+			if is := value(t, s.DB(), "SELECT group_concat(is_held, ' ') FROM (SELECT is_held FROM submissions WHERE data LIKE '%zz-large%' ORDER BY json_extract(data, '$.topic'))"); is != want {
+				t.Fatalf("%s they stand as %q, want %q", when, is, want)
+			}
+		})
+	}
+	stands("as it came,", "0 2 1")
+	h.in(h.acme, func(s *store.Store) {
+		choose(t, s, "f1", usualTrap, needed("other", fields.Email), aField("size", fields.Number), aField("topic", fields.Text))
+	})
+	stands("once the fields are chosen,", "0 2 1")
+	h.allows(plan.Change{Messages: number(100)})
+	h.behind.LookAtChanges(context.Background())
+	ada := h.as(h.ada, h.acme)
+	ada.lands(ada.post(ada.root+"/admin/quarantine/third/restore", nil))
+	h.settled()
+	stands("let in later,", "0 0 0")
+	for topic := range strings.SplitSeq("first. second. third.", " ") {
+		id := ""
+		h.in(h.acme, func(s *store.Store) {
+			id = value(t, s.DB(), "SELECT id FROM submissions WHERE data LIKE '%'||?||'%'", topic)
+		})
+		must(t, ada.get(ada.root+"/admin/forms/f1/submissions/"+id), http.StatusOK).saysAll(t, "E47 the page of "+topic, topic, "zz-large", "blue")
 	}
 }
 
