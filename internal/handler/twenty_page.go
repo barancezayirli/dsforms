@@ -109,9 +109,7 @@ func (h *AdminHandler) TwentyPage(w http.ResponseWriter, r *http.Request) {
 	case !there:
 		data.Connect, data.Address = true, cloudOfTwenty
 	case !conn.LostAt.IsZero():
-		data.Connect, data.Again, data.Lost = true, true, twenty.KeyLost+lostNotice
-		h.shownConnected(&data, conn) // for what Disconnect asks
-		data.Connected = false
+		h.keyForm(&data, conn)
 	default:
 		h.shownConnected(&data, conn)
 		n, err := h.Store.Missed(store.StepTwenty)
@@ -153,6 +151,16 @@ func (h *AdminHandler) shownConnected(data *twentyData, conn store.Connection) {
 	}
 	data.UsedBy = strings.Join(names, ", ")
 	data.Asks = disconnectQuestion(names)
+}
+
+// keyForm is the page with the field for a new key alone: that the one before was lost, where it
+// was, and what Disconnect asks in its box. The page after a mistake is this page too.
+func (h *AdminHandler) keyForm(data *twentyData, conn store.Connection) {
+	h.shownConnected(data, conn) // for what Disconnect asks
+	data.Connect, data.Again, data.Connected = true, true, false
+	if !conn.LostAt.IsZero() {
+		data.Lost = twenty.KeyLost + lostNotice
+	}
 }
 
 // twentyAddress is an address as it is stored: without blanks around it and without a path. wrong
@@ -218,7 +226,11 @@ func (h *AdminHandler) ConnectTwenty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The form for a new key has no address: the one that is stored stays.
-	data.Connect, data.Again = true, !r.PostForm.Has("address")
+	if r.PostForm.Has("address") {
+		data.Connect = true
+	} else {
+		h.keyForm(&data, conn)
+	}
 	data.Address = r.PostFormValue("address")
 	typed := data.Address
 	if data.Again {
