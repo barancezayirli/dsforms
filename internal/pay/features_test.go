@@ -3,6 +3,7 @@ package pay_test
 import (
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -109,9 +110,25 @@ func TestAProductFromBeforeHasNoneOfTheThree(t *testing.T) { // ACT-R23, design 
 	named("with each of them set", s)
 	delete(s["big"].Settings, "freebie")
 	named("with one left out", s, "big freebie")
-	// Nobody has to set what is sold no more, and an extra has none of them.
+	// What is sold no more is told of too, as somebody can still have it, and says so.
+	why := func() string {
+		if all := pay.NotSet(s.list()); len(all) == 1 {
+			return all[0].Why
+		}
+		return ""
+	}
+	onSale := why()
 	s["big"].OnSale, s["big"].Prices = false, nil
-	named("with that one no longer sold", s)
+	named("with that one no longer sold", s, "big freebie")
+	if got := why(); got == onSale || !regexp.MustCompile(`(?i)\bnot sold any more\b.*\bstill\b.*\bno\b`).MatchString(got) {
+		t.Errorf("ACT-R23 of a plan that is no longer sold it says %q, want that it is not sold any more and that whoever still has it gets no; on sale it says %q", got, onSale)
+	}
+	s["big"].Settings["freebie"] = "no"
+	named("with that one no longer sold, and set", s)
+	delete(s["big"].Settings, "freebie")
+	// An extra has none of them.
+	s["mail"].OnSale, s["mail"].Prices = false, nil
+	named("with an extra no longer sold", s, "big freebie")
 	*s["big"] = product("big", "Big (made up)", 3300, "formward=extra place=3 emails=410")
 	named("with that one an extra", s)
 	if got := pay.NotSet(nil); len(got) > 0 {

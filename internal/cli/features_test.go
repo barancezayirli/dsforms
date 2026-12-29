@@ -111,6 +111,15 @@ func TestPlanCheckNamesWhatIsNotSet(t *testing.T) { // ACT-R23, design §3, E72
 		lines("once each is set", said, "Small", setting, 0)
 	}
 
+	// One that is sold no more is named too, as somebody can still have it: Stripe empties a setting with "".
+	s.Does("POST", "products/"+id["big"], "metadata[freebie]", "", "active", "false")
+	said = works(t, "plan", "check")
+	lines("once one is sold no more", said, "Big", "freebie", 1)
+	lines("once one is sold no more", said, "Big", "twenty", 0)
+	if !strings.Contains(said, "not sold any more") {
+		t.Errorf("ACT-R23 nothing says of the plan that it is not sold any more:\n%s", said)
+	}
+
 	// One that is set wrongly is a mistake as any other, and an extra has none of them.
 	s.Does("POST", "products/"+id["small"], "metadata[freebie]", "Yes")
 	s.Does("POST", "products/"+id["mail"], "metadata[twenty]", "yes")

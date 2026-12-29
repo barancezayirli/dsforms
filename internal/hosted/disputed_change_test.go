@@ -19,7 +19,7 @@ import (
 // failed_crossing_test.go, paid_back_test.go, turn_grid_test.go and turn_wish_test.go.
 
 // aDispute is what they had, what a change made of it whose payment is disputed, and what is said of the
-// day on which it goes.
+// day on which it goes. Where "…" stands what stops with the plan can be named: hosted_stops_test.go in the root.
 type aDispute struct {
 	came, to              []string
 	notice, onPage, email string
@@ -36,8 +36,8 @@ var disputes = map[string]aDispute{
 		"then you go back to the Small plan.", "zz-name 0 goes back to the Small plan. Nothing is deleted.",
 		"Boxworks goes back to the Small plan, and nothing is deleted."},
 	"a plan beside Email alone": {[]string{"mail"}, []string{"small", "mail"},
-		"then you go back to the Start plan.", "zz-name 0 goes back to the Start plan. Nothing is deleted.",
-		"Boxworks goes back to the Start plan, and nothing is deleted."},
+		"then you go back to the Start plan", "zz-name 0 goes back to the Start plan … Nothing is deleted.",
+		"Boxworks goes back to the Start plan … and nothing is deleted."},
 }
 
 var (
@@ -364,8 +364,9 @@ func TestADisputedChangeSaysWhatGoes(t *testing.T) { // PAY-D10, PAY-R13, PAY-AC
 							t.Errorf("N3 %s no notice says %q: %.400s", on, notice, all)
 						}
 						g := b.opens(ada, toFix)
+						b.reads("N3 "+on, g, strings.Split(ends+" "+d.onPage, " … ")...)
 						b.reads("N3 "+on, g, "Your payment is disputed", "The payment of "+since+" is disputed, and the bank has taken the money back until that is decided.",
-							since+" The payment was disputed. Everything still works.", ends+" "+d.onPage, "not: goes to the", "not: email stops", "not: Fix your payment")
+							since+" The payment was disputed. Everything still works.", "not: goes to the", "not: email stops", "not: Fix your payment")
 						if got := pressedOn(g); len(got) != 0 {
 							t.Errorf("design E32 %s the page has the buttons %q", on, got)
 						}
@@ -395,7 +396,7 @@ func TestTheMonthIsDisputedBesideAChange(t *testing.T) { // PAY-D10, design E32,
 		b.changesTo(b.standing(0).Subscription, "big", "mail")
 		b.hearsAll()
 		b.lastsUntilDone()
-		b.reads("N2", b.opens(ada, toFix), "The payment of April 1 is disputed", "April 15 zz-name 0 goes to the Start plan and email stops. Nothing is deleted.", "not: goes back")
+		b.reads("N2", b.opens(ada, toFix), "The payment of April 1 is disputed", "April 15 zz-name 0 goes to the Start plan", "Nothing is deleted.", "not: goes back")
 	})
 }
 
@@ -415,7 +416,10 @@ func TestTheEmailOfADisputedChangeSaysWhatGoes(t *testing.T) { // PAY-D10, PAY-A
 			}
 			l := all[0]
 			x.is("PAY-AC41 the email is called", l.subject, "Your payment is disputed")
-			x.is("PAY-AC41 it says", bare(l.Intro), "The payment of April 5 is disputed, and the bank has taken the money back until that is decided. On April 19 "+d.email)
+			says, ends, named := strings.Cut("The payment of April 5 is disputed, and the bank has taken the money back until that is decided. On April 19 "+d.email, " … ")
+			if got := bare(l.Intro); !strings.HasPrefix(got, says) || !strings.HasSuffix(got, ends) || !named && got != says {
+				t.Errorf("PAY-AC41 it says %q, want %q", got, d.email)
+			}
 			if l.Button == nil || l.Button.Text != "See your payment" {
 				t.Errorf("PAY-AC41 the button is %+v", l.Button)
 			}

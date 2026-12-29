@@ -605,7 +605,8 @@ func TestTheGuideNamesEverySettingOfAPlan(t *testing.T) { // PAY-AC3, design §2
 }
 
 // TestTheGuideSaysToUpdateBeforeTheNewSettings: a version from before the three settings refuses a
-// list with one of them, so they are set after the update. The commands of the guide have them too.
+// list with one of them, so they are set after the update. The commands of the guide have them too, and
+// it says what the update and a way back leave to be looked at.
 func TestTheGuideSaysToUpdateBeforeTheNewSettings(t *testing.T) { // ACT-R23, design §3, E72
 	t.Parallel()
 	raw, err := os.ReadFile("docs/hosted.md")
@@ -620,6 +621,18 @@ func TestTheGuideSaysToUpdateBeforeTheNewSettings(t *testing.T) { // ACT-R23, de
 	})
 	if !said {
 		t.Error("ACT-R23 the guide in docs/hosted.md has no paragraph that names `twenty`, `freebie` and `own_name` and says to update the service first")
+	}
+	// What an update, or a way back to the version before, leaves to be looked at (review M4 of T43).
+	for what, words := range map[string][]string{
+		"to look at the exceptions after going back to the version before and forward again": {`\bformward org list\b`, `(?i)\bexceptions?\b`, `(?i)\b(?:version before|older version|older one|went back|go(?:ing)? back)\b`},
+		"that a plan made by command has the three as no until they are set":                 {"`(?:formward )?plan set`", `(?i)\bno\b`, `(?i)\bupdat`, `(?i)\buntil\b`},
+	} {
+		if !slices.ContainsFunc(strings.Split(guide, "\n\n"), func(piece string) bool {
+			piece = strings.Join(strings.Fields(piece), " ")
+			return !slices.ContainsFunc(words, func(one string) bool { return !regexp.MustCompile(one).MatchString(piece) })
+		}) {
+			t.Errorf("ACT-R23 the guide in docs/hosted.md has no paragraph that says %s", what)
+		}
 	}
 	_, begins, _ := strings.Cut(guide, "\n## The first start\n")
 	_, begins, _ = strings.Cut(begins, "formward plan set start ")

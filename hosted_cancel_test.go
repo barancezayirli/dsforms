@@ -172,7 +172,9 @@ func TestAPlanIsCancelledAndEndsWithItsMonth(t *testing.T) { // PAY-AC25, PAY-R8
 			was := c.changesThere()
 			asked := ada.press(before, cancelPlan, nil)
 			page := plainly(mainOf(asked))
-			page.saysAll(t, "PAY-AC25 the question", title, text)
+			// Up to there word for word. What stops comes after it, and has its rows on the page: hosted_stops_test.go.
+			same, _, _ := strings.Cut(text, "nothing is deleted")
+			page.saysAll(t, "PAY-AC25 the question", title, same+"nothing is deleted")
 			if asked.status != http.StatusOK || c.changesThere() != was {
 				t.Errorf("PAY-AC25 asked first, it is answered %d, and Stripe was changed %d times", asked.status, c.changesThere()-was)
 			}
