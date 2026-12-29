@@ -192,16 +192,15 @@
               <button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button>
             </span>
           </div>
-          {{else}}
-          <div class="dropzone" data-dropzone data-dropzone-max="{{.Max}}" data-dropzone-over="{name} is {size} MB. Choose a file up to 10 MB, or give a link.">
+          {{end}}
+          <div class="dropzone" {{if .File}}hidden {{end}}data-dropzone data-dropzone-max="{{.Max}}" data-dropzone-over="{name} is {size} MB. Choose a file up to 10 MB, or give a link.">
             <svg class="i" aria-hidden="true"><use href="#ph-upload-simple"/></svg>
             <strong id="freebie-name" dir="auto" data-dropzone-name>Drop a file here, or choose one</strong>
             <span class="muted" id="freebie-size" data-dropzone-size>Up to 10 MB</span>
             <input type="file" name="file" aria-labelledby="freebie-name freebie-size" {{if $.At "file"}}aria-invalid="true" aria-describedby="file-error"{{end}}>
           </div>
-          <span data-dropzone-error hidden><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span></span></span>
+          <span id="file-over" role="alert" data-dropzone-error hidden><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span></span></span>
           {{with $.At "file"}}<span class="field-error" id="file-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
-          {{end}}
           {{if and .Exists (not .File) (eq .Give "file")}}<div class="cluster"><button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button></div>{{end}}
         </div>
         <div class="give-link stack">

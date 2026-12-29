@@ -44,7 +44,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   },
   account: { words: ['Signed in as admin', 'A new password signs you out on every other device. This one stays signed in.', 'At least 12 characters.'], controls: ['Current password', 'New password', 'The same password again', 'Save password'] },
   backups: {
-    words: ['Your data', 'Size', 'Unread', 'Journal', 'In it 0 forms, 0 messages, 0 waitlists', 'Access tokens and sign-ins are left out.', 'This replaces everything here with the file.', 'Everyone is signed out', 'Drop a .db file here, or choose one', 'Up to 100 MB'],
+    words: ['Your data', 'Size', 'Unread', 'Journal', 'In it 0 forms, 0 messages, 0 waitlists', 'Access tokens and sign-ins are left out.', 'This replaces everything here with the file.', 'Everyone is signed out', 'Drop a .db file here, or choose one', 'Any size, with three times that and 100 MB free on the disk'],
     controls: ['Download a copy', 'file', 'Restore'],
   },
   'consent, app not registered': { words: ['We stopped this', 'not registered', 'Start again from the app.'], controls: [] },
