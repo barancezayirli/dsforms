@@ -3,6 +3,8 @@ package dbfail
 import (
 	"database/sql"
 	"fmt"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,8 +15,14 @@ import (
 
 // HoldTurn keeps the one turn there is to write to a data file, of whatever kind, as another
 // program does, until it is told to let go. Then nothing of it is left open.
+//
+// Not on synctest's clock. On Linux SQLite waits for the turn in a call of the system, during which
+// that clock stands still, so a write that gives up after so long by the clock asks for ever.
 func HoldTurn(t testing.TB, path string) (letGo func()) {
 	t.Helper()
+	if onSynctestsClock() {
+		t.Fatal("a turn to write is held on synctest's clock: on Linux whoever waits for it waits for ever")
+	}
 	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=rw&_pragma=busy_timeout(5000)"))
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +38,14 @@ func HoldTurn(t testing.TB, path string) (letGo func()) {
 		t.Fatal(err)
 	}
 	return letGo
+}
+
+// onSynctestsClock says whether whoever asks is in the bubble of a synctest.Test, which the first line
+// of a goroutine's stack alone tells.
+func onSynctestsClock() bool {
+	var stack [100]byte
+	first, _, _ := strings.Cut(string(stack[:runtime.Stack(stack[:], false)]), "\n")
+	return strings.Contains(first, "synctest")
 }
 
 // WhenCounted has a statement done with the write that counts an email of an organization: the last
