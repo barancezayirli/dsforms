@@ -62,10 +62,9 @@ func (d WaitlistDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.
 	if err != nil {
 		return runs.Outcome{Is: runs.Failed, Said: "It was not taken", Err: err}
 	}
-	// The message was let in and counted, so its person takes nothing of the plan.
 	id := store.EntryByRun(run.ID, list.ID)
 	joined, err := d.Store.TakeEntry(store.WaitlistEntry{ID: id, WaitlistID: list.ID, Email: email,
-		RawData: string(raw), IP: m.IP, By: store.AStep}, store.NoLimit())
+		RawData: string(raw), IP: m.IP, By: store.AStep}, store.Allowance{})
 	switch {
 	case err != nil:
 		return d.failedAt(list.ID, err)
@@ -99,13 +98,13 @@ func (d WaitlistDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.
 	if err != nil {
 		return d.failedAt(list.ID, err) // no confirmation goes without its link
 	}
-	err = Confirm(d.Mail, list, entry.Email, sender.NameTyped(entry.Data), joined.Position,
-		letter.LeaveAt(d.Site, list.ID, key))
-	return handedOver(err, said, m)
+	return d.handOver(list, entry, joined.Position, key, said, m)
 }
 
-// handedOver is what came of the step once the confirmation was asked for.
-func handedOver(err error, said string, m runs.Message) runs.Outcome {
+// handOver has the confirmation sent, and gives what came of the step.
+func (d WaitlistDoer) handOver(list store.Waitlist, entry store.WaitlistEntry, position int, key, said string, m runs.Message) runs.Outcome {
+	err := Confirm(d.Mail, list, entry.Email, sender.NameTyped(entry.Data), position,
+		letter.LeaveAt(d.Site, list.ID, key))
 	var until *HeldBackFor
 	switch {
 	case errors.Is(err, ErrLeftOut):
