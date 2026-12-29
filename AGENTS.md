@@ -232,7 +232,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `store` → access, dbconn, fields, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, plan, redact, roles, screen, store
+- `mcpserver` → access, plan, redact, roles, screen, steps, store
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender

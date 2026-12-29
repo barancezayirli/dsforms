@@ -40,6 +40,13 @@ type Outcome struct {
 	After  func() // called once what came of it is written down
 }
 
+// The sentences that a try is noted with and that Reason says in other words, or not at all.
+const (
+	SaidSent        = "Sent"
+	SaidSentOn      = "Sent. The address passed it on, so it may not have been taken"
+	SaidMailRefused = "The mail server refused it"
+)
+
 // Result is what came of something that was handed over, by what the send said: nil is that it
 // was taken, an error with Unconfirmed that it may have been, and a mail server's answer from
 // 500 on that no try will change it.
@@ -48,11 +55,11 @@ func Result(err error) Outcome {
 	var answer *textproto.Error
 	switch {
 	case err == nil:
-		return Outcome{Is: Done, Said: "Sent"}
+		return Outcome{Is: Done, Said: SaidSent}
 	case errors.As(err, &unsure):
 		return Outcome{Is: Done, Said: "Handed over, but not confirmed", Unsure: true, Err: err}
 	case errors.As(err, &answer) && answer.Code >= 500:
-		return Outcome{Is: Refused, Said: "The mail server refused it", Err: err}
+		return Outcome{Is: Refused, Said: SaidMailRefused, Err: err}
 	}
 	return Outcome{Is: Failed, Said: "It was not taken", Err: err}
 }

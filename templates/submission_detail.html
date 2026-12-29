@@ -74,10 +74,11 @@
   {{template "message-fields" (dict "Fields" .Fields "Message" .Message "Hidden" .Hidden)}}
 </div>
 
+{{template "happened" .}}
+
 <!-- Spam check. A submission that reached the inbox passed; one restored from
      quarantine keeps the breakdown that held it, because that is the evidence
      of a false positive. -->
-{{template "happened" .}}
 <div class="panel-box message-check">
   <div class="rule-head">
     <svg class="i" aria-hidden="true"><use href="#ph-{{if .Signals}}shield-warning{{else}}shield-check{{end}}"/></svg>
@@ -143,7 +144,7 @@
         <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/submissions/{{$.Submission.ID}}/runs/{{.Again}}/again">
           {{if gt $.At.Page 1}}<input type="hidden" name="from" value="{{$.At.Page}}">{{end}}
           {{if $.At.Size}}<input type="hidden" name="size" value="{{$.At.Size}}">{{end}}
-          <button class="btn btn-primary" type="submit">Try again</button>
+          <button class="btn btn-primary" type="submit" aria-label="Try again: {{.Name}}">Try again</button>
         </form>
         {{end}}
       </span>

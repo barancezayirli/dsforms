@@ -62,6 +62,8 @@ const (
 	ClaimedFor = 10 * time.Minute
 	// RunTries is how often a run is tried by itself.
 	RunTries = sender.RunTries
+	// CutOff is said of a run whose last try ended without anybody saying what came of it.
+	CutOff = "It was cut off, so it may have arrived"
 	// FarAhead is how far ahead of a clock a time of a run can rightly be. One that is farther
 	// off was written by a clock that was wrong, and puts nothing off.
 	FarAhead = 7 * time.Hour
@@ -188,7 +190,7 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		}
 		// A claim that ended is that of a worker that did not live to say what came of it.
 		if !r.ClaimedUntil.IsZero() && r.Tries >= RunTries {
-			return endRun(tx, id, RunFails, WhyTries, "Each try was cut off", now)
+			return endRun(tx, id, RunFails, WhyTries, CutOff, now)
 		}
 		if m.IsHeld {
 			return endRun(tx, id, RunIsOut, WhySpam, "", now)
@@ -205,7 +207,7 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
 		}
 		until := now.Add(ClaimedFor)
-		if _, err := tx.Exec("UPDATE runs SET claimed_until = ?, tries = tries + 1 WHERE id = ?", dbconn.Timestamp(until), id); err != nil {
+		if _, err := tx.Exec("UPDATE runs SET claimed_until = ?, tries = tries + 1, kind = ? WHERE id = ?", dbconn.Timestamp(until), kind, id); err != nil {
 			return err
 		}
 		r.Kind, r.Target, r.Tries, r.ClaimedUntil = kind, target, r.Tries+1, until
@@ -302,12 +304,15 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 	})
 }
 
-// AgainRun has a run that failed tried once more, and no other. mine is false where it did not
-// fail, or somebody else asked first.
+// AgainRun has a run that failed tried once more, and no other. mine is false, and nothing of
+// the run changes, where it did not fail, somebody else asked first, its step is off or gone,
+// or its message is not in the inbox. All of that is asked in the one write.
 func (s *Store) AgainRun(id string, now time.Time) (mine bool, err error) {
 	// With all the tries used one more is the last, whatever becomes of it.
 	n, err := dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
-		"claimed_until = '', tries = max(tries, ?) WHERE id = ? AND state = 'failed'", RunTries, id))
+		"claimed_until = '', tries = max(tries, ?) WHERE id = ? AND state = 'failed' "+
+		"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) "+
+		"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)", RunTries, id, stateInbox))
 	if err != nil {
 		return false, fmt.Errorf("try a run again: %w", err)
 	}

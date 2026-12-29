@@ -1,6 +1,10 @@
 package store
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+)
 
 // StepNow is what became of the step of a run since the message was let in.
 type StepNow string
@@ -24,22 +28,19 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.conn().Query("SELECT id, is_on FROM steps WHERE id IN (SELECT step_id FROM runs WHERE submission_id = ?)", submissionID)
+	type step struct {
+		id string
+		on bool
+	}
+	steps, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (one step, err error) {
+		return one, row.Scan(&one.id, &one.on)
+	}, "SELECT id, is_on FROM steps WHERE id IN (SELECT step_id FROM runs WHERE submission_id = ?)", submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("the steps of its runs: %w", err)
 	}
-	defer rows.Close()
 	on := map[string]bool{}
-	for rows.Next() {
-		var id string
-		var is bool
-		if err := rows.Scan(&id, &is); err != nil {
-			return nil, fmt.Errorf("the steps of its runs: %w", err)
-		}
-		on[id] = is
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("the steps of its runs: %w", err)
+	for _, one := range steps {
+		on[one.id] = one.on
 	}
 	all := make([]RunNow, 0, len(runs))
 	for _, one := range runs {

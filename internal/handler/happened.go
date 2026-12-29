@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -29,7 +31,7 @@ type happenedLine struct {
 	Done, Failed         bool
 	// Again is the run that "Try again" asks for, or "": only of one that failed, whose step is
 	// on, for whoever may.
-	Again string
+	Again, Name string
 }
 
 // lineTime is a time as the lines have it.
@@ -49,7 +51,8 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 	now, may := h.Limits.Now(), h.Can(r, roles.Mark)
 	var data happenedData
 	for _, run := range all {
-		stands := runs.StandsOf(run.Run, run.ClaimedUntil.After(now) && !run.ClaimedUntil.After(now.Add(store.FarAhead)))
+		claimed := isClaimed(run.Run, now)
+		stands := runs.StandsOf(run.Run, claimed)
 		line := happenedLine{Icon: kindIcons[run.Kind], Title: runs.Title(run.Kind, stands), Done: stands == runs.StandsDone, Failed: run.State == store.RunFails}
 		why := []string{}
 		switch stands {
@@ -64,10 +67,14 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 		case runs.StandsAgain:
 			why = append(why, runs.Reason(run.Run, h.Hosted))
 			if run.NotBefore.After(now) {
-				why = append(why, runs.TriedAgain+run.NotBefore.UTC().Format(lineTime))
+				why = append(why, runs.NextTry+run.NotBefore.UTC().Format(lineTime))
 			}
 		case runs.StandsTried:
-			why = append(why, runs.Trying)
+			if claimed {
+				why = append(why, runs.Trying)
+			} else {
+				why = append(why, runs.Waiting)
+			}
 		}
 		// What its step is now, of one that was not left out for that very reason.
 		if run.Why != store.WhyOff && run.Why != store.WhyRemoved {
@@ -83,11 +90,17 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 			line.At = run.At.UTC().Format(lineTime)
 		}
 		if may && run.State == store.RunFails && run.Step == store.StepIsOn {
-			line.Again = run.ID
+			line.Again, line.Name = run.ID, runs.Name(run.Kind)
 		}
 		data.Lines = append(data.Lines, line)
 	}
 	return data
+}
+
+// isClaimed says that somebody is at a run at a moment: a claim that ran out is nobody's, and
+// so is one of a clock that was wrong.
+func isClaimed(run store.Run, now time.Time) bool {
+	return run.ClaimedUntil.After(now) && !run.ClaimedUntil.After(now.Add(store.FarAhead))
 }
 
 // sentences joins what is to be said under a title.
@@ -107,7 +120,10 @@ const (
 	alreadySent  = "It is being sent already."
 	sentBefore   = "It was sent before."
 	messageGone  = "This message is not in the inbox any more."
+	stepSwitched = "This step is switched off. Nothing was sent."
+	stepRemoved  = "This step was removed. Nothing was sent."
 	notTriedAway = "That could not be done. Nothing was sent."
+	nothingSent  = "Nothing was sent."
 )
 
 // TryAgain handles the button of a step that failed: one more try of that step, and of no
@@ -138,32 +154,75 @@ func (h *AdminHandler) TryAgain(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, back, http.StatusSeeOther)
 		return
 	}
-	for _, run := range all {
-		if run.ID != runID {
-			continue
-		}
-		h.again(w, run.Run)
-		http.Redirect(w, r, back, http.StatusSeeOther)
+	run, found := runOf(all, runID)
+	if !found {
+		h.NotFound(w, r)
 		return
 	}
-	h.NotFound(w, r)
+	if !h.again(w, run.Run) {
+		h.NotFoundSaying(w, messageGone)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
-// again has one run tried, and says what became of the press.
-func (h *AdminHandler) again(w http.ResponseWriter, run store.Run) {
+func runOf(all []store.RunNow, id string) (store.RunNow, bool) {
+	i := slices.IndexFunc(all, func(one store.RunNow) bool { return one.ID == id })
+	if i < 0 {
+		return store.RunNow{}, false
+	}
+	return all[i], true
+}
+
+// again has one run tried, and says what became of the press. It says nothing and returns false
+// where the message left the inbox since it was read.
+func (h *AdminHandler) again(w http.ResponseWriter, run store.Run) (there bool) {
 	// Noted before it waits again, so that a start after a stop finds it.
 	defer noteTries(h.Limits)()
 	mine, err := h.Store.AgainRun(run.ID, h.Limits.Now())
-	switch {
-	case err != nil:
-		log.Printf("try again: submission %s: %v", logline.ID(run.SubmissionID), err)
-		h.tell(w, "error", notTriedAway)
-	case mine:
+	if err == nil && mine {
 		h.tell(w, "success", triedAgain)
 		h.Runner.Message(run.SubmissionID)
-	case run.State == store.RunIsDone:
-		h.tell(w, "success", sentBefore)
-	default:
-		h.tell(w, "success", alreadySent)
+		return true
 	}
+	if err == nil {
+		return h.whyNot(w, run)
+	}
+	log.Printf("try again: submission %s: %v", logline.ID(run.SubmissionID), err)
+	h.tell(w, "error", notTriedAway)
+	return true
+}
+
+// whyNot says why a press noted nothing, by what is so now and not by what was read before.
+func (h *AdminHandler) whyNot(w http.ResponseWriter, run store.Run) (there bool) {
+	sub, err := h.Store.GetSubmission(run.SubmissionID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && sub.IsHeld {
+		return false
+	}
+	var all []store.RunNow
+	if err == nil {
+		all, err = h.Store.RunsOf(run.SubmissionID)
+	}
+	now, found := runOf(all, run.ID)
+	if err != nil || !found {
+		log.Printf("try again: what became of submission %s: %v", logline.ID(run.SubmissionID), err)
+		h.tell(w, "error", notTriedAway)
+		return true
+	}
+	// One that waits and that nobody is at is left out when its time comes, where its step is
+	// not on.
+	over := now.State != store.RunWaits || !isClaimed(now.Run, h.Limits.Now())
+	switch {
+	case now.State == store.RunIsDone:
+		h.tell(w, "success", sentBefore)
+	case over && now.Step == store.StepIsOff:
+		h.tell(w, "error", stepSwitched)
+	case over && now.Step == store.StepIsGone:
+		h.tell(w, "error", stepRemoved)
+	case now.State == store.RunWaits:
+		h.tell(w, "success", alreadySent)
+	default:
+		h.tell(w, "error", nothingSent)
+	}
+	return true
 }

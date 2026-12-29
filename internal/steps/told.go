@@ -18,7 +18,7 @@ const (
 	StandsDone    Stands = iota
 	StandsNotDone        // it failed or was left out
 	StandsOnWay          // it waits for its first try
-	StandsTried          // somebody is at it, or it is due for the try that was asked for
+	StandsTried          // somebody is at it, or it is due for a try that nobody noted a reason for
 	StandsAgain          // a try failed, and another one comes
 )
 
@@ -45,6 +45,14 @@ var titles = map[store.StepKind][5]string{
 	store.StepWebhook: {"Sent to your webhook", "Not sent to your webhook", "On its way to your webhook", "On its way to your webhook", "Not sent to your webhook yet"},
 }
 
+// Name is what a step of a kind is called.
+func Name(kind store.StepKind) string {
+	if name := map[store.StepKind]string{store.StepEmail: "Email", store.StepSlack: "Slack", store.StepDiscord: "Discord", store.StepWebhook: "Webhook"}[kind]; name != "" {
+		return name
+	}
+	return "Step"
+}
+
 // Title is the first words of a line.
 func Title(kind store.StepKind, stands Stands) string {
 	of, known := titles[kind]
@@ -55,10 +63,12 @@ func Title(kind store.StepKind, stands Stands) string {
 }
 
 const (
-	// Trying is under a line whose step is tried at this moment.
-	Trying = "Trying now"
-	// TriedAgain is before the time of the next try.
-	TriedAgain = "Tried again at "
+	// Trying is under a line whose step somebody is at, and Waiting under one that is due for a
+	// try that nobody is at.
+	Trying  = "Trying now"
+	Waiting = "Waits to be tried"
+	// NextTry is before the time of the next try.
+	NextTry = "Next try at "
 	// SwitchedOff and NoLongerAStep are said of a step that is not on any more.
 	SwitchedOff   = "Switched off"
 	NoLongerAStep = "No longer a step of this form"
@@ -71,9 +81,9 @@ func Reason(run store.Run, hosted bool) string {
 	switch {
 	case run.State == store.RunIsDone:
 		switch said {
-		case "Sent":
+		case SaidSent:
 			return ""
-		case "Sent. The address passed it on, so it may not have been taken":
+		case SaidSentOn:
 			return "The address sent it on elsewhere, so it may not have arrived"
 		}
 		return said
@@ -85,7 +95,7 @@ func Reason(run store.Run, hosted bool) string {
 		return leftOut(run.Why, hosted)
 	case said == "" && run.State == store.RunFails:
 		return cmp.Or(map[store.Why]string{store.WhyRefused: "It was refused", store.WhyTries: "Each try failed"}[run.Why], "It was not taken")
-	case said == "The mail server refused it" && hosted:
+	case said == SaidMailRefused && hosted:
 		return "The email was refused"
 	}
 	said = strings.TrimPrefix(said, "send webhook: ")
