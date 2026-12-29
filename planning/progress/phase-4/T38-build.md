@@ -25,13 +25,8 @@ Commits: aed72de8 (`internal/fields`), f5f8f677 (store, takeout), eca2db58 (subm
   "Its 3 messages, and 2 that wait, go with it…".
 
 ## Red
-- The visitor's list of refused fields, not built (the owner is looking at it): `TestARefusedMessageNames…`,
-  `TestANameIsKept…`, `TestOnlyAnAcceptedMessage…`, fields.spec ACT-AC25. It goes into `VisitorPages.refuseFields`.
-- After the review (rules): the log of a refused post says how many fields, no name (lead, 15:35), so
-  `TestTheLogOfARefusedFieldHasNoAddress`, `TestTheLogHoldsNoWholeLongName` and the log part of
-  `TestARefusedMessageNames…` are red: they ask for names in the line.
-- A message that waits counts against the trap, so `hosted_fields_test.go:66` (trap `size`, `size=400` waits) is
-  refused: it shows once the 422 list lets the test get that far.
+- The page of refused fields (422) is built as the pictures the owner said yes to: `VisitorPages.refuseFields`, the list
+  in `empty` (parts.html). Its reason is no `.field-error`: every-page wants that one tied to a field. Pictures in qa/.
 - `TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview`: `form_sections.go` is not in `sensitive=`.
 - Not ours: `TestWhatStripeTakesLongFor…`, `TestWhatIsNotedComesOverABiggerPlan`, `TestWhatWasThereBeforeCanNotBePutBack`,
   `TestSlow_ARoundThroughAThousandOnASlowDisk`.
