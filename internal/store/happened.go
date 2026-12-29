@@ -47,11 +47,6 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	}
 	all := make([]RunNow, 0, len(runs))
 	for _, one := range runs {
-		// Until somebody sends the email of a freebie (T42), its run is left out as one that
-		// nobody does, which is no news of the message.
-		if one.awaitsAFreebiesSender() {
-			continue
-		}
 		n := RunNow{Run: one}
 		switch is := of[one.ID]; {
 		case one.StepID == string(StepFreebie): // it is of no step that could be off or gone
