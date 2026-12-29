@@ -1,0 +1,48 @@
+{{template "base" .}}
+
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/freebie">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Freebie
+</a>
+{{end}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "Who got it" "Text" .Given)}}
+
+<div class="card">
+  {{- if .Lines}}
+  <div class="list-wrap">
+    <table class="list list-people">
+      <thead>
+        <tr>
+          <th class="cell-who">Person</th>
+          <th class="cell-when">When</th>
+          <th>How</th>
+          <th><span class="unseen">Send again</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Lines}}
+        <tr>
+          <td>{{template "person" (dict "Name" .Name "Email" .Under)}}</td>
+          <td class="nowrap" data-label="When">{{.When}}</td>
+          <td data-label="How"><span class="cluster">{{range .Tags}}<span class="tag tag-sm nowrap">{{if .Warning}}<svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>{{end}}{{.Text}}</span> {{end}}</span>{{with .Why}}<small class="muted">{{.}}</small>{{end}}</td>
+          <td class="list-end">{{with .Again}}
+            <form method="POST" action="{{.}}">
+              <button class="btn btn-secondary" type="submit">Send again</button>
+            </form>{{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{- end}}
+  {{- if or .Pager.HasPrev .Pager.HasNext}}
+  {{template "pager" (dict "Pager" .Pager "URL" (print $.Root "/admin/forms/" .Form.ID "/freebie/recipients?page="))}}
+  {{- end}}
+  {{- if not .Lines}}
+  {{template "empty" (dict "Under" true "Icon" "gift" "Title" "Nobody yet" "Text" "People who fill in the form show here with the time they got it.")}}
+  {{- end}}
+</div>
+{{end}}

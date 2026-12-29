@@ -214,7 +214,8 @@ func (h *ThanksHandler) emailed(g store.Gift) bool {
 	}
 	for _, run := range all {
 		if run.StepID == string(store.StepFreebie) {
-			return run.State == store.RunWaits || run.State == store.RunIsDone
+			// One that was left out for an earlier email has it by that one.
+			return run.State == store.RunWaits || run.State == store.RunIsDone || run.Why == store.WhyHasIt
 		}
 	}
 	return false

@@ -366,6 +366,7 @@ func routes(d serverDeps) *chi.Mux {
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	handler.SendsFreebies(runner, waitlistSubmitHandler.Mailer, d.store, d.cfg.BaseURL, hosted)
+	adminHandler.Letters = waitlistSubmitHandler.Mailer
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {
@@ -570,6 +571,9 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Get("/admin/forms/{id}/freebie", adminHandler.FreebiePage)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie/remove", adminHandler.RemoveFreebie)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/email", adminHandler.FreebieEmail)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/recipients", adminHandler.FreebiePeople)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/recipients/{message}/again", adminHandler.FreebieAgain)
 		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
 		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)

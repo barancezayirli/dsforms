@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -433,12 +432,8 @@ func (d freebieDoer) Do(_ context.Context, _ store.Run, m runs.Message) runs.Out
 	if err != nil {
 		return runs.Outcome{Is: runs.NotYet, Said: "It could not be read", Err: err}
 	}
-	button := "Download " + freebie.Name
-	if freebie.Link != "" {
-		button = strings.TrimSpace("Open " + freebie.Name)
-	}
 	subject, l := letter.ForFreebie(brand, m.Form.Name, freebie.Subject, freebie.Text,
-		letter.Link{Text: button, URL: letter.GiftAt(d.site, m.Form.ID, key)},
+		letter.Link{Text: giftButton(freebie), URL: letter.GiftAt(d.site, m.Form.ID, key)},
 		letter.Person{Name: gift.Name, Email: to})
 	err = d.mail.SendLetter(to, subject, l)
 	if errors.Is(err, ErrHeldBack) {

@@ -177,7 +177,10 @@
   <div class="col-main stack">
     <form class="stack give" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie" enctype="multipart/form-data" data-unsaved="{{if $.Changed}}changed{{end}}">
       <div class="card">
-        <span class="card-title">The freebie</span>
+        <div class="card-head">
+          <span class="card-title">The freebie</span>
+          {{if .Exists}}<a class="btn btn-secondary" href="{{.People}}"><svg class="i" aria-hidden="true"><use href="#ph-users-three"/></svg>Who got it</a>{{end}}
+        </div>
         <div class="field-choice" role="radiogroup" aria-label="What to give">
           <label class="field-choice-opt"><input type="radio" name="give" value="file" {{if eq .Give "file"}}checked{{end}}><span>A file</span></label>
           <label class="field-choice-opt"><input type="radio" name="give" value="link" {{if eq .Give "link"}}checked{{end}}><span>A link</span></label>
@@ -225,7 +228,10 @@
     <div class="card">
       <span class="card-title">What they see</span>
       {{with .Sees}}<p class="card-body">{{.}}</p>{{end}}
-      {{if .Exists}}<div class="cluster"><a class="btn btn-secondary" href="{{.Page}}"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See the page</a></div>{{end}}
+      {{if .Exists}}<div class="cluster">
+        <a class="btn btn-secondary" href="{{.Page}}"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See the page</a>
+        <a class="btn btn-secondary" href="{{.Email}}"><svg class="i" aria-hidden="true"><use href="#ph-envelope-simple"/></svg>See the email</a>
+      </div>{{end}}
     </div>
     {{end}}
   </div>

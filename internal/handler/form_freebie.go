@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -51,6 +52,8 @@ const (
 	freebieNotKept = "It was not saved, and nothing is wrong with the file. Try again."
 	notALink       = "That isn't a full web address. Start it with https:// or http://."
 	chooseFile     = "Choose a file."
+	// Not drawn: the email has to have both.
+	noSubject, noText = "Write a subject.", "Write the text of the email."
 	// emailHint is made here: a template would read its braces.
 	emailHint = "You can use {{name}} and {{email}}."
 )
@@ -69,8 +72,9 @@ type freebieData struct {
 	// Notices stand above, and Sees says who gets it, "" where that can't be told.
 	Notices []map[string]any
 	Sees    string
-	// Page shows what a visitor gets.
+	// Page shows what a visitor gets, Email the email of it, and People who got it.
 	AddHref, ReplaceHref, Page string
+	Email, People              string
 	Hint                       string
 	Max                        int64
 	// Ask is what a browser asks before the freebie is removed.
@@ -123,7 +127,7 @@ func (h *AdminHandler) seeFreebie(w http.ResponseWriter, r *http.Request, id str
 func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form store.Form, typed *freebiePost, add, replace bool) {
 	at := h.Root + "/admin/forms/" + form.ID + freebieSection
 	d := &freebieData{Give: "file", AddHref: at + "?add=1", ReplaceHref: at + "?replace=1",
-		Page: at + "?see=1", Hint: emailHint, Max: freebie.Most}
+		Page: at + "?see=1", Email: at + "/email", People: at + "/recipients", Hint: emailHint, Max: freebie.Most}
 	data.Freebie = d
 	given, err := h.Store.Freebie(form.ID)
 	switch {
@@ -417,6 +421,11 @@ func (h *AdminHandler) takeFile(post *freebiePost, sent string, from *readCount)
 	}
 }
 
+// nothingToRead says whether a reader would see nothing: blanks and signs that are not seen.
+func nothingToRead(text string) bool {
+	return strings.IndexFunc(text, func(r rune) bool { return !sender.IsBlank(r) && !sender.Unseen(r) }) < 0
+}
+
 // wrong is what is wrong with a save of a form that gives given, the zero one for nothing.
 func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 	if p.give != "link" && p.give != "file" {
@@ -449,7 +458,11 @@ func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 	case p.aside == nil && !p.failed && (given.ID == "" || given.Link != ""):
 		out = append(out, mistake{"file", chooseFile})
 	}
-	// An email without a subject or a text is T42's to refuse, where it is sent.
+	for _, one := range []struct{ field, value, missing string }{{"subject", p.subject, noSubject}, {"text", p.text, noText}} {
+		if p.came[one.field] && nothingToRead(one.value) {
+			out = append(out, mistake{one.field, one.missing})
+		}
+	}
 	for _, one := range []struct {
 		field, value string
 		most         int

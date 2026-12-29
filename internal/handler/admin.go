@@ -68,6 +68,8 @@ type AdminStore interface {
 	Freebie(form string) (store.Freebie, error)
 	SaveFreebie(f store.Freebie, file io.Reader) error
 	RemoveFreebie(form string) error
+	GiftLines(form string, offset, limit int, now time.Time) ([]store.GiftLine, bool, error)
+	SendFreebieAgain(form, submission string, now time.Time) (run string, sends bool, err error)
 	FreebieFile(f store.Freebie, into io.Writer) error
 	FieldRules(form string) (fields.Rules, error)
 	SaveFields(form string, rules fields.Rules, trap string) error
@@ -111,6 +113,8 @@ type AdminHandler struct {
 	Judge func(address string, lookingUp bool) error
 	// Runner does the steps of a message that somebody asks to be tried again.
 	Runner *runs.Runner
+	// Letters sends the emails of freebies, and names whose they are where there is a plan.
+	Letters ConfirmationMailer
 	// Uploads is what files of freebies may take.
 	Uploads Uploads
 	// Unhurried gives the request the time that an upload may take.
