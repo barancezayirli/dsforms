@@ -22,7 +22,7 @@ const holds: Holds = {
 const [change, cancel, keep, toMe] = ['Change on the payment page', 'Cancel the plan', 'Keep the plan', 'Send them to me'];
 
 const test = ofTheService.extend<{ opens(path?: string, email?: string, options?: BrowserContextOptions): Promise<Page>; paying(options?: BrowserContextOptions): Promise<Page> }>({
-  sells: sold,
+  sells: { ...sold, Middle: { ...sold.Middle, settings: { ...sold.Middle.settings, twenty: 'yes', freebie: 'yes', own_name: 'yes' } } }, // so that each thing stops
   holds,
   opens: async ({ browserOf, hosted }, use) => use(async (path = '/admin/plan/payment', email = ada, options) => {
     const page = await (await browserOf(email, options)).newPage();
@@ -107,6 +107,7 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(box).toContainText('Cancel the plan?');
     await expect(box).toContainText(`until ${lastDay(stripe)}`);
     await expect(box).toContainText('nothing is deleted');
+    for (const one of [/email/i, /agents/i, /\bTwenty\b/, /freebie/i, /\bname\b/i]) await expect(box, 'ACT-R23: what stops is named').toContainText(one);
     await expect(box.getByRole('button', { name: 'Cancel', exact: true }), 'beside "Cancel the plan" nobody knows what it does').toHaveCount(0);
     expect(await stops(), 'before a yes').toBe(false);
     await no.click();
