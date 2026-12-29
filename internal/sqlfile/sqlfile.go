@@ -246,11 +246,17 @@ const PutAside = "formward-freebie-*"
 
 // FreeRoom is how many bytes are free for us on the disk that holds dir.
 func FreeRoom(dir string) (uint64, error) {
+	_, free, err := sizeAndFree(dir)
+	return free, err
+}
+
+// sizeAndFree is how large the disk that holds dir is in all, and how much of it is free for us.
+func sizeAndFree(dir string) (size, free uint64, err error) {
 	var s syscall.Statfs_t
 	if err := syscall.Statfs(dir, &s); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return uint64(s.Bavail) * uint64(s.Bsize), nil
+	return uint64(s.Blocks) * uint64(s.Bsize), uint64(s.Bavail) * uint64(s.Bsize), nil
 }
 
 // Volume is what holds a folder, as the system tells of it: the number of its device, how large it
@@ -313,26 +319,32 @@ func (r *Rooms) take(free func(dir string) (uint64, error), file string, of func
 	}, 0, nil
 }
 
-// sharesDisk says whether two files are written on one disk, by their folders. Where that can't
-// be said they are taken to be: what is counted for nothing refuses one that had room, and what
-// is missed fills the disk.
+// sharesDisk says whether two files are written on one disk, by their folders. Two devices are
+// no proof of two disks: a container's own files beside a volume, or two volumes of one pool,
+// share one. So they are taken to be one unless the device, the whole size and the free room all
+// differ, and also where one of them can't be read: what is counted for nothing refuses a copy
+// that can be tried again, and what is missed fills the disk that the messages come to.
 func (r *Rooms) sharesDisk(a, b string) bool {
 	disk := r.Disk
 	if disk == nil {
-		disk = diskOf
+		disk = volumeOf
 	}
 	of, errOf := disk(filepath.Dir(a))
 	other, errOther := disk(filepath.Dir(b))
-	return errOf != nil || errOther != nil || of.Device == other.Device
+	return errOf != nil || errOther != nil || of.Device == other.Device || of.Size == other.Size || of.Free == other.Free
 }
 
-// diskOf is the number of the disk that holds dir.
-func diskOf(dir string) (Volume, error) {
+// volumeOf is what holds dir, as the system tells it.
+func volumeOf(dir string) (Volume, error) {
 	var s syscall.Stat_t
 	if err := syscall.Stat(dir, &s); err != nil {
 		return Volume{}, err
 	}
-	return Volume{Device: uint64(s.Dev)}, nil
+	size, free, err := sizeAndFree(dir)
+	if err != nil {
+		return Volume{}, err
+	}
+	return Volume{Device: uint64(s.Dev), Size: size, Free: free}, nil
 }
 
 // TakeRest takes for file all that Left has, by one reading of the free room: for what does not
