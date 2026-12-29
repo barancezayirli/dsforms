@@ -119,7 +119,7 @@ type asked struct {
 	// gave them.
 	own   []twenty.Field
 	known bool
-	away  bool
+	away  string // what the page says where Twenty did not give them, when it was to
 }
 
 // askTwenty reads the connection, and asks Twenty for its fields where the connection holds.
@@ -135,12 +135,15 @@ func (h *AdminHandler) askTwenty(ctx context.Context, closed bool) (a asked, err
 	ctx, done := context.WithTimeout(ctx, askTime)
 	defer done()
 	all, err := a.client.Fields(ctx)
+	var slow twenty.SlowDown
 	switch {
 	case errors.Is(err, twenty.ErrLost):
 		h.loseTwenty(&a)
+	case errors.As(err, &slow): // during a pause nothing was asked
+		a.away = slowedDown
 	case err != nil:
 		log.Printf("twenty: fields: %v", err)
-		a.away = true
+		a.away = twentyAway
 	default:
 		a.known = true
 		a.own = slices.DeleteFunc(all, func(f twenty.Field) bool { return !twenty.TakesText(f) })
@@ -430,8 +433,8 @@ func (h *AdminHandler) stepView(w http.ResponseWriter, r *http.Request, form sto
 	default:
 		data.Says = "Connected"
 	}
-	if a.away {
-		data.Notice = map[string]any{"Kind": "warning", "Icon": "warning", "Text": twentyAway}
+	if a.away != "" {
+		data.Notice = map[string]any{"Kind": "warning", "Icon": "warning", "Text": a.away}
 	}
 	return data, a, offered, chosen, true
 }
