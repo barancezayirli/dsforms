@@ -275,18 +275,13 @@ func (r *Runner) DueNoted(now time.Time, noted Noted) (wait func(), err error) {
 		}
 		from = last
 	}
-	// Those that put somebody on a waitlist go in the order in which they came, as those that are
-	// let in together (Messages). The others stay beside each other, so that a mail server that
-	// hangs at one holds up none of them.
-	var before <-chan struct{}
+	// Those that put somebody on a waitlist go in the order in which they came. Every other step
+	// stands in no line, so that a mail server that hangs at one holds up no other message.
+	inOrder := &line{stands: inOrderOfArrival}
 	for _, id := range order {
 		runs := messages[id]
 		slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Compare(a.Place, b.Place) })
-		if !slices.ContainsFunc(runs, inOrderOfArrival) {
-			r.begin(id, runs, fromLook, noted, &all, nil)
-			continue
-		}
-		before = r.begin(id, runs, fromLook, noted, &all, before)
+		r.begin(id, runs, fromLook, noted, &all, inOrder)
 	}
 	return all.Wait, nil
 }
@@ -334,19 +329,32 @@ func sendsEmail(k store.StepKind) bool {
 	return k == store.StepEmail || k == store.StepWaitlist || k == store.StepFreebie
 }
 
-// inOrderOfArrival says whether the message of a run has to be done in its turn by a look: a
+// inOrderOfArrival says whether a step of a kind has to be done in its turn by a look: a
 // waitlist gives its numbers in the order in which people come.
-func inOrderOfArrival(one store.Run) bool { return one.Kind == store.StepWaitlist }
+func inOrderOfArrival(k store.StepKind) bool { return k == store.StepWaitlist }
+
+// line has the runs of one kind of several messages go after each other, in the order in which
+// the messages join it. A kind has a line of its own, so that nothing waits for what another
+// kind of an earlier message waits for.
+type line struct {
+	stands func(store.StepKind) bool          // which kinds stand in a line
+	last   map[store.StepKind]<-chan struct{} // by kind: closed once all before have ended
+}
+
+// place is where the runs of one kind of a message stand in their line.
+type place struct {
+	after <-chan struct{} // closed once those before have ended, nil where none are
+	ended chan struct{}   // is closed once these have, and those before them
+	runs  sync.WaitGroup  // those that have not ended
+}
 
 // job is the runs of one message that are about to be done, each counted as under way.
 type job struct {
 	runs []store.Run
 	done []func()
 	by   from
-	// after is closed when the emails that go before these have ended, and mailed is called
-	// when these have (inLine). nil is nothing to wait for, and nobody to tell.
-	after  <-chan struct{}
-	mailed func()
+	// places are where its runs stand in a line, by kind. A kind without one waits for nothing.
+	places map[store.StepKind]*place
 }
 
 func (r *Runner) counted(runs []store.Run) job {
@@ -360,13 +368,14 @@ func (r *Runner) counted(runs []store.Run) job {
 	return j
 }
 
-// Messages is Message for several that were let in together: their emails go out one after
-// another, in the order of ids, and nothing else waits for that. It returns at once.
+// Messages is Message for several that were let in together: the emails of each kind that sends
+// one go out one after another, in the order of ids, and nothing else waits for that. It returns
+// at once.
 func (r *Runner) Messages(ids []string) {
 	// Counted before this returns, so that no stop misses them.
 	r.Work.Go("", func() {
 		defer r.arrived(ids...)
-		var before <-chan struct{}
+		inOrder := &line{stands: sendsEmail}
 		for _, id := range ids {
 			runs, err := r.waiting(id)
 			if err != nil {
@@ -378,18 +387,32 @@ func (r *Runner) Messages(ids []string) {
 			}
 			j := r.counted(runs)
 			j.by = fromRestore
-			before = j.inLine(before)
+			inOrder.join(&j)
 			r.Work.Carry(func() { r.follow(id, j, nil) })
 		}
 	})
 }
 
-// inLine has the emails and confirmations of a job go after those that are before it, and
-// returns what the job behind it waits for.
-func (j *job) inLine(before <-chan struct{}) <-chan struct{} {
-	mailed := make(chan struct{})
-	j.after, j.mailed = before, func() { close(mailed) }
-	return mailed
+// join gives the runs of a job their places, behind those that joined before. A message without
+// a run of a kind leaves that kind's line as it is.
+func (q *line) join(j *job) {
+	for _, run := range j.runs {
+		if !q.stands(run.Kind) {
+			continue
+		}
+		at := j.places[run.Kind]
+		if at == nil {
+			at = &place{after: q.last[run.Kind], ended: make(chan struct{})}
+			if q.last == nil {
+				q.last = map[store.StepKind]<-chan struct{}{}
+			}
+			if j.places == nil {
+				j.places = map[store.StepKind]*place{}
+			}
+			q.last[run.Kind], j.places[run.Kind] = at.ended, at
+		}
+		at.runs.Add(1)
+	}
 }
 
 // mine says whether the caller is to do a message. One that is kept for whoever lets it in
@@ -413,16 +436,18 @@ func (r *Runner) mine(id string, by from) bool {
 	return true
 }
 
-// begin does the runs of one message one after another, beside whoever asks. Its emails go
-// after those of before, and it returns what the next message's wait for.
-func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *sync.WaitGroup, before <-chan struct{}) <-chan struct{} {
+// begin does the runs of one message one after another, beside whoever asks. inOrder is the
+// line it joins, nil for none; a message that somebody else does joins none.
+func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *sync.WaitGroup, inOrder *line) {
 	if !r.mine(id, by) {
-		return before
+		return
 	}
 	// Counted before this returns, so that no stop misses one.
 	j := r.counted(runs)
 	j.by = by
-	next := j.inLine(before)
+	if inOrder != nil {
+		inOrder.join(&j)
+	}
 	if wait != nil {
 		wait.Add(1)
 	}
@@ -433,7 +458,6 @@ func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *
 		}
 		r.follow(id, j, noted)
 	})
-	return next
 }
 
 // hold counts the look to come at a message that was asked for again, so that a stop waits for
@@ -493,21 +517,35 @@ func (r *Runner) follow(id string, j job, noted Noted) {
 // chain begins each step when the one before has ended, or has had Beside, and returns when
 // all have ended.
 func (r *Runner) chain(j job, noted Noted) {
-	var all, emails sync.WaitGroup
+	var all sync.WaitGroup
+	// Each line is told as soon as the runs of its kind have ended, whatever else of the message
+	// still goes on, and not before those ahead of them have.
+	for _, at := range j.places {
+		all.Go(func() {
+			at.runs.Wait()
+			r.inTurn(at.after)
+			close(at.ended)
+		})
+	}
 	for i, run := range j.runs {
+		at := j.places[run.Kind]
+		left := func() {
+			if at != nil {
+				at.runs.Done()
+			}
+		}
 		if r.Halted != nil && r.Halted() {
 			j.done[i]()
+			left()
 			continue
 		}
 		if r.ended() {
 			r.Work.GiveUp(kindOf(run.Kind))
 			j.done[i]()
+			left()
 			continue
 		}
 		over := make(chan struct{})
-		if sendsEmail(run.Kind) {
-			emails.Add(1)
-		}
 		all.Go(func() {
 			defer close(over)
 			defer j.done[i]()
@@ -517,9 +555,9 @@ func (r *Runner) chain(j job, noted Noted) {
 				defer r.mu.Unlock()
 				r.hold(run.SubmissionID)
 			}()
-			if sendsEmail(run.Kind) {
-				defer emails.Done()
-				r.inTurn(j.after)
+			defer left()
+			if at != nil {
+				r.inTurn(at.after)
 			}
 			r.try(run, j.by, noted)
 			// While the step still counts as under way, so what Ran reads is still open.
@@ -536,11 +574,6 @@ func (r *Runner) chain(j job, noted Noted) {
 		case <-beside:
 		case <-r.until().Done():
 		}
-	}
-	if j.mailed != nil {
-		emails.Wait()
-		r.inTurn(j.after)
-		j.mailed()
 	}
 	all.Wait()
 }
