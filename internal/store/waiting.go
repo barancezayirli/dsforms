@@ -253,6 +253,13 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 				return fmt.Errorf("come back: %w", err)
 			}
 			j.Back = true
+		case err == nil && j.Waits && e.By == AStep:
+			// Their message was counted, so they are let in here and take nothing more. The
+			// line is the step's from now on: a later try still confirms them.
+			j.Waits = false
+			if _, err := tx.Exec("UPDATE waitlist_entries SET id = ?, waits_until = '' WHERE rowid = ?", e.ID, row); err != nil {
+				return fmt.Errorf("let in: %w", err)
+			}
 		case err == nil:
 			j.Already = true
 		case errors.Is(err, sql.ErrNoRows):
