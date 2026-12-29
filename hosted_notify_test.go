@@ -1368,7 +1368,8 @@ func TestAnInstallWritesToWhomeverItIsTold(t *testing.T) { // ORG-AC29
 }
 
 // TestTheEmailToAStrangerLeadsNowhere: whoever said yes and is nobody in the organization has no
-// page to open. Their email says why it comes, and where the rest of a long message is; to
+// page to open: its one link ends these emails (T45 of phase 4). Their email says why it comes, and
+// where the rest of a long message is; to
 // everybody else it is as it was, on the service and on an install (internal/mail).
 func TestTheEmailToAStrangerLeadsNowhere(t *testing.T) { // ORG-AC36, ORG-R20
 	t.Parallel()
@@ -1418,10 +1419,7 @@ func TestTheEmailToAStrangerLeadsNowhere(t *testing.T) { // ORG-AC36, ORG-R20
 					t.Errorf("%s says %d times %q, want %d: %s", item, n, rest, want, text)
 				}
 			}
-			if links := e.Page.Links(); len(links) > 0 {
-				t.Errorf("ORG-AC36 to %s, %s, it leads to %q, want nowhere", to, what, links)
-			}
-			e.LoadsNothing(t)
+			e.LoadsNothing(t, site+endLink(t, e))
 			if e.Subject != "[Formward] New submission: Form "+form {
 				t.Errorf("ORG-AC36 to %s the subject is %q", to, e.Subject)
 			}

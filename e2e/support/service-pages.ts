@@ -9,7 +9,7 @@ import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
 import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
-import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
+import { acceptsTheTerms, asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
 import { adds, atStripe, leaves as leavesUnpaid, pays, paysWith, picks, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
@@ -300,6 +300,24 @@ const opensItsLink = async ({ as, hosted, mail, page }: Here) => {
   await page.goto(link);
   return link;
 };
+
+/** The stranger says yes, a message comes, and the link in the foot of its email is opened in this browser. */
+const opensItsEnd = async (here: Here) => {
+  await opensItsLink(here);
+  await button(here.page, 'Yes, send them here').click();
+  await heading(here.page, /^You get the new messages of/);
+  await here.page.request.post(`/f/${form.id}`, { form: { message: 'After the yes' }, headers: { 'X-Forwarded-For': '203.0.113.9', Accept: 'text/html' }, maxRedirects: 0 });
+  const link = await linkTo(here.mail, here.hosted, stranger, 2);
+  await here.page.goto(link);
+  return link;
+};
+const endsThem = async (here: Here) => {
+  await opensItsEnd(here);
+  await button(here.page, 'End these emails').click();
+  await heading(here.page, 'You get no more emails');
+};
+/** Not drawn: the owner is shown a picture of each (T45 of phase 4). */
+const asLeaving = { not: 'the shape of the page that leaves a waitlist' };
 
 /** Picks what is held and says that it is no spam. */
 const noSpam = (many: number) => async ({ page }: Here) => {
@@ -1302,6 +1320,36 @@ export const ofTheService: ServiceState[] = [
     await opensItsLink(here);
     await button(here.page, 'Yes, send them here').click();
     await heading(here.page, /^You get the new messages of/);
+  } },
+  // The link in the foot of its emails (T45 of phase 4).
+  { name: 'the question whether the emails end', template: 'account_state.html', drawn: asLeaving, act: async (here) => {
+    await opensItsEnd(here);
+    await heading(here.page, 'End these emails?');
+  } },
+  { name: 'the emails have ended', template: 'account_state.html', drawn: asLeaving, act: endsThem },
+  { name: 'a link that ends no emails', template: 'account_state.html', drawn: asLeaving, act: async ({ page, allowStatus }) => {
+    allowStatus(404);
+    await page.goto(`/notify/end/${'a'.repeat(43)}`);
+    await heading(page, 'This link does not work');
+  } },
+  { name: 'the link of somebody who belongs to the organization by now', template: 'account_state.html', drawn: asLeaving, act: async (here) => {
+    const link = await opensItsEnd(here);
+    const [from, joins] = [await here.as(owner), await here.as()];
+    await invites(from, here.hosted, first, stranger);
+    await says(from, `Invite sent to ${stranger}.`);
+    await joins.goto(await linkTo(here.mail, here.hosted, stranger, 3));
+    await field(joins, 'Password').fill(chosen);
+    await acceptsTheTerms(joins);
+    await button(joins, 'Create account and join').click();
+    await joins.waitForURL(/\/admin/);
+    await here.page.goto(link);
+    await heading(here.page, /^You belong to/);
+  } },
+  { name: 'form settings, an address that said no', template: 'form_edit.html', who: owner, drawn: words('form.notify.waits'), act: async (here) => {
+    await endsThem({ ...here, page: await here.as() });
+    await here.page.goto(at(`/admin/forms/${form.id}/edit`)(here.hosted));
+    await notice(here.page, `${stranger} said no to these emails.`);
+    await expect(button(here.page, 'Send the link')).toBeVisible();
   } },
   { name: 'a link to the messages that was used', template: 'account_state.html', drawn: words('auth.verify.old'), act: async (here) => {
     const link = await opensItsLink(here);

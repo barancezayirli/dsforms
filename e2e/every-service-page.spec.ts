@@ -27,7 +27,7 @@ const answers: Record<string, string[]> = {
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
-  '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
+  '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
 };
 
 /** Words that no state on the list can show, each with why. */

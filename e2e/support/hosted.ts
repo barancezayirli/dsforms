@@ -296,7 +296,7 @@ export const ofExtras: OnlyThere = {
 };
 
 /** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
-const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
+const ofNotices = { pages: ['/notify/{secret}', '/notify/done', '/notify/end/{key}'], posts: ['/notify/{secret}', '/notify/end/{key}', '/admin/forms/{id}/send-link'] };
 
 /** Of deleting one's account: account-delete.spec.ts goes the ways, and the states of every-service-page.spec.ts come to each. */
 export const ofDeleting = {

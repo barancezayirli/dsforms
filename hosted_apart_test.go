@@ -215,6 +215,8 @@ var callsOf = map[string][]call{
 	"POST /address/{secret}": {{path: "/address/<invite>", idle: "an id is not the secret of a link"}},
 	"GET /notify/{secret}":   {{path: "/notify/<invite>", idle: "an id is not the secret of a link"}},
 	"POST /notify/{secret}":  {{path: "/notify/<invite>", idle: "an id is not the secret of a link"}},
+	"GET /notify/end/{key}":  {{path: "/notify/end/<invite>", idle: "an id is not the key of a link"}},
+	"POST /notify/end/{key}": {{path: "/notify/end/<invite>", idle: "an id is not the key of a link"}},
 	"GET /invite/{secret}":   {{path: "/invite/<invite>", idle: "an id is not the secret of a link"}},
 	"GET /invite":            {{path: "/invite?id=<invite>", idle: toWhom}},
 	"POST /invite": {{path: "/invite", fields: fieldsWith("do", "join", "id", "<invite>"), idle: toWhom},
