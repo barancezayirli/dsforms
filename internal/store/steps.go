@@ -89,13 +89,13 @@ func kept(kind StepKind, target string) string {
 	return target
 }
 
-// single says whether a form has one step of a kind at most.
-func single(kind StepKind) bool { return kind == StepPage || kind == StepTwenty }
+// Single says whether a form has one step of a kind at most.
+func Single(kind StepKind) bool { return kind == StepPage || kind == StepTwenty }
 
 // room says whether a list has room for a step of a kind: a form has so many, and of some
-// kinds one (single).
+// kinds one (Single).
 func room(all []Step, kind StepKind) error {
-	if single(kind) && slices.ContainsFunc(all, func(o Step) bool { return o.Kind == kind }) {
+	if Single(kind) && slices.ContainsFunc(all, func(o Step) bool { return o.Kind == kind }) {
 		return ErrStepTwice
 	}
 	if len(all) >= MaxSteps {
@@ -149,7 +149,7 @@ func (s *Store) SaveStep(one Step) error {
 		if err != nil {
 			return err
 		}
-		if single(one.Kind) {
+		if Single(one.Kind) {
 			all, err := stepsOf(tx, form)
 			if err != nil {
 				return err

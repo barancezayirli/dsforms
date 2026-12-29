@@ -138,9 +138,6 @@ func hasKind(all []store.Step, kind store.StepKind) bool {
 	return slices.ContainsFunc(all, func(o store.Step) bool { return o.Kind == kind })
 }
 
-// onlyOne are the kinds of which a form has one.
-func onlyOne(kind store.StepKind) bool { return kind == store.StepPage || kind == store.StepTwenty }
-
 // NewStepKinds offers the kinds of which the form can have another.
 func (h *AdminHandler) NewStepKinds(w http.ResponseWriter, r *http.Request) {
 	form, all, ok := h.stepsForm(w, r)
@@ -156,7 +153,7 @@ func (h *AdminHandler) NewStepKinds(w http.ResponseWriter, r *http.Request) {
 	for _, kind := range stepPages {
 		card := stepKindCard{KindPage: kind, Icon: stepLooks[kind.Kind].icon,
 			Href: h.Root + "/admin/forms/" + form.ID + afterSection + "/new/" + string(kind.Kind)}
-		if onlyOne(kind.Kind) && hasKind(all, kind.Kind) {
+		if store.Single(kind.Kind) && hasKind(all, kind.Kind) {
 			card.Href, card.Why = "", inList
 		}
 		if full {
@@ -196,7 +193,7 @@ func (h *AdminHandler) NewStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Where none can be added the page that offers them says why.
-	if len(all) >= store.MaxSteps || onlyOne(kind.Kind) && hasKind(all, kind.Kind) {
+	if len(all) >= store.MaxSteps || store.Single(kind.Kind) && hasKind(all, kind.Kind) {
 		http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+afterSection+"/new", http.StatusFound)
 		return
 	}
