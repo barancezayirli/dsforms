@@ -330,6 +330,14 @@ func (in *anInstall) ledTo(emails, chats int) []string {
 	}
 	mails, passed := in.deliveries(emails, chats)
 	for _, e := range mails {
+		// A confirmation ("Hi", and the name where there is one) has the one link of whoever signed up, to leave this waitlist by, and its key is of this install.
+		if strings.HasPrefix(e.Subject, "Hi") {
+			link := leaveLink(in.t, in.s, "w2", e.To.Address)
+			if is := wayOut(in.t, "GRD-AC50, ACT-R20", e); is != link {
+				in.t.Errorf("GRD-AC50, ACT-R20 the confirmation to %s leads to %q, want %q", e.To.Address, is, link)
+			}
+			e.Text, e.HTML = strings.ReplaceAll(e.Text, link, "/w/w2/leave/…"), strings.ReplaceAll(e.HTML, link, "/w/w2/leave/…")
+		}
 		note("an email", []string{e.To.Address, e.Header.Get("Reply-To"), e.Subject, e.Text, e.HTML})
 	}
 	for _, sub := range passed {

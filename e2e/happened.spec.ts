@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { App } from './support/app.ts';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
-import { again, aHook, beingTried, beside, fiveSteps, happened, pressesAgain, saysAllFive, steps, type Hook } from './support/happened.ts';
+import { again, aHook, answered, beingTried, beside, fiveSteps, happened, pressesAgain, saysAllFive, steps, type Hook } from './support/happened.ts';
 import { test as service } from './support/hosted.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { newForm, write } from './support/made.ts';
@@ -86,7 +86,7 @@ test.describe('in an app of its own', () => {
     await page.keyboard.press('Enter');
     await expect(drawer(page).getByRole('heading', { name: 'What happened next' })).toBeVisible();
     await tabsTo(page, 'Try again');
-    await page.keyboard.press('Enter');
+    await answered(page, () => page.keyboard.press('Enter'));
     await expect.poll(hook.times, 'the server is told once more').toBe(2);
     await comesTo(page, path, async () => (await steps(page).first().getByLabel('Done', { exact: true }).count()) === 1, 'it was done');
   });
@@ -94,10 +94,16 @@ test.describe('in an app of its own', () => {
   test('ACT-AC13: pressed twice as fast as can be, it is tried once', async ({ page }) => {
     const path = await refusedOnce(page, hook);
     await comesTo(page, path, async () => (await again(page, 0).count()) === 1, 'the step that failed has its button');
+    const older = await page.context().newPage();
+    await older.goto(path);
     hook.answers(200);
+    const done = (on: Page) => comesTo(on, path, async () => (await steps(on).first().getByLabel('Done', { exact: true }).count()) === 1, 'it was done');
     await pressesAgain(page, 0, 'dblclick');
     await expect.poll(hook.times, 'the server is told once more').toBe(2);
-    await comesTo(page, path, async () => (await steps(page).first().getByLabel('Done', { exact: true }).count()) === 1, 'it was done');
+    await done(page);
+    // Of a double click a browser may send one press alone, so one more comes from a tab that still has the button.
+    await pressesAgain(older, 0);
+    await done(older);
     expect(hook.times(), 'the first time and one more').toBe(2);
   });
 });
