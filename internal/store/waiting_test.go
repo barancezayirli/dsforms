@@ -579,6 +579,41 @@ func TestANewMonthAloneFreesNone(t *testing.T) { // ORG-D4, ORG-AC20
 	b.want("ORG-D4 April has as many as came in it", b.sees(), "in m1 m2 m3 m4 m5 h1 a1; held ; people ; 0 wait; 1/0")
 }
 
+// TestAskingWhetherSomebodyHasRoomLetsNobodyIn: it says yes exactly where letting in would let in,
+// writes nothing, and begins nothing.
+func TestAskingWhetherSomebodyHasRoomLetsNobodyIn(t *testing.T) { // T32 of phase 4, ACT-AC14, ORG-AC20
+	t.Parallel()
+	for what, one := range map[string]struct {
+		waits func(b *box)
+		room  int
+		want  bool
+	}{
+		"nobody waits":                     {func(*box) {}, 9, false},
+		"a message waits, and has no room": {func(b *box) { b.comes("m2", 1) }, 1, false},
+		"a message waits, and has room":    {func(b *box) { b.comes("m2", 1) }, 2, true},
+		"a sign-up waits, and has no room": {func(b *box) { b.joins("p1", 1) }, 1, false},
+		"a sign-up waits, and has room":    {func(b *box) { b.joins("p1", 1) }, 2, true},
+		"one is held alone":                {func(b *box) { b.spam("h1", 9) }, 9, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.comes("m1", 1)
+			one.waits(b)
+			before, changes := b.sees(), value(t, b.Store, "SELECT total_changes()")
+			says, begun := false, false
+			in, err := b.ReleaseWaiting(b.limits(one.room, 100).Asking(&says).Around(func() func() { begun = true; return func() {} }))
+			b.must(err)
+			b.want("ACT-AC14 whether somebody has room", says, one.want)
+			b.want("ACT-AC14 asking let in", in, "|")
+			b.want("ACT-AC14 asking began something", begun, false)
+			b.want("ACT-AC14 changed rows", value(t, b.Store, "SELECT total_changes()"), changes)
+			b.want("ACT-AC14 after asking there is", b.sees(), before)
+			b.want("ORG-AC20 letting in lets somebody in", short(b.letIn(one.room)) != "|", one.want)
+		})
+	}
+}
+
 // TestMoreRoomLetsTheOldestIn, of all forms and waitlists together, and each is given out
 // once with all there is to send.
 func TestMoreRoomLetsTheOldestIn(t *testing.T) { // ORG-AC20, design E9
