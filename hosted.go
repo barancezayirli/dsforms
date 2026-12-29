@@ -55,6 +55,7 @@ var (
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
 	_ handler.NotesTries  = (*ofservice.Limits)(nil)
+	_ handler.Featured    = (*ofservice.Limits)(nil) // or every plan would have Twenty
 	_ organizationMember  = hostedMember{}
 	_ ofservice.Till      = (*stripepay.Client)(nil)
 	_ handler.OAuthStore  = organizationStore{}

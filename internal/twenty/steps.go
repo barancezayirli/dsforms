@@ -70,7 +70,8 @@ func (d *Doer) Do(ctx context.Context, run store.Run, m steps.Message) steps.Out
 		case !known:
 			return waits(time.Time{})
 		case !has:
-			return steps.Outcome{Is: steps.LeftOut, Why: store.WhyPlan, Said: "Not in your plan"}
+			// steps.Reason says it in words, by the why.
+			return steps.Outcome{Is: steps.LeftOut, Why: store.WhyPlan}
 		}
 	}
 	conn, out, ok := d.connection(run)
@@ -171,7 +172,7 @@ func (d *Doer) save(ctx context.Context, line *line, conn store.Connection, run 
 	if saved.NoCompany {
 		left = append([]string{who.CompanyLabel}, left...)
 	}
-	said := "Saved"
+	said := steps.SaidSent // of which the line of the page says no more than that it is done
 	if len(left) > 0 {
 		said = "Saved. Twenty could not take " + strings.Join(left, ", ") + ", which stands in the note"
 	}

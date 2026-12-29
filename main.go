@@ -24,6 +24,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/webhook"
 )
@@ -45,6 +46,8 @@ var (
 	_ runs.Data                 = (*store.Store)(nil)
 	_ runs.Doer                 = (*mail.Mailer)(nil)
 	_ runs.Doer                 = (*webhook.Sender)(nil)
+	_ runs.Doer                 = (*twenty.Doer)(nil)
+	_ twenty.Connections        = (*store.Store)(nil)
 	_ handler.Limits            = handler.NoLimits{}
 	_ handler.BroadcastNotifier = (*broadcaster.Worker)(nil)
 	_ auth.SessionStore         = (*store.Store)(nil)
