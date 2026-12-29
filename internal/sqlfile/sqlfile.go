@@ -30,6 +30,16 @@ func Address(name, query string) string {
 	return scheme + (&url.URL{Path: name}).EscapedPath() + "?" + query
 }
 
+// With is the address of the database that setting names, a file's name or a file: address,
+// with option after the options it has.
+func With(setting, option string) string {
+	name, query, _ := Parse(setting)
+	if query != "" {
+		query += "&"
+	}
+	return Address(name, query+option)
+}
+
 // Parse takes a setting that names a database apart. One that starts with
 // "file:" is an address, as SQLite reads it; anything else is a file's name and
 // comes back as it is. memory is true when there is no file at all.
