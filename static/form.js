@@ -146,7 +146,23 @@
     });
   }
 
-  function thank(next) {
+  // A freebie of the form stands under the thank-you, as its page of thanks has it. The answer
+  // names that page, which for whoever gets nothing has no freebie.
+  function give(address) {
+    if (typeof address !== 'string' || !/^https?:\/\//i.test(address)) return;
+    fetch(new URL(address).pathname, { credentials: 'omit' }).then(function (answer) {
+      return answer.ok ? answer.text() : '';
+    }).then(function (page) {
+      var given = new DOMParser().parseFromString(page, 'text/html').querySelector('[data-gift]');
+      if (given) thanks.appendChild(document.importNode(given, true));
+    }).catch(function (e) {
+      // The message is taken all the same, and the email has the freebie.
+      console.warn('Formward: the freebie could not be read', e);
+    });
+  }
+
+  function thank(next, page) {
+    give(page);
     asks.hidden = true;
     thanks.hidden = false;
     thanks.focus();
@@ -158,7 +174,7 @@
   function answered(status, header, answer) {
     var why = header('Formward-Refused');
     var read = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {};
-    if (status === 200 && read.success === true) return thank(header('Formward-Next'));
+    if (status === 200 && read.success === true) return thank(header('Formward-Next'), read.thanks);
     if (status === 422 && read.fields) return refused(read, new URLSearchParams(header('Formward-Labels') || ''));
     if (why === 'too-long') return fail('long');
     if (why === 'empty') return fail('empty');

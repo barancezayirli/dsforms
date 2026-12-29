@@ -362,6 +362,8 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/after/{step}/move", "/admin/forms/f1/after/" + steps[0] + "/move", url.Values{"do": {"down"}}, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/after/{step}/on", "/admin/forms/f1/after/" + steps[0] + "/on", url.Values{"on": {"false"}}, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/after/{step}/remove", "/admin/forms/f1/after/" + steps[0] + "/remove", nil, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/freebie", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://boxworks.example/guide"}}, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/freebie/remove", "/admin/forms/f1/freebie/remove", nil, "/admin/forms/f1/freebie"},
 		{"/admin/forms/{id}/ready", "/admin/forms/f1/ready", readyWords("Ask us", "Ask", "Thank you", asVisitor), "/admin/forms/f1/ready"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sheet"
@@ -154,6 +155,9 @@ func (f *file) all(organization string, members []service.Membership) error {
 		return err
 	}
 	if err := f.forms(); err != nil {
+		return err
+	}
+	if err := f.freebies(); err != nil {
 		return err
 	}
 	lists, err := f.from.Waitlists()
@@ -297,6 +301,84 @@ func (f *file) forms() error {
 		}
 	}
 	return nil
+}
+
+// freebies writes what each form gives and who got it, and then each file as it was given. The
+// keys, which open the page, are not told.
+func (f *file) freebies() error {
+	forms, err := f.from.Forms()
+	if err != nil {
+		return err
+	}
+	of, err := f.from.Freebies()
+	if err != nil {
+		return err
+	}
+	names := map[string]string{} // of the forms
+	type given struct {
+		form string
+		store.Freebie
+		file string // where it stands, "" for a link
+	}
+	var all []given
+	files := 0
+	for _, form := range forms {
+		names[form.ID] = form.Name
+		one, there := of[form.ID]
+		if !there {
+			continue
+		}
+		at := ""
+		if one.Link == "" {
+			files++
+			at = "freebies/" + strconv.Itoa(files) + " " + kept(freebie.Name(one.Name))
+		}
+		all = append(all, given{form.Name, one, at})
+	}
+	if err := f.sheet("freebies.csv", []string{"form_id", "form", "name", "link", "file", "size", "subject", "body", "since"},
+		rowsOf(all, func(g given) []string {
+			return []string{g.FormID, g.form, g.Name, g.Link, g.file, strconv.FormatInt(g.Size, 10), g.Subject, g.Text, stamp(g.Since)}
+		})); err != nil {
+		return err
+	}
+	if err := f.gifts(names); err != nil {
+		return err
+	}
+	for _, g := range all {
+		if g.file == "" {
+			continue
+		}
+		w, err := f.part(g.file)
+		if err == nil {
+			err = f.from.FreebieFile(g.Freebie, stopping{f.ctx, w})
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", g.file, err)
+		}
+	}
+	return nil
+}
+
+// gifts writes who got a freebie. formName is the name of each form, by its id.
+func (f *file) gifts(formName map[string]string) error {
+	return f.sheet("gifts.csv", []string{"form_id", "form", "message_id", "name", "email"}, func(row func([]string) error) error {
+		return f.from.Gifts(func(g store.Gift) error {
+			return row([]string{g.FormID, formName[g.FormID], g.SubmissionID, g.Name, g.Email})
+		})
+	})
+}
+
+// stopping writes until ctx ends.
+type stopping struct {
+	ctx  context.Context
+	into io.Writer
+}
+
+func (s stopping) Write(p []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.into.Write(p)
 }
 
 // reasons is why a message is held, in the words of the page.

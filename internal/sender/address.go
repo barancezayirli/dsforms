@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // ReadAddress is the one person a text names, their address without quotes. The
@@ -148,6 +150,18 @@ func ReadsAsItself(address string) bool {
 
 // Dots are the characters a browser reads as the dot of an address.
 const Dots = ".\u3002\uff0e\uff61\u2024\ufe52"
+
+// Fit is s as far as it has at most so many bytes, and as many UTF-16 units, which is how
+// the name of a file is measured.
+func Fit(s string, bytes, units int) string {
+	n := 0
+	for i, r := range s {
+		if n += utf16.RuneLen(r); n > units || i+utf8.RuneLen(r) > bytes {
+			return s[:i]
+		}
+	}
+	return s
+}
 
 // Unseen says that nobody sees this character by itself.
 func Unseen(r rune) bool {

@@ -490,6 +490,8 @@ var namedInLines = map[string][]string{
 	"POST /admin/waitlists/{id}/entries/{entryID}/delete":               {"waitlist", "entry"},
 	"GET /oauth/authorize":                                              {"client"},
 	"POST /oauth/token":                                                 {"client"},
+	"POST /admin/forms/{id}/freebie":                                    {"form2"},
+	"POST /admin/forms/{id}/freebie/remove":                             {"form2"},
 	"POST /admin/forms/{id}/ready":                                      {"form"},
 }
 

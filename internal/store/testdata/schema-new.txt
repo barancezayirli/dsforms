@@ -482,3 +482,52 @@ CREATE TRIGGER submissions_fts_au AFTER UPDATE ON submissions BEGIN
     INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
 END
 
+
+index sqlite_autoindex_freebie_files_1 ON freebie_files
+(made by SQLite)
+
+index sqlite_autoindex_freebies_1 ON freebies
+(made by SQLite)
+
+index sqlite_autoindex_freebies_2 ON freebies
+(made by SQLite)
+
+index sqlite_autoindex_gifts_1 ON gifts
+(made by SQLite)
+
+index sqlite_autoindex_gifts_2 ON gifts
+(made by SQLite)
+
+table freebie_files ON freebie_files
+CREATE TABLE freebie_files (
+    freebie_id TEXT NOT NULL REFERENCES freebies(id) ON DELETE CASCADE,
+    file       TEXT NOT NULL,
+    piece      INTEGER NOT NULL,
+    bytes      BLOB NOT NULL,
+    PRIMARY KEY (freebie_id, file, piece)
+)
+
+table freebies ON freebies
+CREATE TABLE freebies (
+    form_id TEXT PRIMARY KEY REFERENCES forms(id) ON DELETE CASCADE,
+    id      TEXT NOT NULL UNIQUE,
+    link    TEXT NOT NULL DEFAULT '',
+    name    TEXT NOT NULL DEFAULT '',
+    size    INTEGER NOT NULL DEFAULT 0,
+    file    TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    body    TEXT NOT NULL DEFAULT '',
+    since   DATETIME NOT NULL DEFAULT ''
+)
+
+table gifts ON gifts
+CREATE TABLE gifts (
+    submission_id TEXT PRIMARY KEY REFERENCES submissions(id) ON DELETE CASCADE,
+    form_id       TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    freebie_id    TEXT NOT NULL,
+    name          TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    key           TEXT NOT NULL UNIQUE,
+    on_page       INTEGER NOT NULL DEFAULT 0,
+    until         DATETIME NOT NULL
+)

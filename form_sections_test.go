@@ -26,14 +26,14 @@ type aSection struct {
 	columns    []string // that a save changes
 }
 
-// theSections are those of this version, in the order of the tabs. The freebie comes with its own
-// task.
+// theSections are those of this version, in the order of the tabs.
 var theSections = []aSection{
 	{"Basics", "/edit", url.Values{"name": {"zz-new"}, "email_to": {"new@example.com"}}, []string{"email_to", "name"}},
 	{"Connect", "/connect", nil, nil},
 	{"Fields", "/fields", typedFields(acceptsList, "zz-new", aRow{"address", "email", false}, aRow{"size", "number", true}), []string{"chosen_fields", "form_fields", "trap"}},
 	{"Spam", "/spam", url.Values{"spam_threshold": {"4"}}, []string{"spam_threshold"}},
 	{"After a submit", "/after", nil, nil}, // a list, each step of which has a page (form_steps_test.go)
+	{"Freebie", "/freebie", url.Values{"give": {"link"}, "link": {"https://new.example/guide"}, "link_name": {"zz-guide"}, "subject": {"zz-yours"}, "text": {"zz-here"}}, []string{"freebies"}},
 	{"Ready-made form", "/ready", readyWords("zz-title", "zz-button", "zz-thanks", colourDark), []string{"ready_button", "ready_colours", "ready_thanks", "ready_title"}},
 }
 
@@ -76,6 +76,7 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 	}
 	r, s := testRouter(t)
 	settled(t, s, "f1")
+	givesFile(t, s, "f1", "Price list 2027.pdf", []byte("a list"))
 	many(t, s, "f1", 3)
 	v := admin(t, r)
 	says := map[string][]string{ // as drawn
@@ -84,6 +85,7 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 		"Fields":          {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has."},
 		"Spam":            {"How strict", "Messages at or over this score wait in quarantine for 30 days. Nothing is thrown away.", "As for every form", "Lenient · 9", "Balanced · 6", "Strict · 4", "One suspicious link gets through.", "One suspicious link is held. One spam word is not.", "One spam word is enough to be held."},
 		"After a submit":  {"What happens after a submit", "From top to bottom. If one fails, the next ones still run.", "A message passes the spam check", "Send me an email", "old@example.com", "Post to Slack", "Show a page", "https://old.example/thanks", "Add an action"},
+		"Freebie":         {"The freebie", "A file", "A link", "Price list 2027.pdf", "Replace", "Remove", "The email", "You can use {{name}} and {{email}}.", "What they see", "See the page"},
 		"Ready-made form": {"Your form", "Put it on your site", "Paste this where the form should be.", "Preview"}, // more in ready_settings_test.go
 	}
 	for _, one := range theSections {
@@ -149,6 +151,7 @@ func TestASectionIsWholeOrSaysThatItIsNot(t *testing.T) { // ACT-AC52, GRD-D22
 	t.Parallel()
 	r, s := testRouter(t)
 	settled(t, s, "f1")
+	givesFile(t, s, "f1", "Price list 2027.pdf", []byte("a list"))
 	many(t, s, "f1", 3)
 	v := admin(t, r)
 	q := watchQueries(t, s)
@@ -231,6 +234,7 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 	colleague := colleagueOf(t, s)
 	theirsAre := map[string]string{"name": "zz-theirs", "email_to": "theirs@example.com", "trap": "zz-theirs", "chosen_fields": "0", "form_fields": "1 theirs number 0",
 		"spam_threshold": "6", "redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic",
+		"freebies":    "https://theirs.example/guide zz-theirs zz-theirs zz-theirs",
 		"ready_title": "zz-theirs", "ready_button": "zz-theirs", "ready_thanks": "zz-theirs", "ready_colours": colourLight}
 	saves := map[string]func() error{ // by another person, in each section
 		"Basics": func() error { return colleague.SaveBasics("f1", "zz-theirs", "theirs@example.com") },
@@ -241,13 +245,16 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 		"After a submit": func() error {
 			return savedform.After(colleague, store.Form{ID: "f1", Redirect: "/theirs", WebhookURL: "https://theirs.example/x", WebhookFormat: "generic"})
 		},
+		"Freebie": func() error {
+			return colleague.SaveFreebie(store.Freebie{FormID: "f1", Link: "https://theirs.example/guide", Name: "zz-theirs", Subject: "zz-theirs", Text: "zz-theirs"}, nil)
+		},
 		"Ready-made form": func() error {
 			_, err := colleague.DB().Exec("UPDATE forms SET ready_title = 'zz-theirs', ready_button = 'zz-theirs', ready_thanks = 'zz-theirs', ready_colours = ? WHERE id = 'f1'", colourLight)
 			return err
 		},
 	}
 	var again []string
-	for _, table := range []string{"forms", "form_fields", "steps"} {
+	for _, table := range []string{"forms", "form_fields", "steps", "freebies"} {
 		do("CREATE TEMP TABLE kept_" + table + " AS SELECT * FROM main." + table)
 		again = append(again, "DELETE FROM main."+table+"; INSERT INTO main."+table+" SELECT * FROM temp.kept_"+table)
 	}
@@ -415,7 +422,7 @@ func TestASectionThatThereIsNot(t *testing.T) { // ACT-AC52
 	for _, one := range theSections {
 		maps.Copy(all, one.saves)
 	}
-	for _, path := range []string{"/zz", "/Fields", "/fields/", "/fields/zz", "/basics", "/settings", "/edit/fields", "/%66ields%2f", "/ready-made", "/freebie"} {
+	for _, path := range []string{"/zz", "/Fields", "/fields/", "/fields/zz", "/basics", "/settings", "/edit/fields", "/%66ields%2f", "/ready-made", "/Freebie", "/freebie/zz"} {
 		at := "/admin/forms/f1" + path
 		if a := v.get(at); a.status != http.StatusNotFound || !strings.Contains(a.body, "</html>") {
 			t.Errorf("ACT-AC52 %s: %d %.200q, want the page that says there is none", at, a.status, a.words)

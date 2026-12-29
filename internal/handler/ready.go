@@ -130,7 +130,7 @@ func (h *ReadyFormHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 // readyIcons are the symbols of the sprite that the ready-made form shows. It carries no
 // others: a page on somebody's website names no thing that they did not choose.
-var readyIcons = regexp.MustCompile(`<symbol id="ph-(?:check|warning-circle)".*?</symbol>`)
+var readyIcons = regexp.MustCompile(`<symbol id="ph-(?:check|warning-circle|file|link|download-simple|arrow-up-right)".*?</symbol>`)
 
 // icons is a sprite of those alone, taken from the whole one.
 func (p VisitorPages) icons() template.HTML {

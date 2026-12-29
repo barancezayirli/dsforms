@@ -442,6 +442,8 @@ const StagedUploadPattern = "formward-import-*.db"
 var (
 	stagedUpload        = withItsFiles(`formward-import-[0-9]+\.db`)
 	earlierStagedUpload = withItsFiles(`dsforms-import-[0-9]+\.db`)
+	// A file that was sent and put aside, such as that of a freebie (sqlfile.PutAside).
+	asideUpload = regexp.MustCompile(`^formward-freebie-[0-9]+$`)
 )
 
 // withItsFiles matches a database's name and the names of the files beside it.
@@ -487,7 +489,7 @@ func filesNamed(dir string, names ...*regexp.Regexp) ([]string, error) {
 // Returns the number removed. A failure to remove one is not fatal — a leftover
 // file wastes space, and refusing to boot over it would be the worse trade.
 func SweepStagedUploads(dir string) (int, error) {
-	matches, err := filesNamed(dir, stagedUpload, earlierStagedUpload)
+	matches, err := filesNamed(dir, stagedUpload, earlierStagedUpload, asideUpload)
 	if err != nil {
 		return 0, fmt.Errorf("sweep staged uploads: %w", err)
 	}

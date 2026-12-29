@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -74,10 +75,15 @@ type SubmitStore interface {
 	TakeHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal, a store.Allowance) (store.Outcome, error)
 	runs.Data
 	TakeSubmission(sub store.Submission, a store.Allowance) (store.Outcome, error)
+	// Freebie and GiftOf say whether the form gives something, and what a message got of it.
+	Freebie(form string) (store.Freebie, error)
+	GiftOf(submissionID string) (store.Gift, error)
 }
 
 // SubmitHandler handles form submissions via POST /f/{formID}.
 type SubmitHandler struct {
+	// Sent says what the first try of a filled-in form got (store.GiftOfSent); nil says nothing.
+	Sent     func(form, key string, data map[string]string) (store.Gift, error)
 	Store    SubmitStore
 	Limits   Limits
 	Notifier Notifier
@@ -165,6 +171,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	redirectURL := redirectTarget(r, "submit: form "+formID, form.Redirect, h.BaseURL, ip)
 
 	next := h.nextFor(r, form)
+	elsewhere := redirectURL != urlsafe.DefaultRedirect
 	got, ok := h.accept(w, r, form, files)
 	if !ok {
 		return
@@ -188,6 +195,23 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Where the form gives something, every message is told of a page of thanks, so that
+	// none can be told from another. The page has the freebie for the key of one that was
+	// let in.
+	gives := h.gives(formID)
+	taken := func(key string) {
+		if !gives {
+			respondTaken(w, r, redirectURL, next, "")
+			return
+		}
+		to := thanksPath(formID, key)
+		if !elsewhere {
+			respondTaken(w, r, to, next, h.BaseURL+to)
+			return
+		}
+		respondTaken(w, r, redirectURL, next, h.BaseURL+to)
+	}
+
 	// Honeypot — drop without storing.
 	//
 	// This is the one drop left in this handler; everything else is now held for
@@ -195,7 +219,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// bot traffic and quarantining it would bury the queue it exists to keep
 	// reviewable.
 	if trapped(r, got.trap, "submit: dropped submission for form "+formID) {
-		respondTaken(w, r, redirectURL, next)
+		taken("")
 		return
 	}
 
@@ -246,13 +270,14 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			formID, logline.Address(ip), score, threshold, len(signals))
 
 		sub := store.Submission{
-			SentKey:   key,
-			ID:        uuid.New().String(),
-			FormID:    formID,
-			Data:      data,
-			IP:        ip,
-			CreatedAt: time.Now().UTC().Truncate(time.Second),
-			RuleID:    ruleID,
+			SentKey:        key,
+			ID:             uuid.New().String(),
+			FormID:         formID,
+			Data:           data,
+			IP:             ip,
+			CreatedAt:      time.Now().UTC().Truncate(time.Second),
+			RuleID:         ruleID,
+			LandsElsewhere: elsewhere,
 		}
 		storeSignals := make([]store.SpamSignal, 0, len(signals))
 		for _, sig := range signals {
@@ -260,7 +285,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				Check: sig.Check, Field: sig.Field, Match: sig.Match, Weight: sig.Weight,
 			})
 		}
-		taken, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance())
+		kept, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance())
 		if err != nil {
 			// Never report success for a submission we failed to store. Logging
 			// and returning 302 would destroy it — reintroducing precisely the
@@ -274,9 +299,13 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
-		h.Screener.Taken(in, v, taken == store.Again)
+		h.Screener.Taken(in, v, kept == store.Again)
 		h.Limits.Counted()
-		respondTaken(w, r, redirectURL, next)
+		again := ""
+		if gives && kept == store.Again {
+			again = h.keyOfSent(formID, key, data)
+		}
+		taken(again)
 		return
 	}
 
@@ -308,6 +337,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		HeldThreshold: threshold,
 		CreatedAt:     time.Now().UTC().Truncate(time.Second),
 		RuleID:        ruleID,
+
+		LandsElsewhere: elsewhere,
 	}
 	defer noteTries(h.Limits)()
 	// Kept for this request from before it can be seen, and given up where it waits for room.
@@ -321,13 +352,57 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	h.Screener.Taken(in, v, where == store.Again)
 	h.Limits.Counted()
 
-	respondTaken(w, r, redirectURL, next)
+	given := ""
+	if gives && where == store.InInbox {
+		given = h.keyOf(sub.ID)
+	}
+	// Who sends the same words with the same key is who sent it: what the first try got is theirs.
+	if gives && where == store.Again {
+		given = h.keyOfSent(formID, key, data)
+	}
+	taken(given)
 
 	// After the answer, which waits for no step. One that waits for room has none yet: it
 	// gets them when it is let in.
 	if where == store.InInbox {
 		h.runner().Message(sub.ID)
 	}
+}
+
+// gives says whether whoever is let in by the form now gets something. One that can't be read
+// gives nothing to the answer: no message fails for it.
+func (h *SubmitHandler) gives(formID string) bool {
+	f, err := h.Store.Freebie(formID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		log.Printf("submit: form %s: what it gives: %v", logline.ID(formID), err)
+		return false
+	}
+	// A copy that was put back can have a program, which nobody is given.
+	return (f.Link != "" || !freebie.Program(f.Name, nil)) && h.Limits.Allowance().Freebie()
+}
+
+// keyOfSent is the key of what the first try of a filled-in form got, "" for nothing.
+func (h *SubmitHandler) keyOfSent(form, key string, data map[string]string) string {
+	if h.Sent == nil {
+		return ""
+	}
+	g, err := h.Sent(form, key, data)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Printf("submit: form %s: the gift of a first try: %v", logline.ID(form), err)
+	}
+	return g.Key
+}
+
+// keyOf is the key of what one message got, "" for nothing.
+func (h *SubmitHandler) keyOf(submissionID string) string {
+	g, err := h.Store.GiftOf(submissionID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Printf("submit: the gift of a message: %v", err)
+	}
+	return g.Key
 }
 
 func (h *SubmitHandler) runner() *runs.Runner {
@@ -350,9 +425,18 @@ func trapped(r *http.Request, trap, ctx string) bool {
 
 // respondSuccess writes a successful submission response — JSON if the client
 // asked for it, otherwise a redirect. Shared by the honeypot, spam-drop, and
-// normal-success paths so they cannot drift apart.
-func respondSuccess(w http.ResponseWriter, r *http.Request, redirectURL string) {
+// normal-success paths so they cannot drift apart. thanks is the whole address of the page
+// of thanks of a form that gives something, for a program to lead to, "" for none.
+func respondSuccess(w http.ResponseWriter, r *http.Request, redirectURL string, thanks ...string) {
 	if wantsJSON(r) {
+		if len(thanks) > 0 && thanks[0] != "" {
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, struct {
+				Success bool   `json:"success"`
+				Thanks  string `json:"thanks"`
+			}{true, thanks[0]})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 		return
 	}
@@ -430,11 +514,11 @@ func (h *SubmitHandler) nextFor(r *http.Request, form store.Form) string {
 }
 
 // respondTaken is respondSuccess, which tells the ready-made form where to lead.
-func respondTaken(w http.ResponseWriter, r *http.Request, redirectURL, next string) {
+func respondTaken(w http.ResponseWriter, r *http.Request, redirectURL, next, thanks string) {
 	if next != "" {
 		w.Header().Set(nextHeader, next)
 	}
-	respondSuccess(w, r, redirectURL)
+	respondSuccess(w, r, redirectURL, thanks)
 }
 
 type countedByPlace struct{}

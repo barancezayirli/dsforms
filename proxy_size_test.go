@@ -70,7 +70,7 @@ func takenByNginx(settings, path string) int64 {
 	return 1 << 20
 }
 
-func TestNginxLetsThroughWhatTheAppTakes(t *testing.T) { // S4, GRD-R9
+func TestNginxLetsThroughWhatTheAppTakes(t *testing.T) { // S4, GRD-R9, ACT-AC39
 	t.Parallel()
 	needed := largestBody(t)
 	if needed < 10<<20 { // what a form's post may have (GRD-AC51)
@@ -83,7 +83,11 @@ func TestNginxLetsThroughWhatTheAppTakes(t *testing.T) { // S4, GRD-R9
 				continue
 			}
 			found++
-			for _, path := range []string{"/admin/backups/import", "/f/contact"} {
+			// A copy may have any size for which there is room (ACT-AC39, design §2).
+			if taken := takenByNginx(m[2], "/admin/backups/import"); taken != -1 {
+				t.Errorf("ACT-AC39 %s: behind this nginx a copy of more than %d MB can't be put back: it needs client_max_body_size 0 there\n%s", page, taken>>20, m[2])
+			}
+			for _, path := range []string{"/admin/forms/contact/freebie", "/f/contact"} {
 				if taken := takenByNginx(m[2], path); taken >= 0 && taken < needed {
 					t.Errorf("S4 %s: behind this nginx %s gets %d MB at most, and the app takes %d MB: it needs client_max_body_size\n%s", page, path, taken>>20, needed>>20, m[2])
 				}

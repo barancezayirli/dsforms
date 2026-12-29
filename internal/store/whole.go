@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -50,6 +51,27 @@ func (w *Whole) Forms() ([]Form, error) {
 		return nil, fmt.Errorf("forms: %w", err)
 	}
 	return out, nil
+}
+
+// Freebies is what each form gives, by the form's id.
+func (w *Whole) Freebies() (map[string]Freebie, error) {
+	all, err := dbconn.All(w.tx, scanFreebie, "SELECT "+freebieColumns+" FROM freebies")
+	if err != nil {
+		return nil, fmt.Errorf("freebies: %w", err)
+	}
+	of := make(map[string]Freebie, len(all))
+	for _, one := range all {
+		of[one.FormID] = one
+	}
+	return of, nil
+}
+
+// FreebieFile writes the file of one of them into into, piece by piece.
+func (w *Whole) FreebieFile(f Freebie, into io.Writer) error { return copyFile(w.tx, f, into) }
+
+// Gifts does do with who got a freebie, of each form in the order they got it.
+func (w *Whole) Gifts(do func(Gift) error) error {
+	return dbconn.Each(w.tx, scanGift, do, "SELECT "+giftColumns+" FROM gifts ORDER BY form_id, rowid")
 }
 
 // Waitlists is every waitlist, newest first.

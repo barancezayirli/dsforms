@@ -237,3 +237,27 @@ func TestCleanIsTheSameFile(t *testing.T) {
 		})
 	}
 }
+
+// TestWhoDoesNotSayHowLongItIsTakesWhatIsLeft, by one reading of the free room: between two,
+// somebody else could have taken some, and it would be refused with room to spare.
+func TestWhoDoesNotSayHowLongItIsTakesWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	var rooms Rooms
+	asked := 0
+	free := func(string) (uint64, error) {
+		asked++
+		return uint64(RoomToSpare + 1000/asked), nil // less at each reading
+	}
+	release, most, short, err := rooms.TakeRest(free, filepath.Join(t.TempDir(), "a"))
+	if err != nil || short != 0 || most != 1000 || asked != 1 {
+		t.Fatalf("most %d, short %d, %v, read %d times", most, short, err, asked)
+	}
+	// Nobody else has any while it is written, and all of it again after.
+	if _, most, short, err := rooms.TakeRest(func(string) (uint64, error) { return uint64(RoomToSpare + 1000), nil }, filepath.Join(t.TempDir(), "b")); err != nil || short <= 0 {
+		t.Errorf("another takes %d, short %d, %v", most, short, err)
+	}
+	release()
+	if _, most, short, err := rooms.TakeRest(func(string) (uint64, error) { return uint64(RoomToSpare + 1000), nil }, filepath.Join(t.TempDir(), "c")); err != nil || short != 0 || most != 1000 {
+		t.Errorf("after it, %d, short %d, %v", most, short, err)
+	}
+}

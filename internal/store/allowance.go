@@ -16,6 +16,7 @@ type Allowance struct {
 	messages, held, heldDays int
 	dated                    bool // a held one gets a last day of its own, heldDays on
 	unlimited                bool
+	noFreebie                bool // set by WithoutFreebie
 	// around is what Around set, nil for nothing. A pointer, so that two can be compared.
 	around *func() (over func())
 	asking *bool // Asking
@@ -28,6 +29,10 @@ func (a Allowance) Asking(found *bool) Allowance {
 	return a
 }
 
+// Freebie says whether what is let in by it gets what its form gives. An Allowance that could
+// not be read says yes: nothing is let in by it.
+func (a Allowance) Freebie() bool { return !a.noFreebie }
+
 // Around has ReleaseWaiting call begins where there is somebody to let in, before that is
 // written, and what begins gives once it is, or is not.
 func (a Allowance) Around(begins func() (over func())) Allowance {
@@ -36,7 +41,10 @@ func (a Allowance) Around(begins func() (over func())) Allowance {
 }
 
 // Unread says that what is allowed could not be read: this is the zero Allowance.
-func (a Allowance) Unread() bool { return a == Allowance{} }
+func (a Allowance) Unread() bool {
+	a.noFreebie = false
+	return a == Allowance{}
+}
 
 // NoLimit is the Allowance of an install: nothing waits, nothing is hidden, nothing is
 // counted, and a held message has no last day of its own.

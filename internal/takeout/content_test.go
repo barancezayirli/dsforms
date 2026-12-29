@@ -20,6 +20,7 @@ func (o *office) someOfAll() {
 	o.must(s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "hello@acme.example", Redirect: "https://acme.example/thanks", WebhookURL: "https://hooks.example/zz-secret", WebhookFormat: "slack", SpamThreshold: 7}))
 	o.form(s, "f2", "Quotes")
 	o.must(s.SaveFields("f1", fields.Rules{List: []fields.Field{{Name: "name", Kind: fields.Text, Required: true}, {Name: "message", Kind: fields.Long}}}, "website"))
+	o.must(s.SaveFreebie(store.Freebie{FormID: "f1", Name: "list.pdf", Subject: "Your list", Since: noon}, strings.NewReader("a list")))
 	for i, name := range []string{"Jane", "Jim", "Joan"} {
 		o.accepts(s, "f1", fmt.Sprint("m", i+1), time.Duration(i+1)*time.Hour, map[string]string{"name": name, "message": "Hello from " + name})
 	}

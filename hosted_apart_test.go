@@ -114,6 +114,9 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/export":                  {{path: "/admin/forms/<form>/export"}},
 	"POST /admin/forms/{id}/delete":                 {{path: "/admin/forms/<form>/delete"}},
 	"POST /admin/forms/{id}/read-all":               {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms/{id}/freebie":                 {{path: "/admin/forms/<form2>/freebie"}},
+	"POST /admin/forms/{id}/freebie":                {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example")}},
+	"POST /admin/forms/{id}/freebie/remove":         {{path: "/admin/forms/<form2>/freebie/remove"}},
 	"GET /admin/forms/{id}/ready":                   {{path: "/admin/forms/<form>/ready"}},
 	"POST /admin/forms/{id}/ready":                  {{path: "/admin/forms/<form>/ready", fields: fieldsWith("title", "zz-new", "button", "zz-new", "thanks", "zz-new", "colours", "dark")}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
@@ -191,13 +194,16 @@ var callsOf = map[string][]call{
 	"POST /w/{waitlistID}/leave/{key}": {{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("List-Unsubscribe", "One-Click")},
 		{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("do", "leave")},
 		{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("do", "join"), still: "they are on the list"}},
-	"* /w/{waitlistID}/leave/{key}": {{path: "/w/<own waitlist>/leave/<leave>", idle: "it is refused, whoever's link it is"}},
-	"* /static/*":                   {{path: "/static/app.css", no: "a file that everybody may have"}},
-	"GET /success":                  {{no: ofVisitors}},
-	"GET /healthz":                  {{no: noID}},
-	"* /mcp":                        {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
-	"GET /f/{formID}/form":          {{path: "/f/<own form>/form", no: ofVisitors}},
-	"GET /embed.js":                 {{no: "a file that everybody may have"}},
+	"* /w/{waitlistID}/leave/{key}":     {{path: "/w/<own waitlist>/leave/<leave>", idle: "it is refused, whoever's link it is"}},
+	"* /static/*":                       {{path: "/static/app.css", no: "a file that everybody may have"}},
+	"GET /success":                      {{no: ofVisitors}},
+	"GET /healthz":                      {{no: noID}},
+	"* /mcp":                            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
+	"GET /f/{formID}/form":              {{path: "/f/<own form>/form", no: ofVisitors}},
+	"GET /embed.js":                     {{no: "a file that everybody may have"}},
+	"GET /f/{formID}/thanks":            {{path: "/f/<own form>/thanks", no: ofVisitors}},
+	"GET /f/{formID}/thanks/{key}":      {{path: "/f/<own form>/thanks/zz", no: oneIsSecret}},
+	"GET /f/{formID}/thanks/{key}/file": {{path: "/f/<own form>/thanks/zz/file", no: oneIsSecret}},
 
 	"GET /signup":            {{no: ofTheDoor}},
 	"POST /signup":           {{no: ofTheDoor}},
@@ -257,7 +263,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/ready|/delete|/export|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove)?|/ready|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -894,7 +900,11 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 		for who, both := range map[string]bool{"of one": false, "of both": true} {
 			t.Run(share.name+" by an owner "+who, func(t *testing.T) {
 				t.Parallel()
-				w := twoApart(t, both)
+				w := twoApart(t, both, func(w *twins) { // the forms without messages give something
+					for whose, id := range map[string]string{"own": w.acme, "other's": w.box} {
+						w.in(id, func(s *store.Store) { alreadyGives(t, s, w.ids[whose]["form2"]) })
+					}
+				})
 				for _, name := range w.everyRoute() {
 					for _, c := range callsOfRoute(name) {
 						if shareOf(name, c) == share.name && !strings.HasPrefix(name, "CONNECT ") {
