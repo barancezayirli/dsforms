@@ -237,7 +237,7 @@ func TestAnIDOfWhatWaitsIsNone(t *testing.T) { // ORG-AC19, E7
 	routes := 0
 	for _, name := range slices.Sorted(maps.Keys(asksOf(t, h.table(h.acme), rootOf(h.acme)))) {
 		method, route, _ := strings.Cut(name, " ")
-		path := strings.NewReplacer("{formID}", "zz-acme-f", "{entryID}", "{ID}", "{subID}", "{ID}").Replace(route)
+		path := strings.NewReplacer("{formID}", "zz-acme-f", "{entryID}", "{ID}", "{subID}", "{ID}", "{runID}", "qq-none-run").Replace(route)
 		switch {
 		case strings.HasPrefix(path, "/admin/waitlists/"):
 			path = strings.Replace(path, "{id}", "zz-acme-w", 1)
@@ -250,8 +250,8 @@ func TestAnIDOfWhatWaitsIsNone(t *testing.T) { // ORG-AC19, E7
 		routes++
 		compare(name, says(method, path, nil))
 	}
-	if routes != 5 {
-		t.Errorf("%d routes take the id of a message or a person, want 5: a new one needs its place in this test", routes)
+	if routes != 6 {
+		t.Errorf("%d routes take the id of a message or a person, want 6: a new one needs its place in this test", routes)
 	}
 	ticked := url.Values{"ids": {"{ID}"}}
 	for name, ask := range map[string]func(id string) string{

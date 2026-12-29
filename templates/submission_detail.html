@@ -74,6 +74,8 @@
   {{template "message-fields" (dict "Fields" .Fields "Message" .Message "Hidden" .Hidden)}}
 </div>
 
+{{template "happened" .}}
+
 <!-- Spam check. A submission that reached the inbox passed; one restored from
      quarantine keeps the breakdown that held it, because that is the evidence
      of a false positive. -->
@@ -120,4 +122,36 @@
   {{template "reader-toolbar" .}}
   {{template "reader-body" .}}
 </div>
+{{end}}
+
+{{/* What each step did of this message. Nothing for one that nothing was done for. */}}
+{{define "happened"}}
+{{with .Happened}}{{if or .Lines .Unread}}
+<section class="panel-box message-runs">
+  <h2 class="rule-name">What happened next</h2>
+  {{if .Unread}}
+  <p class="rule-field">What happened next can't be read right now.</p>
+  {{else}}
+  <ul class="lines">
+    {{range .Lines}}
+    <li class="line">
+      <svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+      <span>{{if .Failed}}<strong>{{.Title}}</strong>{{else}}{{.Title}}{{end}} {{with .Why}}<small>{{.}}</small>{{end}}</span>
+      <span class="end">
+        {{with .At}}<small class="nowrap">{{.}}</small>{{end}}
+        {{if .Done}}<svg class="i" role="img" aria-label="Done"><use href="#ph-check-circle"/></svg>{{end}}
+        {{if .Again}}
+        <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/submissions/{{$.Submission.ID}}/runs/{{.Again}}/again">
+          {{if gt $.At.Page 1}}<input type="hidden" name="from" value="{{$.At.Page}}">{{end}}
+          {{if $.At.Size}}<input type="hidden" name="size" value="{{$.At.Size}}">{{end}}
+          <button class="btn btn-primary" type="submit" aria-label="Try again: {{.Name}}">Try again</button>
+        </form>
+        {{end}}
+      </span>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+</section>
+{{end}}{{end}}
 {{end}}

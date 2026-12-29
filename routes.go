@@ -294,7 +294,7 @@ func routes(d serverDeps) *chi.Mux {
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
-	submitHandler.Runner, quarantineHandler.Runner = runner, runner
+	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil {
@@ -482,6 +482,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		}
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
+		may(roles.Mark).Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", adminHandler.TryAgain)
 		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
 		may(roles.Read).Get("/admin/search", searchHandler.Page)
 		may(roles.Read).Get("/admin/quarantine", quarantineHandler.Page)
