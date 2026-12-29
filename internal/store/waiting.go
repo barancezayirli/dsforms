@@ -45,6 +45,7 @@ type Allowance struct {
 	messages, held, heldDays int
 	dated                    bool // a held one gets a last day of its own, heldDays on
 	unlimited                bool
+	noFreebie                bool // set by WithoutFreebie
 	// around is what Around set, nil for nothing. A pointer, so that two can be compared.
 	around *func() (over func())
 }
@@ -57,7 +58,10 @@ func (a Allowance) Around(begins func() (over func())) Allowance {
 }
 
 // Unread says that what is allowed could not be read: this is the zero Allowance.
-func (a Allowance) Unread() bool { return a == Allowance{} }
+func (a Allowance) Unread() bool {
+	a.noFreebie = false
+	return a == Allowance{}
+}
 
 // NoLimit is the Allowance of an install: nothing waits, nothing is hidden, nothing is
 // counted, and a held message has no last day of its own.
@@ -203,6 +207,9 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 		}
 		if in {
 			if err := addRuns(tx, sub.FormID, sub.ID, true, true); err != nil {
+				return err
+			}
+			if err := give(tx, a, sub.FormID, sub.ID, sub.RawData, !sub.LandsElsewhere); err != nil {
 				return err
 			}
 		}
@@ -505,7 +512,7 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 				out.Until = until
 				continue
 			}
-			sub, err := toInbox(tx, h.ID, stateHeld)
+			sub, err := toInbox(tx, a, h.ID, stateHeld)
 			if err != nil {
 				return err
 			}
@@ -613,7 +620,7 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 				out.Months = append(out.Months, w.month)
 			}
 			if w.waitlist == "" {
-				sub, err := toInbox(tx, w.id, stateWaits)
+				sub, err := toInbox(tx, a, w.id, stateWaits)
 				if err != nil {
 					return err
 				}
@@ -701,10 +708,17 @@ func (s *Store) DropHeld(now time.Time) (int, error) {
 // toInbox puts a message of the state from in the inbox, and reads it. One that was never
 // in the inbox gets the runs of the steps that are on now, in this write. One that somebody
 // marked as spam was there before: only what waited then takes up again.
-func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
+func toInbox(tx *sql.Tx, a Allowance, id string, from int) (Submission, error) {
 	was, err := scanHeld(tx.QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ? AND is_held = ?", id, from))
 	if err != nil {
 		return Submission{}, err
+	}
+	// One that somebody marked as spam was in the inbox before, and got then what it got.
+	before := false
+	if from == stateHeld {
+		if before, err = heldByHand(tx, id); err != nil {
+			return Submission{}, err
+		}
 	}
 	// Only one that was let in before has runs.
 	var ran bool
@@ -715,6 +729,9 @@ func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
 	if err == nil && !ran {
 		// What a version from before the steps still had to tell is named by two columns.
 		err = addRuns(tx, was.FormID, id, !was.Notified, was.ChatOwed || !was.Notified && !was.ChatTold)
+	}
+	if err == nil && !before {
+		err = give(tx, a, was.FormID, id, was.RawData, false)
 	}
 	if err != nil {
 		return Submission{}, err

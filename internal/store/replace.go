@@ -18,7 +18,7 @@ import (
 
 // restored are the tables that come from the copy, each after those it points to. What was
 // counted stays counted: tally is not among them (TestEveryColumnOfACopyIsKnown).
-var restored = []string{"forms", "form_fields", "steps", "submissions", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries"}
+var restored = []string{"forms", "form_fields", "steps", "freebies", "freebie_files", "submissions", "gifts", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries"}
 
 // ErrNewer says that a copy has something that this version does not know.
 var ErrNewer = errors.New("it is of a newer version")
@@ -71,6 +71,7 @@ var states = map[string][]int{
 	"form_fields.required":          {0, 1},
 	"forms.steps_made":              {0, 1},
 	"steps.is_on":                   {0, 1},
+	"gifts.on_page":                 {0, 1},
 	"submissions.read":              {0, 1},
 	"submissions.is_held":           {stateInbox, stateHeld, stateWaits},
 	"submissions.notified":          {0, 1},
@@ -98,6 +99,8 @@ func soundValues(ours *sql.DB) error {
 				continue
 			case "TEXT":
 				of = "text"
+			case "BLOB":
+				of = "blob"
 			}
 			wrong, args := "typeof("+name+") NOT IN ('"+of+"', 'null')", []any(nil)
 			if values, ok := states[table+"."+c[0]]; ok {

@@ -28,6 +28,18 @@ const mostEnding = 20
 // Name is the name that a file is kept and downloaded under, made of the one that it was sent with:
 // the last part of its path, without what can't be seen, and short enough for every computer.
 func Name(sent string) string {
+	// A cut can leave a name that is read another way, so until nothing changes any more.
+	for {
+		once := shortened(sent)
+		if once == sent {
+			return once
+		}
+		sent = once
+	}
+}
+
+// shortened is Name, done once.
+func shortened(sent string) string {
 	name := strings.TrimRight(seen(sent), " .")
 	name = strings.TrimLeft(name, " ")
 	if strings.HasPrefix(name, ".") { // nothing but an ending
@@ -56,12 +68,16 @@ func seen(sent string) string {
 	return name[strings.LastIndexAny(name, `/\`)+1:]
 }
 
-// The endings of what runs when it is opened, on one computer or another.
+// The endings of what runs, installs, or opens as a disk or as a shortcut to something else when
+// somebody presses it, on one computer or another.
 var programs = []string{
 	".apk", ".app", ".appx", ".bash", ".bat", ".bin", ".cmd", ".com", ".command", ".cpl", ".deb", ".dll",
 	".dmg", ".exe", ".hta", ".ipa", ".jar", ".js", ".jse", ".lnk", ".msc", ".msi", ".msix", ".msp",
 	".php", ".pif", ".pkg", ".pl", ".ps1", ".psm1", ".py", ".rb", ".reg", ".rpm", ".run", ".scpt",
 	".scr", ".sh", ".vbe", ".vbs", ".wsf", ".wsh", ".zsh",
+	".appimage", ".application", ".appref-ms", ".appxbundle", ".chm", ".gadget", ".jnlp", ".msixbundle",
+	".mst", ".scf", ".url", ".ws", ".xll",
+	".img", ".iso", ".vhd", ".vhdx",
 }
 
 // How a program begins: of Windows, of Linux, of a Mac, and a script that says what runs it.
@@ -71,11 +87,13 @@ var beginnings = [][]byte{
 	[]byte("\xca\xfe\xba\xbe"),
 }
 
-// Program says whether a file is a program or a script, by the name it was sent with or by its
-// first bytes.
+// Program says whether a file is a program or a script, by the name it was sent with, by the name
+// that would be given out for it, or by its first bytes.
 func Program(sent string, first []byte) bool {
-	ending := strings.ToLower(path.Ext(strings.TrimRight(seen(sent), " .")))
-	return slices.Contains(programs, ending) || slices.ContainsFunc(beginnings, func(b []byte) bool {
+	runs := func(name string) bool {
+		return slices.Contains(programs, strings.ToLower(path.Ext(strings.TrimRight(name, " ."))))
+	}
+	return runs(seen(sent)) || runs(Name(sent)) || slices.ContainsFunc(beginnings, func(b []byte) bool {
 		return bytes.HasPrefix(first, b)
 	})
 }

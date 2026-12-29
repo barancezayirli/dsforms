@@ -46,6 +46,7 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	for _, one := range runs {
 		now := RunNow{Run: one}
 		switch is, there := on[one.StepID]; {
+		case one.StepID == string(StepFreebie): // it is of no step that could be off or gone
 		case !there:
 			now.Step = StepIsGone
 		case !is:

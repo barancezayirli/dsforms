@@ -1,9 +1,19 @@
 package store
 
 import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
+	"os"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/freebie"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // What a form gives to whoever fills it in, and who got it (T41 of phase 4).
@@ -33,6 +43,9 @@ type Gift struct {
 // GiftFor is how long a key works.
 const GiftFor = 30 * 24 * time.Hour
 
+// StepFreebie is the kind of the run that is the email of a freebie. It is of no step of the list.
+const StepFreebie StepKind = "freebie"
+
 // Of a file that is not kept.
 var (
 	ErrNoFile       = errors.New("no file was sent")
@@ -40,28 +53,244 @@ var (
 	ErrFileTooLarge = errors.New("the file is too large")
 )
 
+// filePiece is how much of a file one row holds, so that no more of it is in memory.
+const filePiece = 256 << 10
+
+const freebieColumns = "form_id, id, link, name, size, subject, body, since"
+
+func scanFreebie(row dbconn.RowScanner) (f Freebie, err error) {
+	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since))
+	return f, err
+}
+
 // Freebie is what a form gives. Returns ErrNotFound if it gives nothing, or there is no such form.
-func (s *Store) Freebie(form string) (Freebie, error) { panic("todo") }
+func (s *Store) Freebie(form string) (Freebie, error) {
+	f, err := scanFreebie(s.conn().QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", form))
+	if err != nil {
+		return Freebie{}, fmt.Errorf("the freebie of %s: %w", form, err)
+	}
+	return f, nil
+}
 
 // SaveFreebie has the form FormID give what f says, in one write: a link, or the file that is read
 // to its end first. While it is read nobody waits. A nil file keeps the one there is, and is
 // ErrNoFile where there is none. ID and Size are not taken from f. After an error everything is as
 // it was. Returns ErrNotFound if there is no such form.
-func (s *Store) SaveFreebie(f Freebie, file io.Reader) error { panic("todo") }
+func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
+	var put *os.File
+	if f.Link != "" {
+		file = nil
+	}
+	if file != nil {
+		var err error
+		if put, f.Size, err = putAside(file); err != nil {
+			return fmt.Errorf("read the file of a freebie: %w", err)
+		}
+		defer func() {
+			if err := put.Close(); err != nil {
+				log.Printf("close the file of a freebie that was put aside: %v", err)
+			}
+		}()
+	}
+	return s.write("save freebie", func(tx *sql.Tx) error {
+		var there bool
+		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM forms WHERE id = ?)", f.FormID).Scan(&there); err != nil {
+			return err
+		}
+		if !there {
+			return ErrNotFound
+		}
+		was, err := scanFreebie(tx.QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", f.FormID))
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if f.Link == "" && put == nil {
+			if was.ID == "" || was.Link != "" {
+				return ErrNoFile
+			}
+			_, err := tx.Exec("UPDATE freebies SET subject = ?, body = ? WHERE form_id = ?", f.Subject, f.Text, f.FormID)
+			return err
+		}
+		if f.Link != "" {
+			f.Size = 0
+		}
+		// The number of a file is its own, so that who reads the one before never gets a
+		// piece of this one.
+		number := ""
+		if put != nil {
+			if number, err = randomKey(); err != nil {
+				return err
+			}
+		}
+		var id string
+		if err := tx.QueryRow("INSERT INTO freebies (form_id, id, link, name, size, file, subject, body, since) "+
+			"VALUES (?, "+newRunID+", ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (form_id) DO UPDATE SET link = excluded.link, "+
+			"name = excluded.name, size = excluded.size, file = excluded.file, subject = excluded.subject, "+
+			"body = excluded.body, since = excluded.since RETURNING id",
+			f.FormID, f.Link, f.Name, f.Size, number, f.Subject, f.Text, stamp(f.Since)).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM freebie_files WHERE freebie_id = ?", id); err != nil {
+			return err
+		}
+		if put == nil {
+			return nil
+		}
+		piece := make([]byte, filePiece)
+		for n := 1; ; n++ {
+			read, err := io.ReadFull(put, piece)
+			if read > 0 {
+				if _, err := tx.Exec("INSERT INTO freebie_files (freebie_id, file, piece, bytes) VALUES (?, ?, ?, ?)",
+					id, number, n, piece[:read]); err != nil {
+					return err
+				}
+			}
+			switch {
+			case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+				return nil
+			case err != nil:
+				return err
+			}
+		}
+	})
+}
+
+// putAside reads a file to its end into one on the disk that has no name any more, so that none
+// stays behind however the program ends. It gives it from its start, and how long it is.
+func putAside(file io.Reader) (put *os.File, size int64, err error) {
+	put, err = os.CreateTemp("", "freebie-*")
+	if err != nil {
+		return nil, 0, err
+	}
+	err = os.Remove(put.Name())
+	if err == nil {
+		size, err = io.Copy(put, io.LimitReader(file, freebie.Most+1))
+	}
+	switch {
+	case err != nil:
+	case size == 0:
+		err = ErrFileEmpty
+	case size > freebie.Most:
+		err = ErrFileTooLarge
+	default:
+		_, err = put.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		return nil, 0, errors.Join(err, put.Close())
+	}
+	return put, size, nil
+}
 
 // RemoveFreebie has a form give nothing. Who got it stays. Returns ErrNotFound if it gives nothing.
-func (s *Store) RemoveFreebie(form string) error { panic("todo") }
+func (s *Store) RemoveFreebie(form string) error {
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM freebies WHERE form_id = ?", form))
+	if err == nil && n == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("remove the freebie of %s: %w", form, err)
+	}
+	return nil
+}
 
 // FreebieFile writes the file of f into into, piece by piece. Between two of them it holds up
 // nobody, so that the file can be replaced or removed meanwhile, and then the rest is an error.
-func (s *Store) FreebieFile(f Freebie, into io.Writer) error { panic("todo") }
+func (s *Store) FreebieFile(f Freebie, into io.Writer) error {
+	return copyFile(s.conn(), f, into)
+}
+
+func copyFile(q dbconn.ExecQuerier, f Freebie, into io.Writer) error {
+	var number string
+	err := q.QueryRow("SELECT file FROM freebies WHERE id = ? AND link = ''", f.ID).Scan(&number)
+	var written int64
+	for n := 1; err == nil && written < f.Size; n++ {
+		var piece []byte
+		if err = q.QueryRow("SELECT bytes FROM freebie_files WHERE freebie_id = ? AND file = ? AND piece = ?",
+			f.ID, number, n).Scan(&piece); err == nil {
+			written += int64(len(piece))
+			// By io.Copy: a method of this name is read as a turn to write (turn_test.go).
+			_, err = io.Copy(into, bytes.NewReader(piece))
+		} else if errors.Is(err, ErrNotFound) {
+			err = errors.New("a piece of it is gone")
+		}
+	}
+	if err == nil && written != f.Size {
+		err = fmt.Errorf("%d bytes of %d are there", written, f.Size)
+	}
+	if err != nil {
+		return fmt.Errorf("the file of a freebie: %w", err)
+	}
+	return nil
+}
+
+const giftColumns = "submission_id, form_id, freebie_id, name, email, key, on_page, until"
+
+func scanGift(row dbconn.RowScanner) (g Gift, err error) {
+	err = row.Scan(&g.SubmissionID, &g.FormID, &g.FreebieID, (*text)(&g.Name), (*text)(&g.Email), (*text)(&g.Key), &g.OnPage, (*when)(&g.Until))
+	return g, err
+}
 
 // Gift is who got a freebie of a form with this key, whether it still works or not. Returns
 // ErrNotFound if nobody of that form has it.
-func (s *Store) Gift(form, key string) (Gift, error) { panic("todo") }
+func (s *Store) Gift(form, key string) (Gift, error) {
+	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE key = ? AND form_id = ?", key, form))
+	if err != nil {
+		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
+	}
+	return g, nil
+}
 
 // GiftOf is what one message got. Returns ErrNotFound if it got nothing.
-func (s *Store) GiftOf(submission string) (Gift, error) { panic("todo") }
+func (s *Store) GiftOf(submission string) (Gift, error) {
+	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE submission_id = ?", submission))
+	if err != nil {
+		return Gift{}, fmt.Errorf("the gift of a message: %w", err)
+	}
+	return g, nil
+}
 
 // WithoutFreebie is an Allowance of a plan that has no freebie: what is let in by it gets none.
-func (a Allowance) WithoutFreebie() Allowance { panic("todo") }
+func (a Allowance) WithoutFreebie() Allowance {
+	a.noFreebie = true
+	return a
+}
+
+// give notes, in the write that lets a message in, that it gets what its form gives, if that
+// gives anything, and writes the run of its email where it has an address. A message gets it once.
+func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage bool) error {
+	if a.noFreebie {
+		return nil
+	}
+	var freebieID string
+	err := tx.QueryRow("SELECT id FROM freebies WHERE form_id = ?", formID).Scan(&freebieID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("what its form gives: %w", err)
+	}
+	var fields map[string]string
+	if err := json.Unmarshal([]byte(data), &fields); err != nil {
+		// It is let in all the same, as one with nothing to read.
+		fields = nil
+	}
+	key, err := randomKey()
+	if err != nil {
+		return err
+	}
+	email := sender.Email(fields)
+	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
+		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor))))
+	if err != nil {
+		return fmt.Errorf("write its gift: %w", err)
+	}
+	if n == 0 || sender.Blank(email) {
+		return nil
+	}
+	if _, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place) "+
+		"SELECT "+newRunID+", ?, ?, ?, coalesce(max(place), 0) + 1 FROM steps WHERE form_id = ?",
+		submissionID, StepFreebie, StepFreebie, formID); err != nil {
+		return fmt.Errorf("write the run of its freebie: %w", err)
+	}
+	return nil
+}
