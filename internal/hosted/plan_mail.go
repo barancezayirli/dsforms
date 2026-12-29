@@ -12,6 +12,8 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -298,7 +300,30 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	return err
 }
 
-// SendLetter sends the confirmation of a sign-up. One address gets so many in a day, and
+// MayGive says whether the plan has the freebie, and whose name its email is of.
+func (p planned) MayGive() (brand string, err error) {
+	may, err := p.b.o.Main.InForce(p.organization)
+	var organization service.Organization
+	if err == nil {
+		organization, err = p.b.o.Main.Organization(p.organization)
+	}
+	p.b.say("may a freebie go out", p.organization, err)
+	switch {
+	case err != nil:
+		return "", handler.ErrHeldBack
+	case !may.Has(plan.Freebie):
+		return "", handler.LeftOut{Reason: store.WhyPlan, Said: "The plan has no freebie"}
+	}
+	return organization.Name, nil
+}
+
+// Brand is whose name an email of this organization is of.
+func (p planned) Brand() (string, error) {
+	organization, err := p.b.o.Main.Organization(p.organization)
+	return organization.Name, err
+}
+
+// SendLetter sends the confirmation of a sign-up, or the email of a freebie. One address gets so many in a day, and
 // beyond that none, also not later. One that was surely not handed over is not counted, by
 // the day or by the month.
 func (p planned) SendLetter(to, subject string, l letter.Letter) error {
@@ -308,7 +333,7 @@ func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 	}
 	back, ok := p.b.oneOfTheDay(p.organization, to)
 	if !ok {
-		return handler.ErrLeftOut
+		return handler.OutOfDay
 	}
 	after, err := p.count(emails)
 	if err != nil {
@@ -327,7 +352,7 @@ func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 // gives it back, for one that was surely not handed over.
 func (b *Background) oneOfTheDay(organization, to string) (back func(), ok bool) {
 	// The one of the organization first: what it refuses uses up nothing of the other.
-	whose := countedAs(to)
+	whose := sender.CountedBox(to)
 	ofOne, ok := b.welcomesOfOne.Try(whose + " " + organization)
 	if !ok {
 		return nil, false

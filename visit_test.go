@@ -257,11 +257,13 @@ func must(t *testing.T, a answer, status int) answer {
 
 // fill puts something on every page, through the pages themselves: more
 // messages than fit on one page, held ones, a waitlist with an email sent to
-// it, a rule, a token, a second person and an app that is connected.
+// it, a rule, a token, a second person, an app that is connected, and a freebie
+// that everybody who wrote got, by an email that failed for one of them.
 func fill(t *testing.T, v *visitor, s *store.Store) {
 	t.Helper()
 	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/connect$`)
 	must(t, v.post("/admin/forms/new", url.Values{"name": {"Quiet"}}), 302)
+	givesFile(t, s, form, "list.pdf", priceList)
 	stranger := newVisitor(t, v.r)
 	write := func(n int, message string) {
 		req := httptest.NewRequest("POST", site+"/f/"+form, strings.NewReader(url.Values{
@@ -275,6 +277,10 @@ func fill(t *testing.T, v *visitor, s *store.Store) {
 	}
 	for n := range 2 {
 		write(100+n, `<a href="http://example.com/offer">look</a>`)
+	}
+	theEmailIs(t, s.DB(), "done", "")
+	if n := value(t, s.DB(), "UPDATE runs SET state = 'failed', why = 'tries' WHERE kind = 'freebie' AND submission_id = (SELECT submission_id FROM gifts WHERE email = 'jane13@example.com') RETURNING 1"); n != "1" {
+		t.Fatalf("%q emails failed, want one", n)
 	}
 	if _, err := s.AddStep(store.Step{FormID: form, Kind: store.StepWebhook, Target: "https://hooks.example/a"}); err != nil { // off: nothing is called
 		t.Fatal(err)
@@ -313,6 +319,10 @@ var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent sk
 // menuPlaces are the places of the menu, in its order (GRD-AC39).
 var menuPlaces = []string{"Home /admin", "Forms /admin/forms", "Waitlists /admin/waitlists", "Quarantine /admin/quarantine",
 	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Backups /admin/backups"}
+
+// asAVisitorGetsIt are the pages that show the owner what a visitor gets, and nothing beside it: the
+// page of thanks with a freebie, and its email.
+var asAVisitorGetsIt = regexp.MustCompile(`^/admin/forms/[^/]+/freebie(?:\?see=1|/email)$`)
 
 // menu returns the places in the first <nav> of a page as "name address", and
 // the number beside each that has one, by its name.
@@ -468,8 +478,12 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 			t.Errorf("GRD-R15 %s says %q, which is not built yet", path, word)
 		}
 		if strings.HasPrefix(path, "/admin") && !strings.HasPrefix(path, "/admin/login") {
-			if places, _ := menu(a); !slices.Equal(places, menuPlaces) {
-				t.Errorf("GRD-AC39 the menu of %s is %q\nwant %q", path, places, menuPlaces)
+			want := menuPlaces
+			if asAVisitorGetsIt.MatchString(path) {
+				want = nil
+			}
+			if places, _ := menu(a); !slices.Equal(places, want) {
+				t.Errorf("GRD-AC39 the menu of %s is %q\nwant %q", path, places, want)
 			}
 		}
 	})
@@ -682,6 +696,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"form_detail.html":       {page(form)},
 		"form_step.html":         {page(step), sent(form+"/after/new/email", url.Values{"target": {""}})},
 		"form_step_new.html":     {page(form + "/after/new")},
+		"recipients.html":        {page(form + "/freebie/recipients")},
 		"form_step_twenty.html":  {page(value(t, s.DB(), "SELECT '/admin/forms/' || form_id || '/after/' || id FROM steps WHERE kind = 'twenty'"))},
 		"twenty.html":            {page("/admin/twenty")},
 		"submission_detail.html": {page(message), piece(message)},

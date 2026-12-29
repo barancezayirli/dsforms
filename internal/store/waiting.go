@@ -657,7 +657,7 @@ func toInbox(tx *sql.Tx, a Allowance, id string, from int) (Submission, error) {
 	}
 	// Only one that was let in before has runs.
 	var ran bool
-	if err = takeUpRuns(tx, id); err == nil {
+	if err = takeUpRuns(tx, id, orNow(a.now)); err == nil {
 		err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ?)", id).Scan(&ran)
 	}
 	// One that was marked before it ever had a run is told as one that was never in the inbox.

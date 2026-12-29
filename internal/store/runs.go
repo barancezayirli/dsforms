@@ -38,7 +38,10 @@ const (
 	WhyOld        Why = "old"         // of a message from before the update, more than a day old
 	WhyCopy       Why = "copy"        // it waited in a copy that was put back
 	WhyNobodyDoes Why = "nobody_does" // nobody here does a step of this kind
-	WhyNoAddress  Why = "no_address"  // the message has no address that a waitlist takes
+	WhyDay        Why = "day"         // the address has had its emails of the day
+	WhyHasIt      Why = "has_it"      // the address has the freebie by another message
+	WhyGone       Why = "gone"        // what was to be given is given no more
+	WhyNoAddress  Why = "no_address"  // there is no address that it can be sent to, or that a waitlist takes
 	WhyLeft       Why = "left"        // they left the waitlist
 	WhyTakenOff   Why = "taken_off"   // the owner removed them from the waitlist
 )
@@ -224,6 +227,15 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		case !on:
 			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
 		}
+		if r.StepID == string(StepFreebie) {
+			has, err := hasIt(tx, r.SubmissionID, id, false, false, now)
+			if err != nil {
+				return err
+			}
+			if has {
+				return endRun(tx, id, RunIsOut, WhyHasIt, "They have it already", now)
+			}
+		}
 		until := now.Add(ClaimedFor)
 		if _, err := tx.Exec("UPDATE runs SET claimed_until = ?, tries = tries + 1, kind = ? WHERE id = ?", dbconn.Timestamp(until), kind, id); err != nil {
 			return err
@@ -402,7 +414,18 @@ func leaveOutRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 
 // takeUpRuns has the runs that were left out because of the mark wait again, due at once, and
 // so those of a message that was too old to be sent at the update: somebody asks for it now.
-func takeUpRuns(tx *sql.Tx, submissionID string) error {
+// What it was given works from now on, where its email was one of those.
+func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
+	var freebie bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ? AND step_id = ? AND state = 'left_out' AND why = ?)",
+		submissionID, StepFreebie, WhySpam).Scan(&freebie); err != nil {
+		return err
+	}
+	if freebie {
+		if err := renewGift(tx, submissionID, now); err != nil {
+			return err
+		}
+	}
 	_, err := tx.Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '' "+
 		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)", submissionID, WhySpam, WhyOld)
 	return err
@@ -426,10 +449,4 @@ func endWaitingRuns(path string) (err error) {
 		return fmt.Errorf("end the steps that wait: %w", err)
 	}
 	return nil
-}
-
-// awaitsAFreebiesSender says that r is the email of a freebie that was left out, as nobody
-// sends it yet.
-func (r Run) awaitsAFreebiesSender() bool {
-	return r.StepID == string(StepFreebie) && r.State == RunIsOut && r.Why == WhyNobodyDoes
 }

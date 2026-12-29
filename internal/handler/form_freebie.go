@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -53,6 +54,8 @@ const (
 	freebieNotKept = "It was not saved, and nothing is wrong with the file. Try again."
 	notALink       = "That isn't a full web address. Start it with https:// or http://."
 	chooseFile     = "Choose a file."
+	// Not drawn: the email has to have both.
+	noSubject, noText = "Write a subject.", "Write the text of the email."
 	// emailHint is made here: a template would read its braces.
 	emailHint = "You can use {{name}} and {{email}}."
 )
@@ -71,10 +74,13 @@ type freebieData struct {
 	// Notices stand above, and Sees says who gets it, "" where that can't be told.
 	Notices []map[string]any
 	Sees    string
-	// Page shows what a visitor gets.
+	// Page shows what a visitor gets, Email the email of it, and People who got it.
 	AddHref, ReplaceHref, Page string
-	Hint                       string
-	Max                        int64
+	Email, People              string
+	// Got is People where somebody got one that is given no more: the list is still there.
+	Got  string
+	Hint string
+	Max  int64
 	// Ask is what a browser asks before the freebie is removed.
 	AskTitle, AskText string
 }
@@ -125,12 +131,20 @@ func (h *AdminHandler) seeFreebie(w http.ResponseWriter, r *http.Request, id str
 func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form store.Form, typed *freebiePost, add, replace bool) {
 	at := h.Root + "/admin/forms/" + form.ID + freebieSection
 	d := &freebieData{Give: "file", AddHref: at + "?add=1", ReplaceHref: at + "?replace=1",
-		Page: at + "?see=1", Hint: emailHint, Max: freebie.Most}
+		Page: at + "?see=1", Email: at + "/email", People: at + "/recipients", Hint: emailHint, Max: freebie.Most}
 	data.Freebie = d
 	given, err := h.Store.Freebie(form.ID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		d.None = !add && typed == nil
+		lines, _, err := h.Store.GiftLines(form.ID, 0, 1, h.Limits.Now())
+		if err != nil {
+			log.Printf("freebie settings: who got it of %s: %v", logline.ID(form.ID), err)
+		}
+		// One that can't be read may have somebody.
+		if err != nil || len(lines) > 0 {
+			d.Got = d.People
+		}
 	case err != nil:
 		log.Printf("freebie settings: %s: %v", logline.ID(form.ID), err)
 		data.Degraded, data.Unread = true, true
@@ -393,6 +407,10 @@ func (p *freebiePost) cut(r *http.Request, err error) {
 // fill has what is kept stand for what did not arrive: a browser sends the words of the email
 // after the file, and what broke off has none of them.
 func (p *freebiePost) fill(given store.Freebie) {
+	// A file that came without the choice, as from a script, is meant to be given.
+	if !p.came["give"] && p.sent != "" {
+		p.word("give", "file")
+	}
 	if given.ID == "" {
 		return
 	}
@@ -437,6 +455,11 @@ func (h *AdminHandler) takeFile(post *freebiePost, sent string, from *readCount)
 	}
 }
 
+// nothingToRead says whether a reader would see nothing: blanks and signs that are not seen.
+func nothingToRead(text string) bool {
+	return strings.IndexFunc(text, func(r rune) bool { return !sender.IsBlank(r) && !sender.Unseen(r) }) < 0
+}
+
 // wrong is what is wrong with a save of a form that gives given, the zero one for nothing.
 func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 	if p.give != "link" && p.give != "file" {
@@ -469,7 +492,11 @@ func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 	case p.aside == nil && !p.failed && (given.ID == "" || given.Link != ""):
 		out = append(out, mistake{"file", chooseFile})
 	}
-	// An email without a subject or a text is T42's to refuse, where it is sent.
+	for _, one := range []struct{ field, value, missing string }{{"subject", p.subject, noSubject}, {"text", p.text, noText}} {
+		if p.came[one.field] && nothingToRead(one.value) {
+			out = append(out, mistake{one.field, one.missing})
+		}
+	}
 	for _, one := range []struct {
 		field, value string
 		most         int

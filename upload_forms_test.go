@@ -208,8 +208,9 @@ func formFileNamesByMethod(t *testing.T) map[string]map[string]bool {
 	t.Helper()
 	_, files := astcheck.Package(t, "internal/handler")
 
-	named, calls := map[string][]string{}, map[string][]string{} // by the name of a function or a method
-	methods := map[string]string{}
+	// By the name of a function, or by "TypeName.MethodName". What is called is known by its bare name.
+	named, calls, methods := map[string][]string{}, map[string][]string{}, map[string]bool{}
+	called := map[string][]string{} // the keys that a bare name may be
 	for _, f := range files {
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -223,16 +224,17 @@ func formFileNamesByMethod(t *testing.T) map[string]map[string]bool {
 					typ = star.X
 				}
 				if id, ok := typ.(*ast.Ident); ok {
-					methods[id.Name+"."+name] = name
+					name = id.Name + "." + name
+					methods[name] = true
 				}
 			}
+			called[fn.Name.Name] = append(called[fn.Name.Name], name)
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				var said ast.Expr
 				switch n := n.(type) {
 				case *ast.CallExpr:
-					called := calledName(n)
-					calls[name] = append(calls[name], called)
-					if called == "FormFile" && len(n.Args) == 1 {
+					calls[name] = append(calls[name], calledName(n))
+					if calledName(n) == "FormFile" && len(n.Args) == 1 {
 						said = n.Args[0]
 					}
 				case *ast.BinaryExpr:
@@ -253,11 +255,15 @@ func formFileNamesByMethod(t *testing.T) map[string]map[string]bool {
 		t.Fatal("found nothing in internal/handler that reads a file; the scan is no longer matching it")
 	}
 	out := map[string]map[string]bool{}
-	for key, name := range methods {
-		out[key] = map[string]bool{}
-		for _, by := range append([]string{name}, calls[name]...) {
-			for _, file := range named[by] {
-				out[key][file] = true
+	for method := range methods {
+		out[method] = map[string]bool{}
+		readers := []string{method}
+		for _, name := range calls[method] {
+			readers = append(readers, called[name]...)
+		}
+		for _, reader := range readers {
+			for _, file := range named[reader] {
+				out[method][file] = true
 			}
 		}
 	}

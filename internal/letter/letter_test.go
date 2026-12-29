@@ -246,7 +246,7 @@ func TestAnAddressWithABlankInItIsNoLink(t *testing.T) {
 			for _, p := range []letter.Person{
 				{Name: "ada", Email: "ada@example.com", Position: 7},
 				{Email: "ada@example.com"}, // the blank is left empty, and was there all the same
-				{Name: "<b>ada</b>", Email: "ada@example.com", Position: 7},
+				{Name: "<b>ada", Email: "ada@example.com", Position: 7},
 			} {
 				// T10-S5: an empty name has no blank before it.
 				said := strings.NewReplacer(" {{name}}", strings.TrimRight(" "+p.Name, " "), "{{name}}", p.Name, "{{email}}", p.Email, "{{position}}", map[int]string{7: "7"}[p.Position])

@@ -347,14 +347,17 @@ func routes(d serverDeps) *chi.Mux {
 		Pages:   visitors,
 		Work:    d.work,
 	}
-	if !hosted {
-		waitlistSubmitHandler.Confirmed = ratelimit.NewDaily(3, time.Now, d.work)
-	}
 	switch {
 	case d.confirms != nil:
 		waitlistSubmitHandler.Mailer = d.confirms
 	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = d.sendMailer
+	}
+	// On an install an address that somebody typed gets a few of these emails a day, whoever
+	// sends them by this mailer. The mailer of a plan counts its own. It is wrapped before anyone
+	// is given the mailer, so that a waitlist step counts too.
+	if !hosted {
+		waitlistSubmitHandler.Mailer = handler.FewADay(waitlistSubmitHandler.Mailer, ratelimit.NewDaily(3, time.Now, d.work))
 	}
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
@@ -362,6 +365,8 @@ func routes(d serverDeps) *chi.Mux {
 		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
+	handler.SendsFreebies(runner, waitlistSubmitHandler.Mailer, d.store, d.cfg.BaseURL, hosted)
+	adminHandler.Letters = waitlistSubmitHandler.Mailer
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {
@@ -566,6 +571,9 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Get("/admin/forms/{id}/freebie", adminHandler.FreebiePage)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie/remove", adminHandler.RemoveFreebie)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/email", adminHandler.FreebieEmail)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/recipients", adminHandler.FreebiePeople)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/recipients/{message}/again", adminHandler.FreebieAgain)
 		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
 		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)

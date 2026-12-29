@@ -64,6 +64,15 @@ func alreadyGives(t *testing.T, s *store.Store, form string) {
 	}
 }
 
+// lostItsEmail has somebody get what a form gives by a message of this name, and the email of it fail.
+func lostItsEmail(t *testing.T, s *store.Store, form, message string) {
+	t.Helper()
+	accepted(t, s, form, message, time.Hour, map[string]string{"name": "Jane", "email": "zz-gift@visitors.example"})
+	if _, err := s.DB().Exec("UPDATE runs SET state = 'failed', why = 'refused', tries = 1, said = 'It was not taken', ended_at = '2026-12-21 04:20:00' WHERE submission_id = ?", message); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // fillsIn sends a form as the nth visitor, each from a computer of their own, and keeps to the
 // same browser.
 func fillsIn(t *testing.T, r http.Handler, n int, form, accept, typed string) (*visitor, answer) {

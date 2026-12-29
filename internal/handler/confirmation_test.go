@@ -80,7 +80,8 @@ func TestTheConfirmationForSomeoneWithoutAName(t *testing.T) {
 }
 
 // GRD-R21, GRD-AC38, GRD-D17, design E8. T10-N1: a name with a web address in it
-// is left out, so an address that is there is the owner's.
+// is left out, so an address that is there is the owner's. E31: so is one with a line break, a slash or
+// more than 60 letters.
 func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 	t.Parallel()
 	wl := workshop
@@ -95,9 +96,12 @@ func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 		"Ada, claim it at Evil.Example":                               " Ada, claim it at Evil. Example",
 		"{{email}}":                                                   " {{email}}",
 		"{{position}} {{name}}":                                       " {{position}} {{name}}",
-		"</style><img src=x>":                                         " </style><img src=x>",
-		"Ada\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>eve</b>": " Ada --x Content-Type: text/html <b>eve</b>",
-		strings.Repeat("ğ", 101):                                      " " + strings.Repeat("ğ", 100) + "…",
+		"</style><img src=x>":                                         "",
+		"<style><img src=x>":                                          " <style><img src=x>",
+		"Ada\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>eve</b>": "",
+		"Ada --x Content-Type: html <b>eve":                           " Ada --x Content-Type: html <b>eve",
+		strings.Repeat("ğ", 60):                                       " " + strings.Repeat("ğ", 60),
+		strings.Repeat("ğ", 61):                                       "",
 	} {
 		e := confirmed(t, wl, url.Values{"name": {typed}, "city": {"https://evil.example/city"}})
 		e.Says(t, "Workshop places", "Welcome,"+name+" Hi"+name+", see https://boxworks.example/places for more.")
@@ -124,14 +128,19 @@ func TestANameInTheSubjectOfTheConfirmation(t *testing.T) {
 		e := confirmed(t, wl, url.Values{"name": {"Hannah" + br + "Bcc: eve"}})
 		postbox.SameHeaders(t, e, harmless)
 		postbox.Unbroken(t, "the subject", e.Subject)
-		if !strings.HasPrefix(e.Subject, "Welcome, Hannah") || !strings.HasSuffix(e.Subject, "Bcc: eve") {
-			t.Errorf("T10-AC1 with %q the subject is %q", br, e.Subject)
+		if e.Subject != "Welcome," { // E31: a name of two lines is left out whole
+			t.Errorf("T10-AC1 with %q the subject is %q, want it without the name", br, e.Subject)
 		}
 	}
 	wl.ConfirmSubject = "{{name}}"
-	for _, name := range []string{"Çağla Yılmaz", "=?utf-8?q?x?=", "=?iso-8859-9?q?Y=FD?="} { // T10-4: the letters typed
-		if e := confirmed(t, wl, url.Values{"name": {name}}); e.Subject != name {
-			t.Errorf("T10-AC1 the subject is %q, want %q", e.Subject, name)
+	for name, want := range map[string]string{ // T10-4: the letters typed
+		"Çağla Yılmaz":          "Çağla Yılmaz",
+		"=?utf-8?q?x?=":         "=?utf-8?q?x?=",
+		"=?koi8-r?q?=C1?=":      "=?koi8-r?q?=C1?=",
+		"=?iso-8859-9?q?Y=FD?=": "Workshop places", // E31: five digits are no name; T10-N6
+	} {
+		if e := confirmed(t, wl, url.Values{"name": {name}}); e.Subject != want {
+			t.Errorf("T10-AC1 with the name %q the subject is %q, want %q", name, e.Subject, want)
 		}
 	}
 }

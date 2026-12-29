@@ -90,6 +90,34 @@ export async function saysAllFive(page: Page): Promise<void> {
   expect(await page.content(), 'where the steps went').not.toMatch(/zz-secret|hooks\.example/);
 }
 
+/**
+ * How the emails of a form's freebie ended, for the page of who got it: each is over, and the ones to these addresses failed.
+ * Only a day of tries ends an email by itself. The first try of each is over before, so that none writes over this.
+ */
+export async function emailsEnded(page: Page, file: string, list: string, failed: string[], says: string | RegExp): Promise<void> {
+  await expect.poll(() => {
+    let under = -1;
+    beside(file, (db) => void (under = Number(db.prepare("SELECT count(*) AS n FROM runs WHERE kind = 'freebie' AND (claimed_until <> '' OR state = 'waits' AND tries = 0)").get()!.n)));
+    return under;
+  }, 'emails whose first try is not over').toBe(0);
+  beside(file, (db) => {
+    db.exec("UPDATE runs SET state = 'done', why = '', tries = 1, ended_at = datetime('now') WHERE kind = 'freebie' AND submission_id IN (SELECT submission_id FROM gifts WHERE email <> '')");
+    for (const email of failed) db.prepare("UPDATE runs SET state = 'failed', why = 'refused' WHERE kind = 'freebie' AND submission_id IN (SELECT submission_id FROM gifts WHERE email = ?)").run(email);
+  });
+  await page.goto(list);
+  await expect.poll(() => page.getByRole('main').innerText(), 'the page of who got it').toMatch(says);
+}
+
+/** Presses "Send again" of the one line that has it, and waits for what comes of it: the try goes on behind the page that is shown first. */
+export async function sendsAgain(page: Page, says: RegExp): Promise<void> {
+  await page.getByRole('main').getByRole('button', { name: /^Send again/ }).click();
+  await expect(page.getByRole('heading', { name: 'Who got it' })).toBeVisible();
+  await expect.poll(async () => {
+    await page.reload();
+    return page.getByRole('main').innerText();
+  }, 'what came of sending it again').toMatch(says);
+}
+
 export interface Hook {
   readonly url: string;
   /** How it answers from now on. `hold` answers nobody until `letGo`, and then takes it. */

@@ -11,10 +11,10 @@ import { expect, test, type Allows, type Apps, type Own } from './support/test.t
 
 test('T2-AC3: every page the program registers is on the list', () => {
   const all = registered('Get');
-  // They answer with a redirect, plain text or a file, not a page.
+  // They answer with a redirect, plain text, a file or an email (freebie.spec.ts), not a page.
   // The address of a form or a waitlist, opened, is a page for visitors (look.spec.ts, visitor_pages_test.go), and so are
   // a ready-made form, whose colours are not the app's, and a link to leave a waitlist: both are among the states.
-  const notPages = ['/embed.js', '/f/{formID}/form', '/f/{formID}', '/w/{waitlistID}', '/w/{waitlistID}/leave/{key}', '/', '/healthz', '/f/{formID}/thanks/{key}/file', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export', '/.well-known/oauth-authorization-server',
+  const notPages = ['/embed.js', '/f/{formID}/form', '/f/{formID}', '/w/{waitlistID}', '/w/{waitlistID}/leave/{key}', '/', '/healthz', '/f/{formID}/thanks/{key}/file', '/admin/forms/{id}/freebie/email', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export', '/.well-known/oauth-authorization-server',
     '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/mcp', '/static/*', // for apps and agents, and the files of the pages
     '/admin/plan/*']; // whatever else is below: refused, as an address of paying is
   expect(all, 'the search finds the routes').toEqual(expect.arrayContaining(['/admin/forms/{id}', '/oauth/authorize', '/verify/{secret}']));
@@ -30,7 +30,7 @@ const shared: Record<string, string[]> = {
   'icons.html': [],
   'icons_hosted.html': [],
   'base.html': ['the frame', 'home, some of it can not be read'],
-  'parts.html': ['quarantine, the worst one', 'form settings, a question with a title', 'form connect, with a landing page', 'form connect, with chosen fields', 'waitlist settings', 'form, a page in the middle', 'message, over its list', 'message, hidden instructions', 'form after a submit, ten with one off and one failing', 'Twenty, connected'],
+  'parts.html': ['quarantine, the worst one', 'form settings, a question with a title', 'form connect, with a landing page', 'form connect, with chosen fields', 'waitlist settings', 'form, a page in the middle', 'message, over its list', 'message, hidden instructions', 'form after a submit, ten with one off and one failing', 'Twenty, connected', 'form freebie, a file'],
   'access_fields.html': ['new token', 'new token, with mistakes', 'new token, the forms can not be read'],
   'waitlist_fields.html': ['new waitlist'],
   // Only the hosted service has somebody whose role is too small: roles.spec.ts.

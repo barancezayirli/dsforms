@@ -416,6 +416,56 @@ func TestThePageSpeaksOfAnEmailOnlyWhileOneIsOnItsWay(t *testing.T) { // ACT-AC3
 	}
 }
 
+// TestThePageOfWhoAsksAgainGoesByTheEmailThatTheyHave: their own was left out for an earlier one, and
+// what became of that one since is what their page says.
+func TestThePageOfWhoAsksAgainGoesByTheEmailThatTheyHave(t *testing.T) { // ACT-AC33, ACT-AC36, design E30, E69
+	t.Parallel()
+	const who = "elif@example.com"
+	for became, tc := range map[string]struct {
+		then func(g *giving, first string)
+		says bool
+	}{
+		"waits": {func(*giving, string) {}, true},
+		"went out": {func(g *giving, _ string) {
+			g.mailSays("")
+			g.startsAgain()
+			g.got("ACT-AC36", who, 1)
+		}, true},
+		// The page says it to whoever asks for the first time, and would tell the two apart.
+		"went out, and its key is over": {func(g *giving, first string) {
+			g.mailSays("")
+			g.startsAgain()
+			g.got("ACT-AC36", who, 1)
+			g.sql("UPDATE gift_keys SET until = datetime('now', '-1 hours') WHERE submission_id = '"+first+"'", "UPDATE gifts SET until = datetime('now', '-1 hours') WHERE submission_id = '"+first+"'")
+		}, true},
+		"failed for good": {func(g *giving, first string) {
+			g.sql("UPDATE runs SET state = 'failed', why = 'tries', not_before = '' WHERE kind = 'freebie' AND submission_id = '" + first + "'")
+		}, false},
+		"went with its message, which is deleted": {func(g *giving, first string) {
+			g.sql("PRAGMA foreign_keys = ON", "DELETE FROM submissions WHERE id = '"+first+"'")
+		}, false},
+		"is held back, as its message is spam": {func(g *giving, first string) { g.isSpam(first) }, false},
+	} {
+		t.Run(became, func(t *testing.T) {
+			t.Parallel()
+			g := newGiving(t)
+			g.mailSays("451 try again later")
+			first, second := g.asks("Elif", who), g.asks("Elif", who)
+			if is := value(t, g.s.DB(), "SELECT state || ' ' || why FROM runs WHERE kind = 'freebie' AND submission_id = ?", second); is != "left_out has_it" {
+				t.Fatalf("E30 the second email is %q, want it left out for the first", is)
+			}
+			tc.then(g, first)
+			page := must(t, newVisitor(t, g.r).get("/f/f1/thanks/"+value(t, g.s.DB(), "SELECT key FROM gifts WHERE submission_id = ?", second)), http.StatusOK)
+			if !strings.Contains(page.words, "Price list 2027.pdf") {
+				t.Errorf("ACT-AC33 the page has no freebie: %q", page.words)
+			}
+			if speaks := strings.Contains(strings.ToLower(page.words), "email") || strings.Contains(page.words, "@") || strings.Contains(page.words, "send"); speaks != tc.says || tc.says && !strings.Contains(page.words, alsoSent+who) {
+				t.Errorf("E69 the one email %s, and the page says %q; want an email in it: %v", became, page.words, tc.says)
+			}
+		})
+	}
+}
+
 // TestWithoutAMailServerNoPageSpeaksOfAnEmail, not even right after the message came.
 func TestWithoutAMailServerNoPageSpeaksOfAnEmail(t *testing.T) { // ACT-AC33, design E69
 	t.Parallel()

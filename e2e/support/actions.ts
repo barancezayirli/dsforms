@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
-import { aHook, beside, fiveSteps, pressesAgain, steps as whatHappened } from './happened.ts';
+import { aHook, beside, emailsEnded, fiveSteps, pressesAgain, sendsAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
 import { addStep, getsOne, gives, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
@@ -259,6 +259,17 @@ export const actions: Record<string, Action[]> = {
       await sure(button(page, 'Remove'));
       await says(page, 'Give something back');
       await expect(main(page).getByRole('link', { name: 'Add a freebie' })).toBeVisible();
+    } },
+    // Without a mail server it says why nothing goes out. That the email comes is in freebie.spec.ts, both ways too.
+    { name: 'send a freebie again', post: '/admin/forms/{id}/freebie/recipients/{message}/again', run: async ({ page, app, d }) => {
+      await gives(page, d.form.id, { name: 'Price list 2027.pdf', content: Buffer.from('a list') });
+      await getsOne(page, d.form.id);
+      await page.goto(`${inbox(d)}/freebie`);
+      await main(page).getByRole('link', { name: 'Who got it' }).click();
+      await says(page, 'Elif Demir');
+      await emailsEnded(page, join(app.folder, 'app.db'), `${inbox(d)}/freebie/recipients`, ['elif@example.com'], /email failed/);
+      await sendsAgain(page, /no mail server|email is not set up/i);
+      expect(new URL(page.url()).pathname, 'it is the page of who got it').toBe(`${inbox(d)}/freebie/recipients`);
     } },
     { name: 'try the address of an action', run: async ({ page, d }) => { // sent where it is saved
       await page.goto(`${inbox(d)}/after/new/slack`);
@@ -600,7 +611,6 @@ export const hooks: Record<string, string> = {
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
   'bulk-all': 'ticks what can be ticked one by one', 'bulk-count': 'says how many are ticked, which can be seen',
   ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-yes', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once, but for Remove and Leave, which ask on a page'])),
-  'question-rows': 'what stops, in the question; without a script it stands on the page that asks (billing.spec.ts)', 'question-more': 'as the one before',
   ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
   'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
   'question-more': 'what stops, in the question about a plan; the page that asks without a script says it too (billing.spec.ts)', 'question-rows': 'as the one before',

@@ -16,6 +16,12 @@ CREATE INDEX idx_deliveries_status ON deliveries(status)
 index idx_filter_rules_kind ON filter_rules
 CREATE INDEX idx_filter_rules_kind ON filter_rules(kind)
 
+index idx_gift_keys_gift ON gift_keys
+CREATE INDEX idx_gift_keys_gift ON gift_keys(submission_id)
+
+index idx_gifts_person ON gifts
+CREATE INDEX idx_gifts_person ON gifts(form_id, person)
+
 index idx_oauth_grants_user_id ON oauth_grants
 CREATE INDEX idx_oauth_grants_user_id ON oauth_grants(user_id)
 
@@ -435,7 +441,6 @@ CREATE TRIGGER submissions_fts_au AFTER UPDATE ON submissions BEGIN
     INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
 END
 
-
 index sqlite_autoindex_freebie_files_1 ON freebie_files
 (made by SQLite)
 
@@ -443,6 +448,9 @@ index sqlite_autoindex_freebies_1 ON freebies
 (made by SQLite)
 
 index sqlite_autoindex_freebies_2 ON freebies
+(made by SQLite)
+
+index sqlite_autoindex_gift_keys_1 ON gift_keys
 (made by SQLite)
 
 index sqlite_autoindex_gifts_1 ON gifts
@@ -473,6 +481,13 @@ CREATE TABLE freebies (
     since   DATETIME NOT NULL DEFAULT ''
 )
 
+table gift_keys ON gift_keys
+CREATE TABLE gift_keys (
+    key           TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES gifts(submission_id) ON DELETE CASCADE,
+    until         DATETIME NOT NULL
+)
+
 table gifts ON gifts
 CREATE TABLE gifts (
     submission_id TEXT PRIMARY KEY REFERENCES submissions(id) ON DELETE CASCADE,
@@ -482,5 +497,6 @@ CREATE TABLE gifts (
     email         TEXT NOT NULL DEFAULT '',
     key           TEXT NOT NULL UNIQUE,
     on_page       INTEGER NOT NULL DEFAULT 0,
-    until         DATETIME NOT NULL
+    until         DATETIME NOT NULL,
+    person        TEXT NOT NULL DEFAULT '' -- everything that reaches email's box, in one spelling
 )

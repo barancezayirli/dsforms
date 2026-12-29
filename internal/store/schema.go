@@ -163,8 +163,19 @@ CREATE TABLE IF NOT EXISTS gifts (
     email         TEXT NOT NULL DEFAULT '',
     key           TEXT NOT NULL UNIQUE,
     on_page       INTEGER NOT NULL DEFAULT 0,
+    until         DATETIME NOT NULL,
+    person        TEXT NOT NULL DEFAULT '' -- everything that reaches email's box, in one spelling
+);
+CREATE INDEX IF NOT EXISTS idx_gifts_person ON gifts(form_id, person);
+
+-- The keys of the emails of a freebie (freebie_mail.go), each with its own end: whoever is sent it
+-- again keeps the one before. No page and no file of an organization tells them.
+CREATE TABLE IF NOT EXISTS gift_keys (
+    key           TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES gifts(submission_id) ON DELETE CASCADE,
     until         DATETIME NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_gift_keys_gift ON gift_keys(submission_id);
 
 -- runs_taken_off notes that the person a run's step put on a waitlist was taken off it by
 -- whoever owns the list. It is written in the write that takes them off.
