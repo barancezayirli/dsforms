@@ -41,3 +41,45 @@ notes no run (`allows` in `internal/hosted/limits.go`).
 has the name, and each caller says so.
 
 **Not run:** the full suite, the browser specs, and Linux (no test here uses synctest).
+
+## Installs (ACT-AC50)
+
+`whole_install_test.go`, `whole_hostile_test.go`, `whole_update_test.go`, `whole_stop_test.go`, on `beyond` of `whole_way_test.go`.
+
+| Case | Test | Stands |
+|------|------|--------|
+| 1: no word of a plan | `TestNothingThatAFormDoesSpeaksOfTheService`: every page of an install, held against its routes, each step done and each refused, and each email | green |
+| 2: every kind of step, 10 MB, 20,000 messages of this month | `TestAMessageGoesAllTheWay` | green |
+| 3: no mail server | `TestWithoutAMailServerAllButTheEmailsIsDone` | green |
+| 4: an install is updated | `TestAnUpdatedInstallTellsAndAnswersAsBefore`, from 1.1.0 and 1.3.0 | green |
+| 5: the update is killed, an old backup is put back | `TestAnUpdateThatIsKilledIsDoneOnce`, `TestAnOldBackupPutBackHasEachSettingOnce` | green |
+| 6: stopped at random | `TestAnInstallIsStoppedAtRandom`, `TestSlow_AnInstallIsStoppedAtRandom` (12 numbers) | green |
+| 6: what waited over a stop | `TestWhatWaitedOverAStopDoesNotWaitForTwenty` | **red** |
+| 7: hostile text | `TestWhateverIsTypedStaysTextAllTheWay` | green |
+
+**The red one.** Thirty messages wait as the program starts, and the form has an email, Twenty and a waitlist.
+The last email goes after 20 s: the emails of a message wait for all emails of the one before, and one of
+those stands behind Twenty, which has no turn left (`inLine` in `internal/steps/steps.go`). ACT-AC20 and E17
+want no other step to wait for it. The order of the waitlist's numbers has to stay.
+
+**Proved already, not written again**
+- 1: `TestNoToolOfAnInstallSpeaksOfTheService`, `TestNoCommandOfAnInstallSpeaksOfTheService`, `TestNoGuideOfAnInstallSpeaksOfTheService` (the settings are in `.env.example`), `e2e/pages.spec.ts`.
+- 4: every setting of the example: `TestOneRunOnTheOldData`, `TestTheSettingsAreShownAsTheyWere`; held ones: `TestNoOldMessageIsToldAnew`. The switch of the name after an update is T44's `TestAnInstallShowsNoNameUntilItIsSwitchedOn`.
+- 5: at each write: `TestTheUpdateIsCutOff`.
+
+**The stop at random.** `STOPS=<number>` repeats it; a failure prints it. The number settles the messages, who
+refuses, and at which request the program is killed or stopped; the order between messages running at once is
+the computer's. By E5 a step may be done once more for each time that it was under way at a kill, the
+freebie's email too. An install has no limit, so nothing is ever freed there: that way in is the hosted side's.
+
+**For the ui-checker (case 8)**, on a phone, in dark, by keyboard alone, with long foreign names:
+- "After a submit": empty, all kinds of steps, one failing; the choice of kinds; the page of each kind.
+- Freebie: none, a file, a link, no mail server; its email; who got it, with "Send again".
+- Twenty: not connected, connected, key refused; what goes where. A message with all lines done, and failed.
+- Ready-made form: settings, the form alone and in a frame, refused. Thanks: plain, file, link, after 30 days, removed.
+
+**Wrong builds** that each turn a test red: formulas in the export, no escaping for Slack or on a page, runs
+never taken up again, a second freebie for one address, a page that always promises an email.
+
+**Run:** each file once with `-race`; the one test with synctest once on Linux (red there for the same reason, no hang).
+**Not run:** the full suite and the browser specs.
