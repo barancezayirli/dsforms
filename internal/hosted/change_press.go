@@ -108,7 +108,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	then := t.then(price)
 	// Noted already: it is chosen all the same, against a bigger plan that waits for the bank or
 	// is still on its way.
-	if !more && t.note != nil && samePrices(t.note, then) {
+	if !more && t.note != nil && pay.SamePrices(t.note, then) {
 		now := o.Behind.now()
 		turn := t.standing.Turn(now)
 		o.later(ctx, w, r, t, service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: chosen.ID, Turn: turn,
@@ -141,10 +141,10 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		for _, one := range t.extras {
 			change.Prices = append(change.Prices, one.price)
 		}
-		if samePrices(then, change.Prices) {
+		if pay.SamePrices(then, change.Prices) {
 			change.After = nil
 		}
-	} else if samePrices(then, t.current()) {
+	} else if pay.SamePrices(then, t.current()) {
 		change.After = nil
 	}
 	if more {
@@ -192,7 +192,7 @@ func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http
 			return
 		}
 		// Where something was bought as this was pressed, nothing is "as it was before".
-		if looked == nil && !now.done(change.After) && samePrices(now.standing.Prices, t.standing.Prices) {
+		if looked == nil && !now.done(change.After) && pay.SamePrices(now.standing.Prices, t.standing.Prices) {
 			flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 			o.read(change.Key)
 		}
@@ -300,7 +300,7 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 			o.Broke(w, err)
 			return
 		}
-		if !samePrices(standing.Prices, change.Prices) { // nothing was done
+		if !pay.SamePrices(standing.Prices, change.Prices) { // nothing was done
 			again(changeShows{away: unsure != nil && !refused(unsure) && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
 			return
 		}

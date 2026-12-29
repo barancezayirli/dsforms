@@ -97,7 +97,7 @@ func SameIDs(a, b []string) bool {
 }
 
 // SamePrices says whether two lists are for the same prices, each as often, in whatever order.
-func SamePrices(a, b []Price) bool { panic("todo") }
+func SamePrices(a, b []Price) bool { return SameIDs(IDs(a), IDs(b)) }
 
 // Sum is what these prices come to together, in the currency of the last of them, and in the
 // one that is given where there is none.

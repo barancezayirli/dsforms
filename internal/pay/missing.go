@@ -97,7 +97,7 @@ func months(s Subscription, asked time.Time) (all []Month, over bool) {
 		before := all[n-1]
 		changes := changesOf(s, before.Until)
 		ended, should := replayed(before.Prices, changes, nil), replayed(before.Should, changes, goneBy(asked))
-		if samePrices(ended, should) {
+		if SamePrices(ended, should) {
 			continue
 		}
 		if this.Should = wishWithout(this.Prices, ended, should, s.Payments); this.Should == nil {
@@ -144,7 +144,7 @@ func wishWithout(wish, has, want []Price, changes []Payment) []Price {
 	if slices.ContainsFunc(wish, replaced) { // what it had taken the place of is wished again
 		kept = append(kept, without(without(want, has), kept)...)
 	}
-	if samePrices(kept, want) {
+	if SamePrices(kept, want) {
 		return nil
 	}
 	return kept
@@ -225,7 +225,7 @@ func Due(subscription Subscription, asked time.Time) []Price {
 // should have been, and zero where it wasn't.
 func DueSince(subscription Subscription, asked time.Time) time.Time {
 	all, _ := months(subscription, asked)
-	if month, is := running(subscription, all); is && !samePrices(month.Prices, month.Should) {
+	if month, is := running(subscription, all); is && !SamePrices(month.Prices, month.Should) {
 		return month.From
 	}
 	return time.Time{}
@@ -305,9 +305,4 @@ func Months(subscription Subscription, asked time.Time) []Month {
 
 func holds(all []Price, one Price) bool {
 	return slices.ContainsFunc(all, func(p Price) bool { return p.ID == one.ID })
-}
-
-func samePrices(a, b []Price) bool {
-	lacks := func(in []Price) func(Price) bool { return func(one Price) bool { return !holds(in, one) } }
-	return !slices.ContainsFunc(a, lacks(b)) && !slices.ContainsFunc(b, lacks(a))
 }

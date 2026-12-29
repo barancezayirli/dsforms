@@ -143,7 +143,7 @@ func keeping(t terms, has, before []pay.Price) []pay.Price {
 			want = append(want, one)
 		}
 	}
-	if samePrices(want, has) {
+	if pay.SamePrices(want, has) {
 		return nil
 	}
 	return want
@@ -154,7 +154,7 @@ func keeping(t terms, has, before []pay.Price) []pay.Price {
 func newer(asked, than time.Time) bool { return asked.After(than) }
 
 // sameNote says whether two notes for the 1st say the same: nil is none, and empty is an end.
-func sameNote(a, b []pay.Price) bool { return (a == nil) == (b == nil) && samePrices(a, b) }
+func sameNote(a, b []pay.Price) bool { return (a == nil) == (b == nil) && pay.SamePrices(a, b) }
 
 // copyCounts is how long after a copy was made a change that comes out of it is still done.
 const copyCounts = 24 * time.Hour
@@ -163,7 +163,7 @@ const copyCounts = 24 * time.Hour
 // it is too long ago, or Stripe no longer has what it was chosen from, with nothing noted.
 func (b *Background) outdated(change service.PaidChange, sub pay.Subscription) bool {
 	return !change.CopiedAt.IsZero() &&
-		(b.now().Sub(change.CopiedAt) > copyCounts || !samePrices(sub.Prices, change.Held) || notedAt(sub) != nil)
+		(b.now().Sub(change.CopiedAt) > copyCounts || !pay.SamePrices(sub.Prices, change.Held) || notedAt(sub) != nil)
 }
 
 func lostRunnerEmail(organization, name string, missed time.Time, gone string) email {

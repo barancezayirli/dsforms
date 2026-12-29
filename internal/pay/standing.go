@@ -115,7 +115,7 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 	if !next.IsZero() && (end.IsZero() || next.Before(end)) {
 		if asked.Before(next) {
 			// What is noted may be what there is anyway, once a change was paid back.
-			if !samePrices(s.Next, out.Prices) {
+			if !SamePrices(s.Next, out.Prices) {
 				out.Next, out.NextAt = s.Next, next
 			}
 			return out.marked(d)

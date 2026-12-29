@@ -112,7 +112,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		t.stopped = nil
 	}
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: t.standing.Turn(now), Before: t.note, After: t.then(t.price), Held: t.current()}
-	if samePrices(change.After, t.current()) {
+	if pay.SamePrices(change.After, t.current()) {
 		change.After = nil
 	}
 	page := o.Root + "/admin/plan"

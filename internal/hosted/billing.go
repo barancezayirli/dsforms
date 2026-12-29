@@ -236,7 +236,7 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 	}
 	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
 	d.Next = handler.FullDay(turn)
-	if len(t.note) > 0 && !t.begun && !samePrices(t.note, t.current()) {
+	if len(t.note) > 0 && !t.begun && !pay.SamePrices(t.note, t.current()) {
 		then, cost := t.named(t.note)
 		d.Then = sqlfile.List(then) + " from " + handler.Day(turn) + ", " + cost.Shown() + " every month."
 		d.Next += ", " + cost.Shown()
