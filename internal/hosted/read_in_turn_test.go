@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -73,6 +74,75 @@ func TestWhoWaitedForATurnReadsWhatIsDueInIt(t *testing.T) { // ORG-AC24, ORG-AC
 		r.stops()
 	})
 }
+
+// TestANightReadsWhatIsDueInATurn: every turn is taken by an email that hangs while the round goes
+// through all the others, each of which has something to tell its owner. Of what is due nothing is
+// read before a turn is free: the round alone reads, one thing after another, and where Stripe is
+// set up so does the look at it beside the round. Then each is told once.
+func TestANightReadsWhatIsDueInATurn(t *testing.T) { // ORG-AC24, ORG-AC30, PAY-AC41, E12
+	t.Parallel()
+	const turns, many = 3, 12
+	for what, tc := range map[string]struct {
+		opens func(t *testing.T, n int) *folder
+		owes  func(f *folder, n int) // before the night
+		tells string
+		reads int // at one moment, with nobody in a turn
+	}{
+		"of a limit": {ofLimitsAtNight, func(f *folder, n int) { f.comes(n, theirMessages, f.now().Add(-day), some(1, theirMessages+1)...) }, oneWaiting, 1},
+		// Stripe answers nothing, so that the night's comparison with it reads and changes nothing.
+		"of a payment": {func(t *testing.T, n int) *folder {
+			s := newShop(t, n)
+			s.till = s.client
+			s.stripe.Breaks("GET *", stripetest.Refuses)
+			return s.folder
+		}, func(f *folder, n int) { f.owesAPayment(n, f.now().Add(-time.Hour)) }, didNotGo, 2},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := tc.opens(t, turns+many)
+				f.from(night)
+				for n := range turns + many {
+					if n < turns {
+						f.comes(n, theirMessages, f.now(), some(1, theirMessages)...)
+					} else {
+						tc.owes(f, n)
+					}
+				}
+				hangs := make(chan struct{})
+				let := sync.OnceFunc(func() { close(hangs) })
+				defer let()
+				f.answers(func(string) error { <-hangs; return nil })
+				r := f.starts(setup{open: 2 * (turns + many), atOnce: turns, still: true})
+				for n := range turns {
+					r.must(r.take(n, "m-new"))
+				}
+				support.Passes(time.Second)
+				q := dbfail.Watch(t, r.base.DB())
+				q.Slowly(time.Second)
+				over := begins(func() { r.Round(context.Background()) })
+				support.Passes(5 * time.Second) // what the round begins with beside itself is done
+				most := q.Slowly(time.Second)
+				support.Passes(time.Hour)
+				if got := most(); got > tc.reads || got == 0 {
+					t.Errorf("E12 with every turn taken %d read the main database at one moment, want at most %d, and one at least", got, tc.reads)
+				}
+				most = q.Slowly(time.Second)
+				let()
+				support.Passes(time.Hour)
+				if got := most(); got > turns+tc.reads || got == 0 {
+					t.Errorf("E12 once the turns came free %d read the main database at one moment, want at most %d in the turns and %d beside them, and one at least", got, turns, tc.reads)
+				}
+				support.Within(t, support.Hangs, over, "the round to end")
+				f.hasTold("ORG-AC24 after the night", slices.Concat(
+					slices.Repeat(toEach(oneWaiting, "zz-ada"), turns), slices.Repeat(toEach(tc.tells, "zz-ada"), many))...)
+				r.stops()
+			})
+		})
+	}
+}
+
+func ofLimitsAtNight(t *testing.T, n int) *folder { return ofLimits(t, n) }
 
 // TestWhoTellsOfAnExportReadsInTheTurnOfItsFile: many files were asked for, and two are made at
 // a time. Whom the email of each goes to is read before the next begins, and each is sent once.
