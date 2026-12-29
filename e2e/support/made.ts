@@ -14,6 +14,22 @@ export async function newForm(page: Asking, fields: Record<string, string>): Pro
   return id;
 }
 
+/** A field that a form accepts: its name, its kind, and whether a message needs it. */
+export type Row = [name: string, kind: 'text' | 'email' | 'number' | 'long', required: boolean];
+
+/** Has a form accept only these fields, as its page sends them. */
+export async function choose(page: Asking, form: string, fields: Row[], trap = '_honeypot'): Promise<void> {
+  const typed = new URLSearchParams({ accept: 'list', trap });
+  for (const [i, [name, kind, required]] of fields.entries()) {
+    typed.append('row', `${i}`);
+    typed.set(`name-${i}`, name);
+    typed.set(`kind-${i}`, kind);
+    if (required) typed.set(`required-${i}`, 'on');
+  }
+  const saved = await page.request.post(`/admin/forms/${form}/fields`, { headers: { 'content-type': 'application/x-www-form-urlencoded' }, data: typed.toString(), maxRedirects: 0 });
+  if (saved.status() !== 302) throw new Error(`the fields were not saved: ${saved.status()} ${await saved.text()}`);
+}
+
 /** Sends messages to a form as its visitors do, each from an address of their own. Which is the newest is not certain. */
 export async function write(page: Asking, form: string, messages: Record<string, string>[]): Promise<void> {
   await Promise.all(messages.map(async (fields) => {

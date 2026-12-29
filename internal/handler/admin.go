@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -42,15 +43,22 @@ type AdminStore interface {
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
-	UpdateForm(f store.Form) error
+	SaveBasics(form, name, emailTo string) error
+	SaveStrictness(form string, threshold int) error
+	SaveAfterSubmit(form, redirect, webhookURL, webhookFormat string) error
+	FieldRules(form string) (fields.Rules, error)
+	SaveFields(form string, rules fields.Rules, trap string) error
 }
 
 // AdminHandler handles admin dashboard and forms management pages.
 type AdminHandler struct {
 	Base
-	Store   AdminStore
-	Limits  Limits
-	Webhook WebhookSender
+	Store  AdminStore
+	Limits Limits
+	// RetentionDays is how long held messages are kept where no plan says, as of
+	// QuarantineHandler.
+	RetentionDays int
+	Webhook       WebhookSender
 	// DefaultThreshold is the score that holds a message of a form with none of its own.
 	DefaultThreshold int
 	// MayTest says, where test messages are limited, why this one is not sent, or "". nil

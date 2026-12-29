@@ -45,6 +45,8 @@ var theTable = []struct {
 		"POST /admin/quarantine/empty", "POST /admin/waitlists/{id}/entries/{entryID}/delete"}},
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
 	{"forms", false, []string{"GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit",
+		"GET /admin/forms/{id}/connect", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam",
+		"GET /admin/forms/{id}/after", "POST /admin/forms/{id}/after",
 		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/test-webhook", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
@@ -142,7 +144,7 @@ func withForms(t *testing.T, more ...func(*hostedDeps)) *hosted {
 		f, err := s.GetForm("zz-acme-f")
 		if err == nil {
 			f.EmailTo, f.WebhookURL, f.WebhookFormat = notifies, chatAddress, "slack"
-			err = s.UpdateForm(f)
+			err = updateForm(s, f)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -275,6 +277,11 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 				}
 				if fields.Has("name") {
 					fields.Set("name", "") // settings that are sent as they stand change nothing
+				}
+				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "webhook_url": "https://zz-new.example/x"} {
+					if fields.Has(name) {
+						fields.Set(name, other) // so do the other sections of a form
+					}
 				}
 				for name, values := range fillIns {
 					if fields.Has(name) && fields.Get(name) == "" {

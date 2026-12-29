@@ -3,6 +3,8 @@ package handler
 import (
 	"errors"
 	"net/url"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,6 +72,47 @@ func TestWithoutLimitsNothingComesIn(t *testing.T) { // ORG-AC19, ORG-AC29, E15
 					t.Errorf("ORG-AC29 there were %s, and now there are %s", before, after)
 				}
 			})
+		}
+	}
+}
+
+// TestTheSpamSectionNamesNoDaysThatCanNotBeRead: a number that may be wrong is worse than none.
+func TestTheSpamSectionNamesNoDaysThatCanNotBeRead(t *testing.T) { // ACT-R12, ORG-AC23
+	t.Parallel()
+	in, _ := newFilled(t)
+	in.forms.Limits = unread{}
+	a := in.get("/admin/forms/f1/spam")
+	if a.code != 200 || !strings.Contains(a.words, "Messages at or over this score wait in") {
+		t.Fatalf("ACT-R12 the section answers %d: %.300q", a.code, a.words)
+	}
+	if days := regexp.MustCompile(`\b\d+ days?\b`).FindString(a.words); days != "" {
+		t.Errorf("ACT-R12 the days of the plan can't be read, and the section says %q", days)
+	}
+}
+
+// TestTheSpamSectionSaysThatTheDaysCanNotBeRead, by the notice that every page has for that, as the
+// quarantine does. A page that shows no days, or that knows them, has nothing to say.
+func TestTheSpamSectionSaysThatTheDaysCanNotBeRead(t *testing.T) { // ACT-R12, ORG-AC23
+	t.Parallel()
+	const notLoaded = "Some data could not be loaded, so counts here may be wrong or missing."
+	in, _ := newFilled(t)
+	for _, tc := range []struct {
+		what   string
+		limits Limits
+		path   string
+		says   bool
+	}{
+		{"the days can't be read", unread{}, "/admin/forms/f1/spam", true},
+		{"the days can't be read", unread{}, "/admin/forms/f1/edit", false},
+		{"the days are known", NoLimits{}, "/admin/forms/f1/spam", false},
+	} {
+		in.forms.Limits = tc.limits
+		a := in.get(tc.path)
+		if a.code != 200 {
+			t.Fatalf("ACT-R12 %s answers %d: %.300q", tc.path, a.code, a.words)
+		}
+		if says := strings.Contains(a.words, notLoaded); says != tc.says {
+			t.Errorf("ACT-R12 %s, and %s says so: %v, want %v", tc.what, tc.path, says, tc.says)
 		}
 	}
 }

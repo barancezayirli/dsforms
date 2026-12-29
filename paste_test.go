@@ -16,7 +16,8 @@ import (
 
 // pasted is one kind of settings that show code to paste.
 type pasted struct {
-	settings string
+	settings string // where the landing page is saved
+	code     string // where the code is, which may be the same page
 	make     func(s *store.Store, landing string) error
 	// sent is what is typed: every field, and a landing page that is refused.
 	sent url.Values
@@ -24,15 +25,14 @@ type pasted struct {
 
 var pastes = map[string]pasted{
 	"form": {
-		"/admin/forms/f1/edit",
+		"/admin/forms/f1/after", "/admin/forms/f1/connect",
 		func(s *store.Store, landing string) error {
 			return s.CreateForm(store.Form{ID: "f1", Name: "Contact", Redirect: landing})
 		},
-		url.Values{"name": {`Typed "now" & <b>`}, "email_to": {"new@example.com"}, "redirect": {"shop.example/typed"},
-			"webhook_url": {"https://hooks.example/x?a=1&b=2"}, "webhook_format": {"discord"}, "spam_threshold": {"4"}},
+		url.Values{"redirect": {"shop.example/typed"}, "webhook_url": {"https://hooks.example/x?a=1&b=2"}, "webhook_format": {"discord"}},
 	},
 	"waitlist": {
-		"/admin/waitlists/f1/edit",
+		"/admin/waitlists/f1/edit", "/admin/waitlists/f1/edit",
 		func(s *store.Store, landing string) error {
 			return s.CreateWaitlist(store.Waitlist{ID: "f1", Name: "Launch", Redirect: landing})
 		},
@@ -71,7 +71,7 @@ func TestTheCodeToPasteIsRightForAnyLandingPage(t *testing.T) { // GRD-AC26
 			}
 			return names, landings
 		}
-		without, none := names(must(t, v.get(p.settings), 200))
+		without, none := names(must(t, v.get(p.code), 200))
 		if len(none) != 0 {
 			t.Errorf("GRD-AC26 %s: with no landing page the code names %q", kind, none)
 		}
@@ -83,10 +83,14 @@ func TestTheCodeToPasteIsRightForAnyLandingPage(t *testing.T) { // GRD-AC26
 			`https://shop.example/thanks?a=1&amp;b=2&quot;`,
 			`https://shop.example/thanks?q="><img src=x onerror='alert(1)'>&lt;`,
 		} {
-			sent := url.Values{"name": {"Contact"}, "redirect": {landing}}
+			sent := url.Values{"redirect": {landing}}
+			if p.sent.Has("name") {
+				sent.Set("name", "Contact")
+			}
 			a := must(t, v.post(p.settings, sent), 302) // it can be saved
 			a = must(t, v.get(a.to), 200)
 			sameFields(t, "GRD-AC26 saved", filled(t, a, p.settings), sent)
+			a = must(t, v.get(p.code), 200)
 			got, landings := names(a)
 			if !slices.Equal(landings, []string{landing}) {
 				t.Errorf("GRD-AC26 %s: pasted, the code sends people to %q, want %q", kind, landings, landing)
@@ -117,7 +121,7 @@ func TestTheCodeToPasteIsRightForAnyAddressOfTheApp(t *testing.T) { // GRD-AC26
 			if err := p.make(s, ""); err != nil {
 				t.Fatal(err)
 			}
-			a := must(t, v.get(p.settings), 200)
+			a := must(t, v.get(p.code), 200)
 			_, code, found := strings.Cut(a.words, `<form method="POST"`)
 			if !found {
 				t.Fatalf("GRD-AC26 the settings of a %s show no code to paste: %.300q", kind, a.words)
@@ -187,6 +191,26 @@ func codeOrWhy(t *testing.T, where string, a answer, landing string) bool {
 	return code != ""
 }
 
+// codeByItself asks for the page with the code, where it is another than that of the save, with
+// each query refused, and notes in shown whether the code was there.
+func (p pasted) codeByItself(t *testing.T, v *visitor, q *queries, landing string, shown map[bool]bool) {
+	t.Helper()
+	if p.code == p.settings {
+		return
+	}
+	q.eachRefused(v, func() answer { return v.get(p.code) }, func(where string, a answer) {
+		if a.status != 200 {
+			inTheLook(t, "GRD-AC26 "+where, a, 500, "Something went wrong")
+			return
+		}
+		there := codeOrWhy(t, where, a, landing)
+		if !there && !strings.Contains(a.words, notAll) {
+			t.Errorf("GRD-D22 %s: no warning", where)
+		}
+		shown[there] = true
+	})
+}
+
 func TestWhenWhatIsSavedCantBeReadTheCodeIsNotShown(t *testing.T) { // GRD-AC26, GRD-D22
 	t.Parallel()
 	const landing = "https://old.example/thanks"
@@ -197,7 +221,8 @@ func TestWhenWhatIsSavedCantBeReadTheCodeIsNotShown(t *testing.T) { // GRD-AC26,
 		}
 		v := admin(t, r)
 		shown := map[bool]bool{}
-		watchQueries(t, s).eachRefused(v, func() answer { return v.post(p.settings, p.sent) }, func(where string, a answer) {
+		q := watchQueries(t, s)
+		q.eachRefused(v, func() answer { return v.post(p.settings, p.sent) }, func(where string, a answer) {
 			if a.status != 200 || a.to != "" || !strings.Contains(a.body, "</html>") || strings.Contains(a.words, "Something went wrong") {
 				t.Errorf("GRD-AC26 a %s with a mistake, %s: %d, to %q: %.200q, want the page with what was typed", kind, where, a.status, a.to, a.words)
 				return
@@ -212,8 +237,11 @@ func TestWhenWhatIsSavedCantBeReadTheCodeIsNotShown(t *testing.T) { // GRD-AC26,
 			if strings.Contains(beside(a, "redirect"), "shop.example/typed") {
 				t.Errorf("GRD-AC26 %s: a refused address stands beside its field", where)
 			}
-			shown[codeOrWhy(t, where, a, landing)] = true
+			if p.code == p.settings {
+				shown[codeOrWhy(t, where, a, landing)] = true
+			}
 		})
+		p.codeByItself(t, v, q, landing, shown)
 		if !shown[true] || !shown[false] {
 			t.Errorf("GRD-AC26 a %s: the code was there: %v, and it was not: %v; want both, by the query that is refused", kind, shown[true], shown[false])
 		}
@@ -246,6 +274,9 @@ func TestAfterAFailedSaveThePageKeepsWhatWasTypedAndTheSavedCode(t *testing.T) {
 			if strings.Contains(beside(a, "redirect"), "new.example") {
 				t.Errorf("GRD-AC26 %s: an address that was not saved stands beside its field", where)
 			}
+			if p.code != p.settings {
+				return
+			}
 			there := codeOrWhy(t, where, a, landing)
 			if !there && !strings.Contains(a.words, notAll) {
 				t.Errorf("GRD-D22 %s: no warning", where)
@@ -253,7 +284,9 @@ func TestAfterAFailedSaveThePageKeepsWhatWasTypedAndTheSavedCode(t *testing.T) {
 			shown[there] = true
 		}
 		check("with everything read", v.post(p.settings, sent))
-		watchQueries(t, s).eachRefused(v, func() answer { return v.post(p.settings, sent) }, check)
+		q := watchQueries(t, s)
+		q.eachRefused(v, func() answer { return v.post(p.settings, sent) }, check)
+		p.codeByItself(t, v, q, landing, shown)
 		if !shown[true] || !shown[false] {
 			t.Errorf("GRD-AC26 a %s: the code was there: %v, and it was not: %v; want both, by the query that is refused", kind, shown[true], shown[false])
 		}
@@ -271,7 +304,7 @@ func TestTheKeyboardReachesTheCodeToPaste(t *testing.T) { // T7: scrolled withou
 			t.Fatal(err)
 		}
 		boxes := 0
-		for _, el := range must(t, admin(t, r).get(p.settings), 200).elements {
+		for _, el := range must(t, admin(t, r).get(p.code), 200).elements {
 			if el.name != "pre" {
 				continue
 			}

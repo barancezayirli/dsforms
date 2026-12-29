@@ -25,6 +25,12 @@ type Form struct {
 	// SpamThreshold overrides the instance-wide threshold for this form.
 	// 0 means inherit — not "hold everything", which is why it is not nullable.
 	SpamThreshold int
+
+	// Trap is the name of the field that people don't see. Whoever fills it in is a program.
+	Trap string
+
+	// OnlyChosen says that only the fields chosen for the form are accepted: FieldRules has them.
+	OnlyChosen bool
 }
 
 // WithoutAddresses is the form as somebody sees it who may not change it: the addresses
@@ -143,7 +149,7 @@ const (
 )
 
 // formColumns are the columns of a form, in the order of Form.columns, of "forms f".
-const formColumns = "id, name, " + emailOf + ", " + pageOf + ", " + urlOf + ", " + formatOf + ", created_at, spam_threshold"
+const formColumns = "id, name, " + emailOf + ", " + pageOf + ", " + urlOf + ", " + formatOf + ", created_at, spam_threshold, trap, chosen_fields"
 
 // noteForBefore writes the settings of a form where the version before reads them, for
 // whoever goes back to it (docs/upgrading.md). Nothing of this version reads them there.
@@ -155,7 +161,7 @@ func noteForBefore(tx *sql.Tx, formID string) error {
 
 // columns are where a row of formColumns is read into.
 func (f *Form) columns() []any {
-	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold}
+	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold, &f.Trap, &f.OnlyChosen}
 }
 
 // address is a form's address as it is read: an older version saved one with the
@@ -170,18 +176,6 @@ func (a *address) Scan(src any) error {
 	}
 	*a = address(sender.WithoutDot(text))
 	return nil
-}
-
-// UpdateForm updates a form's fields.
-// Returns ErrNotFound if no form with the given ID exists.
-func (s *Store) UpdateForm(f Form) error {
-	return s.write("update form", func(tx *sql.Tx) error {
-		res, err := tx.Exec("UPDATE forms SET name = ?, spam_threshold = ? WHERE id = ?", f.Name, f.SpamThreshold, f.ID)
-		if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
-			return err
-		}
-		return saveSettings(tx, f)
-	})
 }
 
 // DeleteForm deletes a form and its submissions.

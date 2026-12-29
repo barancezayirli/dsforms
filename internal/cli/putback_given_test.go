@@ -30,7 +30,7 @@ func TestACopyWithAWrongValueIsRefused(t *testing.T) { // ORG-AC31, E3
 	for of, value := range map[string]string{
 		"forms.spam_threshold": "'zz'", "submissions.spam_score": "1.5", "waitlist_entries.email": "x'00ff'",
 		"broadcasts.created_at": "'2027-02-31 25:00:00'", "submissions.is_held": "3",
-		"filter_rules.kind": "'zz'", "filter_rules.type": "'zz'", "broadcasts.status": "'zz'", "deliveries.status": "'zz'",
+		"form_fields.kind": "'zz'", "filter_rules.kind": "'zz'", "filter_rules.type": "'zz'", "broadcasts.status": "'zz'", "deliveries.status": "'zz'",
 	} {
 		table, column, _ := strings.Cut(of, ".")
 		given := filepath.Join(t.TempDir(), "given.db")

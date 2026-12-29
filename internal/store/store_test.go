@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -87,15 +88,12 @@ func TestListFormsWithUnreadCount(t *testing.T) {
 	}
 }
 
-func TestUpdateForm(t *testing.T) {
+func TestTheSectionsSaveAForm(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	f := Form{ID: "form-1", Name: "Old", EmailTo: "old@example.com"}
 	_ = s.CreateForm(f)
-	f.Name = "New"
-	f.EmailTo = "new@example.com"
-	f.Redirect = "https://example.com/thanks"
-	if err := s.UpdateForm(f); err != nil {
+	if err := errors.Join(s.SaveBasics(f.ID, "New", "new@example.com"), s.SaveAfterSubmit(f.ID, "https://example.com/thanks", "", "")); err != nil {
 		t.Fatalf("error = %v", err)
 	}
 	got, _ := s.GetForm("form-1")
@@ -164,15 +162,13 @@ func TestCreateFormWithWebhook(t *testing.T) {
 	}
 }
 
-func TestUpdateFormWebhookFields(t *testing.T) {
+func TestSavingTheWebhookFields(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	f := Form{ID: "form-wh2", Name: "Test", EmailTo: "a@b.com"}
 	_ = s.CreateForm(f)
-	f.WebhookURL = "https://discord.com/api/webhooks/123/abc"
-	f.WebhookFormat = "discord"
-	if err := s.UpdateForm(f); err != nil {
-		t.Fatalf("UpdateForm error = %v", err)
+	if err := s.SaveAfterSubmit(f.ID, "", "https://discord.com/api/webhooks/123/abc", "discord"); err != nil {
+		t.Fatalf("SaveAfterSubmit error = %v", err)
 	}
 	got, _ := s.GetForm("form-wh2")
 	if got.WebhookURL != "https://discord.com/api/webhooks/123/abc" {

@@ -88,7 +88,14 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/new":           {{fields: fieldsWith("name", "zz-new"), no: noID}},
 	"GET /admin/forms/{id}":           {{path: "/admin/forms/<form>?page=1"}},
 	"GET /admin/forms/{id}/edit":      {{path: "/admin/forms/<form>/edit"}},
-	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new", "spam_threshold", "0")}},
+	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new")}},
+	"GET /admin/forms/{id}/connect":   {{path: "/admin/forms/<form>/connect"}},
+	"GET /admin/forms/{id}/fields":    {{path: "/admin/forms/<form>/fields"}},
+	"POST /admin/forms/{id}/fields":   {{path: "/admin/forms/<form>/fields", fields: fieldsWith("accept", "list", "row", "1", "name-1", "zz-field", "kind-1", "text", "trap", "zz-trap")}},
+	"GET /admin/forms/{id}/spam":      {{path: "/admin/forms/<form>/spam"}},
+	"POST /admin/forms/{id}/spam":     {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
+	"GET /admin/forms/{id}/after":     {{path: "/admin/forms/<form>/after"}},
+	"POST /admin/forms/{id}/after":    {{path: "/admin/forms/<form>/after", fields: fieldsWith("redirect", "https://zz-new.example")}},
 	"GET /admin/forms/{id}/export":    {{path: "/admin/forms/<form>/export"}},
 	"POST /admin/forms/{id}/delete":   {{path: "/admin/forms/<form>/delete"}},
 	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
@@ -223,7 +230,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},

@@ -193,7 +193,7 @@ func TestTwoAtOnceAtTheLastLink(t *testing.T) { // ORG-AC36, design E17
 		presses := make([]func() answer, len(hands))
 		for n, v := range hands {
 			id := w.form(w.acme, fmt.Sprintf("last-%d-%d", round, n))
-			at, fields := v.fills(v.at("/forms/"+id+"/edit"), "Save changes", typing{"Notify address": id + "@lind.example"})
+			at, fields := v.fills(v.at("/forms/"+id+"/edit"), "Save changes", typing{"Send an email to": id + "@lind.example"})
 			presses[n] = func() answer { return v.post(at, fields) }
 		}
 		after := make([]answer, len(hands))

@@ -138,6 +138,7 @@ func insideOf(t *testing.T, address string) *inside {
 		r.Post("/admin/forms/new", forms.CreateForm)
 		r.Get("/admin/forms/{id}/edit", forms.EditFormPage)
 		r.Post("/admin/forms/{id}/edit", forms.EditForm)
+		r.Get("/admin/forms/{id}/spam", forms.SpamPage)
 		r.Post("/admin/forms/{id}/delete", forms.DeleteForm)
 		r.Get("/admin/forms/{id}", forms.FormDetail)
 		r.Post("/admin/forms/{id}/read-all", forms.MarkAllRead)

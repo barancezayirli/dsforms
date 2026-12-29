@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -158,6 +159,7 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[WaitlistEntry]():    WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "new@example.com"},
 		reflect.TypeFor[Broadcast]():        Broadcast{ID: "new", WaitlistID: "w1", Subject: "News"},
 		reflect.TypeFor[[]SpamSignal]():     []SpamSignal{{Check: "markup", Field: "a", Match: "x", Weight: 9}},
+		reflect.TypeFor[fields.Rules]():     chosenAnew,
 		reflect.TypeFor[*int]():             (*int)(nil),
 		reflect.TypeFor[Step]():             Step{ID: "zz", FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com"},
 		reflect.TypeFor[Why]():              WhyPlan,

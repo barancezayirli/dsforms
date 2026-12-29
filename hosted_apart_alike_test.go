@@ -214,7 +214,7 @@ func inTwoTabs(t *testing.T, part, parts int) {
 			f, err := s.GetForm("zz-box-f")
 			if err == nil {
 				f.EmailTo = "zz-box-notify@people.example"
-				err = s.UpdateForm(f)
+				err = updateForm(s, f)
 			}
 			if err != nil {
 				w.t.Error(err)

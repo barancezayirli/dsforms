@@ -264,7 +264,8 @@ func routes(d serverDeps) *chi.Mux {
 		Consents:         d.consents,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents}
+		MayTest: d.mayTest, Consents: d.consents,
+		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -464,6 +465,13 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/new", adminHandler.CreateForm)
 		may(roles.Forms).Get("/admin/forms/{id}/edit", adminHandler.EditFormPage)
 		may(roles.Forms).Post("/admin/forms/{id}/edit", adminHandler.EditForm)
+		may(roles.Forms).Get("/admin/forms/{id}/connect", adminHandler.ConnectPage)
+		may(roles.Forms).Get("/admin/forms/{id}/fields", adminHandler.FieldsPage)
+		may(roles.Forms).Post("/admin/forms/{id}/fields", adminHandler.SaveFields)
+		may(roles.Forms).Get("/admin/forms/{id}/spam", adminHandler.SpamPage)
+		may(roles.Forms).Post("/admin/forms/{id}/spam", adminHandler.SaveSpam)
+		may(roles.Forms).Get("/admin/forms/{id}/after", adminHandler.AfterPage)
+		may(roles.Forms).Post("/admin/forms/{id}/after", adminHandler.SaveAfter)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)

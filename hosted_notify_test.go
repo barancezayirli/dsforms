@@ -73,7 +73,7 @@ func (w *writesTo) form(of, id string) string {
 func (w *writesTo) saves(v *visitor, form, email string) answer {
 	w.t.Helper()
 	return w.honest(func() answer {
-		return v.press(v.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": email})
+		return v.press(v.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": email})
 	}, v)
 }
 
@@ -765,7 +765,7 @@ func TestManyPressesAtOnceSendThreeLinks(t *testing.T) { // ORG-AC36, design E17
 	hands := make([]*visitor, many)
 	for n := range presses {
 		v := w.as(w.ada, w.acme)
-		at, fields := v.fills(v.at("/forms/"+w.form(w.acme, fmt.Sprint("form-", n))+"/edit"), "Save changes", typing{"Notify address": stranger})
+		at, fields := v.fills(v.at("/forms/"+w.form(w.acme, fmt.Sprint("form-", n))+"/edit"), "Save changes", typing{"Send an email to": stranger})
 		hands[n], presses[n] = v, func() answer { return v.post(at, fields) }
 	}
 	after := make([]answer, many)
@@ -1319,7 +1319,7 @@ func TestAnInstallWritesToWhomeverItIsTold(t *testing.T) { // ORG-AC29
 	}
 	owner := admin(t, r)
 	settings := func() answer { return must(t, owner.get("/admin/forms/f1/edit"), http.StatusOK) }
-	after := owner.lands(owner.press(settings(), "Save changes", typing{"Notify address": stranger}))
+	after := owner.lands(owner.press(settings(), "Save changes", typing{"Send an email to": stranger}))
 	notSaid(t, "ORG-AC29", "an install", notices(after)+" "+settings().reads(), "We sent a link", "gets no emails yet", sendAgain)
 	must(t, newVisitor(t, r).post("/f/f1", url.Values{"message": {"zz-install"}}), http.StatusFound)
 	if e := box.Wait(t, 1)[0].Open(t); e.To.Address != stranger || !strings.Contains(e.Text, "zz-install") {
