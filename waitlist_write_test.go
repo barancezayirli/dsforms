@@ -112,11 +112,11 @@ func TestAMessageThatCantBeSentKeepsWhatWasTyped(t *testing.T) { // GRD-AC27, wa
 }
 
 // sentTo makes an email to the waitlist w1 of which some went, some failed and
-// some wait.
+// some wait. Those that it waits to go to are on the list, or nobody would send it to them.
 func sentTo(t *testing.T, s *store.Store, id, subject string, sent, failed, waiting int) {
 	t.Helper()
 	// Made for a waitlist of its own, where the last who joined is the first it goes
-	// to; then it is one of w1, whose people stay as they are.
+	// to; then it is one of w1, which gets nobody but those who still wait for it.
 	own := "of-" + id
 	aWaitlist(t, s, own, own, sent+failed+waiting)
 	if _, err := s.DB().Exec("UPDATE waitlist_entries SET email = ? || '-' || (? - rowid + (SELECT min(rowid) FROM waitlist_entries WHERE waitlist_id = ?)) || '@example.com' WHERE waitlist_id = ?",
@@ -127,6 +127,9 @@ func sentTo(t *testing.T, s *store.Store, id, subject string, sent, failed, wait
 		t.Fatal(err)
 	}
 	if _, err := s.DB().Exec("UPDATE broadcasts SET waitlist_id = 'w1' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec("UPDATE waitlist_entries SET waitlist_id = 'w1' WHERE waitlist_id = ? AND CAST(substr(email, length(?) + 2) AS INTEGER) >= ?", own, id, sent+failed); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteWaitlist(own); err != nil {

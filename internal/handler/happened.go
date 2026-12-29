@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
@@ -50,9 +52,22 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 	}
 	now, may := h.Limits.Now(), h.Can(r, roles.Mark)
 	var data happenedData
+	// Asked once, however many emails are still to be tried.
+	noEmail := sync.OnceValues(h.noEmail)
 	for _, run := range all {
 		claimed := isClaimed(run.Run, now)
 		stands := runs.StandsOf(run.Run, claimed)
+		// An email that nobody is at yet is promised only where the plan has one for it, and
+		// reads at once as it will after the try where it has none. One that is being sent may
+		// be counted already, so the plan is not asked about it.
+		unsure := false
+		if run.Kind == store.StepEmail && run.Step == store.StepIsOn && !claimed && (stands == runs.StandsOnWay || stands == runs.StandsTried) {
+			why, known := noEmail()
+			if unsure = !known; why != "" {
+				run.State, run.Why = store.RunIsOut, why
+				stands = runs.StandsOf(run.Run, claimed)
+			}
+		}
 		line := happenedLine{Icon: kindIcons[run.Kind], Title: runs.Title(run.Kind, stands), Done: stands == runs.StandsDone, Failed: run.State == store.RunFails}
 		why := []string{}
 		switch stands {
@@ -85,6 +100,9 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 				why = append(why, runs.NoLongerAStep)
 			}
 		}
+		if unsure { // nothing is said of whether it goes
+			line.Title, why = runs.Name(run.Kind), []string{runs.Waiting}
+		}
 		line.Why = sentences(why)
 		if run.State != store.RunWaits && !run.At.IsZero() {
 			line.At = run.At.UTC().Format(lineTime)
@@ -95,6 +113,24 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 		data.Lines = append(data.Lines, line)
 	}
 	return data
+}
+
+// noEmail is why the plan has no email to send now, or "" where it has one. known is false
+// where that can't be read. An install has no plan.
+func (h *AdminHandler) noEmail() (why store.Why, known bool) {
+	if isNil(h.Plan) {
+		return "", true
+	}
+	room, err := h.Plan.Room(plan.Emails)
+	switch {
+	case logged("emails: the count", err):
+		return "", false
+	case !room.Full():
+		return "", true
+	case room.Of == 0:
+		return store.WhyPlan, true
+	}
+	return store.WhyUsedUp, true
 }
 
 // isClaimed says that somebody is at a run at a moment: a claim that ran out is nobody's, and
