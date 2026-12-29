@@ -62,6 +62,8 @@
     var shown = $('[data-question-more]', box);
     if (shown) shown.remove();
     if (rows) $('p', box).after(rows.content.cloneNode(true));
+    // The box is announced with the rows while they are there.
+    box.setAttribute('aria-labelledby', 'question-title question-text' + (rows ? ' question-rows' : ''));
     words(ok, name || 'Confirm');
     words(no, other || 'Cancel');
     ok.removeAttribute('title');

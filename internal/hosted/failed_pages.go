@@ -273,7 +273,8 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		d.Next = append(d.Next, handler.FixStep{Day: handler.Day(again), Says: "We try again."})
 	}
 	goes := handler.Isolate(organization.Name) + " goes to the " + handler.Unmarked(first.Name) + " plan"
-	goes += andStopSaid(lostNames(has, then))
+	what, nameShows := goesWith(has, then)
+	goes += thenStops(nil, what, nameShows)
 	if standing.Disputed {
 		gone, err := o.Behind.lapsesOf(standing.Prices)
 		if err != nil {
@@ -287,11 +288,11 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 			if err != nil {
 				return d, err
 			}
-			lost := lostNames(has, then)
+			what, nameShows := goesWith(has, then)
 			if gone.stopsEmail { // named by the extra that gives them
-				lost = slices.DeleteFunc(lost, func(one string) bool { return one == "email" })
+				what = slices.DeleteFunc(what, func(one string) bool { return one == "email" })
 			}
-			goes = name + " goes back to the " + gone.back + " plan" + andStopSaid(append(slices.Clone(gone.stops), lost...))
+			goes = name + " goes back to the " + gone.back + " plan" + thenStops(gone.stops, what, nameShows)
 		case len(gone.stops) > 0:
 			goes = gone.stopping() + ", and the " + gone.stays + " plan stays"
 		}

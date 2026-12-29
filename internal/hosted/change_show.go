@@ -371,6 +371,9 @@ func idsOf(extras []bought) (ids []string) {
 	return ids
 }
 
+// emailsStop is the head of the row that says that no email is sent any more.
+const emailsStop = "Emails stop"
+
 // stops is what is less with this plan and these extras, at the time at, than holds now: the one
 // list of what stops, for every page on which a plan is chosen or cancelled.
 func (o *Organization) stops(chosen service.Plan, extras []string, at time.Time) ([]handler.Stops, error) {
@@ -395,7 +398,7 @@ func (o *Organization) stops(chosen service.Plan, extras []string, at time.Time)
 		s := handler.Stops{Icon: "envelope-simple", Head: "Fewer emails",
 			Says: handler.Counted(then.Emails, "email", "emails") + " a month instead of " + sender.Count(now.Emails) + "."}
 		if then.Emails == 0 {
-			s.Head, s.Says = "Emails stop", "No emails are sent any more, about new messages or to your waitlists."
+			s.Head, s.Says = emailsStop, "No emails are sent any more, about new messages or to your waitlists."
 		}
 		out = append(out, s)
 	}

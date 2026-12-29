@@ -229,6 +229,11 @@ func (o *Organization) showPay(w http.ResponseWriter, r *http.Request, c choice,
 		o.Broke(w, err)
 		return
 	}
+	// Where an extra that can be ticked here adds emails, nothing says that they stop. A page
+	// that doesn't open has no box to tick, and what was ticked counts.
+	if !says.closed && slices.ContainsFunc(c.offered, func(x service.Extra) bool { return x.Emails > 0 }) {
+		stops = slices.DeleteFunc(stops, func(s handler.Stops) bool { return s.Head == emailsStop })
+	}
 	d.Stops = stops
 	o.Render(w, "plan_pay.html", d)
 }

@@ -185,7 +185,7 @@
 </div>
 {{end}}
 
-{{/* plan-has: what a plan has and has not, from its lines */}}
+{{/* stops: what stops with another plan, or with cancelling, from its rows */}}
 {{define "stops"}}
 {{with .}}
 <ul class="has">
@@ -199,6 +199,7 @@
 {{end}}
 {{end}}
 
+{{/* plan-has: what a plan has and has not, from its lines */}}
 {{define "plan-has"}}
 <ul class="has plan-has">
   {{range .}}

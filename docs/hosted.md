@@ -152,8 +152,8 @@ service first, then set them in Stripe: the version before refuses a list with a
 setting it doesn't know. `formward plan check` names the plans that leave one out.
 
 If you go back to the version before and forward again, look at `formward org list`:
-an exception that was made or changed in between can carry the older version's switches
-for these three.
+an exception that was made or changed in between can carry the switches of the exception
+it replaced for these three.
 
 A plan that was made by command has `twenty`, `freebie` and `own-name` as `no` after the
 update, until `plan set` names them.

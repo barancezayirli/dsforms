@@ -69,7 +69,7 @@
       <form method="post" action="{{$.Root}}/admin/plan/cancel"
             data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}" data-confirm-yes="{{.Ask.Yes}}" data-confirm-no="{{.Ask.No}}">
         <input type="hidden" name="ask" value="first" data-ask>
-        {{with .Ask.Stops}}<template data-question-rows><div data-question-more>{{template "stops" .}}</div></template>{{end}}
+        {{with .Ask.Stops}}<template data-question-rows><div id="question-rows" data-question-more>{{template "stops" .}}</div></template>{{end}}
         <button class="btn btn-secondary" type="submit">Cancel the plan</button>
       </form>
     </div>
