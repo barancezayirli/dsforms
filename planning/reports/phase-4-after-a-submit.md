@@ -107,11 +107,11 @@ Each has my pick, and nothing waits for them.
 2. **A field of kind Email with a name of its own** ("Work email") is not the person's address; only one named `email` is. The page says so now. Should the kind be enough?
    *Pick: yes, in phase 5, where fields and tags are touched anyway.*
 3. **After a no, a team can ask an outside address again** three times a day, without an end. *Pick: once a day, and after three noes not at all.*
-4. **`internal/handler/ready.go`** on the list of files whose changes always get a strict review. *Pick: yes.*
-5. **An invoice whose payment is disputed says "paid".** *Pick: "disputed".*
-6. **A nightly comparison of what was paid with what each organization has,** with an email to you where they differ. *Pick: yes, in phase 6.*
-7. **"Try all again" for emails,** as Twenty has it. *Pick: later, when somebody misses it.*
-8. **A form that is sent as JSON.** Only the answer can be JSON today. *Pick: decide in phase 5, with the agents.*
+4. **An invoice whose payment is disputed says "paid".** *Pick: "disputed".*
+5. **"Try all again" for emails,** as Twenty has it. *Pick: later, when somebody misses it.*
+6. **A form that is sent as JSON.** Only the answer can be JSON today. *Pick: decide in phase 5, with the agents.*
+
+Answered on 2026-12-29: `internal/handler/ready.go` always gets a strict review now; a nightly comparison of what was paid with what each organization has comes in phase 6.
 
 ## 8. What only you can do before this works for real
 
