@@ -19,7 +19,7 @@
 /* Narrower, there is no room for fixed shares: each column is as wide as its head and what is in it. */
 @media (min-width: 641px) and (max-width: 960px) {
   .list-people { table-layout: auto; }
-  .list-people th[class] { width: auto; }
+  .list-people .cell-who, .list-people .cell-place, .list-people .cell-when, .list-people .cell-left, .list-people .cell-remove { width: auto; }
 }
 /* A date may take two lines in a narrow column, rather than stand over the button. */
 .list-people td.nowrap { white-space: normal; }
