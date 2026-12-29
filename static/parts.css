@@ -363,6 +363,8 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare-brand .brand-mark { width: 30px; height: 30px; }
 .bare-brand .brand-word { font-size: 20px; }
 .bare-note, .bare-foot { text-align: center; font-size: 13px; color: var(--quiet); }
+/* A button that is drawn as the link it stands in place of. */
+.bare-foot .btn.link { color: var(--blue-ink); text-decoration: underline; }
 .bare-note { font-size: 12.5px; color: var(--quieter); }
 /* The sheet of a bare page sets its own distances, one by one. */
 .bare .card { gap: 0; padding: 28px; box-shadow: var(--shadow-md); }

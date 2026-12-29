@@ -23,6 +23,7 @@ type Waitlist struct {
 type WaitlistSummary struct {
 	Waitlist
 	EntryCount int
+	LeftCount  int // those of them who left
 }
 
 // WaitlistEntry represents one person on a waitlist. Email is the identity;
@@ -68,10 +69,11 @@ func (s *Store) GetWaitlist(id string) (Waitlist, error) {
 // ListWaitlists returns all waitlists with entry counts.
 func (s *Store) ListWaitlists() ([]WaitlistSummary, error) {
 	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (ws WaitlistSummary, err error) {
-		return ws, row.Scan(&ws.ID, &ws.Name, &ws.Redirect, &ws.ConfirmSubject, &ws.ConfirmBody, &ws.CreatedAt, &ws.EntryCount)
+		return ws, row.Scan(&ws.ID, &ws.Name, &ws.Redirect, &ws.ConfirmSubject, &ws.ConfirmBody, &ws.CreatedAt, &ws.EntryCount, &ws.LeftCount)
 	}, `
 		SELECT w.id, w.name, w.redirect, w.confirm_subject, w.confirm_body, w.created_at,
-		       COUNT(e.id) AS entry_count
+		       COUNT(e.id) AS entry_count,
+		       COUNT(CASE WHEN e.left_at <> '' THEN 1 END) AS left_count
 		FROM waitlists w
 		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.`+onList+`
 		GROUP BY w.id
