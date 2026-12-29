@@ -140,9 +140,10 @@ func (h *AdminHandler) twentyView(w http.ResponseWriter, r *http.Request, back s
 }
 
 func (h *AdminHandler) shownConnected(data *twentyData, conn store.Connection) {
-	data.Connected, data.Since = true, conn.Since.Format("January 2")
+	now := h.Limits.Now()
+	data.Connected, data.Since = true, DaySince(conn.Since, now)
 	if !conn.KeyUntil.IsZero() {
-		data.Until = conn.KeyUntil.Format("January 2")
+		data.Until = DaySince(conn.KeyUntil, now)
 	}
 	names, err := h.Store.FormsWithStep(store.StepTwenty)
 	if err != nil {

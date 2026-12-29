@@ -38,6 +38,7 @@
         </div>
         {{end}}
       </div>
+      {{range .Left}}<span class="field-hint">{{.}}</span>{{end}}
       {{with .Twice}}<span class="field-error" id="map-wrong"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
     </div>
     {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}
