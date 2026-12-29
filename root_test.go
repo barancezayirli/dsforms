@@ -749,18 +749,18 @@ func TestWithoutAScriptEveryStepStaysInTheOrganization(t *testing.T) { // ORG-AC
 		}
 
 		// A chat address is tested.
-		before := len(service.sent)
+		before := len(service.got())
 		list := must(t, v.get(root+"/admin/forms/f1/after"), http.StatusOK)
 		for _, one := range listOf(list) {
 			if !strings.HasPrefix(one.at, root+"/admin/forms/f1/after/") {
 				t.Errorf("ORG-AC10 in %s a step leads to %q", root, one.at)
 			} else if page := must(t, v.get(one.at), http.StatusOK); page.buttonOf(sendATest) != nil && one.title != "Send me an email" {
-				if a := v.lands(v.press(page, sendATest, nil)); !strings.HasPrefix(a.path, root+"/") || len(service.sent) != before+1 || !strings.Contains(notices(a), cameThrough) {
-					t.Errorf("ORG-AC10 a chat address tested: %s says %q, and %d messages were sent", a.path, notices(a), len(service.sent)-before)
+				if a := v.lands(v.press(page, sendATest, nil)); !strings.HasPrefix(a.path, root+"/") || len(service.got()) != before+1 || !strings.Contains(notices(a), cameThrough) {
+					t.Errorf("ORG-AC10 a chat address tested: %s says %q, and %d messages were sent", a.path, notices(a), len(service.got())-before)
 				}
 			}
 		}
-		if len(service.sent) == before {
+		if len(service.got()) == before {
 			t.Errorf("ORG-AC10 in %s no step was tested", root)
 		}
 	}

@@ -327,13 +327,13 @@ func (b *Background) Round(ctx context.Context) {
 		}
 		clear(read)
 	}
-	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
+	one := func(o *orgs.Org, a *ahead) {
 		sum.organizations++
 		later := deletes && b.o.Till != nil
-		if later {
+		if later && (a == nil || a.err == nil) {
 			putOff = append(putOff, o.ID)
 		}
-		tells, err := b.night(ctx, o, deletes, later, sum, read)
+		tells, err := b.night(ctx, o, deletes, later, sum, read, a)
 		if len(read) >= talliesAtOnce {
 			copies()
 		}
@@ -361,7 +361,26 @@ func (b *Background) Round(ctx context.Context) {
 		case len(due) > 0 && b.o.Accounts != nil:
 			beside("emails of limits", func() error { return b.tellLimits(ctx, id, store.SendTries-1) })
 		}
+	}
+	// Those with somebody to let in are done once their notes are written, many at once.
+	var waiting []string
+	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
+		if b.toLetIn(o) {
+			waiting = append(waiting, o.ID)
+		} else {
+			one(o, nil)
+		}
 		return nil
+	})
+	b.noted(ctx, waiting, func(o *orgs.Org, a *ahead) error {
+		one(o, a)
+		return nil
+	}, func(id string, err error) {
+		if err != nil && ctx.Err() == nil {
+			sum.organizations++
+			failed[id] = true
+			log.Printf("night: %v", err)
+		}
 	})
 	copies() // also what was read before a stop
 	sum.failed += len(failed)
@@ -454,7 +473,7 @@ func (f *failures) err() error {
 // night is the round of one organization, but for what it has to tell, and says whether it
 // got so far that this may be told. The order matters: what has room is let in right before
 // anything is deleted. later says that what waits is not for now (dropPutOff).
-func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool, sum *night, read map[service.MonthOf]service.Tally) (tells bool, err error) {
+func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool, sum *night, read map[service.MonthOf]service.Tally, a *ahead) (tells bool, err error) {
 	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
 	now := b.now()
 	var f failures
@@ -468,8 +487,14 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool
 		if err := errors.Join(b.bringBack(o), b.takeBack(o)); err != nil {
 			return fmt.Errorf("addresses: %w", err)
 		}
+		// Without its note nobody is let in; the rest of the night needs none.
+		if a != nil && a.err != nil {
+			f.add("let in what waits", a.err)
+			later = true // what waits may have room: none of it is deleted
+			return nil
+		}
 		// Where the plan can't be read nothing is let in and nothing is deleted.
-		n, err := b.letIn(ctx, limits, func(month string) error { return limits.readInto(read, month) })
+		n, err := b.letIn(ctx, limits, func(month string) error { return limits.readInto(read, month) }, a)
 		sum.letIn += n
 		if err != nil {
 			return fmt.Errorf("let in what waits: %w", err)
@@ -583,22 +608,28 @@ func (b *Background) takeBack(o *orgs.Org) error {
 }
 
 // letIn lets in what has room, a piece at a time, has counted copy the months it counted in,
-// and says how many went in. Each piece goes by what is in force right before it.
-func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error) (n int, err error) {
+// and says how many went in. Each piece goes by what is in force right before it. a says that
+// a round has seen to the note of steps already (noted); nil, as for a page, has it made here.
+func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error, a *ahead) (n int, err error) {
 	b.notesSteps(limits) // whatever lets in notes it, as a page does
 	months := map[string]bool{}
 	at := limits.now() // of all the pieces, which are one release
+	// The note of steps is held as a page holds it around a message.
+	around := func() (over func()) { return limits.Coming(limits.now().Add(time.Minute)) }
+	if a != nil {
+		if a.err != nil {
+			return 0, a.err // nobody is let in of whom nobody could know
+		}
+		around = func() (over func()) { return func() {} }
+	}
 	for ctx.Err() == nil {
 		may, err := b.o.Main.InForce(limits.id)
 		if err != nil {
 			return n, err
 		}
-		// The note of steps is held as a page holds it around a message: nobody tells of what
-		// is let in after a stop unless it is noted. Where nothing can be let in there is
-		// nothing to note.
-		got, err := limits.store.ReleaseWaiting(limits.allows(at, may).Around(func() (over func()) {
-			return limits.Coming(limits.now().Add(time.Minute))
-		}))
+		// Nobody tells of what is let in after a stop unless it is noted. Where nothing can be
+		// let in there is nothing to note.
+		got, err := limits.store.ReleaseWaiting(limits.allows(at, may).Around(around))
 		if err != nil {
 			return n, err
 		}
@@ -676,26 +707,57 @@ func (b *Background) notesSteps(l *Limits) {
 	// organization open.
 	l.notes = b.o.Work
 	holds := func(of func(*dueNote) *int) func() (over func()) {
-		return func() (over func()) {
-			note := b.noteOf(b.stepNotes, id)
-			defer note.letGo()
-			*of(note)++
-			note.counted++
-			note.none = false
-			return func() {
-				note := b.noteOf(b.stepNotes, id)
-				defer note.letGo()
-				*of(note)--
-				// A look that read before this was stored is worth nothing either.
-				note.counted++
-				b.takeStepsNote(id, note)
-			}
-		}
+		return func() (over func()) { return b.holdNote(id, of) }
 	}
 	l.coming = holds(func(n *dueNote) *int { return &n.coming })
 	l.writing = holds(func(n *dueNote) *int { return &n.writing })
 	l.ran = func() { b.stepsOver(id, data) }
 	l.deleted = func() bool { return b.o.Orgs.Removing(id) }
+}
+
+// holdNote counts, by of, something that keeps the note of steps of an organization there,
+// until over is called.
+func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over func()) {
+	note := b.noteOf(b.stepNotes, organization)
+	defer note.letGo()
+	*of(note)++
+	note.counted++
+	note.none = false
+	return func() {
+		note := b.noteOf(b.stepNotes, organization)
+		defer note.letGo()
+		*of(note)--
+		// A look that read before this was stored is worth nothing either.
+		note.counted++
+		b.takeStepsNote(organization, note)
+	}
+}
+
+// onItsWay says that something of the steps is coming or being written: what was read of the
+// data may be from before it, so the note is neither taken away nor moved later. Earlier is
+// fine. of is held.
+func (of *dueNote) onItsWay() bool { return of.coming > 0 || of.writing > 0 }
+
+// stepsSeen is how often something of the steps of an organization has begun or ended to be
+// coming, for whoever looks at its data next.
+func (b *Background) stepsSeen(organization string) int {
+	of := b.noteOf(b.stepNotes, organization)
+	defer of.letGo()
+	return of.counted
+}
+
+// noteNext has the note that a look read say when the next step is due, as next says, and takes
+// it away for the zero time. seen is stepsSeen of before the look: where something was on its
+// way since, or is, it is moved only earlier (onItsWay).
+func (b *Background) noteNext(due service.DueNote, next time.Time, seen int) error {
+	of := b.noteOf(b.stepNotes, due.Organization)
+	stays := of.onItsWay() || of.counted != seen
+	of.letGo()
+	// One that is written after this has a number of its own, and keeps the earlier moment.
+	if stays && (next.IsZero() || next.After(due.Due)) {
+		return nil
+	}
+	return b.o.Main.StepsNext(due, next)
 }
 
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
@@ -724,7 +786,7 @@ func (b *Background) stepsOver(organization string, s *store.Store) {
 // is coming. of is held, so a message that comes from then on makes another note, which stays.
 // The taking is done beside the caller, who may wait for no other's write.
 func (b *Background) takeStepsNote(organization string, of *dueNote) {
-	if !of.none || of.coming > 0 || of.writing > 0 {
+	if !of.none || of.onItsWay() {
 		return
 	}
 	note, found, err := b.o.Main.StepsNote(organization)
@@ -875,7 +937,7 @@ func (b *Background) beginSteps(ctx context.Context, due []service.DueNote) {
 func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	var broken error
 	var next time.Time
-	asked := false
+	asked, seen := false, 0
 	in := func(do func(*orgs.Org) error) error { return b.inTurn(ctx, due.Organization, do) }
 	mail := func() Outbox {
 		return b.noting(due.Organization, func(one handler.Waiting) { b.tellCounted(due.Organization, one) })
@@ -889,6 +951,7 @@ func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	}
 	if err == nil {
 		err = in(func(o *orgs.Org) error {
+			seen = b.stepsSeen(due.Organization)
 			at, waits, err := o.Store.NextRun()
 			if err == nil && !waits {
 				b.stepsOver(o.ID, o.Store)
@@ -905,7 +968,7 @@ func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	if err != nil || !asked || ctx.Err() != nil || next.IsZero() {
 		return errors.Join(err, broken)
 	}
-	return errors.Join(broken, b.o.Main.StepsNext(due, next))
+	return errors.Join(broken, b.noteNext(due, next, seen))
 }
 
 // noting is Mail for a look, which hears itself of what found no place to be counted.
@@ -1040,23 +1103,50 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 		log.Printf("changes: %v", err)
 		return
 	}
+	// Those with somebody to let in are done once their notes are written, many at once.
+	var waiting []string
+	of := map[string]service.Look{}
 	for _, look := range looks {
 		if ctx.Err() != nil {
 			return
 		}
-		b.lookAtChange(ctx, look)
+		asked := false
+		err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
+			return safe.Error(func() error {
+				if asked = b.toLetIn(o); asked {
+					return nil
+				}
+				return b.letInAt(ctx, o, nil)
+			})
+		})
+		if asked && err == nil {
+			waiting, of[look.Organization] = append(waiting, look.Organization), look
+			continue
+		}
+		b.looked(ctx, look, err)
 	}
+	b.noted(ctx, waiting, func(o *orgs.Org, a *ahead) error {
+		return safe.Error(func() error { return b.letInAt(ctx, o, a) })
+	}, func(id string, err error) { b.looked(ctx, of[id], err) })
+}
+
+// letInAt lets in what has room in an organization that is open.
+func (b *Background) letInAt(ctx context.Context, o *orgs.Org, a *ahead) error {
+	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+	_, err := b.letIn(ctx, limits, limits.copyTally, a)
+	return err
 }
 
 // lookAtChange lets in what waits in one organization that may do more, or less.
 func (b *Background) lookAtChange(ctx context.Context, look service.Look) {
 	err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
-		return safe.Error(func() error {
-			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-			_, err := b.letIn(ctx, limits, limits.copyTally)
-			return err
-		})
+		return safe.Error(func() error { return b.letInAt(ctx, o, nil) })
 	})
+	b.looked(ctx, look, err)
+}
+
+// looked says how letting in went for one that was looked at, and has it told.
+func (b *Background) looked(ctx context.Context, look service.Look, err error) {
 	var f failures
 	f.add("", err)
 	b.say("changes", look.Organization, f.err())

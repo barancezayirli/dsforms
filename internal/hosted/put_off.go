@@ -68,7 +68,7 @@ func (b *Background) dropWaiting(ctx context.Context, now time.Time, organizatio
 	return b.o.Orgs.UseBehind(ctx, organization, func(o *orgs.Org) error {
 		return safe.Error(func() error {
 			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-			n, err := b.letIn(ctx, limits, limits.copyTally)
+			n, err := b.letIn(ctx, limits, limits.copyTally, nil)
 			sum.letIn += n
 			if err != nil {
 				return err

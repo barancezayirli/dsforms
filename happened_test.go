@@ -125,6 +125,24 @@ func TestALaterTryIsNotSaidToBeDone(t *testing.T) { // ACT-AC11, E4
 	}
 }
 
+// TestAnEmailThatWaitsAtAnInstallIsOnItsWay, whether it was tried or not: nobody is at it, so this is
+// where the service asks what its plan has left. An install has none to ask, and says nothing of one.
+func TestAnEmailThatWaitsAtAnInstallIsOnItsWay(t *testing.T) { // ACT-AC11, ORG-AC29, ORG-R18, E4, E12
+	t.Parallel()
+	f := newFollowed(t, emailTo("me@people.example"))
+	accepted(t, f.s, "f1", "m1", time.Hour, map[string]string{"message": "Tea boxes"})
+	for _, tries := range []string{"0", "1"} {
+		f.sql("UPDATE runs SET state = 'waits', why = '', said = '', tries = " + tries + ", claimed_until = '', not_before = '', ended_at = ''")
+		one := f.opens("m1").lineOf(t, "ACT-AC11", 1, 1)
+		if !strings.HasPrefix(one.words, "Email is on its way") || one.done || one.again != nil {
+			t.Errorf("ACT-AC11 an email that waits, tried %s times, reads %q (done: %v, a button: %v), want that it is on its way", tries, one.words, one.done, one.again != nil)
+		}
+		if found := speaksOfTheService(one.words); len(found) > 0 {
+			t.Errorf("ORG-AC29 the line of an email at an install says %s", strings.Join(found, "\n\t"))
+		}
+	}
+}
+
 // TestEachReasonIsToldApart: what a person can do about it is another thing for each.
 func TestEachReasonIsToldApart(t *testing.T) { // ACT-AC11, ACT-R6, E8, E10, E44, E60
 	t.Parallel()

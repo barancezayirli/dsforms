@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -668,13 +669,23 @@ func asBrowser(method, path string) *http.Request {
 
 // chat stands for the chat service: it notes what it is sent, and answers with err.
 type chat struct {
+	mu   sync.Mutex // a step is done while the test looks
 	sent []store.Submission
 	err  error
 }
 
 func (c *chat) Send(_ store.Form, sub store.Submission) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.sent = append(c.sent, sub)
 	return c.err
+}
+
+// got is all that it was sent, the oldest first.
+func (c *chat) got() []store.Submission {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.sent)
 }
 
 func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26, ACT-R3
@@ -700,14 +711,14 @@ func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26,
 					t.Errorf("GRD-R13 the page does not say %q: %d %.300q", says, a.status, notices(a))
 				}
 			}
-			if len(service.sent) != 1 {
-				t.Fatalf("GRD-R13 %d messages were sent to try it, want 1", len(service.sent))
+			if len(service.got()) != 1 {
+				t.Fatalf("GRD-R13 %d messages were sent to try it, want 1", len(service.got()))
 			}
-			if at := service.sent[0].CreatedAt; time.Since(at) > time.Minute || time.Until(at) > time.Second {
+			if at := service.got()[0].CreatedAt; time.Since(at) > time.Minute || time.Until(at) > time.Second {
 				t.Errorf("GRD-AC26 the test message says it came at %v, want the time of the test", at)
 			}
-			if again := v.opensStep("f1", 1); notices(again) != "" || len(service.sent) != 1 {
-				t.Errorf("GRD-R13 opened again, the step still says how it went, or it was sent again (%d)", len(service.sent))
+			if again := v.opensStep("f1", 1); notices(again) != "" || len(service.got()) != 1 {
+				t.Errorf("GRD-R13 opened again, the step still says how it went, or it was sent again (%d)", len(service.got()))
 			}
 			if n, err := s.CountAllSubmissions(access.AllForms()); err != nil || n != 0 {
 				t.Errorf("GRD-R13 trying it left %d messages in the inbox (%v)", n, err)
