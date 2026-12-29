@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
+import { fiveSteps, happened, saysAllFive } from './happened.ts';
 import { choose, write, type Row } from './made.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { field, fieldNames, fills, main, rows, says } from './parts.ts';
@@ -316,6 +317,15 @@ export const states: State[] = [
   { name: 'message, why it was held can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
     await breaks('spam_signals')(at);
     await says(at.page, 'The reason this was held could not be read.');
+  } },
+  { name: 'message, what each of its steps did', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async ({ page, app, d }) => {
+    fiveSteps(join(app.folder, 'app.db'), d.form.id, d.message.id);
+    await page.reload();
+    await saysAllFive(page);
+  } },
+  { name: 'message, what its steps did can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
+    await breaks('runs')(at);
+    await expect(happened(at.page)).toContainText(/(could not|can't|can’t) be read/i);
   } },
   { name: 'message, from nobody', template: 'submission_detail.html', path: letter('nobody'), data: 'full' },
   { name: 'search, more than it shows', template: 'search.html', path: `/admin/search?q=${everywhere}`, data: 'full' },
