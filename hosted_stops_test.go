@@ -259,6 +259,35 @@ func TestWhatStopsIsSaidInAFewWords(t *testing.T) { // ACT-R23, PAY-AC26, PAY-D1
 	}
 }
 
+// TestAnExtraThatStopsIsNamedWithTheRest: where email was bought beside a bigger plan and both are
+// disputed, it comes first in the one sentence. Alone it keeps the sentence that is drawn.
+func TestAnExtraThatStopsIsNamedWithTheRest(t *testing.T) { // ACT-R23, PAY-D10, plan.failed.disputed, review N1 of T43
+	t.Parallel()
+	c := aPayer(t, midMarch(), "small")
+	ada := c.forYears(c.ada)
+	c.adds(ada, "mail")
+	c.upgrades(ada, "big")
+	for _, one := range c.inStripe("GET", "charges")["data"].([]any)[:2] { // the last two: the month stays paid
+		c.stripe.Disputes(one.(map[string]any)["id"].(string))
+	}
+	c.takesOver()
+	c.settled()
+	c.hasOnly("big", func(what string) bool { return what != "email" })
+	for lost, says := range map[string]string{
+		"":                               " and Email stops.",
+		"agents":                         ". Email and agents stop.",
+		"own_name":                       ". Email stops, and the Formward name shows again.",
+		"agents twenty freebie":          ". Email, agents, Twenty and the freebie stop.",
+		"agents twenty freebie own_name": ". Email, agents, Twenty and the freebie stop, and the Formward name shows again.",
+	} {
+		c.hasOnly("small", func(what string) bool { return what != "email" && !slices.Contains(strings.Fields(lost), what) })
+		want := "Acme zz-acme goes back to the Small plan" + says + " Nothing is deleted."
+		if got := next(t, c.fix(ada)); !strings.Contains(got, want) {
+			t.Errorf("ACT-R23 where email and %q stop, the page has %q, want %q", lost, got, want)
+		}
+	}
+}
+
 // TestAnExtraToTickCanKeepTheEmails: the page before the first payment doesn't say that emails stop while
 // an extra on it adds some, ticked or not. What else stops stands there, and so do the emails where no
 // extra on it has any.
@@ -280,6 +309,34 @@ func TestAnExtraToTickCanKeepTheEmails(t *testing.T) { // ACT-R23, PAY-AC7, plan
 		t.Fatalf("PAY-AC7 the extra without emails is not the only one, or this tests nothing: %.700s", page.reads())
 	} else if got := losesIn(t, page.stopping()); got != "agents email" {
 		t.Errorf("ACT-R23 with no extra to tick that adds emails, the page says that %q stops, want agents and emails: %q", got, page.stopping())
+	}
+}
+
+// TestAPaymentPageThatDoesNotOpenSaysWhetherEmailsStop: there is no box to tick on it any more, so what
+// was ticked before counts.
+func TestAPaymentPageThatDoesNotOpenSaysWhetherEmailsStop(t *testing.T) { // ACT-R23, PAY-AC10, plan.pay.closed, review N4 of T43
+	t.Parallel()
+	for name, of := range map[string]struct {
+		ticked []string
+		stops  string
+	}{
+		"nothing was ticked":              {nil, "agents email"},
+		"an extra with emails was ticked": {[]string{"mail"}, "agents"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := aCounter(t, aMarchDay)
+			ada := c.forYears(c.ada)
+			c.hasOnly("start", func(string) bool { return true })
+			c.hasOnly("small", func(what string) bool { return what != "email" && what != "agents" })
+			path, form := c.ticks(ada, c.opensPay(ada, "small"), goOn, of.ticked...)
+			c.stripe.Breaks("* *", stripetest.Away)
+			page := plainly(ada.post(path, form))
+			page.saysAll(t, "plan.pay.closed", "The payment page does not open right now.")
+			if got := losesIn(t, page.stopping()); got != of.stops {
+				t.Errorf("ACT-R23 the page says that %q stops, want %q: %q", got, of.stops, page.stopping())
+			}
+		})
 	}
 }
 
