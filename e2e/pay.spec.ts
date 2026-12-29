@@ -1,7 +1,8 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
-import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
+import { notComeTo } from './support/seen.ts';
 import { atStripe, cents, leaves, pays, saysToTheBank, sold, sums } from './support/stripe.ts';
 
 // Choosing a plan and paying for it in a browser (T22 of phase 3; planning/design/batch-8 and batch-2, plan.choose.three,
@@ -304,18 +305,7 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
   await expect(notices(old)).toContainText(['Acme already has a paid plan.']);
   seen += await wordsOn(old);
 
-  const of = (method: string) => asked.filter((a) => a.method === method).map((a) => a.path);
-  expect(notAsked(ofPaying.pages, of('GET')), 'pages that nobody opened').toEqual([]);
-  expect(notAsked(ofPaying.posts, of('POST')), 'forms that nobody sent').toEqual([]);
-  const words = [
-    ...ofPaying.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
-    ...Object.entries(ofPaying.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
-    ['internal/hosted', wordsOfTheService(ofPaying.sentences)] as const,
-  ];
-  for (const [file, all] of words) {
-    expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
-  }
+  expect(notComeTo(ofPaying, { asked, seen, unseen })).toEqual([]);
 });
 
 /** Sentences that no browser comes to, each with why and with the Go test that asks for it. */

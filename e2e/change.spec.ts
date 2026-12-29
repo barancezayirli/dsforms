@@ -1,7 +1,8 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofChanging, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, ofChanging, test as ofTheService, type Holds } from './support/hosted.ts';
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
-import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
+import { notComeTo } from './support/seen.ts';
 import { asksStripe, from1st, goesBackThere } from './support/service-pages.ts';
 import { atStripe, cents, paid, pays, paysWith, picks, sold, type AtStripe } from './support/stripe.ts';
 
@@ -297,19 +298,7 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
     await look(other);
   }
 
-  const of = (method: string) => asked.filter((a) => a.method === method).map((a) => a.path);
-  expect(notAsked(ofChanging.posts, of('POST')), 'forms that nobody sent').toEqual([]);
-  const words = [
-    ...ofChanging.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
-    ...Object.entries(ofChanging.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
-    ['internal/hosted', wordsOfTheService(ofChanging.sentences)] as const,
-  ];
-  for (const [file, all] of words) {
-    expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
-  }
-  const known = words.flatMap(([, all]) => all);
-  expect.soft(Object.keys(unseen).filter((one) => !known.includes(one) || seen.includes(one)), 'on the list of what is not seen, and said nowhere or seen').toEqual([]);
+  expect(notComeTo(ofChanging, { asked, seen, unseen })).toEqual([]);
 });
 
 /** Has Stripe note for the next 1st that the newest subscription is for these alone from then on. */

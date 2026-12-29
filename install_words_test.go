@@ -135,15 +135,38 @@ func TestNoEmailOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R
 
 // TestNoToolOfAnInstallSpeaksOfTheService: the greeting, the list, and what each tool answers,
 // asked rightly and not.
-func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18, PAY-AC42
+func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
 	r, s, token := mcpRouter(t, "read", "write", "delete")
 	if err := s.CreateForm(store.Form{ID: "zz-acme-f", Name: "Contact"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.TakeSubmission(store.Submission{ID: "zz-acme-1", FormID: "zz-acme-f", RawData: `{"message":"One"}`, CreatedAt: time.Now()}, store.NoLimit()); err != nil {
-		t.Fatal(err)
+	for _, kind := range []store.StepKind{store.StepSlack, store.StepWebhook, store.StepEmail} {
+		if _, err := s.AddStep(store.Step{FormID: "zz-acme-f", Kind: kind, On: true, Target: "zz@example.com"}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// comes puts the message there anew, for a tool before may have deleted it: each of its steps
+	// has run, and one was done, one failed and one was left out.
+	comes := func() {
+		t.Helper()
+		if err := s.DeleteSubmission("zz-acme-1"); err != nil && !errors.Is(err, store.ErrNotFound) {
+			t.Fatal(err)
+		}
+		if _, err := s.TakeSubmission(store.Submission{ID: "zz-acme-1", FormID: "zz-acme-f", RawData: `{"message":"One"}`, CreatedAt: time.Now()}, store.NoLimit()); err != nil {
+			t.Fatal(err)
+		}
+		for kind, ended := range map[store.StepKind]string{
+			store.StepSlack:   "state = 'done', said = 'Sent'",
+			store.StepWebhook: "state = 'failed', why = 'refused', said = 'send webhook: status 404'",
+			store.StepEmail:   "state = 'left_out', why = 'no_server'",
+		} {
+			if _, err := s.DB().Exec("UPDATE runs SET tries = 1, ended_at = '2026-12-21 04:20:00', "+ended+" WHERE submission_id = 'zz-acme-1' AND kind = ?", kind); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	comes()
 	calls := func(body, token string) string {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, mcpRequest(body, token))
@@ -178,7 +201,19 @@ func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R1
 			if err != nil {
 				t.Fatal(err)
 			}
-			check("the tool "+one.Name+how, calls(string(body), token))
+			if how == "" {
+				comes()
+			}
+			said := calls(string(body), token)
+			check("the tool "+one.Name+how, said)
+			if one.Name != "get_submission" || how != "" {
+				continue
+			}
+			for _, step := range []string{"done", "It answered with status 404", "No mail server is set up"} {
+				if !strings.Contains(said, step) {
+					t.Errorf("ACT-AC50 an agent is not told %q of a step of the message, so this asks nothing of them: %s", step, said)
+				}
+			}
 		}
 	}
 	allMet(t, met, func(in string) bool { return in == "the tools" || in == "the greeting" })

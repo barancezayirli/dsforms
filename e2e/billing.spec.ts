@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofBilling, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
+import { expect, navigations, ofBilling, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
 import { button, heading, main, rows, says } from './support/parts.ts';
-import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { notComeTo } from './support/seen.ts';
 import { asksStripe } from './support/service-pages.ts';
 import { adds, atStripe, leaves, pays, picks, sold, type AtStripe } from './support/stripe.ts';
 
@@ -432,18 +433,7 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await says(own, 'has ended');
   await look(own);
 
-  const of = (method: string) => [...asked, ...sent, ...herWay].filter((a) => a.method === method).map((a) => a.path);
-  expect(notAsked(ofBilling.pages, of('GET')), 'pages that nobody opened').toEqual([]);
-  expect(notAsked(ofBilling.posts, of('POST')), 'forms that nobody sent').toEqual([]);
-  const words = [
-    ...ofBilling.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
-    ...Object.entries(ofBilling.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
-    ['internal/hosted', wordsOfTheService(ofBilling.sentences)] as const,
-  ];
-  for (const [file, all] of words) {
-    expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
-  }
+  expect(notComeTo(ofBilling, { asked: [...asked, ...sent, ...herWay], seen, unseen })).toEqual([]);
 });
 
 /** Sentences that no browser comes to, each with why and with the Go test that asks for it. */
