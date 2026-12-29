@@ -46,7 +46,7 @@ type giftLine struct {
 	Again             string // where "Send again" sends to, "" where there is none
 }
 
-// giftPeopleData is freebie_recipients.html.
+// giftPeopleData is recipients.html.
 type giftPeopleData struct {
 	PageData
 	Form  store.Form
@@ -130,7 +130,7 @@ func (h *AdminHandler) FreebiePeople(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Lines = append(data.Lines, line)
 	}
-	h.Render(w, "freebie_recipients.html", data)
+	h.Render(w, "recipients.html", data)
 }
 
 // FreebieAgain is "Send again" on a line: one try, with a new key.
