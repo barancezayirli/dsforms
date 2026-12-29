@@ -3,6 +3,7 @@ package service
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"slices"
 	"sync"
 
@@ -54,31 +55,38 @@ func (m *Main) writeNotes(notes ...func(tx *sql.Tx) error) []error {
 
 // writeWaiting writes all that waits, mine among it, tells each whose it was, and leaves what
 // came after that to the first of them. A write that fails as a whole, as one does that got no
-// turn, is tried once more, and then each in it is told.
+// turn, is tried once more, and then each in it is told. Where neither try got a turn, those
+// are in it who waited before the second began.
 func (m *Main) writeWaiting(mine *asked) {
 	t := &m.notes
 	var all []*asked
-	take := func() { // what comes after this goes in the next write
+	take := func(most int) { // what is not taken goes in the next write
 		if all != nil {
 			return
 		}
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		all, t.waiting = t.waiting, nil
+		most = min(most, len(t.waiting))
+		all, t.waiting = t.waiting[:most:most], t.waiting[most:]
 	}
 	write := func() error {
 		return safe.Error(func() error {
 			return m.write(func(tx *sql.Tx) error {
-				take() // only now, so that whoever came while this waited for its turn is in it
+				take(math.MaxInt) // only now, so that whoever came while this waited for its turn is in it
 				return each(tx, all)
 			})
 		})
 	}
 	err := write()
+	there := 0 // who waited before the second try began
 	if err != nil {
+		t.mu.Lock()
+		there = len(t.waiting)
+		t.mu.Unlock()
 		err = write()
 	}
-	take() // no turn was given
+	// No turn was given: whoever came during the second try has had none of their own.
+	take(there)
 	for _, one := range all {
 		if err != nil { // none of them is written
 			one.failed = slices.Repeat([]error{err}, len(one.notes))
