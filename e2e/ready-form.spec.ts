@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import type { App } from './support/app.ts';
 import { expectFitForAFinger, expectNoSidewaysScroll, phone } from './support/expect.ts';
-import { choose, type Row } from './support/made.ts';
+import { choose, gives, type Row } from './support/made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, isNoNumber, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
 import { takeAway } from './support/pages.ts';
 import { signIn } from './support/signin.ts';
@@ -160,6 +160,56 @@ test('ACT-AC31: "Sending…", a failure and the thank-you are read out', async (
   await page.getByRole('button', { name: /^(Send|Try again)$/ }).click();
   await thanked(page);
   await expect.poll(told, 'the thank-you').toContain(drawn.thanks!);
+});
+
+// The freebie comes after the thank-you, from a page of its own: whoever hears the page is told of it by its name.
+for (const [what, freebie, name] of [
+  ['a file', { name: 'Price list 2027.pdf', content: Buffer.from('a price list') }, 'Price list 2027.pdf'],
+  ['a link', { link: 'https://boxworks.example/guide', called: 'The box guide' }, 'The box guide'],
+] as const) {
+  test(`ACT-AC33: ${what} that the form gives is read out by its name, and the focus is where the thank-you and it stand`, async ({ page }) => {
+    await signIn(page);
+    const id = await readyForm(page);
+    await gives(page, id, freebie);
+    await page.goto(`/f/${id}/form`);
+    let comes = () => {};
+    const held = new Promise<void>((ready) => (comes = ready));
+    await page.route(`**/f/${id}/thanks/*`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await fillIn(page);
+    await press(page).click();
+    await thanked(page);
+    const status = page.getByRole('status');
+    const hasFocus = page.locator(':focus');
+    await expect(hasFocus, 'the thank-you does not wait for the freebie').toContainText(drawn.thanks!);
+    await expect(status, 'nothing is said of what is not there yet').not.toContainText(name);
+    comes();
+    await expect(page.getByRole('link', { name: /^(Download|Open)$/ })).toBeVisible();
+    await expect(status, 'what a screen reader is told').toContainText(name);
+    await expect(hasFocus, 'the thank-you and the freebie').toContainText(drawn.thanks!);
+    await expect(hasFocus).toContainText(name);
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: /^(Download|Open)$/ }), 'the next stop from there').toBeFocused();
+  });
+}
+
+test('ACT-AC33: a freebie that can not be read is not read out, and the thank-you is', async ({ page, allowTrouble, allowStatus }) => {
+  await signIn(page);
+  const id = await readyForm(page);
+  await gives(page, id, { name: 'Price list 2027.pdf', content: Buffer.from('a price list') });
+  await page.goto(`/f/${id}/form`);
+  allowStatus(503);
+  allowTrouble(/503/);
+  await page.route(`**/f/${id}/thanks/*`, (route) => route.fulfill({ status: 503, contentType: 'text/html', body: '<p>busy</p>' }));
+  await fillIn(page);
+  const asked = page.waitForResponse(`**/f/${id}/thanks/*`);
+  await press(page).click();
+  await thanked(page);
+  await (await asked).finished();
+  await expect(page.locator(':focus')).toContainText(drawn.thanks!);
+  await expect(page.getByRole('status')).not.toContainText(/price list|undefined|null|busy/i);
 });
 
 /** What an answer that is none of thanks says above the form, with what was typed left where it is. */

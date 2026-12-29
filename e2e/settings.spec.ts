@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, pushedSideways, wide } from './support/expect.ts';
+import { hasFree } from './support/disk.ts';
 import { field, fills, main } from './support/parts.ts';
 import { focused, scrolling } from './support/read.ts';
 import { letIn } from './support/letin.ts';
@@ -322,4 +323,29 @@ test.describe('in an app of its own', () => {
     await page.waitForURL('**/admin/login**');
     expect(sent, 'sent after a yes').toBe(1);
   });
+
+  // Whatever its size: how much of it a browser has sent when it is refused differs.
+  for (const mega of [2, 8, 40]) {
+    test(`ACT-AC39: a restore of ${mega} MB that the disk has no room for is refused on the page, which says how much is missing`, async ({ page, ownApp }) => {
+      await seed(ownApp);
+      await signIn(page);
+      await page.goto('/admin/backups');
+      hasFree(ownApp, 50 * 1024 * 1024);
+      const restore = main(page).getByRole('button', { name: /^Restore/ });
+      await main(page).locator('input[type=file]').setInputFiles({ name: 'my-copy.db', mimeType: 'application/octet-stream', buffer: Buffer.alloc(mega * 1024 * 1024, 'a page of the data\n') });
+      await expectReadyToRestore(restore);
+      await restore.click();
+      await page.getByRole('dialog').getByRole('button').first().click();
+      const refused = main(page).getByText('There is not enough room on the disk to restore this copy');
+      await expect(refused, 'and not an error of the browser').toBeVisible();
+      await expect(refused).toContainText('Your database is unchanged.');
+      // Three times the file and what stays free, less what there is; and a little for what is sent around the file.
+      const missing = Number(/Free at least ([\d.]+) MB/.exec(await refused.innerText())?.[1]);
+      expect(missing).toBeGreaterThanOrEqual(3 * mega + 50);
+      expect(missing).toBeLessThan(3 * mega + 51);
+      expect(new URL(page.url()).pathname).toBe('/admin/backups');
+      await page.goto('/admin/forms');
+      expect(new URL(page.url()).pathname, 'and whoever did it is still signed in').toBe('/admin/forms');
+    });
+  }
 });
