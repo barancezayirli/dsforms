@@ -151,6 +151,7 @@ func (h *AdminHandler) stepList(data *formEditData) {
 			list.Notices = append(list.Notices, map[string]any{"Kind": "info", "Icon": "warning", "Text": twentySays + ".",
 				"Link": h.twentyAt(), "LinkText": "Check Twenty"})
 		}
+		row.Failing = row.Failing && one.On // one that is switched off does nothing that could fail
 		list.Rows = append(list.Rows, row)
 	}
 }
