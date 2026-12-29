@@ -216,7 +216,18 @@
   /* — an address that is not named as the address ————————————————————————
      Each row of the fields has the words, hidden. They show where its kind is Email and no row
      has the name that data-not-theirs gives, as the server draws them. A screen reader is told
-     when they come at a field, by the status of the form, and not again while they stay. */
+     when they come at a field, and not again while they stay. */
+
+  // Where it is told. It is on the page from the start, since a status that is new says
+  // nothing, and outside what the page is of, so that the words stand there once.
+  var hintStatus = null;
+  if ($('[data-not-theirs]')) {
+    hintStatus = document.createElement('p');
+    hintStatus.className = 'unseen';
+    hintStatus.setAttribute('role', 'status');
+    document.body.appendChild(hintStatus);
+  }
+
   document.addEventListener('input', function (e) {
     var form = closest(e.target, 'form');
     var notes = form ? $$('[data-not-theirs]', form) : [];
@@ -233,7 +244,6 @@
       if (note.hidden) kind.removeAttribute('aria-describedby');
       else kind.setAttribute('aria-describedby', note.id);
     });
-    var said = $('p[role="status"]', form);
-    if (come) said.textContent = come.textContent;
-    else if (notes.every(function (note) { return note.hidden; })) said.textContent = '';
+    if (come) hintStatus.textContent = come.textContent;
+    else if (notes.every(function (note) { return note.hidden; })) hintStatus.textContent = '';
   });
