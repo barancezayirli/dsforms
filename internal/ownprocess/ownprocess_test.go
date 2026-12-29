@@ -174,6 +174,14 @@ func TestANumberIsLookedForOutsideTheIDs(t *testing.T) { // PAY-R15, PAY-R16
 		{"the card 4242424242424242", "4242", true},
 		{"the cards " + strings.Repeat("4242424242424242", 2), "4242", true},
 		{"the invoice in_00000000004242", "4242", true},
+		{"Visa_4242_Was_Declined", "4242", true}, // the same, with capitals
+		{"Visa-Was-Declined-4242", "4242", true},
+		{"the key " + hex + "4242", "4242", true},
+		{"the key 4242" + strings.ReplaceAll(hex, "4242", "aaaa"), "4242", true},
+		{"cards_" + strings.Repeat("4242424242424242", 2), "4242", true},
+		{"cus_NffrFeUfNV2Hib-4242", "4242", true},
+		{`{"last4":"4242","id":"` + uuid + `"}`, "4242", true},
+		{"{Kind:card Brand:Visa Last4:4242}", "4242", true},
 
 		{"organization " + uuid, uuid, true},
 		{"organization " + uuid, "1af14242", true},

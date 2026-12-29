@@ -66,7 +66,8 @@ var (
 	onlyDigits = regexp.MustCompile(`^\d+$`)
 	inARow     = regexp.MustCompile(aUUID + `|` + inHex + `|[A-Za-z0-9_-]+`)
 	// The last is a key of rand.Text. In base64 are 16 or 32 bytes.
-	random   = regexp.MustCompile(`^(?:` + aUUID + `|` + inHex + `|[A-Z2-7]{26})$`)
+	random   = regexp.MustCompile(`^(?:` + aUUID + `|(?:[a-z]+_)?(?:[0-9a-f]{32}|[0-9a-f]{64})|[A-Z2-7]{26})$`)
+	noLetter = regexp.MustCompile(`^(?:[a-z]+_)?\d+$`)
 	inBase64 = regexp.MustCompile(`^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$`)
 )
 
@@ -74,10 +75,12 @@ var (
 // one of those has any four digits in it now and then. Every other word is looked for everywhere.
 func Says(text, word string) bool {
 	if onlyDigits.MatchString(word) {
+		apart := regexp.MustCompile(`(?:^|[_-])` + word + `(?:[_-]|$)`)
 		text = inARow.ReplaceAllStringFunc(text, func(signs string) string {
-			// The number of a card is digits alone, and words in a row are small letters: both stay.
+			// The number of a card is digits alone, also with a word before it, words in a row are small
+			// letters, or have the number between two marks, and what is stuck to a key makes it longer: all of these stay.
 			small, big := strings.ContainsFunc(signs, unicode.IsLower), strings.ContainsFunc(signs, unicode.IsUpper)
-			if random.MatchString(signs) && (small || big) || inBase64.MatchString(signs) && small && big {
+			if random.MatchString(signs) && (small || big) && !noLetter.MatchString(signs) || inBase64.MatchString(signs) && small && big && !apart.MatchString(signs) {
 				return "(id)"
 			}
 			return signs
