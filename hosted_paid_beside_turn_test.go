@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func lateChoices() map[string]aLateChoice {
 		"minutes before midnight": theFirst(0, 0).Add(-5 * time.Minute)} {
 		for _, one := range refusedWhileOneWaits {
 			all[one.name+", "+when] = aLateChoice{besideOne{note: one.note, waits: waitsFrom(one.note, at.Add(-30*time.Minute)),
-				does: presses(one.does), after: chosenOver(one.name, one.note), turn: theFirst(13, 0)}, at, true}
+				does: pressesAndCanBeDone(one.does), after: chosenOver(one.name, one.note), turn: theFirst(13, 0)}, at, true}
 		}
 	}
 	for _, note := range []string{"nothing", "the end", "a stopped extra", "a smaller plan"} {
@@ -41,6 +42,34 @@ func lateChoices() map[string]aLateChoice {
 			turn: theFirst(13, 0)}, stripesTurn().Add(-10 * time.Minute), false}
 	}
 	return all
+}
+
+// pressesAndCanBeDone presses it, and fails where the page after it says that it could not be done.
+func pressesAndCanBeDone(does pressIt) func(c *counter) {
+	return func(c *counter) {
+		c.t.Helper()
+		c.reads(does, c.owner()).saysNone(c.t, "design E7 the press", couldNotBe)
+	}
+}
+
+// nobodyReadsThatItCouldNotBeDone opens the page of the plan for both owners. The program starts again after it, which ends
+// the minute in which a page is waited for.
+func (c *counter) nobodyReadsThatItCouldNotBeDone(when string) {
+	c.t.Helper()
+	for _, who := range []*visitor{c.owner(), c.anotherOwner()} {
+		mainOf(plainly(who.at("/plan"))).saysNone(c.t, "design E7 "+when, couldNotBe)
+	}
+	c.asksThrough(c.stripe.Transport())
+}
+
+// closings is how often the closing of what waits was asked for.
+func (c *counter) closings() (n int) {
+	for _, one := range c.stripe.Asked() {
+		if is, _ := path.Match(aClosing, one.Path); is {
+			n++
+		}
+	}
+	return n
 }
 
 // looksUntil has the service look every quarter of an hour, as far as something is due, until then.
@@ -61,8 +90,8 @@ func TestAClosingThatFailsUpToTheTurnCostsNoMonthThatNobodyWanted(t *testing.T) 
 		for how, trouble := range noClosing {
 			for pays, at := range map[string]time.Time{"nobody pays": {}, "paid five minutes later": one.at.Add(5 * time.Minute),
 				"paid two hours later": one.at.Add(2 * time.Hour), "paid right before the turn": stripesTurn().Add(-8 * time.Minute)} {
-				if !at.IsZero() && (how == "refused" || !at.Before(stripesTurn())) {
-					continue // whoever pays meanwhile does so whatever Stripe answers
+				if !at.IsZero() && !at.Before(stripesTurn()) {
+					continue
 				}
 				t.Run(fmt.Sprintf("%s, %s, %s", name, how, pays), func(t *testing.T) {
 					t.Parallel()
@@ -78,8 +107,10 @@ func TestAClosingThatFailsUpToTheTurnCostsNoMonthThatNobodyWanted(t *testing.T) 
 					} else if one.pressed {
 						c.is("design E30 within a day of the turn the press itself notes it, and Stripe has", c.saidThere(), one.after.stays)
 					}
+					tried := c.closings()
 					if !at.IsZero() {
 						c.looksUntil(at)
+						c.nobodyReadsThatItCouldNotBeDone("before it is paid")
 						err := c.stripe.Pays(page, stripetest.Good)
 						if err == nil {
 							want = one.theBiggerOne().april
@@ -89,6 +120,10 @@ func TestAClosingThatFailsUpToTheTurnCostsNoMonthThatNobodyWanted(t *testing.T) 
 						}
 					}
 					c.looksUntil(stripesTurn().Add(-time.Minute))
+					if at.IsZero() && c.closings() == tried {
+						t.Error("PAY-AC13 the closing failed, and it isn't tried again up to the turn")
+					}
+					c.nobodyReadsThatItCouldNotBeDone("before the turn")
 					if got := len(c.billed()); got != had || len(c.owed()) > 0 && !at.IsZero() {
 						t.Errorf("PAY-AC13 before the turn there are %d paid invoices, and open are %v, want %d and none", got, c.owed(), had)
 					}
