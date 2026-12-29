@@ -41,7 +41,7 @@ arrow-bend-up-left arrow-u-up-left arrow-u-up-right arrow-up-right
 book-open brackets-curly bug
 caret-double-left caret-double-right caret-down caret-left caret-right caret-up
 chart-line-up chat-circle-dots check check-circle clipboard-text cloud-arrow-up copy
-database discord-logo dots-three download-simple
+database discord-logo dots-six-vertical dots-three download-simple
 envelope envelope-open envelope-simple
 file-csv file-html fingerprint flag funnel
 gauge gear-six github-logo hard-drives

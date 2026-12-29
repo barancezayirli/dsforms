@@ -417,7 +417,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   // The link that asks an address outside of the organization for its yes: the question, the yes, the link used.
   const outsider = 'sales@lind.example';
   await mia.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
-  await main(mia).getByLabel('Notify address', { exact: true }).fill(outsider);
+  await main(mia).getByLabel('Send an email to', { exact: true }).fill(outsider);
   await button(mia, 'Save changes').click();
   await mia.waitForURL(/\/edit$/);
   const asks = await linkTo(mail, hosted, outsider);

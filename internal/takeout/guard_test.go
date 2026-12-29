@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -28,6 +29,15 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"forms.webhook_format": {"forms.csv", "webhook_format", "", "discord"},
 	"forms.created_at":     {"forms.csv", "created_at", "2031-01-02 03:04:05", "2031-01-02T03:04:05Z"},
 	"forms.spam_threshold": {"forms.csv", "spam_threshold", "8", "8"},
+
+	"forms.chosen_fields": {"forms.csv", "accepts", "1", "chosen fields"},
+	"forms.trap":          {"forms.csv", "trap", "zz_trap", "zz_trap"},
+
+	"form_fields.form_id":  {"fields.csv", "form_id", "", "zz-form"},
+	"form_fields.place":    {"fields.csv", "place", "1", "1"},
+	"form_fields.name":     {"fields.csv", "name", "zz asked", "zz asked"},
+	"form_fields.kind":     {"fields.csv", "kind", "number", "number"},
+	"form_fields.required": {"fields.csv", "required", "1", "true"},
 
 	"submissions.id":             {"messages", "id", "", "zz-message"},
 	"submissions.form_id":        {"messages", "form", "", "zz name"},
@@ -177,8 +187,9 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	t.Parallel()
 	o := newOffice(t)
 	o.form(o.own, "zz-form", "Contact")
-	o.must(o.own.UpdateForm(store.Form{ID: "zz-form", Name: "Contact", EmailTo: "zz@notify.example", Redirect: "https://zz.example",
-		WebhookURL: "https://zz-left-out.example", WebhookFormat: "discord"}))
+	o.must(o.own.SaveFields("zz-form", fields.Rules{List: []fields.Field{{Name: "x", Kind: fields.Text}}}, store.UsualTrap))
+	o.must(o.own.SaveBasics("zz-form", "Contact", "zz@notify.example"))
+	o.must(o.own.SaveAfterSubmit("zz-form", "https://zz.example", "https://zz-left-out.example", "discord"))
 	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")

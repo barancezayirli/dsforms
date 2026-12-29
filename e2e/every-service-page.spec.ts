@@ -55,7 +55,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'members_invite.html': { Email: "somebody else's" },
   'form_new.html': { 'Notify address': 'where messages go' },
-  'form_edit.html': { 'Notify address': 'where messages go' },
+  'form_edit.html': { 'Send an email to': 'where messages go' },
 };
 const filledIn = { 'my email': /^email (email|username)$/, 'my password': /^password current-password$/, 'a new password': /^password new-password$/, "somebody else's": /^email off$/, 'where messages go': /^email ?$/ };
 

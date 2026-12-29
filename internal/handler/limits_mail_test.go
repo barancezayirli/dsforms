@@ -112,7 +112,7 @@ func TestTheSettingsSayThatEmailsAreNotInThePlan(t *testing.T) { // ORG-AC25, OR
 	}
 
 	p.noEmails = true
-	if a := in.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {"help@example.com"}, "spam_threshold": {"6"}}); a.code != 302 {
+	if a := in.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {"help@example.com"}}); a.code != 302 {
 		t.Errorf("ORG-AC25 another address is answered %d, want it saved: %.300q", a.code, a.words)
 	}
 	if a := in.post("/admin/waitlists/w1/edit", url.Values{"name": {"Launch"}, "confirm_subject": {"Welcome"}, "confirm_body": {"Hi."}}); a.code != 302 {

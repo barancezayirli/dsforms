@@ -19,8 +19,8 @@ for (const javaScriptEnabled of [true, false]) {
       await signedIn.addCookies([{ name: 'formward_session', value: hosted.session(ada), url: hosted.url, httpOnly: true, sameSite: 'Lax' }]);
       const owner = await signedIn.newPage();
       await owner.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
-      await main(owner).getByLabel('Notify address', { exact: true }).fill(stranger);
-      await main(owner).getByLabel('Notify address', { exact: true }).press('Enter');
+      await main(owner).getByLabel('Send an email to', { exact: true }).fill(stranger);
+      await main(owner).getByLabel('Send an email to', { exact: true }).press('Enter');
       await expect(main(owner).locator('.notice').filter({ hasText: `Saved. We sent a link to ${stranger}.` })).toBeVisible();
 
       const theirs = await (await browser.newContext({ baseURL: hosted.url, javaScriptEnabled })).newPage();

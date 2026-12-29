@@ -34,7 +34,9 @@ func (h *harness) seedChats(t *testing.T) {
 	for _, f := range theChats {
 		save := h.store.CreateForm
 		if f.ID == "contact" {
-			save = h.store.UpdateForm
+			save = func(f store.Form) error {
+				return h.store.SaveAfterSubmit(f.ID, f.Redirect, f.WebhookURL, f.WebhookFormat)
+			}
 		}
 		if err := save(f); err != nil {
 			t.Fatal(err)

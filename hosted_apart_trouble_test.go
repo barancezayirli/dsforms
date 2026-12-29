@@ -151,6 +151,12 @@ func spoiled(t *testing.T, w *twins, how string) (mended func()) {
 // has sent something, and the part of the day.
 var goesOn = regexp.MustCompile(`<span class="muted nowrap">\d+</span>|Good (morning|afternoon|evening)`)
 
+// leaves says of a route whether it ends what somebody has with an organization: pressed again by
+// whoever has nothing with it any more, it leads to their own (hosted_leaving_test.go).
+func leaves(name string) bool {
+	return name == "POST /admin/organization/leave" || name == "POST /admin/organization/delete"
+}
+
 // TestOneNoticesNothingOfTheTroubleOfAnother: every page, form, visitor and agent of the first
 // is answered to the byte as before, whatever is wrong with the other one.
 func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-AC19, E1, E3
@@ -251,7 +257,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				}
 				nobodys := stranger(rootOf(neverWas))
 				for name, is := range stranger(rootOf(w.box)) {
-					if differs := w.differ(is, nobodys[name], []string{w.box, neverWas}); differs != "" || is.status != http.StatusNotFound {
+					if differs := w.differ(is, nobodys[name], []string{w.box, neverWas}); differs != "" || is.status != http.StatusNotFound && !leaves(name) {
 						t.Errorf("ORG-AC9 a stranger is told %d for %s, and otherwise than where nothing ever was: %s", is.status, name, differs)
 					}
 				}

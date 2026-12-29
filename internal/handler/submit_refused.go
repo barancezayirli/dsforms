@@ -115,15 +115,34 @@ func (p VisitorPages) refuse(w http.ResponseWriter, r *http.Request, sent string
 	p.page(w, what.status, what.icon, what.title, text)
 }
 
-// page sends the page with a title and a sentence, or those as plain words when
-// it can't be made.
+// visitorPage is what the page of something that was not taken says.
+type visitorPage struct {
+	Status            int
+	Icon, Title, Text string
+	Told              []toldField // the fields that are not right, one by one
+	Then              string      // what to do, where that comes after them
+}
+
+// page sends the page with a title and a sentence.
 func (p VisitorPages) page(w http.ResponseWriter, status int, icon, title, text string) {
-	err := writeVisitorPage(w, p.Templates, "form_gone.html", status,
-		map[string]any{"AssetVer": p.AssetVer, "Icon": icon, "Title": title, "Text": text})
+	p.show(w, visitorPage{Status: status, Icon: icon, Title: title, Text: text})
+}
+
+// show sends it, or its words as plain text when it can't be made.
+func (p VisitorPages) show(w http.ResponseWriter, v visitorPage) {
+	err := writeVisitorPage(w, p.Templates, "form_gone.html", v.Status,
+		map[string]any{"AssetVer": p.AssetVer, "Icon": v.Icon, "Title": v.Title, "Text": v.Text, "Told": v.Told, "Then": v.Then})
 	if err != nil {
 		log.Printf("visitor page: %v", err)
 		mayBeFramed(w)
-		http.Error(w, title+". "+text, status)
+		words := []string{v.Title + ".", v.Text}
+		for _, one := range v.Told {
+			words = append(words, one.Label+": "+string(one.Why))
+		}
+		if v.Then != "" {
+			words = append(words, v.Then)
+		}
+		http.Error(w, strings.Join(words, " "), v.Status)
 	}
 }
 

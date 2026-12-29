@@ -98,6 +98,7 @@ var theLogged = map[string]func(t *testing.T) *logged{
 			w.in(w.acme, func(s *store.Store) {
 				maps.Copy(w.ids["own"], realOnes(t, s))
 				areTyped(t, s.DB())
+				w.ids["own"]["trap"] = value(t, s.DB(), "SELECT trap FROM forms WHERE id = ?", w.ids["own"]["form"])
 			})
 			areTyped(t, w.main.DB(), "users.username") // which is an email there, and stands in no line
 			for kind, of := range map[string]service.AddressOf{"form": service.AForm, "form2": service.AForm, "waitlist": service.AWaitlist} {
@@ -141,6 +142,7 @@ func loggedInstall(t *testing.T, name string) *logged {
 	own["organization"], own["any"] = "zz-none", "zz-none"
 	who := value(t, s.DB(), "SELECT id FROM users WHERE username = 'jonas'")
 	areTyped(t, s.DB())
+	own["trap"] = value(t, s.DB(), "SELECT trap FROM forms WHERE id = ?", own["form"])
 	if name != "" {
 		if _, err := s.DB().Exec("UPDATE users SET username = ? WHERE id = ?", name, who); err != nil {
 			t.Fatal(err)
@@ -463,6 +465,9 @@ var namedInLines = map[string][]string{
 	"GET /admin/waitlists/{id}":                           {"waitlist"},
 	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {"letter"},
 	"POST /admin/forms/{id}/edit":                         {"form"},
+	"POST /admin/forms/{id}/fields":                       {"form"},
+	"POST /admin/forms/{id}/spam":                         {"form"},
+	"POST /admin/forms/{id}/after":                        {"form"},
 	"POST /admin/forms/{id}/delete":                       {"form"},
 	"POST /admin/forms/{id}/test-webhook":                 {"form"},
 	"POST /admin/quarantine/picked":                       {"held"},

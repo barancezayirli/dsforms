@@ -44,7 +44,7 @@ func canTry(t *testing.T, where string, a answer) bool {
 
 func TestTheChatAddressIsTriedOnlyWhileItIsTheSavedOne(t *testing.T) { // GRD-AC26, GRD-R13
 	t.Parallel()
-	const settings, kept, other = "/admin/forms/f1/edit", "https://hooks.example/kept", "https://hooks.example/other"
+	const settings, kept, other = "/admin/forms/f1/after", "https://hooks.example/kept", "https://hooks.example/other"
 	for _, tt := range []struct {
 		name, saved, typed string
 		mistake, fails     bool
@@ -69,7 +69,7 @@ func TestTheChatAddressIsTriedOnlyWhileItIsTheSavedOne(t *testing.T) { // GRD-AC
 			if tt.fails {
 				noSaves(t, s)
 			}
-			sent := url.Values{"name": {"Contact"}, "webhook_url": {tt.typed}, "webhook_format": {"slack"}}
+			sent := url.Values{"webhook_url": {tt.typed}, "webhook_format": {"slack"}}
 			if tt.mistake {
 				sent.Set("redirect", "shop.example/thanks")
 			}
@@ -87,7 +87,7 @@ func TestTheChatAddressIsTriedOnlyWhileItIsTheSavedOne(t *testing.T) { // GRD-AC
 			t.Fatal(err)
 		}
 		v := admin(t, r)
-		a := must(t, v.post(settings, url.Values{"name": {"Contact"}, "webhook_url": {other}, "webhook_format": {"slack"}}), 302)
+		a := must(t, v.post(settings, url.Values{"webhook_url": {other}, "webhook_format": {"slack"}}), 302)
 		if !canTry(t, "saved", must(t, v.get(a.to), 200)) {
 			t.Error("GRD-AC26 a new address is saved, and no button tries it")
 		}
@@ -104,14 +104,16 @@ func TestAMistakeIsStillSaidWhenTheDatabaseFails(t *testing.T) { // GRD-AC26, GR
 	sent := typed()
 	sent.Set("spam_threshold", "4")
 	sent.Set("redirect", "javascript:alert(1)")
+	const at = "/admin/forms/f1/after"
+	sent = inSections("f1", sent)[at]
 	v := admin(t, r)
-	watchQueries(t, s).eachRefused(v, func() answer { return v.post("/admin/forms/f1/edit", sent) }, func(where string, a answer) {
+	watchQueries(t, s).eachRefused(v, func() answer { return v.post(at, sent) }, func(where string, a answer) {
 		if a.status != 200 || a.to != "" || !strings.Contains(a.body, "</html>") || strings.Contains(a.words, "Something went wrong") {
 			t.Errorf("GRD-AC26 %s: %d, to %q: %.200q, want the page with what was typed", where, a.status, a.to, a.words)
 			return
 		}
 		saysWhy(t, "GRD-AC26 "+where, a, map[string]string{"redirect": "Redirect must be a full http(s) URL or a path starting with /."})
-		sameFields(t, "GRD-AC26 "+where, filled(t, a, "/admin/forms/f1/edit"), sent)
+		sameFields(t, "GRD-AC26 "+where, filled(t, a, at), sent)
 		if !strings.Contains(a.words, notAll) {
 			t.Errorf("GRD-D22 %s: no warning", where)
 		}
@@ -144,19 +146,25 @@ func TestAfterASaveThatDidNotWorkOnlyTheFieldsShowWhatWasTyped(t *testing.T) { /
 				noSaves(t, s)
 			}
 			sent := url.Values{"name": {"zztyped name"}, "email_to": {"zztyped@example.com"}, "redirect": {tt.typedLanding}, "webhook_url": {"https://zztyped.example/hook"}, "webhook_format": {"slack"}}
-			a := must(t, admin(t, r).post("/admin/forms/f1/edit", sent), tt.status)
-			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/f1/edit"), sent)
-			for _, line := range strings.Split(beside(a, slices.Collect(maps.Keys(sent))...), "\n") {
-				if at := strings.Index(line, "zztyped"); at >= 0 {
-					t.Errorf("GRD-AC26 %s: what was typed stands beside the fields: %q", tt.what, line[max(0, at-60):min(len(line), at+40)])
+			v := admin(t, r)
+			for at, sent := range inSections("f1", sent) {
+				if tt.what == "rejected" && !sent.Has("redirect") {
+					continue // nothing is wrong there
+				}
+				a := must(t, v.post(at, sent), tt.status)
+				sameFields(t, "GRD-AC26 still on the page", filled(t, a, at), sent)
+				for _, line := range strings.Split(beside(a, slices.Collect(maps.Keys(sent))...), "\n") {
+					if at := strings.Index(line, "zztyped"); at >= 0 {
+						t.Errorf("GRD-AC26 %s: what was typed stands beside the fields: %q", tt.what, line[max(0, at-60):min(len(line), at+40)])
+					}
+				}
+				_, heading, _ := strings.Cut(a.body, "<h1")
+				if _, words := readHTML("<h1" + heading); !strings.HasPrefix(words, name) {
+					t.Errorf("GRD-AC26 %s: the heading is %.60q, want %q", tt.what, words, name)
 				}
 			}
-			if code := example.FindString(a.words); !strings.Contains(code, "/f/f1") || !strings.Contains(code, landing) {
+			if code := example.FindString(must(t, v.get("/admin/forms/f1/connect"), 200).words); !strings.Contains(code, "/f/f1") || !strings.Contains(code, landing) {
 				t.Errorf("GRD-AC26 %s: the example code is not the saved form's: %q", tt.what, code)
-			}
-			_, heading, _ := strings.Cut(a.body, "<h1")
-			if _, words := readHTML("<h1" + heading); !strings.HasPrefix(words, name) {
-				t.Errorf("GRD-AC26 %s: the heading is %.60q, want %q", tt.what, words, name)
 			}
 		})
 	}
@@ -171,8 +179,10 @@ func TestAFailedSaveKeepsThePickedFormatWithoutAnAddress(t *testing.T) { // GRD-
 		}
 		noSaves(t, s)
 		sent := url.Values{"name": {"  Contact  "}, "email_to": {"new@example.com"}, "redirect": {"/thanks"}, "webhook_url": {""}, "webhook_format": {format}, "spam_threshold": {"4"}}
-		a := must(t, admin(t, r).post("/admin/forms/f1/edit", sent), 500)
-		sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/f1/edit"), sent)
+		v := admin(t, r)
+		for at, sent := range inSections("f1", sent) {
+			sameFields(t, "GRD-AC26 still on the page", filled(t, must(t, v.post(at, sent), 500), at), sent)
+		}
 	}
 }
 
@@ -209,14 +219,19 @@ func TestAllMistakesAreSaidAtOnce(t *testing.T) { // GRD-AC26
 	}
 	before := onlyForm(t, s)
 	v := admin(t, r)
-	for _, path := range []string{"/admin/forms/new", "/admin/forms/f1/edit"} {
+	pages := inSections("f1", typed())
+	pages["/admin/forms/new"] = typed()
+	for path, fields := range pages {
 		for which := 1; which < 1<<len(mistakes); which++ {
-			sent, wrong := typed(), map[string]string{}
+			sent, wrong := maps.Clone(fields), map[string]string{}
 			for i, m := range mistakes {
-				if which&(1<<i) != 0 {
+				if which&(1<<i) != 0 && fields.Has(m.field) {
 					sent.Set(m.field, m.value)
 					wrong[m.field] = m.says
 				}
+			}
+			if len(wrong) == 0 {
+				continue // they are in another section
 			}
 			where := fmt.Sprintf("GRD-AC26 %s with mistakes in %v", path, slices.Sorted(maps.Keys(wrong)))
 			a := must(t, v.post(path, sent), 200)
@@ -261,10 +276,12 @@ func TestSavedAndNotSavedStandAboveTheHeading(t *testing.T) { // GRD-AC26
 			t.Errorf("GRD-AC26 %q does not stand above the heading: %q", says, words)
 		}
 	}
-	a := must(t, v.post("/admin/forms/f1/edit", typed()), 302)
+	const at = "/admin/forms/f1/edit"
+	its := inSections("f1", typed())[at]
+	a := must(t, v.post(at, its), 302)
 	above(must(t, v.get(a.to), 200), "Saved.")
 	noSaves(t, s)
-	above(v.post("/admin/forms/f1/edit", typed()), notSaved)
+	above(v.post(at, its), notSaved)
 }
 
 // asked is the question before a form is deleted: whether it has this title, and
