@@ -224,6 +224,9 @@ var promises = map[string]string{
 	"email you missed is on its way":     "TestMissedEmailsAreNamedWhereTheyGoOut",
 	"emails you missed are on their way": "TestMissedEmailsAreNamedWhereTheyGoOut",
 	", a link is on its way.":            "", // the service's own email, which no plan counts
+	"Email is on its way":                "TestAnEmailIsSaidToBeOnItsWayOnlyWhereOneGoesOut",
+	// What a message has done to a chat or a webhook is no email.
+	"On its way to Slack": "", "On its way to Discord": "", "On its way to your webhook": "",
 }
 
 // TestEveryPromiseOfAnEmailIsKnown, so that a new one has a test too.
