@@ -652,6 +652,7 @@ export const hooks: Record<string, string> = {
  */
 export const readyHooks: Record<string, string> = {
   form: 'on the website the line shows nothing, and no frame: "Open it" gives a page to link to (ready.spec.ts, "without scripts")',
+  preview: 'on the settings page, makes the preview as high as its form; without the script it has a height of its own and scrolls (ready.spec.ts, "S1")',
   formward: 'marks the frame, so that there are never two for one line; without the script there is none (ready.spec.ts)',
   ready: 'the page as it came, with its title, its fields and its button', 'ready-asks': 'as the one before; what follows is another page, so nothing is hidden',
   'ready-thanks': 'the thank-you page that any form has; the words of its owner are not shown there',
