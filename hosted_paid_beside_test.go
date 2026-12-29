@@ -92,6 +92,39 @@ func (one besideOne) theBiggerOne() aPurchase {
 	return buysOver[one.note]["a bigger plan"]
 }
 
+// stands fails unless that is what they have, now and on the 1st, and what they paid since is that many invoices.
+func (one besideOne) stands(c *counter, had, paid int, has string, takes int64) {
+	c.t.Helper()
+	turned := !c.now().Before(one.turn.Truncate(24 * time.Hour))
+	if _, then, is := strings.Cut(has, "; then "); turned && is { // what was noted counts from midnight (design E22)
+		has = strings.TrimPrefix(then, "nothing")
+	}
+	for _, when := range []struct {
+		called string
+		after  time.Duration
+	}{{"a minute later", time.Minute}, {"an hour later", time.Hour}, {"a day later", 25 * time.Hour}} {
+		if turned && when.after > time.Minute {
+			break
+		}
+		c.passes(when.after)
+		c.takesOver()
+		if when.after > time.Minute {
+			c.behind.Round(c.t.Context())
+		}
+		c.settled()
+		c.is("PAY-AC13 "+when.called+", Stripe has", c.saidThere(), has)
+		if got := len(c.billed()) - had; got != paid || len(c.owed()) > 0 {
+			c.t.Errorf("PAY-AC13 %s they paid %d invoices since, and open are %v, want %d and none", when.called, got, c.owed(), paid)
+		}
+		for _, who := range []*visitor{c.owner(), c.anotherOwner()} {
+			c.agrees("PAY-AC13 "+when.called, who).saysNone(c.t, "design E7 "+when.called, couldNotBe, beingAsked, "Confirm the payment")
+		}
+	}
+	c.picksUnseen(stripetest.Good) // so that the month is paid
+	c.took(one.turn, takes)
+	c.agrees("PAY-AC14 on the 1st", c.owner())
+}
+
 // holds runs it once with nobody who pays, and once for each request that changes something and each read right before
 // one, with somebody who pays right before that.
 func (one besideOne) holds(t *testing.T) {
@@ -110,38 +143,6 @@ func (one besideOne) holds(t *testing.T) {
 		w.begins()
 		return c, page, w
 	}
-	// stands fails unless that is what they have, now and on the 1st, and what they paid since is that many invoices.
-	stands := func(c *counter, had, paid int, has string, takes int64) {
-		c.t.Helper()
-		turned := !c.now().Before(one.turn.Truncate(24 * time.Hour))
-		if _, then, is := strings.Cut(has, "; then "); turned && is { // what was noted counts from midnight (design E22)
-			has = strings.TrimPrefix(then, "nothing")
-		}
-		for _, when := range []struct {
-			called string
-			after  time.Duration
-		}{{"a minute later", time.Minute}, {"an hour later", time.Hour}, {"a day later", 25 * time.Hour}} {
-			if turned && when.after > time.Minute {
-				break
-			}
-			c.passes(when.after)
-			c.takesOver()
-			if when.after > time.Minute {
-				c.behind.Round(c.t.Context())
-			}
-			c.settled()
-			c.is("PAY-AC13 "+when.called+", Stripe has", c.saidThere(), has)
-			if got := len(c.billed()) - had; got != paid || len(c.owed()) > 0 {
-				c.t.Errorf("PAY-AC13 %s they paid %d invoices since, and open are %v, want %d and none", when.called, got, c.owed(), paid)
-			}
-			for _, who := range []*visitor{c.owner(), c.anotherOwner()} {
-				c.agrees("PAY-AC13 "+when.called, who).saysNone(c.t, "design E7 "+when.called, couldNotBe, beingAsked, "Confirm the payment")
-			}
-		}
-		c.picksUnseen(stripetest.Good) // so that the month is paid
-		c.took(one.turn, takes)
-		c.agrees("PAY-AC14 on the 1st", c.owner())
-	}
 
 	c, page, w := begins(t)
 	had := len(c.billed())
@@ -154,7 +155,7 @@ func (one besideOne) holds(t *testing.T) {
 	if err := c.stripe.Pays(page, stripetest.Good); err == nil {
 		t.Fatal("PAY-AC13 the bigger plan that was given up can still be paid")
 	}
-	stands(c, had, 0, one.after.stays, one.after.april)
+	one.stands(c, had, 0, one.after.stays, one.after.april)
 
 	changes := func(i int) bool { return i < len(asked) && !strings.HasPrefix(asked[i], http.MethodGet+" ") }
 	times := map[string]int{}
@@ -175,10 +176,10 @@ func (one besideOne) holds(t *testing.T) {
 				t.Fatalf("it was paid before another request than %s, so this tests something else: %q", what, now)
 			}
 			if closed != nil {
-				stands(c, had, 0, one.after.stays, one.after.april)
+				one.stands(c, had, 0, one.after.stays, one.after.april)
 				return
 			}
-			stands(c, had, 1, one.theBiggerOne().then, one.theBiggerOne().april)
+			one.stands(c, had, 1, one.theBiggerOne().then, one.theBiggerOne().april)
 		})
 	}
 }
