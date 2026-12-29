@@ -149,7 +149,8 @@ func TestAnEmailTriedBeforeItsMessageWasSpamWorksFromThen(t *testing.T) { // ACT
 	if _, _, mine, err := b.ClaimRun(run, b.now); err != nil || !mine {
 		t.Fatalf("the email is tried: %v, %v", mine, err)
 	}
-	b.must(second(b.EmailKey("m1")))
+	tried, err := b.EmailKey("m1")
+	b.must(err)
 	b.must(b.RunFailed(run, WhyTries, "", b.now, b.now.Add(time.Hour)))
 	b.must(second(b.HoldByHand("m1", "ada", b.limits(9, 9))))
 	b.now = b.now.Add(9 * 24 * time.Hour)
@@ -159,6 +160,9 @@ func TestAnEmailTriedBeforeItsMessageWasSpamWorksFromThen(t *testing.T) { // ACT
 	}
 	key, err := b.EmailKey("m1")
 	b.must(err)
+	if key != tried {
+		t.Error("ACT-AC35 let in, its email has another key than the one that was tried")
+	}
 	if g, err := b.Gift("f1", key); err != nil || !g.Until.Equal(b.now.Add(GiftFor).Truncate(time.Second)) {
 		t.Errorf("ACT-AC35 the key of the email works until %v, %v, want 30 days from when its message was let in", g.Until, err)
 	}
