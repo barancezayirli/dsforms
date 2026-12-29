@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -330,21 +329,11 @@ func TestADiskThatIsFullIsNobodysUpload(t *testing.T) { // F6, T32 of phase 4
 	for _, step := range []string{ending, carries, putIn} {
 		s := aRestore(t, was, made{word: restored, messages: 5})
 		anEmail(t, s.uploaded, "going", [3]string{"pending", "0", ""})
-		var none syscall.Rlimit
-		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &none); err != nil {
-			t.Fatal(err)
-		}
-		met := false
+		met, back := false, func() {}
 		err := Restore(meets{s.live, s, step, func(scene) {
-			full := none
-			full.Cur = 0
-			if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &full); err != nil {
-				t.Error(err)
-			}
+			back = ownprocess.FilesUpTo(t, 0)
 		}, &met}, s.uploaded)
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &none); err != nil {
-			t.Fatal(err)
-		}
+		back()
 		if got := answered(err); got != notHere || !met {
 			t.Errorf("F6 with no room from %q on it says that %s, want that %s: %v", step, got, notHere, err)
 		}
