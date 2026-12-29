@@ -155,19 +155,21 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	box, taken := "", false // taken: the box waits for an email, or has one that works
+	var shown Why           // why the run of the line is not done
 	for rows.Next() {
 		var next string
 		var one GiftLine
 		var until time.Time
 		var run Run
+		var why Why
 		var works bool
 		if err := rows.Scan(&next, (*text)(&one.Name), (*text)(&one.Email), &one.OnPage, (*when)(&until), (*text)(&run.SubmissionID),
-			(*text)(&run.ID), (*text)(&run.State), (*text)(&run.Why), (*text)(&run.Said), &run.Tries,
+			(*text)(&run.ID), (*text)(&run.State), (*text)(&why), (*text)(&run.Said), &run.Tries,
 			(*when)(&run.ClaimedUntil), (*when)(&run.NotBefore), &works); err != nil {
 			return nil, false, fmt.Errorf("a line of who got it: %w", err)
 		}
 		if next != box {
-			box, taken = next, false
+			box, taken, shown = next, false, ""
 			one.At = until.Add(-GiftFor)
 			list = append(list, one)
 		}
@@ -175,10 +177,11 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 		line.OnPage = line.OnPage || one.OnPage
 		taken = taken || run.State == RunWaits || run.State == RunIsDone && works
 		// The first of the latest, unless an email went; one left out since the box has it says nothing.
-		if run.ID != "" && run.Why != WhyHasIt && (line.Run.ID == "" || run.State == RunIsDone && line.Run.State != RunIsDone) {
-			line.Run = run
+		if run.ID != "" && why != WhyHasIt && (line.Run.ID == "" || run.State == RunIsDone && line.Run.State != RunIsDone) {
+			line.Run, shown = Run{ID: run.ID, SubmissionID: run.SubmissionID, State: run.State, Why: why, Said: run.Said,
+				Tries: run.Tries, ClaimedUntil: run.ClaimedUntil, NotBefore: run.NotBefore}, why
 		}
-		line.Again = !taken && (line.Run.State == RunFails || line.Run.State == RunIsOut && line.Run.Why != WhyNoAddress)
+		line.Again = !taken && (line.Run.State == RunFails || line.Run.State == RunIsOut && shown != WhyNoAddress)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, false, fmt.Errorf("who got the freebie of %s: %w", formID, err)

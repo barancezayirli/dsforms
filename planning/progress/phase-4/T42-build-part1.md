@@ -18,9 +18,12 @@
 ## Red
 - The T42 tests that open a page of thanks or of the list.
 - `internal/handler`: `TestWhatAVisitorTypesIsTextInTheConfirmation`, `TestANameInTheSubjectOfTheConfirmation`. They want a long name cut and a line break or "/" kept; E31 and ACT-AC37 now leave such a name out. The test author's to change.
-- Older tests that count no first sign-up on an install, against `stranger_day_test.go`, for the lead: `TestWhoLeftAndSignsUpAgain` (leave_sending_test.go), `TestAnInstallConfirmsEachListThatSomebodyJoins` and `TestAConfirmationLeftOutForTheLimitIsLogged` (leave_limits_test.go), `TestAnInstallSendsEachTestAndEachConfirmation` (hosted_tests_sent_test.go).
+- Older tests that count no first sign-up on an install, against `stranger_day_test.go`, for the lead: `TestWhoLeftAndSignsUpAgain` (leave_sending_test.go), `TestAnInstallConfirmsEachListThatSomebodyJoins` and `TestAConfirmationLeftOutForTheLimitIsLogged` (leave_limits_test.go), `TestAnInstallSendsEachTestAndEachConfirmation` (hosted_tests_sent_test.go), `TestThreeInAnyDayMeansTwentyFourHours` (leave_limits_test.go).
 - `TestEveryoneWhoWritesToAStrangerIsCounted` names `freebie_mail.go Do`; it is `owed.go Do` now.
-- `TestWhoeverWaitsForATurnOpensNothing` (internal/hosted) and `TestACopyWithoutRoomIsRefusedBeforeItIsRead` fail the same way without this build.
+- These fail the same way without this build: `TestWhoeverWaitsForATurnOpensNothing` (internal/hosted), `TestACopyWithoutRoomIsRefusedBeforeItIsRead`, `TestUploadFormsReachTheirHandler`, `TestNothingOpensTheDataFileBesideSQLite`, `TestNothingSaysThatACopyMayHaveAHundredMegabytes`.
 
 ## Words that are not drawn
 "Freebie sent", "Freebie not sent", "Freebie not sent yet", "The address has had its emails of today", "They have it already", "It is no longer given", "No address".
+
+## Older lists that grew
+The shape (schema files, both GainsOnlyWhatTheDesignNames, the upgrade's two indexes, backup, takeout, the store's methods); `whoSends` for `FewADay`; `learnsOfALimit` for `MayGive`.

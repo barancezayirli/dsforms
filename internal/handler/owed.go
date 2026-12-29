@@ -259,24 +259,32 @@ type mailDoer struct{ n Notifier }
 func (d mailDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
 	form := m.Form
 	form.EmailTo = run.Target
-	return sent(within(ctx, d.n).SendNotification(form, m.Submission), m)
+	err := within(ctx, d.n).SendNotification(form, m.Submission)
+	if errors.Is(err, ErrHeldBack) {
+		return heldBack(err, m)
+	}
+	return sent(err)
 }
 
-// sent is what came of an email of a step, by what its send said.
-func sent(err error, m runs.Message) runs.Outcome {
-	var left LeftOut
+// heldBack is what came of an email of a step that can't go now: it is noted as owed where its
+// send says how.
+func heldBack(err error, m runs.Message) runs.Outcome {
+	out := runs.Outcome{Is: runs.NotYet, Said: "Whether it may be sent can't be said"}
 	var until *HeldBackFor
+	if errors.As(err, &until) {
+		out.After = func() { until.Owed(Waiting{ID: m.ID, Came: m.CreatedAt}) }
+	}
+	return out
+}
+
+// sent is what came of an email of a step that was not held back, by what its send said.
+func sent(err error) runs.Outcome {
+	var left LeftOut
 	switch {
 	case errors.As(err, &left):
 		return runs.Outcome{Is: runs.LeftOut, Why: left.Reason, Said: left.Said}
 	case errors.Is(err, ErrLeftOut):
 		return runs.Outcome{Is: runs.LeftOut, Why: store.WhyPlan, Said: "Not sent"}
-	case errors.Is(err, ErrHeldBack):
-		out := runs.Outcome{Is: runs.NotYet, Said: "Whether it may be sent can't be said"}
-		if errors.As(err, &until) {
-			out.After = func() { until.Owed(Waiting{ID: m.ID, Came: m.CreatedAt}) }
-		}
-		return out
 	}
 	return runs.Result(err)
 }
@@ -356,8 +364,11 @@ func (d freebieDoer) Do(_ context.Context, _ store.Run, m runs.Message) runs.Out
 	brand := m.Form.Name
 	if gate, is := d.mail.(FreebieGate); is {
 		name, err := gate.MayGive()
+		if errors.Is(err, ErrHeldBack) {
+			return heldBack(err, m)
+		}
 		if err != nil {
-			return sent(err, m)
+			return sent(err)
 		}
 		brand = name
 	}
@@ -384,5 +395,9 @@ func (d freebieDoer) Do(_ context.Context, _ store.Run, m runs.Message) runs.Out
 	subject, l := letter.ForFreebie(brand, m.Form.Name, freebie.Subject, freebie.Text,
 		letter.Link{Text: button, URL: letter.GiftAt(d.site, m.Form.ID, key)},
 		letter.Person{Name: gift.Name, Email: to})
-	return sent(d.mail.SendLetter(to, subject, l), m)
+	err = d.mail.SendLetter(to, subject, l)
+	if errors.Is(err, ErrHeldBack) {
+		return heldBack(err, m)
+	}
+	return sent(err)
 }

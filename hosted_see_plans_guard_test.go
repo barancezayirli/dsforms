@@ -147,6 +147,7 @@ func asksForAFeature(n *ast.CallExpr) bool {
 // learnsOfALimit are the functions that ask so and name no limit by words of their own, each with
 // what they do with the answer.
 var learnsOfALimit = map[string]string{
+	"internal/hosted/plan_mail.go MayGive":       "says what becomes of the email of one message, in the words of told.go leftOut: on namesNoWay",
 	"internal/hosted/agents.go Agents":           "gives whom to ask with the answer, to agentsBox and planOfAgents: TestAnAgentIsToldWhoCanChangeThePlan",
 	"mcp.go planOfAgents":                        "refuses with AgentsNotInPlan: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/mcpserver/tools.go withHidden":     "tells HiddenWhy: TestAnAgentIsToldWhoCanChangeThePlan",
