@@ -340,8 +340,10 @@ func TestBackBeforeStripesWord(t *testing.T) { // PAY-AC8, design E2, plan.pay.w
 	}
 }
 
-// untilItHas opens the page of the plan until the plan is there, as somebody who looks again and
-// again, or whose page does: who asks Stripe then may be the page or the service itself.
+// untilItHas opens the page of the plan until the plan is there and nothing is being confirmed any
+// more, as somebody who looks again and again, or whose page does: who asks Stripe then may be the
+// page or the service itself. The plan is there a moment before the note that it is being confirmed
+// goes.
 func (c *counter) untilItHas(v *visitor, want string) (a answer) {
 	c.t.Helper()
 	tries := 0
@@ -350,11 +352,12 @@ func (c *counter) untilItHas(v *visitor, want string) (a answer) {
 		if tries++; tries > 1 && tries <= 20 {
 			c.passes(5 * time.Second)
 		}
+		has := c.has(c.acme) // read first, so that the page is of a moment at which it was there
 		a = plainly(v.at("/plan"))
-		has := c.has(c.acme)
-		return fmt.Sprintf("%s: %.400s", has, mainOf(a).words), has == want
+		words := mainOf(a).words
+		return fmt.Sprintf("%s: %.400s", has, words), has == want && !strings.Contains(words, beingAsked)
 	})
-	return plainly(v.at("/plan"))
+	return a
 }
 
 // TestTheWordComesByNewsWhileNobodyLooks, and the page is right at the next look.
