@@ -347,12 +347,16 @@
 
 {{/* connection: what a step works with. Icon of the sprite, Title and Says, and Until, the day
      to which its key holds. Href leads to where it is changed; or Post is where it is taken
-     away, which Asks first. */}}
+     away, which Asks first. For a file that is kept, Href replaces it and Remove is the id
+     of the form that takes it away; its Title can be a name in any script. */}}
 {{define "connection"}}
 <div class="connection">
   <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
-  <span><strong>{{.Title}}</strong><small>{{.Says}}</small>{{with .Until}}<small>The key holds until {{.}}</small>{{end}}</span>
-  {{with .Href}}<a class="btn btn-quiet connection-end" href="{{.}}">Change</a>{{end}}
+  <span><strong{{if .Remove}} dir="auto"{{end}}>{{.Title}}</strong><small>{{.Says}}</small>{{with .Until}}<small>The key holds until {{.}}</small>{{end}}</span>
+  {{if .Remove}}<span class="connection-end cluster">
+    <a class="btn btn-quiet" href="{{.Href}}">Replace</a>
+    <button class="btn btn-quiet" type="submit" form="{{.Remove}}">Remove</button>
+  </span>{{else}}{{with .Href}}<a class="btn btn-quiet connection-end" href="{{.}}">Change</a>{{end}}{{end}}
   {{if .Post}}<form class="connection-end" method="POST" action="{{.Post}}"
         data-confirm-title="{{.Asks.Title}}" data-confirm="{{.Asks.Text}}" data-confirm-yes="{{.Asks.Yes}}">
     <input type="hidden" name="ask" value="yes" data-ask>

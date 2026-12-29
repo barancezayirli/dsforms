@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -103,6 +104,7 @@ func unasked(templates, noQuestion map[string]string) []string {
 		elements []element
 	}
 	var pages []reading
+	templates = withButtonsOfParts(templates)
 	for _, file := range slices.Sorted(maps.Keys(templates)) {
 		defined, err := readTemplate(file, templates[file])
 		if err != nil {
@@ -208,6 +210,46 @@ func unasked(templates, noQuestion map[string]string) []string {
 	return slices.Compact(out)
 }
 
+var (
+	definesPart = regexp.MustCompile(`\{\{-?\s*define "([^"]+)"`)
+	// itsForm is a button whose form the part is told, by a name. A tick box that is told one sends nothing.
+	itsForm = regexp.MustCompile(`<button\s[^>]*?\bform="\{\{\.(\w+)\}\}"`)
+)
+
+// withButtonsOfParts has the button of a part stand where the part is used, if its form stands there
+// and the part is told the form's id. It is left in the part, which is a problem, unless every use
+// that tells one says it in so many letters.
+func withButtonsOfParts(templates map[string]string) map[string]string {
+	for _, file := range slices.Sorted(maps.Keys(templates)) {
+		for _, at := range itsForm.FindAllStringSubmatchIndex(templates[file], -1) {
+			said, name := templates[file][at[0]:at[1]], templates[file][at[2]:at[3]]
+			before := definesPart.FindAllStringSubmatch(templates[file][:at[0]], -1)
+			if len(before) == 0 {
+				continue
+			}
+			use := regexp.MustCompile(`\{\{-?\s*template "` + regexp.QuoteMeta(before[len(before)-1][1]) + `"[^}]*\}\}`)
+			told := regexp.MustCompile(`"` + name + `"\s+("([\w-]+)")?`)
+			with, uses, known := map[string]string{}, 0, true
+			for other, text := range templates {
+				with[other] = use.ReplaceAllStringFunc(text, func(call string) string {
+					id := told.FindStringSubmatch(call)
+					if id == nil {
+						return call
+					}
+					uses, known = uses+1, known && id[2] != ""
+					return call + `<button form="` + id[2] + `"></button>`
+				})
+			}
+			if uses > 0 && known {
+				// In the part it is one that sends nothing.
+				with[file] = strings.Replace(with[file], said, `<button formmethod="dialog"`, 1)
+				return withButtonsOfParts(with)
+			}
+		}
+	}
+	return templates
+}
+
 // TestEveryFormThatChangesSomethingAsksFirst is T5-AC2, closed by default: a
 // new form asks, or stands in the list with its reason.
 func TestEveryFormThatChangesSomethingAsksFirst(t *testing.T) {
@@ -219,7 +261,10 @@ func TestEveryFormThatChangesSomethingAsksFirst(t *testing.T) {
 
 func TestTheCheckOfTheQuestions(t *testing.T) { // T5-AC2
 	t.Parallel()
-	const asks = ` data-confirm="Sure?"`
+	const (
+		asks    = ` data-confirm="Sure?"`
+		ofAPart = `{{define "p"}}{{if .R}}<button form="{{.R}}">Go</button>{{end}}{{end}}`
+	)
 	for _, tc := range []struct {
 		name, page string
 		want       []string
@@ -250,6 +295,11 @@ func TestTheCheckOfTheQuestions(t *testing.T) { // T5-AC2
 		{"a method worked out", `<form method="{{.M}}" action="/x"><button>Go</button></form>`, []string{`"/x" asks nothing`}},
 		{"a button that changes where it goes", `<form action="/s"><button formmethod="post" formaction="/x">Go</button></form>`, []string{"has formmethod", "has formaction"}},
 		{"a button in no form", `<button>Go</button>`, []string{"stands in none"}},
+		{"on a form whose button is in a part", ofAPart + `<form id="f" method="POST" action="/x"` + asks + `></form>{{template "p" (dict "R" "f")}}{{template "p" (dict "T" "a")}}`, nil},
+		{"nowhere, and the button is in a part", ofAPart + `<form id="f" method="POST" action="/x"></form>{{template "p" (dict "R" "f")}}`, []string{`"/x" asks nothing`}},
+		{"a part whose button has its form nowhere", ofAPart + `{{template "p" (dict "R" "f")}}`, []string{`sends the form "f"`}},
+		{"a part that is told a form that is worked out", ofAPart + `<form id="f" method="POST" action="/x"` + asks + `></form>{{template "p" (dict "R" "f")}}{{template "p" (dict "R" .ID)}}`, []string{"not in the same piece"}},
+		{"a part that nobody tells a form", ofAPart + `{{template "p" (dict "T" "a")}}`, []string{"not in the same piece"}},
 		{"a button of a form that is elsewhere", `<button form="f"` + asks + `>Go</button>`, []string{`sends the form "f"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -33,6 +34,9 @@ func isAtField(a answer, name string) bool {
 }
 
 const brokeOff = `(?i)\b(broke|broken) off\b|\btook too long\b`
+
+// didNotArrive is said where the file was so long that what stands behind it was not read.
+const didNotArrive = "The file was too large to be sent along, so nothing was saved, and what you typed did not arrive."
 
 // TestALinkIsSavedWithAFileThatIsStillChosen: somebody chose a file, and then gives a link. The
 // file counts for nothing. Where it is so long that not all that comes after it is read, the page
@@ -71,8 +75,8 @@ func TestALinkIsSavedWithAFileThatIsStillChosen(t *testing.T) { // ACT-AC32, des
 				if said := regexp.MustCompile(brokeOff).FindString(a.words); said != "" {
 					t.Errorf("ACT-AC32 the page says %q of a file that nobody wants: %q", said, mainOf(a).words)
 				}
-				if !regexp.MustCompile(keptNothing).MatchString(a.words) && !strings.Contains(a.words, "big.pdf") {
-					t.Errorf("ACT-AC32 the page does not say that it is not saved, nor what of: %q", mainOf(a).words)
+				if want := didNotArrive + " Give the link again."; !strings.Contains(a.words, want) {
+					t.Errorf("ACT-AC32 N1 the page does not say %q: %q", want, mainOf(a).words)
 				}
 				form := filled(t, a, itsFreebie)
 				if form.Get("give") != "link" {
@@ -126,6 +130,10 @@ func TestWhatDidNotArriveStandsAsItIsKept(t *testing.T) { // ACT-AC32, design E3
 		"longer than is read": {func(t *testing.T) io.Reader {
 			return asOnThePage(t, "file", "new.pdf", 45*mega, "", "", "My words", "My text")
 		}, "", ""},
+		"longer than is read, behind the words": {func(t *testing.T) io.Reader {
+			head, tail := around(chosen("file", "new.pdf", ""), text("give", "file"), text("link", ""), text("link_name", ""), text("subject", "My words"), text("text", "My text"))
+			return everyByte(t, head, 45*mega, tail)
+		}, "My words", "My text"},
 		"too large, and all of it came": {func(t *testing.T) io.Reader {
 			return asOnThePage(t, "file", "new.pdf", 11*mega, "", "", "My words", "My text")
 		}, "My words", "My text"},
@@ -159,6 +167,10 @@ func TestWhatDidNotArriveStandsAsItIsKept(t *testing.T) { // ACT-AC32, design E3
 					if typed != "" {
 						want.Set(name, typed)
 					}
+				}
+				// Said of what did not arrive, and of nothing that did or that broke off.
+				if says, want := strings.Contains(a.words, didNotArrive+" Choose a file up to 10 MB."), what == "longer than is read"; says != want || !want && strings.Contains(a.words, didNotArrive) {
+					t.Errorf("ACT-AC32 N1 the page says that the file was too large to be sent along: %v, want %v: %q", !want, want, mainOf(a).words)
 				}
 				form := filled(t, a, itsFreebie)
 				if form.Get("give") != "file" {
@@ -314,6 +326,20 @@ func TestAFormThatIsSentAgainShowsTheGiftOfItsFirstTry(t *testing.T) { // ACT-AC
 	if now := gifts(); now != had {
 		t.Errorf("ACT-AC33 a held message was sent three times, and there are %s gifts, want %s", now, had)
 	}
+	// The address is blocked between the two tries, so a second one that is no try of the first is held.
+	late := newVisitor(t, r)
+	form = filledInOnce(t, late, "f1", "zz-late")
+	at := land("the first try", late, 31, chrome, form)
+	if freebieKeyOf(t, "ACT-AC33 the first try", at) == "" {
+		t.Fatalf("ACT-AC33 the first try leads to %q, which gives nothing", at)
+	}
+	if _, err := s.AddFilterRule(screen.KindBlock, screen.TypeEmail, "ada@example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	if again := land("the second try, once its address is blocked", late, 31, chrome, form); again != at {
+		t.Errorf("ACT-AC33 the form is sent again once its address is blocked, and leads to %q, want %q as the first time", again, at)
+	}
+	isPlain(t, "ACT-AC33 another message from there", late.get(land("another message from there", late, 32, chrome, filledInOnce(t, late, "f1", "zz-later"))))
 }
 
 // TestAGiftIsShownToNobodyElse: whoever has the words of a message has not its key, and a key is one

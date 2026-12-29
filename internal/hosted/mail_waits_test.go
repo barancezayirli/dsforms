@@ -672,3 +672,36 @@ func TestAWaitlistsEmailWithoutAPlaceOpensNothingToTellOfMessages(t *testing.T) 
 	}
 	r.stops()
 }
+
+// TestOfThoseThatCameInOneSecondTheFirstHasTheLastEmail: the time of a message says no more than the
+// second, so among these it can't say which came first. The ids go against the order.
+func TestOfThoseThatCameInOneSecondTheFirstHasTheLastEmail(t *testing.T) { // PAY-AC18, ORG-AC21
+	t.Parallel()
+	const places = 2
+	ids := []string{"hm", "hz", "ha", "hk", "hx", "hb", "hp"}
+	onItsClock(t, 1, func(t *testing.T, f *folder) {
+		f.sql(0, support.NoChat)
+		f.holds(0, f.now().Add(-time.Hour), store.Allow(f.now(), 99, 99, theirDays), ids...)
+		f.is("PAY-AC18 of messages of one second there are", f.list(0, "SELECT count(*) FROM submissions GROUP BY created_at"), fmt.Sprint(len(ids)))
+		f.notesClaimsBack(0, "submissions")
+		f.hasEmails(0, places+1)
+		r := f.starts(setup{open: 2 * places})
+		letGo := dbfail.HoldTurn(t, f.file(-1))
+		r.takesEveryPlace(0, places, places+1)
+		for _, id := range ids {
+			r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {id}})
+			f.givesClaimsBack(0, 1, id) // its email begins after the page is answered
+			r.hasUnderWay(places)       // and that it found no place is noted before the next one comes
+		}
+		f.is("PAY-AC18 of those given back there wait", f.list(0, "SELECT count(*) FROM runs WHERE kind = 'email' AND state = 'waits' AND claimed_until = '' AND submission_id LIKE 'h%'"), fmt.Sprint(len(ids)))
+		letGo()
+		r.settled()
+		var got []string
+		for _, line := range f.emailsOut() {
+			if id := strings.TrimPrefix(line, "email 0@people.example "); slices.Contains(ids, id) {
+				got = append(got, id)
+			}
+		}
+		f.is("PAY-AC18 the last email of the month went out about", fmt.Sprint(got), fmt.Sprint(ids[:1]))
+	})
+}

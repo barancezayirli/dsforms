@@ -805,7 +805,7 @@ func TestNothingOfStripesStandsInAPageOrTheLog(t *testing.T) { // PAY-R11, PAY-R
 		t.Errorf("PAY-R15 the log says %q:\n%s", found, log.String())
 	}
 	for _, one := range []string{c.ada.Username, "owner@example.com", stripetest.Key, "4242"} {
-		if strings.Contains(log.String(), one) {
+		if ownprocess.Says(log.String(), one) {
 			t.Errorf("PAY-R15 the log says %q", one)
 		}
 	}
