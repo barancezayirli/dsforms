@@ -70,6 +70,9 @@ const (
 	// try that nobody is at.
 	Trying  = "Trying now"
 	Waiting = "Waits to be tried"
+	// AskedToWait is under a line that waits because Twenty asked for a pause (RunFailed); not
+	// drawn.
+	AskedToWait = "Twenty asked us to wait. We go on by ourselves."
 	// NextTry is before the time of the next try.
 	NextTry = "Next try at "
 	// SwitchedOff and NoLongerAStep are said of a step that is not on any more.

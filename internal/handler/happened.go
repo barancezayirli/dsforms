@@ -93,6 +93,10 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 				why = append(why, runs.Waiting)
 			}
 		}
+		// That it was put off says more than how its tries stand, as long as nobody is at it.
+		if run.Kind == store.StepTwenty && run.State == store.RunWaits && run.Why == store.WhyPutOff && !claimed && run.Step == store.StepIsOn {
+			why = []string{runs.AskedToWait}
+		}
 		// What its step is now, of one that was not left out for that very reason.
 		if run.Why != store.WhyOff && run.Why != store.WhyRemoved {
 			switch run.Step {
