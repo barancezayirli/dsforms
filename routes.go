@@ -74,6 +74,9 @@ type serverDeps struct {
 	// made is where the new tokens of the whole hosted service wait; nil on an install.
 	made *handler.MadeTokens
 	owed func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
+	// room is how many bytes are free in a folder, which a restore asks before it reads a copy;
+	// nil asks the system.
+	room func(dir string) (free uint64, err error)
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
