@@ -88,14 +88,15 @@ func handedOver(t *testing.T, k *thanks) {
 	t.Fatal("a minute after the start ada's confirmation was not handed over")
 }
 
-// TestAnInstallSendsAConfirmationOnceHoweverItsNoteFails: it went out, and that can't be written at
-// first. It is written as long as the claim lasts, as what came of a step is. Where it never can be, the
-// claim ends, and each of the few tries there are was one.
+// TestAnInstallSendsAConfirmationOnceHoweverItsNoteFails: it went out, or was refused for good, and that
+// can't be written at first. It is written as long as the claim lasts, as what came of a step is. Where
+// it never can be, the claim ends, and each of the few tries there are was one.
 func TestAnInstallSendsAConfirmationOnceHoweverItsNoteFails(t *testing.T) { // D1; ACT-R20, ACT-AC14, E5
 	t.Parallel()
 	for name, says := range map[string]func(string, int) error{
-		"it was sent":           nil,
-		"it may have been sent": func(string, int) error { return mayBeThere{} },
+		"it was sent":             nil,
+		"it may have been sent":   func(string, int) error { return mayBeThere{} },
+		"it was refused for good": func(string, int) error { return saysOf["550"].err },
 	} {
 		for _, held := range []time.Duration{time.Millisecond, 5 * time.Second, 9 * time.Minute} {
 			t.Run(fmt.Sprintf("%s, and it fails for %v", name, held), func(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"testing"
@@ -71,5 +72,48 @@ func TestAConfirmationThatCanNotBeOwedIsLogged(t *testing.T) { // T40 of phase 4
 		if strings.Contains(strings.ToLower(said), strings.ToLower(never)) {
 			t.Errorf("ACT-R20 the log has %q:\n%s", never, said)
 		}
+	}
+}
+
+// settlesAtOnce is the store of an install that has just started: what is claimed is settled right after,
+// as the first round does, which runs beside the sign-ups.
+type settlesAtOnce struct{ *store.Store }
+
+func (s settlesAtOnce) ClaimEntry(id string, now time.Time, tried int) (store.WaitlistEntry, bool, error) {
+	e, mine, err := s.Store.ClaimEntry(id, now, tried)
+	return e, mine, errors.Join(err, s.SettleConfirmations())
+}
+
+// TestAStartDoesNotSettleAFirstConfirmationThatWasRefusedForNow: nothing was taken, so nothing may have
+// arrived. It is owed, with that one try counted.
+func TestAStartDoesNotSettleAFirstConfirmationThatWasRefusedForNow(t *testing.T) { // T40 of phase 4, F1 with D1; ACT-R20
+	t.Parallel()
+	s, err := store.New(":memory:") // one of its own, as it settles all that is claimed there
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	const id = "w1"
+	if err := s.CreateWaitlist(store.Waitlist{ID: id, Name: workshop.Name, ConfirmSubject: workshop.ConfirmSubject, ConfirmBody: workshop.ConfirmBody}); err != nil {
+		t.Fatal(err)
+	}
+	work, sent := new(underway.Work), newFailingMockMailer(&textproto.Error{Code: 451, Msg: "zz-later"})
+	r := chi.NewRouter()
+	owed := &Confirmations{Store: settlesAtOnce{s}, Mail: sent, Work: work, Site: ourSite, Rounds: true}
+	r.Post("/w/{waitlistID}", (&WaitlistSubmitHandler{Limits: NoLimits{}, Store: settlesAtOnce{s}, Mailer: sent, BaseURL: ourSite, Work: work, Owed: owed}).Handle)
+	if w := postWaitlist(r, id, url.Values{"email": {"hannah@example.com"}}, "application/json"); w.Code != http.StatusOK {
+		t.Fatalf("joining is answered %d: %s", w.Code, w.Body)
+	}
+	within, done := context.WithTimeout(t.Context(), support.Hangs)
+	defer done()
+	if left := work.Wait(within); len(left) > 0 {
+		t.Errorf("under way are still %v", left)
+	}
+	var is, tries int
+	if err := s.DB().QueryRow("SELECT confirm_owed, send_tries FROM waitlist_entries WHERE waitlist_id = ?", id).Scan(&is, &tries); err != nil {
+		t.Fatal(err)
+	}
+	if is != 1 || tries != 1 {
+		t.Errorf("F1 it is owed: %d, after %d tries, want it owed (1) after 1", is, tries)
 	}
 }

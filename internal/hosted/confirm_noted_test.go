@@ -73,12 +73,13 @@ func TestANightSendsAConfirmationOnceHoweverItsNoteFails(t *testing.T) { // D1; 
 	}
 }
 
-// aNightThatCanNotNote is a night in which s1 has been handed over and that can't be written.
-func aNightThatCanNotNote(t *testing.T, f *folder) (r *running, over chan struct{}) {
+// aNightThatCanNotNote is a night in which s1 has been handed over and that can't be written. end is the
+// end of a stop.
+func aNightThatCanNotNote(t *testing.T, f *folder, end context.Context) (r *running, over chan struct{}) {
 	t.Helper()
 	f.comes(0, 9, f.now(), "s1", "s2")
 	f.sql(0, "UPDATE waitlist_entries SET confirm_owed = 1", notWritten)
-	r, over = f.starts(setup{clock: time.Now, still: true}), make(chan struct{})
+	r, over = f.starts(setup{clock: time.Now, still: true, until: end}), make(chan struct{})
 	go func() { defer close(over); r.Round(context.Background()) }()
 	for n := 0; len(f.emailsOut()) == 0; n++ {
 		if n == 600 {
@@ -94,7 +95,7 @@ func aNightThatCanNotNote(t *testing.T, f *folder) (r *running, over chan struct
 func TestAStopDoesNotEndTheNoteOfWhatWasSent(t *testing.T) { // E1 of the review; ACT-R20, ACT-AC14, E5
 	t.Parallel()
 	byTheClock(t, 1, func(t *testing.T, f *folder) {
-		r, over := aNightThatCanNotNote(t, f)
+		r, over := aNightThatCanNotNote(t, f, nil)
 		support.Passes(2 * time.Second)
 		r.work.Stop()
 		support.Passes(5 * time.Second)
@@ -117,11 +118,33 @@ func TestAStopDoesNotEndTheNoteOfWhatWasSent(t *testing.T) { // E1 of the review
 	})
 }
 
+// TestTheEndOfAStopEndsTheNoteOfWhatWasSent: where it still can't be written then, the program ends.
+func TestTheEndOfAStopEndsTheNoteOfWhatWasSent(t *testing.T) { // E1 of the review; E5
+	t.Parallel()
+	byTheClock(t, 1, func(t *testing.T, f *folder) {
+		end, cut := context.WithCancel(context.Background())
+		defer cut()
+		r, over := aNightThatCanNotNote(t, f, end)
+		r.work.Stop()
+		support.Passes(5 * time.Second)
+		cut()
+		support.Passes(time.Second)
+		select {
+		case <-over:
+		default:
+			t.Error("E1 a second after the end of a stop the night is not over")
+		}
+		support.Passes(store.SendingFor)
+		<-over
+		r.stops()
+	})
+}
+
 // TestADeletionDoesNotWaitForTheNoteOfWhatWasSent: nobody is told anything of an organization that goes.
 func TestADeletionDoesNotWaitForTheNoteOfWhatWasSent(t *testing.T) { // E1 of the review; as the steps (steps_cut_test.go)
 	t.Parallel()
 	byTheClock(t, 1, func(t *testing.T, f *folder) {
-		r, over := aNightThatCanNotNote(t, f)
+		r, over := aNightThatCanNotNote(t, f, nil)
 		gone := make(chan error, 1)
 		go func() { gone <- r.orgs.Remove(r.ids[0]) }()
 		support.Passes(2 * time.Minute)
