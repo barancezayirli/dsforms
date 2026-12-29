@@ -31,8 +31,9 @@ type Outbox interface {
 // Emails is what such an email is put together and handed over by.
 type Emails interface {
 	Outbox
-	// SendNotificationOutside is SendNotification to whoever is nobody in the organization.
-	SendNotificationOutside(form store.Form, sub store.Submission, organization string) error
+	// SendNotificationOutside is SendNotification to whoever is nobody in the organization, with
+	// the whole address of the link that ends these emails.
+	SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error
 }
 
 // Nightly is something that is done of every organization once a night.
@@ -56,7 +57,7 @@ type BackgroundOptions struct {
 	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
-	Site     string // the service's own address, for the link to leave a waitlist
+	Site     string // the service's own address, for the links to leave a waitlist and to end emails
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.

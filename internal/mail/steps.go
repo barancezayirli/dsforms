@@ -27,9 +27,9 @@ func (m *Mailer) Sending(ctx context.Context) func(store.Form, store.Submission)
 }
 
 // SendingOutside is SendNotificationOutside, which the end of ctx ends.
-func (m *Mailer) SendingOutside(ctx context.Context) func(store.Form, store.Submission, string) error {
-	return func(form store.Form, sub store.Submission, organization string) error {
-		return m.under(ctx, func(one *Mailer) error { return one.SendNotificationOutside(form, sub, organization) })
+func (m *Mailer) SendingOutside(ctx context.Context) func(store.Form, store.Submission, string, string) error {
+	return func(form store.Form, sub store.Submission, organization, ends string) error {
+		return m.under(ctx, func(one *Mailer) error { return one.SendNotificationOutside(form, sub, organization, ends) })
 	}
 }
 

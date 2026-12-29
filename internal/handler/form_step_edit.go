@@ -428,6 +428,8 @@ func (h *AdminHandler) tryMail(ctx context.Context, form store.Form, sub store.S
 		return true, fmt.Sprintf(mailTested, to)
 	case errors.As(err, &left) && left.Reason == store.WhyNotAgreed:
 		return false, mailNotAgreed
+	case errors.As(err, &left) && left.Reason == store.WhySaidNo:
+		return false, mailSaidNo
 	case errors.As(err, &left) && left.Reason == store.WhyUsedUp:
 		return false, mailUsedUp
 	case errors.Is(err, ErrLeftOut):
