@@ -137,62 +137,74 @@ func TestADeletionDoesNotWaitForTheNoteOfWhatWasSent(t *testing.T) { // E1 of th
 	})
 }
 
-// TestAFirstConfirmationOnHostedGoesNoMoreOftenThanItMay: what no try will change, or what may have arrived, is
-// handed over once, and nothing more than three times in all. Whether what may be taken later goes again
-// here, as on an install (leave_sent_test.go at the root), is not decided by this test.
-func TestAFirstConfirmationOnHostedGoesNoMoreOftenThanItMay(t *testing.T) { // F1; ACT-R20, ORG-AC20
+// TestAConfirmationOnHostedGoesAgainOnlyWhereItMayBeTaken: one that has just come, and one that is owed since
+// before. The nights try again what may be taken later, three times in all; what no try will change,
+// or what may have arrived, is handed over once. A kill between two tries changes nothing of that.
+func TestAConfirmationOnHostedGoesAgainOnlyWhereItMayBeTaken(t *testing.T) { // F1; ACT-R20, ORG-AC20, E4
 	t.Parallel()
 	for what, tc := range map[string]struct {
 		err         error
-		stays, back int // the most it is handed over, where the answer stays and where it is taken an hour later
+		stays, back int // how often, where the answer stays and where the next try is taken
 	}{
 		"451":                           {fmt.Errorf("refused: %w", &textproto.Error{Code: 451, Msg: "zz-later"}), mailedAtMost, 2},
 		"550":                           {fmt.Errorf("refused: %w", &textproto.Error{Code: 550, Msg: "zz-nobody"}), 1, 1},
 		"no connection":                 {fmt.Errorf("connect: %w", syscall.ECONNREFUSED), mailedAtMost, 2},
 		"cut off after the whole email": {noAnswer{}, 1, 1},
 	} {
-		for _, stays := range []bool{true, false} {
-			for _, killed := range []bool{false, true} {
-				name, most := what+", then it is taken", tc.back
-				if stays {
-					name, most = what+", each time", tc.stays
-				}
-				if killed {
-					name += ", and it is killed between"
-				}
-				t.Run(name, func(t *testing.T) {
-					t.Parallel()
-					byTheClock(t, 1, func(t *testing.T, f *folder) {
-						began := time.Now()
-						var n atomic.Int32
-						says := func(string) error {
-							n.Add(1)
-							if stays || time.Since(began) < time.Hour {
-								return tc.err
+		for _, owed := range []bool{false, true} {
+			for _, stays := range []bool{true, false} {
+				for _, killed := range []bool{false, true} {
+					name, want := "a first one, "+what, tc.back
+					if owed {
+						name = "one that is owed, " + what
+					}
+					if stays {
+						name, want = name+" each time", tc.stays
+					}
+					if killed {
+						name += ", and it is killed between"
+					}
+					t.Run(name, func(t *testing.T) {
+						t.Parallel()
+						byTheClock(t, 1, func(t *testing.T, f *folder) {
+							var n atomic.Int32
+							says := func(string) error {
+								if n.Add(1) == 1 || stays {
+									return tc.err
+								}
+								return nil
 							}
-							return nil
-						}
-						f.answers(says)
-						r := f.starts(setup{clock: time.Now, still: true})
-						r.Start()
-						r.signsUp(0, "zz-ada")
-						support.Passes(time.Second)
-						if killed { // the files as they are now are what a kill leaves
-							left := f.copied(t)
-							r.stops()
-							left.goesOn = true
-							left.answers(says)
-							f, r = left, left.starts(setup{clock: time.Now, still: true})
+							f.answers(says)
+							if owed {
+								f.comes(0, 9, f.now(), "s1")
+								f.sql(0, "UPDATE waitlist_entries SET confirm_owed = 1")
+							}
+							r := f.starts(setup{clock: time.Now, still: true})
 							r.Start()
-						}
-						support.Passes(5 * day)
-						r.stops()
-						if got := int(n.Load()); got < 1 || got > most {
-							t.Errorf("F1 in five days it was handed over %d times, want once and at most %d times", got, most)
-						}
-						f.is("F1 five days later there are owed", f.list(0, "SELECT count(*) FROM waitlist_entries WHERE confirm_owed = 1"), "0")
+							if owed {
+								support.Passes(day) // with its night
+							} else {
+								r.signsUp(0, "zz-ada")
+								support.Passes(time.Second)
+							}
+							if got := n.Load(); got != 1 {
+								t.Errorf("F1 at first it was handed over %d times, want once", got)
+							}
+							if killed { // the files as they are now are what a kill leaves
+								left := f.copied(t)
+								r.stops()
+								left.goesOn = true
+								left.answers(says)
+								f, r = left, left.starts(setup{clock: time.Now, still: true})
+								r.Start()
+							}
+							support.Passes(5 * day)
+							r.stops()
+							f.is("F1 five more days later it was handed over", fmt.Sprint(n.Load()), fmt.Sprint(want))
+							f.is("F1 five more days later there are owed", f.list(0, "SELECT count(*) FROM waitlist_entries WHERE confirm_owed = 1"), "0")
+						})
 					})
-				})
+				}
 			}
 		}
 	}

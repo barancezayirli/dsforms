@@ -348,3 +348,33 @@ func TestAFirstConfirmationThatIsNotTakenIsOwed(t *testing.T) { // F1; ACT-R20, 
 		}
 	}
 }
+
+// TestWhatIsOwedGoesAgainOnlyWhereItMayBeTaken: a clear no ends it at the first try, as it ends a step.
+func TestWhatIsOwedGoesAgainOnlyWhereItMayBeTaken(t *testing.T) { // F1; ACT-R20, E4
+	t.Parallel()
+	for what, tc := range saysOf {
+		for name, stays := range map[string]bool{what + ", each time": true, what + ", then it is taken": false} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				onAClockThatStands(t, func(t *testing.T) {
+					k := &thanks{says: func(to string, n int) error {
+						if to == adaO && (n == 1 || stays) {
+							return tc.err
+						}
+						return nil
+					}}
+					_, s, _ := startsOn(t, owing(t), k)
+					time.Sleep(someHours)
+					want := tc.back
+					if stays {
+						want = tc.stays
+					}
+					k.went(t, "F1 of one that is owed", map[string]int{adaO: want, benO: 1})
+					if n := value(t, s.DB(), owedNow); n != "0" {
+						t.Errorf("F1 hours later %s confirmations are still owed", n)
+					}
+				})
+			})
+		}
+	}
+}
