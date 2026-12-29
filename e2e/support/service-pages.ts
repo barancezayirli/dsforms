@@ -1378,8 +1378,8 @@ export const ofTheService: ServiceState[] = [
     await says(here.page, /A freebie is not in your plan/);
     await says(here.page, 'Price list 2027.pdf');
   } },
-  // The name before visitors (T44 of phase 4).
-  { name: 'the name before visitors, shown', template: 'branding.html', who: owner, path: at('/admin/settings/branding'), drawn: 'settings.branding.hosted', act: ({ page }) => expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'true') },
+  // The name before visitors (T44 of phase 4). The first has every tab of the settings, a part that these pages share.
+  { name: 'the name before visitors, shown', template: 'parts.html', who: owner, path: at('/admin/settings/branding'), drawn: 'settings.branding.hosted', act: ({ page }) => expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'true') },
   { name: 'the name before visitors, for an admin', template: 'branding.html', who: admin, path: at('/admin/settings/branding'), drawn: { not: '"settings.branding.hosted" without the tab "Data", which an owner alone has' }, act: ({ page }) => expect(nameSwitch(page)).toBeEnabled() },
   { name: 'the name before visitors, taken off', template: 'branding.html', who: owner, path: at('/admin/settings/branding'), drawn: { not: '"settings.branding.hosted" with the switch and the words of "settings.branding.off"' }, act: async ({ page }) => {
     await nameSwitch(page).click();
