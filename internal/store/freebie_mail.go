@@ -31,6 +31,16 @@ func hasIt(q dbconn.ExecQuerier, submissionID, mine string, today bool, now time
 	return has, err
 }
 
+// HasByAnother says whether the box of a message's gift has the freebie, or is about to, by
+// another message: hasIt, asked now.
+func (s *Store) HasByAnother(submissionID string, now time.Time) (bool, error) {
+	has, err := hasIt(s.conn(), submissionID, "", false, now)
+	if err != nil {
+		return false, fmt.Errorf("whether they have it: %w", err)
+	}
+	return has, nil
+}
+
 // GiftMail is what the email to a message is made of, as it is now: who got it, and what the form
 // gives. ErrNotFound if the form gives that freebie no more.
 func (s *Store) GiftMail(submissionID string) (Gift, Freebie, error) {

@@ -202,9 +202,11 @@ func (h *AdminHandler) FreebieEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	brand := form.Name
-	if gate, is := h.Letters.(FreebieGate); is {
-		if name, err := gate.MayGive(); err == nil {
+	if of, is := h.Letters.(BrandNamer); is {
+		if name, err := of.Brand(); err == nil {
 			brand = name
+		} else {
+			log.Printf("see the email of %s: whose it is: %v", logline.ID(form.ID), err)
 		}
 	}
 	_, l := letter.ForFreebie(brand, form.Name, given.Subject, given.Text,

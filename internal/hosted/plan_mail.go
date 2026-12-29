@@ -317,6 +317,12 @@ func (p planned) MayGive() (brand string, err error) {
 	return organization.Name, nil
 }
 
+// Brand is whose name an email of this organization is of.
+func (p planned) Brand() (string, error) {
+	organization, err := p.b.o.Main.Organization(p.organization)
+	return organization.Name, err
+}
+
 // SendLetter sends the confirmation of a sign-up, or the email of a freebie. One address gets so many in a day, and
 // beyond that none, also not later. One that was surely not handed over is not counted, by
 // the day or by the month.

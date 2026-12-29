@@ -359,6 +359,11 @@ type FreebieGate interface {
 	MayGive() (brand string, err error)
 }
 
+// BrandNamer says whose name stands at the top of an email, whether or not one may go out.
+type BrandNamer interface {
+	Brand() (string, error)
+}
+
 // SendsFreebies has a runner send the email of a freebie by mail, whose links are of the site at
 // site. Without a mailer the runner has nobody for it, as where there is no mail server.
 func SendsFreebies(r *runs.Runner, mail ConfirmationMailer, data FreebieData, site string, hosted bool) {

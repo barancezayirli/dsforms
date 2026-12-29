@@ -171,7 +171,7 @@
 {{with .Freebie}}
 {{range .Notices}}{{template "notice" .}}{{end}}
 {{if .None}}
-<div class="card">{{template "empty" (dict "Icon" "gift" "Title" "Give something back" "Under" true "Text" "A price list, a guide or a discount page, for whoever fills in the form." "Link" .AddHref "LinkText" "Add a freebie" "LinkIcon" "plus")}}</div>
+<div class="card">{{template "empty" (dict "Icon" "gift" "Title" "Give something back" "Under" true "Text" "A price list, a guide or a discount page, for whoever fills in the form." "Link" .AddHref "LinkText" "Add a freebie" "LinkIcon" "plus" "Also" .Got "AlsoText" "Who got it" "AlsoIcon" "users-three")}}</div>
 {{else}}
 <div class="row row-lists">
   <div class="col-main stack">
@@ -179,7 +179,7 @@
       <div class="card">
         <div class="card-head">
           <span class="card-title">The freebie</span>
-          {{if .Exists}}<a class="btn btn-secondary" href="{{.People}}"><svg class="i" aria-hidden="true"><use href="#ph-users-three"/></svg>Who got it</a>{{end}}
+          {{if or .Exists .Got}}<a class="btn btn-secondary" href="{{.People}}"><svg class="i" aria-hidden="true"><use href="#ph-users-three"/></svg>Who got it</a>{{end}}
         </div>
         <div class="field-choice" role="radiogroup" aria-label="What to give">
           <label class="field-choice-opt"><input type="radio" name="give" value="file" {{if eq .Give "file"}}checked{{end}}><span>A file</span></label>

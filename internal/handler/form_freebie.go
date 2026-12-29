@@ -77,8 +77,10 @@ type freebieData struct {
 	// Page shows what a visitor gets, Email the email of it, and People who got it.
 	AddHref, ReplaceHref, Page string
 	Email, People              string
-	Hint                       string
-	Max                        int64
+	// Got is People where somebody got one that is given no more: the list is still there.
+	Got  string
+	Hint string
+	Max  int64
 	// Ask is what a browser asks before the freebie is removed.
 	AskTitle, AskText string
 }
@@ -135,6 +137,14 @@ func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		d.None = !add && typed == nil
+		lines, _, err := h.Store.GiftLines(form.ID, 0, 1, h.Limits.Now())
+		if err != nil {
+			log.Printf("freebie settings: who got it of %s: %v", logline.ID(form.ID), err)
+		}
+		// One that can't be read may have somebody.
+		if err != nil || len(lines) > 0 {
+			d.Got = d.People
+		}
 	case err != nil:
 		log.Printf("freebie settings: %s: %v", logline.ID(form.ID), err)
 		data.Degraded, data.Unread = true, true

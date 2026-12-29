@@ -49,6 +49,7 @@
   </ul>{{end}}
   {{with .Then}}<p>{{.}}</p>{{end}}
   {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{with .LinkIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.LinkText}}</a>{{end}}
+  {{with .Also}}<a class="btn btn-secondary" href="{{.}}">{{with $.AlsoIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{$.AlsoText}}</a>{{end}}
 </div>
 {{end}}
 

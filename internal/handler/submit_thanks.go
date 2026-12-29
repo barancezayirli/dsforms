@@ -25,6 +25,7 @@ type ThanksStore interface {
 	Freebie(form string) (store.Freebie, error)
 	Gift(form, key string) (store.Gift, error)
 	Runs(submissionID string) ([]store.Run, error)
+	HasByAnother(submissionID string, now time.Time) (bool, error)
 	FreebieFile(f store.Freebie, into io.Writer) error
 }
 
@@ -214,8 +215,13 @@ func (h *ThanksHandler) emailed(g store.Gift) bool {
 	}
 	for _, run := range all {
 		if run.StepID == string(store.StepFreebie) {
-			// One that was left out for an earlier email has it by that one.
-			return run.State == store.RunWaits || run.State == store.RunIsDone || run.Why == store.WhyHasIt
+			// One that was left out for an earlier email has it by that one, unless that one
+			// came to nothing since.
+			if run.Why == store.WhyHasIt {
+				has, err := h.Store.HasByAnother(g.SubmissionID, h.Limits.Now())
+				return !logged("thanks page: the earlier email", err) && has
+			}
+			return run.State == store.RunWaits || run.State == store.RunIsDone
 		}
 	}
 	return false
