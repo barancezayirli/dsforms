@@ -1,3 +1,4 @@
-{{template "bare-start" (dict "Title" "Something went wrong — Formward" "AssetVer" .AssetVer)}}
-{{template "empty" (dict "Icon" "warning" "Title" "Something went wrong" "Text" (or (and onService "Try again in a moment.") "The details are in the server log — Formward deliberately does not put them on this page.") "Link" (print $.Root "/admin") "LinkText" (or (and onService "Back to Home") "Back to the admin"))}}
+{{$title := "Something went wrong — Formward"}}{{if .Visitor}}{{$title = "Something went wrong"}}{{end}}
+{{- template "bare-start" (dict "Title" $title "AssetVer" .AssetVer "NoIcon" .Visitor)}}
+{{template "empty" (dict "Icon" "warning" "Title" "Something went wrong" "Text" (or (and (or onService .Visitor) "Try again in a moment.") "The details are in the server log — Formward deliberately does not put them on this page.") "Link" (print $.Root "/admin") "LinkText" (or (and onService "Back to Home") "Back to the admin"))}}
 {{template "bare-end"}}

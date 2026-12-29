@@ -916,7 +916,7 @@ func TestWhatIsPublicHasNoOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
 	for path, status := range map[string]int{"/f/f1": 302, "/w/w1": 302, "/f/gone": 404, "/w/gone": 404} {
 		sent.Set("email", "ada"+strings.ReplaceAll(path, "/", "-")+"@example.com")
 		a := newVisitor(t, front).post(path, sent)
-		if a.status != status || status == 302 && !strings.HasPrefix(a.to, map[string]string{"/f/f1": "/f/f1/thanks", "/w/w1": "/success"}[path]) {
+		if a.status != status || status == 302 && !strings.HasPrefix(a.to, thanksAfter(path)) {
 			t.Errorf("ORG-AC10 POST %s: %d, to %q, want %d as on an install", path, a.status, a.to, status)
 		}
 		if strings.Contains(a.body+a.to, "acme") || strings.Contains(a.body, "/admin") {

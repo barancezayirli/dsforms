@@ -49,6 +49,7 @@ type LeavePage struct {
 	List     string // the waitlist's name
 	Email    string // of who has left alone: the question names nobody
 	From     string // the organization, on the hosted service; "" on an install
+	Named    bool   // our mark stands above the page, and our name in the tab
 }
 
 // Asks says that the page has the button that leaves, and Left the one that joins again.
@@ -250,6 +251,11 @@ func leaveHeaders(w http.ResponseWriter) {
 // show sends the page, or its words alone when it can't be made.
 func (h *LeaveHandler) show(w http.ResponseWriter, id string, status int, page LeavePage) {
 	page.AssetVer = h.Pages.AssetVer
+	if page.State == LeaveNoOne {
+		page.Named = h.Pages.goneNamed()
+	} else {
+		page.Named = h.Pages.named()
+	}
 	if h.From != nil && page.State != LeaveNoOne {
 		from, err := h.From()
 		if err != nil {

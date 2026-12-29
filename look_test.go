@@ -34,6 +34,9 @@ var templateParts = []string{
 // with a button under it, and has no look beside theirs.
 var madeOfAnother = map[string]string{"bank-waits": "notice"}
 
+// drawnAs are parts that have the look of this other one and none of their own, so no class has their name.
+var drawnAs = map[string]string{"settings-tabs": "field-choice"}
+
 // classParts are the ones that hold other content, and the layout: one class each.
 var classParts = []string{"card", "list", "side-panel", "when", "lines", "stack", "cluster", "split"}
 
@@ -113,8 +116,19 @@ func (l look) problems() []string {
 		var own []string
 		note := func(format string, args ...any) { own = append(own, file+": "+fmt.Sprintf(format, args...)) }
 		for _, name := range slices.Sorted(maps.Keys(page)) {
-			hasOwnClass := false
+			hasOwnClass, as := false, drawnAs[name]
 			for _, el := range page[name] {
+				for _, a := range el.attrs {
+					if as == "" || a.name != "class" && a.name != "style" {
+						continue
+					}
+					for _, c := range strings.Fields(a.value) {
+						if a.name == "style" || c != as && !strings.HasPrefix(c, as+"-") {
+							note("the part %q has a look of its own, %s=%q: it is drawn as %q", name, a.name, a.value, as)
+							break
+						}
+					}
+				}
 				if el.name == "style" {
 					note("a <style> of its own: rules belong in the stylesheet")
 				}
@@ -165,7 +179,7 @@ func (l look) problems() []string {
 					}
 				}
 			}
-			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && slices.Contains(templateParts, name) {
+			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && as == "" && slices.Contains(templateParts, name) {
 				note("the part %q has no class %q, so one written by hand would not be seen", name, name)
 			}
 		}
@@ -295,6 +309,12 @@ func TestTheGuardOfTheLook(t *testing.T) {
 	script := func(js string) func(*look) { return func(l *look) { l.scripts["static/app.js"] += js } }
 	both := func(a, b func(*look)) func(*look) { return func(l *look) { a(l); b(l) } }
 
+	tabs := func(markup string) func(*look) {
+		return both(inSection("Pages", `.field-choice, .field-choice-opt { top: 0 }`), func(l *look) {
+			l.templates["parts.html"] += `{{define "settings-tabs"}}` + markup + `{{end}}`
+		})
+	}
+
 	for _, tc := range []struct {
 		name   string
 		change func(*look)
@@ -377,6 +397,13 @@ func TestTheGuardOfTheLook(t *testing.T) {
 			l.templates["parts.html"] = `{{define "notice"}}<div class="card">{{.Text}}</div>{{end}}`
 			l.css = strings.Replace(l.css, ".notice { padding: 4px } .notice-error { font-weight: 700 }", "", 1)
 		}, []string{`the part "notice" has no class "notice"`}},
+		{"a part that is drawn as another", tabs(`<nav class="field-choice"><a class="field-choice-opt">x</a></nav>`), nil},
+		{"a part that is drawn as another, with a class beside it", tabs(`<nav class="field-choice card"><a class="field-choice-opt">x</a></nav>`),
+			[]string{`the part "settings-tabs" has a look of its own, class="field-choice card"`}},
+		{"a part that is drawn as another, with a class of its name", both(inSection("Pages", `.settings-tabs { top: 0 }`), tabs(`<nav class="settings-tabs"><a class="field-choice field-choice-opt">x</a></nav>`)),
+			[]string{`the part "settings-tabs" has a look of its own, class="settings-tabs"`}},
+		{"a part that is drawn as another, with a style", tabs(`<nav class="field-choice" style="width:{{.W}}%"><a class="field-choice-opt">x</a></nav>`),
+			[]string{`the part "settings-tabs" has a look of its own, style=`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -447,6 +474,11 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 			callers[m[1]] = append(callers[m[1]], file)
 		}
 	}
+	for name := range drawnAs {
+		if !slices.Contains(templateParts, name) {
+			t.Errorf("T5-AC2 %q is drawn as another part, and is none", name)
+		}
+	}
 	for name := range madeOfAnother {
 		if files := definedIn[name]; len(files) != 1 {
 			t.Errorf("T5-AC2 %q is written in %q, want in one file: with none, nothing above looked at it", name, files)
@@ -499,6 +531,7 @@ func TestWhatTwoPagesShareIsWrittenOnce(t *testing.T) { // T5-AC2
 	for name, mark := range map[string]string{
 		"the bar over a list": "data-bulk-all", "the number that is ticked": "data-bulk-count", "the tick box of a row": "data-bulk-item",
 		"a reason a message is held": "ruleLabel",
+		"the tabs of the settings":   `aria-label="Settings"`, // which have no class of their own
 	} {
 		var in []string
 		for file, text := range l.templates {

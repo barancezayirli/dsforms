@@ -348,7 +348,7 @@ func routes(d serverDeps) *chi.Mux {
 	if named.Kept == nil {
 		named.Kept = d.store
 	}
-	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown}
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown, Hosted: named.InForce != nil}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
@@ -434,7 +434,7 @@ func routes(d serverDeps) *chi.Mux {
 		log.Printf("quarantine digest disabled: DIGEST_TO is set but SMTP is not configured")
 	}
 
-	r := newRouterFor(d.work, databaseAnswers(d.work, d.store), d.templates, d.root)
+	r := newRouterFor(d.work, databaseAnswers(d.work, d.store), d.templates, d.root, d.root != "")
 	success := *adminHandler
 	success.Base = public
 	limit := func(refuse http.HandlerFunc) chi.Middlewares { return chi.Middlewares{limited(limiter, refuse)} }

@@ -250,8 +250,13 @@ func TestTheEmailOfAnOrganizationIsSeenByWhoMayChangeTheForm(t *testing.T) { // 
 	if _, err := g.main.DB().Exec("ALTER TABLE plans RENAME TO zz_plans"); err != nil {
 		t.Fatal(err)
 	}
-	if a := must(t, owner.get(to[0]), http.StatusOK); a.words != seen.words {
-		t.Errorf("E71 while the plan can't be read it says\n%q\nwant\n%q", a.words, seen.words)
+	// Only our line goes by the plan, and one that can't be read shows none (ACT-R19).
+	without, named := strings.CutSuffix(seen.words, " "+madeWith)
+	if !named {
+		t.Fatalf("ACT-AC41 the email of a plan that nobody switched it off in does not end with our name: %q", seen.words)
+	}
+	if a := must(t, owner.get(to[0]), http.StatusOK); a.words != without {
+		t.Errorf("E71 while the plan can't be read it says\n%q\nwant\n%q", a.words, without)
 	}
 }
 

@@ -128,6 +128,17 @@ func Below(path string) string {
 	return "/" + after
 }
 
+// Admins says whether address, as it was typed, is one of the admin's own: "/", /admin and
+// below. service says that the admin of an organization stands below /o/{org}, whatever is
+// typed for the organization; an install has no such address.
+func Admins(address string, service bool) bool {
+	if rest, below := strings.CutPrefix(address, "/o/"); below && service {
+		_, rest, _ = strings.Cut(rest, "/")
+		address = "/" + rest
+	}
+	return address == "/" || address == "/admin" || strings.HasPrefix(address, "/admin/")
+}
+
 // plainID is what stands in an address, a page and a cookie as it is.
 var plainID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 

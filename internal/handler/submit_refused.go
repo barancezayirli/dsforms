@@ -34,9 +34,16 @@ type VisitorPages struct {
 	// Named says whether the pages of one owner's forms have our name (MadeWith.Shown). nil is
 	// where nobody knows whose a page is, and then none has it.
 	Named func() bool
+	// Hosted says that one front door answers for many owners, and says of what never was
+	// what one of them says of what is gone.
+	Hosted bool
 }
 
 func (p VisitorPages) named() bool { return p.Named != nil && p.Named() }
+
+// goneNamed is named for a page that says something is not there. On hosted none has the
+// name: what never was has no owner to ask, and the two must not be told apart.
+func (p VisitorPages) goneNamed() bool { return !p.Hosted && p.named() }
 
 // What the page calls what they sent.
 const (
