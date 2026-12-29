@@ -1,8 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,6 +80,11 @@ func aWorld(t *testing.T) *world {
 	w.delivery, w.failed, w.begun = waiting[0].ID, waiting[1].ID, waiting[2].ID
 	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1))
 	_, err = s.StartDelivery(w.begun)
+	must(err)
+	// The first form gives a file in two pieces, which the first message got.
+	_, err = s.DB().Exec(`INSERT INTO freebies (form_id, id, name, size, file, subject, body, since) VALUES ('f1', 'zz-given', 'list.pdf', 6, 'zz-file', 'Your list', 'Hello', '2027-01-02 03:04:05');
+		INSERT INTO freebie_files (freebie_id, file, piece, bytes) VALUES ('zz-given', 'zz-file', 1, x'010203'), ('zz-given', 'zz-file', 2, x'040506');
+		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05')`)
 	must(err)
 	return w
 }
@@ -185,7 +192,15 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Runs":                    func(w *world) (any, error) { return w.Runs("s1") },
 		"DueRuns":                 func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
 		"NextRun":                 func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
-		"OwedEntries":             func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
+		"Freebie":                 func(w *world) (any, error) { return w.Freebie("f1") },
+		"Gift":                    func(w *world) (any, error) { return w.Gift("f1", "zz-key") },
+		"GiftOf":                  func(w *world) (any, error) { return w.GiftOf("s0") },
+		"FreebieFile": func(w *world) (any, error) {
+			var out bytes.Buffer
+			err := w.FreebieFile(Freebie{ID: "zz-given", FormID: "f1", Name: "list.pdf", Size: 6}, &out)
+			return out.Bytes(), err
+		},
+		"OwedEntries": func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
 	}
 }
 
@@ -263,9 +278,16 @@ func methods() map[string]dbfail.Method[*world] {
 		"RunFailed": func(w *world) error {
 			return w.RunFailed("zz-begun", "", "No answer", time.Now(), time.Now().Add(time.Minute))
 		},
-		"RunLeftOut":      func(w *world) error { return w.RunLeftOut("zz-begun", WhyPlan, "", time.Now()) },
-		"RunPutBack":      func(w *world) error { return w.RunPutBack("zz-begun", time.Time{}) },
-		"AgainRun":        func(w *world) error { return second(w.AgainRun("zz-failed", time.Now())) },
+		"RunLeftOut": func(w *world) error { return w.RunLeftOut("zz-begun", WhyPlan, "", time.Now()) },
+		"RunPutBack": func(w *world) error { return w.RunPutBack("zz-begun", time.Time{}) },
+		"AgainRun":   func(w *world) error { return second(w.AgainRun("zz-failed", time.Now())) },
+		"SaveFreebie": func(w *world) error {
+			return w.SaveFreebie(Freebie{FormID: "f1", Name: "new.pdf", Subject: "New", Since: time.Now()}, strings.NewReader("new"))
+		},
+		"SaveFreebie, of its words": func(w *world) error {
+			return w.SaveFreebie(Freebie{FormID: "f1", Subject: "New", Since: time.Now()}, nil)
+		},
+		"RemoveFreebie":   func(w *world) error { return w.RemoveFreebie("f1") },
 		"OweConfirmation": func(w *world) error { return w.OweConfirmation("bea") },
 	}
 	out := map[string]dbfail.Method[*world]{

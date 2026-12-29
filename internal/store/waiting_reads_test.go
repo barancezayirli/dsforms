@@ -1,7 +1,9 @@
 package store
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"maps"
 	"reflect"
 	"regexp"
@@ -139,12 +141,23 @@ var notOfTheWork = map[string]string{
 	"Close": "ends it", "DB": "gives the handle", "BringUpToDate": "another file", "Usable": "another file", "CopyFrom": "another file",
 }
 
+// again is a file that can be read any number of times.
+type again struct{ over bool }
+
+func (a *again) Read(p []byte) (int, error) {
+	if a.over = !a.over; a.over {
+		return copy(p, "new"), nil
+	}
+	return 0, io.EOF
+}
+
 // callsWith are the ways to ask every method about id, with everything a stranger to the
 // store could put beside it: any text is id at least once, a list holds it, and the times
 // and numbers are those that take in the most.
 func callsWith(t *testing.T, w *world, id string) (all []call) {
 	t.Helper()
 	far, room := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), Allow(time.Now(), 1000, 1000, 14)
+	var told bytes.Buffer
 	given := map[reflect.Type]any{
 		reflect.TypeFor[[]string]():         []string{id, "s1", "h1"},
 		reflect.TypeFor[time.Time]():        far,
@@ -163,6 +176,9 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[*int]():             (*int)(nil),
 		reflect.TypeFor[Step]():             Step{ID: "zz", FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com"},
 		reflect.TypeFor[Why]():              WhyPlan,
+		reflect.TypeFor[Freebie]():          Freebie{ID: "zz-given", FormID: "f1", Name: "list.pdf", Size: 6},
+		reflect.TypeFor[io.Reader]():        &again{},
+		reflect.TypeFor[io.Writer]():        &told,
 		reflect.TypeOf(always):              always,
 	}
 	text, number := reflect.TypeFor[string](), reflect.TypeFor[int]()

@@ -77,7 +77,7 @@ func computers(name string) string {
 // TestANameIsNeverMoreThanAName asks the same of whatever a program may send.
 func TestANameIsNeverMoreThanAName(t *testing.T) { // ACT-AC32
 	t.Parallel()
-	const holds = '\u200d' // an emoji together, which is then seen as one
+	const holds = '\u200d'               // an emoji together, which is then seen as one
 	long := strings.Repeat("Größe ", 50) // 300 signs
 	for _, sent := range []string{
 		long + ".pdf", strings.Repeat("a", 300) + ".pdf", strings.Repeat("価", 300) + ".pdf", strings.Repeat("🎁", 300) + ".pdf",

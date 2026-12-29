@@ -108,6 +108,44 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
 
+-- What a form gives to whoever fills it in (freebies.go): a file, or a link where that is not ''.
+-- The id stays when it is replaced. One that is given after another was removed has a new one.
+CREATE TABLE IF NOT EXISTS freebies (
+    form_id TEXT PRIMARY KEY REFERENCES forms(id) ON DELETE CASCADE,
+    id      TEXT NOT NULL UNIQUE,
+    link    TEXT NOT NULL DEFAULT '',
+    name    TEXT NOT NULL DEFAULT '',
+    size    INTEGER NOT NULL DEFAULT 0,
+    file    TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    body    TEXT NOT NULL DEFAULT '',
+    since   DATETIME NOT NULL DEFAULT ''
+);
+
+-- The bytes of the file, in pieces from 1. Every file that is saved has a number of its own, so
+-- that whoever is reading one never gets pieces of the next.
+CREATE TABLE IF NOT EXISTS freebie_files (
+    freebie_id TEXT NOT NULL REFERENCES freebies(id) ON DELETE CASCADE,
+    file       TEXT NOT NULL,
+    piece      INTEGER NOT NULL,
+    bytes      BLOB NOT NULL,
+    PRIMARY KEY (freebie_id, file, piece)
+);
+
+-- Who got a freebie: one for each message that was let in. It stays when the freebie is removed,
+-- so freebie_id refers to nothing. key opens the page with it until until, and on_page says that
+-- the visitor was led there.
+CREATE TABLE IF NOT EXISTS gifts (
+    submission_id TEXT PRIMARY KEY REFERENCES submissions(id) ON DELETE CASCADE,
+    form_id       TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    freebie_id    TEXT NOT NULL,
+    name          TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    key           TEXT NOT NULL UNIQUE,
+    on_page       INTEGER NOT NULL DEFAULT 0,
+    until         DATETIME NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_read ON submissions(read);
 CREATE INDEX IF NOT EXISTS idx_submissions_created_at ON submissions(created_at);
