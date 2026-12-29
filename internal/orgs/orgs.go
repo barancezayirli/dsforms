@@ -601,6 +601,7 @@ func (a *Orgs) shut(id string, h *held) {
 
 // drop takes h out of what is held, and tells whoever waits for a place. mu is held.
 func (a *Orgs) drop(id string, h *held) {
+	h.usual = nil // one that is closed has not become a usual one
 	a.leavesBehind(h)
 	delete(a.held, id)
 	a.free()

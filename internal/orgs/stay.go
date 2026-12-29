@@ -39,7 +39,9 @@ func (a *Orgs) comesToStay(id string, h *held, by who) {
 		a.takeBack(by.kind(), id) // a usual place, where nobody needs a turn
 		return
 	}
-	if a.grant(id, h); h.stays {
+	// A list sends nothing in one that is on its way to being closed (Piece), so it keeps its
+	// wish there.
+	if a.grant(id, h); h.stays && !(h.leaving && by == aTrying) {
 		a.takeBack(by.kind(), id)
 	} else {
 		a.line.ask(wisher{by.kind(), id})
