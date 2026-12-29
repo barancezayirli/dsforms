@@ -152,20 +152,30 @@ func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form
 			d.Give = typed.give
 		}
 	}
-	if !d.None {
-		h.whoGetsIt(r, data, d, form)
+	// A form that gives nothing yet has nothing to say of emails or of the page after a submit.
+	if d.None {
+		h.freebieInPlan(r, data, d)
+		return
 	}
+	h.whoGetsIt(r, data, d, form)
 }
 
-// whoGetsIt says what of the plan, the mail server and the page after a submit keeps the
-// freebie from the visitor or from their email.
-func (h *AdminHandler) whoGetsIt(r *http.Request, data *formEditData, d *freebieData, form store.Form) {
+// freebieInPlan says so where the plan has no freebie. has is false there, and err is why the
+// plan could not be asked.
+func (h *AdminHandler) freebieInPlan(r *http.Request, data *formEditData, d *freebieData) (has bool, err error) {
 	box, has, err := h.NotInPlan(r, plan.Freebie)
 	logged("freebie settings: the plan", err)
 	if box != nil {
 		d.Notices = append(d.Notices, box)
 	}
 	data.Degraded = data.Degraded || err != nil
+	return has, err
+}
+
+// whoGetsIt says what of the plan, the mail server and the page after a submit keeps the
+// freebie from the visitor or from their email.
+func (h *AdminHandler) whoGetsIt(r *http.Request, data *formEditData, d *freebieData, form store.Form) {
+	has, err := h.freebieInPlan(r, data, d)
 	// An install has a plan for nothing, and on the hosted service one that can't be read says
 	// nothing of emails.
 	mails, known := h.Mailer != nil, true
