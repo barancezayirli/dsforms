@@ -33,6 +33,18 @@ type asked struct {
 	wake   chan struct{} // told when over, or when it is this caller's turn to write
 }
 
+// errBroke is what a caller hears of a note, or of a write, that panicked. It has none of the
+// panic's words, which can be what somebody typed: its callers log what they hear.
+var errBroke = errors.New("the write of a note broke")
+
+// whole is safe.Error for what is written here: the panic is said where it is caught, by its
+// type and where it was.
+func whole(do func() error) (err error) {
+	err = errBroke // which stays where do never returns
+	safe.Do("a note in the main database", func() { err = do() }, true)
+	return err
+}
+
 // writeNotes writes these notes, with those of whoever else waits, and returns once they are
 // kept, with why each is not.
 func (m *Main) writeNotes(notes ...func(tx *sql.Tx) error) []error {
@@ -70,7 +82,7 @@ func (m *Main) writeWaiting(mine *asked) {
 		all, t.waiting = t.waiting[:most:most], t.waiting[most:]
 	}
 	write := func() error {
-		return safe.Error(func() error {
+		return whole(func() error {
 			return m.write(func(tx *sql.Tx) error {
 				take(math.MaxInt) // only now, so that whoever came while this waited for its turn is in it
 				return each(tx, all)
@@ -115,7 +127,7 @@ func each(tx *sql.Tx, all []*asked) error {
 	}
 	for _, one := range all {
 		for i, note := range one.notes {
-			one.failed[i] = safe.Error(func() error { return note(tx) })
+			one.failed[i] = whole(func() error { return note(tx) })
 			if one.failed[i] == nil {
 				continue
 			}
