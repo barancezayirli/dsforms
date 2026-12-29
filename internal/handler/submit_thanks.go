@@ -24,6 +24,7 @@ type ThanksStore interface {
 	GetForm(id string) (store.Form, error)
 	Freebie(form string) (store.Freebie, error)
 	Gift(form, key string) (store.Gift, error)
+	GiftOf(submissionID string) (store.Gift, error)
 	Runs(submissionID string) ([]store.Run, error)
 	HasByAnother(submissionID string, now time.Time) (bool, error)
 	FreebieFile(f store.Freebie, into io.Writer) error
@@ -198,10 +199,16 @@ func (h *ThanksHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// emailed says whether an email with the freebie is on its way or went out. Where that can't
-// be told, nothing is said of one.
+// emailed says whether an email with the freebie is on its way or went out, on the page after
+// sending. Where that can't be told, nothing is said of one.
 func (h *ThanksHandler) emailed(g store.Gift) bool {
 	if !h.Mails || g.Email == "" {
+		return false
+	}
+	// The key of an email goes with it to whoever it is sent on to, so its page names nobody
+	// (design E69).
+	page, err := h.Store.GiftOf(g.SubmissionID)
+	if logged("thanks page: the key of the page", err) || page.Key != g.Key {
 		return false
 	}
 	if !isNil(h.Plan) {
