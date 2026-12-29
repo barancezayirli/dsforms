@@ -142,7 +142,7 @@ The few cells that always run turn red with each of five: a month that went back
 
 ## The parts on GitHub
 
-Fifty-three, twenty-three of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
+Sixty-four, twenty-five of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
 
 - Each request of the pages' driver in `internal/hosted` made accounts of its own, and each went on sweeping every hour for all the months that a test lets go by. A program has one now, which sweeps nothing (`unswept`). What is bought anew over an old mending: 13 seconds of processor time instead of 101.
 - The wishes that are stopped at each request (T27 J1, K2) are slow tests now, in four; the cells without a stop still always run.
@@ -164,6 +164,22 @@ Run 52249269230 (05b8af4a) took 20 minutes, its longest Go part 10 (P28, which i
 - Not the program: on Linux, in a container, a99292d7 and 05b8af4a in turn, seven pairs, each version once alone or once with that table beside it. The new one was quicker in five, the same in one and slower in one, a pair in which its visitors without a round waited longer too. `insists` never asked again in four runs that counted it.
 - The neighbour: on two processors half of the visitors beside the round waited 12 to 26 % longer with it in three pairs of three, and those without a round about as long as before. On four processors it made no difference. So the direction is shown and not the whole size of it.
 - It stands behind `TestSlow_ANightInWhichFiveHundredAreOverTheirLimit` again, in one part, and `e2e/workflow.spec.ts` fails where a slow test of another package stands beside a slow crowd. The bounds are as they were.
+
+Run 52295291506 (8961d549) had P4 and P28 stopped after fifteen minutes, and P3, P1 and P12 took 11 to 12. What it was:
+
+- `TestANoteStaysUntilSomethingBiggerIsBought`: 14 of its 412 cells waited 57 seconds each, for the minute in which the program asks about a choice that waits for Stripe. It asks by the real clock, and the test's own stands still meanwhile. The rows of 2026-12-28 end that by a next start, and share the way up to each kill: 50 seconds of processor time here instead of 73.
+- `TestWhatWasTypedStandsInQuotesInTheLog`: 68 % of its processor time went into opening a connection for each query, which only a query that is refused needs. Its databases keep them now but for the one that is swept (`Unwatched`, `Watched`): 10.3 seconds instead of 20.4, with as many requests of the same kinds.
+- The two slow tables of what is noted before and after a purchase have 686 and 300 cells. They are in three and two shares, with the same names as before.
+
+By the times of that run, a second of processor time of the root taken as six of a part, no part takes more than 8.2 minutes. The longest is the one with the two crowds, which stay together.
+
+Run 52334140162 (baeb8488) had P4 stopped again, in `TestALineOfTheLogNamesWhatWasFound`, whose service was still being asked after 633 seconds. My price had added it up like any other test, and it is one request after another: a part can't be shorter than that. Nothing grows with the requests, and 7dcce17b asked as much (2453 requests, 12700 connections; now 2494 and 12400).
+
+- With the race detector and alone the service takes 334 seconds of processor time here, 56 % of it to read the schema for each new connection, of which there are five for each request. To put the data back is 7 %, 74 milliseconds where something was written. The process shares one cache now (`dbfail.OneCache`).
+- What the service is asked is in four shares, each a process of its own. The longest takes 30 seconds here with the race detector, where all of it took 401.
+- A query is refused by who asks it (`dbfail.WithoutAnother`) and no longer by its number, which a note beside the request moves. The 316 kinds of requests are the same, and 1876 queries are refused.
+- `TestSlow_StoppedWhileAWishWaitsForTheNextMonth` alone took 9.6 minutes. It is in two, by what is off sale.
+- The tests of a late purchase and of a line that is refused came in since, about a tenth of all. No part is estimated above 8 minutes, by the times of this run and 6.5 or 11 seconds of a part for one of processor time of the root or `internal/hosted`.
 
 The browser job took 15.4 minutes. Two halves are not worth it while the Go parts need longer than that: they would take a place from those. `--shard` goes by the number of tests, and `every-service-page.spec.ts` alone has a third of the time, so the first half would have two thirds.
 

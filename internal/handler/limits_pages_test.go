@@ -67,13 +67,16 @@ func (p *aPlan) Joined(userID string) (time.Time, error) {
 }
 
 // ofAnOwner is a request of the owner of an organization, with what a browser says of it.
-func ofAnOwner(headers map[string]string) *http.Request {
+func ofAnOwner(headers map[string]string) *http.Request { return ofA(roles.Owner, headers) }
+
+// ofA is ofAnOwner for somebody with another role.
+func ofA(role roles.Role, headers map[string]string) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/o/a/admin", nil)
 	for name, value := range headers {
 		r.Header.Set(name, value)
 	}
 	ctx := auth.WithUser(r.Context(), access.User{ID: "ada"})
-	return r.WithContext(roles.With(ctx, roles.As(roles.Owner)))
+	return r.WithContext(roles.With(ctx, roles.As(role)))
 }
 
 func onTheService(p *aPlan) *Base {

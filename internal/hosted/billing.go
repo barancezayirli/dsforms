@@ -84,7 +84,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case forBank(t.change): // nothing comes before the owner did it, as the page of the plan says
 		d.Confirm, d.ConfirmBy = o.bankWaits(t)
-	case pending(t.change):
+	case t.toConfirm():
 		d.Changing = beingConfirmed
 	}
 	if t.standing.Customer != "" {
@@ -94,7 +94,10 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 		d.Open = ""
 	}
 	if t.live(o.Behind.now()) {
-		o.payment(ctx, r, &d, t, name)
+		if err := o.payment(ctx, r, &d, t, name); err != nil {
+			o.Broke(w, err)
+			return
+		}
 		if d.Away && d.Changing != "" {
 			d.Changing = notReached + " " + d.Changing
 		}
@@ -171,6 +174,8 @@ func stateOf(i pay.Invoice) string {
 		return "not paid"
 	case i.State == pay.InvoiceClosed:
 		return "closed"
+	case i.Disputed:
+		return "disputed"
 	case i.PaidBack.Amount <= 0:
 		return "paid"
 	case i.PaidBack.Amount < i.Sum.Amount:
@@ -203,7 +208,7 @@ func (t terms) ending() bool {
 }
 
 // payment puts on the page how a plan is paid and the way out of it.
-func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.BillData, t terms, name string) {
+func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.BillData, t terms, name string) (err error) {
 	what, sum := t.named(t.current())
 	now := o.Behind.now()
 	turn := t.standing.Turn(now)
@@ -227,7 +232,7 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 		d.Next = "None"
 		d.Ends = "Your plan ends on " + handler.Day(last) + ". After that " + name + " is on " + t.planOf(nil).Name + ", and nothing is deleted."
 		d.KeepHidden = pending(t.change) && t.change.Kind == service.ChangeMore
-		return
+		return nil
 	}
 	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
 	d.Next = handler.FullDay(turn)
@@ -254,12 +259,14 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 	if pay.Turning(turn, now) {
 		d.Keeps = "If you cancel, the plan ends at once."
 	}
-	d.Cancel, d.Ask = true, o.cancelQuestion(t, name)
+	d.Cancel = true
+	d.Ask, err = o.cancelQuestion(t, name)
+	return err
 }
 
 // cancelQuestion is what is asked before a plan is cancelled. In the first hours of a month the
 // one that was paid for is over, and nothing of the new one is, so it ends at once.
-func (o *Organization) cancelQuestion(t terms, name string) handler.Question {
+func (o *Organization) cancelQuestion(t terms, name string) (handler.Question, error) {
 	now := o.Behind.now()
 	turn, first := t.standing.Turn(now), t.planOf(nil).Name
 	text := "You keep the plan and its extras until " + handler.Day(turn.AddDate(0, 0, -1)) + ". After that " +
@@ -273,7 +280,9 @@ func (o *Organization) cancelQuestion(t terms, name string) handler.Question {
 	if then, is := t.noted(); is {
 		text += " The change to the " + handler.Unmarked(then.Name) + " plan is dropped."
 	}
-	return handler.Question{Title: "Cancel the plan?", Text: text, Yes: "Cancel the plan", No: "Keep the plan"}
+	// The extras end with the plan, so none of them stays.
+	stops, err := o.stops(t.planOf(nil), nil, pay.MonthBegins(turn))
+	return handler.Question{Title: "Cancel the plan?", Text: text, Yes: "Cancel the plan", No: "Keep the plan", Stops: stops}, err
 }
 
 // Invoice sends an owner on to the file of an invoice of the organization's own. Its address at
@@ -412,7 +421,12 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 			to()
 			return
 		}
-		o.knowing(t.standing).ask(w, r, "Plan", "plan", handler.AskData{Question: o.cancelQuestion(t, handler.Isolate(organization.Name)),
+		question, err := o.cancelQuestion(t, handler.Isolate(organization.Name))
+		if err != nil {
+			o.Broke(w, err)
+			return
+		}
+		o.knowing(t.standing).ask(w, r, "Plan", "plan", handler.AskData{Question: question,
 			Below: "plan/cancel", Back: "plan/payment"})
 		return
 	}
@@ -435,7 +449,8 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !t.live(o.Behind.now()) || t.ending() {
+	// One that ends already is cancelled again all the same: it counts from now (finishOne).
+	if !t.live(o.Behind.now()) {
 		to()
 		return
 	}

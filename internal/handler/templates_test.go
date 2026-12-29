@@ -221,7 +221,8 @@ func populatedPageDataAt(root string) map[string]any {
 		"plan.html": PlanData{PageData: shell, Name: "Acme", Plan: "Small", Has: "Small", Agreed: "You have 8 forms instead of 5.",
 			Near:  "1 submission left this month.",
 			Boxes: []map[string]any{{"Kind": "info", "Title": "2 messages are waiting", "Text": "t"}},
-			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true, Note: "n"}, {Label: "Users", Says: "—"}},
+			Again: "Counts start again on April 1.",
+			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true}, {Label: "Users", Says: "—"}},
 			Lines: []PlanLine{{Text: "8 forms", In: true, Agreed: true}, {Text: "Agents"}},
 			Mail:  "mailto:hello@forms.example", Whom: []Piece{{Text: "Ask "}, {Text: "ada@example.com", Strong: true}}},
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
@@ -375,7 +376,7 @@ var pageMarkers = map[string][]string{
 	"plan_down.html":         {`action="/admin/plan/choose/p0"`, "Go down on April 1", "3 agents stop", "Nothing is paid today", `value="signed"`},
 	"plan_billing.html":      {`href="/admin/plan/invoices/i1"`, `action="/admin/plan/cancel"`, "Visa ending in 4242", "Send them to me"},
 	"plan_fix.html":          {`action="/admin/plan/fix/card"`, "Try this card again", `value="press"`, "February 15"},
-	"plan.html":              {"meter-over", "2 messages are waiting", "not included", "mailto:hello@forms.example"},
+	"plan.html":              {"Counts start again on April 1.", "meter-over", "2 messages are waiting", "not included", "mailto:hello@forms.example"},
 	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
 	"rules.html":             {"spam.example", "can never match"},
@@ -569,9 +570,10 @@ func TestEmbedSnippetsCarryTheHoneypot(t *testing.T) {
 			}
 		}
 	}
-	if !found["f"] || !found["w"] {
-		t.Fatalf("found snippets for %v; expected the form's (f) and the waitlist's (w), "+
-			"so the scan is no longer matching them", found)
+	// The form's is on its own section, and is looked at as it is served, under every name
+	// the trap can have: TestTheCodeToCopyFollowsTheFields.
+	if !found["w"] {
+		t.Fatalf("found snippets for %v; expected the waitlist's (w), so the scan is no longer matching them", found)
 	}
 }
 

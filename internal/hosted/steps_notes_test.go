@@ -70,6 +70,7 @@ var waysIn = map[string][]wayIn{
 		{"the night lets it in", func(r *running) { r.Round(context.Background()) }},
 		{"a bigger plan lets it in", func(r *running) { r.LookAtChanges(context.Background()) }},
 	},
+	"internal/handler AdminHandler.again": {}, // which lets nothing in: TestTryAgainIsNotedWheneverTheProgramIsKilled
 }
 
 type wayIn struct {
@@ -564,4 +565,55 @@ func TestAConfirmationThatFailedIsLeftToTheNight(t *testing.T) { // ORG-AC20, OR
 	r.settled()
 	f.is("ORG-AC20 the next night there were tried", fmt.Sprint(tried.Load()), "6")
 	f.is("ORG-AC30 notes after that", f.notes(), "0")
+}
+
+// TestTryAgainIsNotedWheneverTheProgramIsKilled, at each step of the press and of the try. After the
+// start its organization is opened by the note alone, as in TestWhatWaitsIsNotedWheneverTheProgramIsKilled.
+func TestTryAgainIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-AC13, ACT-AC14, E5, E58
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.comes(0, 9, night.Add(-day), "m1")
+	f.allows(0, 9)
+	f.sql(0, "UPDATE runs SET state = 'failed', why = 'tries', tries = 5, said = 'It was not taken', ended_at = '2026-12-21 04:20:00' WHERE kind = 'email'")
+	const ofIt = " FROM runs WHERE kind = 'email'"
+	run := f.list(0, "SELECT id"+ofIt)
+	var pressed, notBegun atomic.Int64
+	t.Cleanup(func() {
+		if pressed.Load() == 0 || notBegun.Load() == 0 {
+			t.Errorf("it was killed %d times after the press was kept, and %d times before the try was begun, so this tests little", pressed.Load(), notBegun.Load())
+		}
+	})
+	killedAtEach(t, f, func(r *running) {
+		r.meetsWith(0, "/admin/forms/f0/submissions/m1/runs/"+run+"/again", nil, r.asServed)
+	}, func(t *testing.T, f *left) {
+		was := f.list(0, "SELECT state || CASE claimed_until WHEN '' THEN '' ELSE ', begun' END"+ofIt)
+		if strings.HasPrefix(was, "waits") {
+			pressed.Add(1)
+			if f.notes() != "1" {
+				t.Errorf("E58 the step that was pressed waits, and nobody is noted to have one")
+			}
+		}
+		before := len(f.asTold())
+		f.later(night.Add(store.ClaimedFor + time.Minute))
+		r := f.starts(setup{})
+		r.SendMail(context.Background())
+		r.settled()
+		is, told := f.list(0, "SELECT state"+ofIt), f.asTold()
+		switch was {
+		case "failed": // the press was not kept: it has its button still
+			if is != "failed" || len(told) != before {
+				t.Errorf("ACT-AC13 of a press that was not kept the step is %s, and these were told: %v", is, told)
+			}
+		case "waits":
+			notBegun.Add(1)
+			if is != "done" || !slices.Equal(told, byEmail(0, "m1")) {
+				t.Errorf("E5 killed before the try was begun the step is %s and these were told: %v; want that one try", is, told)
+			}
+		default: // whether that one try arrived nobody may know, and no other is made by itself
+			if is == "waits" || len(told) > 1 {
+				t.Errorf("E5 killed as it was %s the step is %s and these were told: %v; want one try at most", was, is, told)
+			}
+		}
+		f.is("ORG-AC30 notes once all is done", f.notes(), "0")
+	})
 }

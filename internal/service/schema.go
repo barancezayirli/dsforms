@@ -60,7 +60,10 @@ CREATE TABLE IF NOT EXISTS plans (
     cents         INTEGER NOT NULL DEFAULT 0, -- for a month, in the smallest part of the currency
     currency      TEXT NOT NULL DEFAULT '',
     place         INTEGER NOT NULL DEFAULT 0,
-    on_sale       INTEGER NOT NULL DEFAULT 0
+    on_sale       INTEGER NOT NULL DEFAULT 0,
+    twenty        INTEGER NOT NULL DEFAULT 0,
+    freebie       INTEGER NOT NULL DEFAULT 0,
+    own_name      INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS organizations (
@@ -152,7 +155,10 @@ CREATE TABLE IF NOT EXISTS exceptions (
     agents          INTEGER,
     why             TEXT NOT NULL,
     last_day        TEXT NOT NULL,
-    emails          INTEGER
+    emails          INTEGER,
+    twenty          INTEGER,
+    freebie         INTEGER,
+    own_name        INTEGER
 );
 
 -- What can be paid beside a plan, and what it adds to it (plan.Extra).
@@ -291,7 +297,19 @@ CREATE TABLE IF NOT EXISTS changes (
     chosen_at       INTEGER NOT NULL DEFAULT 0, -- when this one was first kept
     tried           INTEGER NOT NULL DEFAULT 0, -- how often it couldn't be finished
     due             INTEGER NOT NULL DEFAULT 0, -- when it is asked of Stripe again
+    asked_at        INTEGER NOT NULL DEFAULT 0, -- when it was chosen, which stays once it is answered
     PRIMARY KEY (organization_id, subscription)
+);
+
+-- A purchase of which no answer said whether it was made: it is looked for by its wish for as long
+-- as it may still be taken, whatever is chosen meanwhile (watched.go).
+CREATE TABLE IF NOT EXISTS watched_purchases (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    wish            TEXT NOT NULL CHECK (wish <> ''),
+    chosen          TEXT NOT NULL, -- the change as it was chosen
+    chosen_at       INTEGER NOT NULL,
+    due             INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, wish)
 );
 
 -- The extras that an owner stopped, by their products (changes.go): a stop is of the
@@ -470,7 +488,7 @@ var triggers = append(append(emailTriggers(),
 	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_changed_to_look_at", "UPDATE ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_ended_to_look_at", "DELETE ON exceptions", "id = OLD.organization_id"),
-	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, agents, emails ON plans", "plan = NEW.id"),
+	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, agents, emails, twenty, freebie, own_name ON plans", "plan = NEW.id"),
 	noted("extras_had_to_look_at", "INSERT ON subscription_extras", "id = NEW.organization_id"),
 	noted("extras_had_changed_to_look_at", "UPDATE ON subscription_extras", "id = NEW.organization_id"),
 	noted("extras_had_ended_to_look_at", "DELETE ON subscription_extras", "id = OLD.organization_id"),
@@ -593,6 +611,10 @@ func migrate(tx *sql.Tx) error {
 	if _, err := tx.Exec(tables); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
+	var asked bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('changes') WHERE name = 'asked_at')").Scan(&asked); err != nil {
+		return err
+	}
 	if err := dbconn.Alter(tx, []string{
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
@@ -619,10 +641,23 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE changes ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE changes ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE changes ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN asked_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE second_subscriptions ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE second_subscriptions ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN twenty INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN freebie INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN own_name INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE exceptions ADD COLUMN twenty INTEGER",
+		"ALTER TABLE exceptions ADD COLUMN freebie INTEGER",
+		"ALTER TABLE exceptions ADD COLUMN own_name INTEGER",
 	}, nil); err != nil {
 		return err
+	}
+	// A row from before the column was chosen when it was first kept.
+	if !asked {
+		if _, err := tx.Exec("UPDATE changes SET asked_at = chosen_at"); err != nil {
+			return fmt.Errorf("note when what is changing was chosen: %w", err)
+		}
 	}
 	if err := keyChanges(tx); err != nil {
 		return fmt.Errorf("give each subscription its own change: %w", err)

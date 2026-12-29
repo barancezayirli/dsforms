@@ -226,14 +226,23 @@ func refusal(e *stripe.Error) bool {
 	return e.HTTPStatusCode == http.StatusBadRequest && e.Type == stripe.ErrorTypeInvalidRequest
 }
 
-// sale is out, which failed made of a call, with pay.ErrNotSold beside it where selling, the
-// request of it that has a price hold, was refused without a word of why.
-func sale(selling, out error) error {
+// sale is what a sale ends with: out is what failed made of it, and selling the request of it that
+// has a price hold. Where that was refused without a word of why, the refusal of a price that
+// isn't sold and of one that is held already look the same, so hold says whether what was wanted
+// is there. Only where it isn't, is it not sold. Where that can't be asked, nothing is known.
+func sale(selling, out error, hold func() (bool, error)) (bool, error) {
 	var e *stripe.Error
-	if errors.As(selling, &e) && refusal(e) && e.Code == "" && e.Param == "" {
-		return fmt.Errorf("%w: %w", out, pay.ErrNotSold)
+	if !errors.As(selling, &e) || !refusal(e) || e.Code != "" || e.Param != "" {
+		return false, out
 	}
-	return out
+	held, err := hold()
+	switch {
+	case err != nil:
+		return false, fmt.Errorf("%w: %w", pay.ErrUnconfirmed, out)
+	case held:
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: %w", out, pay.ErrNotSold)
 }
 
 // keys is how many keys are made of one, for what Stripe keeps.
@@ -265,4 +274,12 @@ func inTurn(ctx context.Context, ask func() error) error {
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
+}
+
+// madeNothing says that Stripe answered a request with a refusal by which it made nothing. A key
+// that is in use and too many requests are none: the one that holds the key may be taken.
+func madeNothing(err error) bool {
+	var said *stripe.Error
+	return errors.As(err, &said) && said.HTTPStatusCode >= 400 && said.HTTPStatusCode < 500 &&
+		said.HTTPStatusCode != http.StatusConflict && said.HTTPStatusCode != http.StatusTooManyRequests
 }

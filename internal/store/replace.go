@@ -18,7 +18,7 @@ import (
 
 // restored are the tables that come from the copy, each after those it points to. What was
 // counted stays counted: tally is not among them (TestEveryColumnOfACopyIsKnown).
-var restored = []string{"forms", "steps", "submissions", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries"}
+var restored = []string{"forms", "form_fields", "steps", "submissions", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries"}
 
 // ErrNewer says that a copy has something that this version does not know.
 var ErrNewer = errors.New("it is of a newer version")
@@ -67,6 +67,8 @@ func (r Restoring) Usable(path string) error {
 // states are the numbers that a column that says where something stands can have. The words
 // of one are the schema's own, which refuses any other.
 var states = map[string][]int{
+	"forms.chosen_fields":           {0, 1},
+	"form_fields.required":          {0, 1},
 	"forms.steps_made":              {0, 1},
 	"steps.is_on":                   {0, 1},
 	"submissions.read":              {0, 1},

@@ -17,6 +17,7 @@
       {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
       {{with .Extras}}<div class="field-key">Extras</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
     </div>
+    {{template "stops" .Stops}}
     {{range .Notes}}<p class="muted">{{.}}</p>{{end}}
   </div>
   <div class="cluster">
@@ -26,10 +27,10 @@
       <button class="btn btn-primary" type="submit">{{.Pay}}</button>
     </form>
     {{end}}
-    {{if and .Said .CardAction}}<form method="post" action="{{.CardAction}}"><button class="btn btn-secondary" type="submit">Use another card</button></form>{{end}}
+    {{if or .NoCard (and .Said .CardAction)}}<form method="post" action="{{.CardAction}}"><button class="btn {{if .NoCard}}btn-primary{{else}}btn-secondary{{end}}" type="submit">Use another card</button></form>{{end}}
     {{if .Confirm}}<form method="post" action="{{.Action}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>{{end}}
     {{if .Closed}}<a class="btn btn-primary" href="{{.Action}}">Try again</a>{{end}}
-    <a class="btn btn-secondary" href="{{.Cancel}}">Cancel</a>
+    <a class="btn btn-secondary" href="{{.Cancel}}">{{.Leaves}}</a>
   </div>
 </div>
 {{end}}

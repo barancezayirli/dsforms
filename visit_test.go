@@ -305,7 +305,7 @@ func askForAccess(t *testing.T, v *visitor) string {
 }
 
 // later is what no page may show yet (GRD-R15).
-var later = regexp.MustCompile(`(?i)\b(?:tags?|what happened next|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account|made with)\b`)
+var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account|made with)\b`)
 
 // menuPlaces are the places of the menu, in its order (GRD-AC39).
 var menuPlaces = []string{"Home /admin", "Forms /admin/forms", "Waitlists /admin/waitlists", "Quarantine /admin/quarantine",

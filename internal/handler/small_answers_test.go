@@ -96,7 +96,7 @@ func TestASearchSaysWhenThereIsMore(t *testing.T) { // T15-AC2
 // settings are saved.
 func TestAThresholdOfItsOwnIsOneOfTheChoices(t *testing.T) { // T15-AC2
 	t.Parallel()
-	for picked, want := range map[int]string{0: "Instance default", 4: "Strict · 4", 9: "Lenient · 9", 7: "Custom · 7"} {
+	for picked, want := range map[int]string{0: "As for every form", 4: "Strict · 4", 9: "Lenient · 9", 7: "Custom · 7"} {
 		var got []string
 		for _, o := range strictness(picked) {
 			if o.Picked {

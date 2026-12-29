@@ -227,7 +227,7 @@ func goesOutOfOneAlone(t *testing.T, quiet string) {
 			f, err := s.GetForm(one.mark + "-f")
 			if err == nil {
 				f.EmailTo, f.WebhookURL, f.WebhookFormat = "team@"+one.mark+".example", "http://hook.example/"+one.mark, "slack"
-				err = s.UpdateForm(f)
+				err = updateForm(s, f)
 			}
 			if err != nil {
 				t.Fatal(err)

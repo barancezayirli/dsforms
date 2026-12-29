@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 // target is the plan of the address for somebody who pays: else it says where to go instead.
@@ -105,8 +106,13 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	then := t.then(price)
-	if !more && t.note != nil && samePrices(t.note, then) { // noted already
-		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	// Noted already: it is chosen all the same, against a bigger plan that waits for the bank or
+	// is still on its way.
+	if !more && t.note != nil && samePrices(t.note, then) {
+		now := o.Behind.now()
+		turn := t.standing.Turn(now)
+		o.later(ctx, w, r, t, service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: chosen.ID, Turn: turn,
+			Until: confirmableUntil(now, turn), Before: t.note, After: then, Held: t.current()}, o.Root+"/admin/plan")
 		return
 	}
 	unfit, err := o.unfit(t, chosen, more)
@@ -185,7 +191,8 @@ func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http
 			o.Broke(w, err)
 			return
 		}
-		if looked == nil && !now.done(change.After) {
+		// Where something was bought as this was pressed, nothing is "as it was before".
+		if looked == nil && !now.done(change.After) && samePrices(now.standing.Prices, t.standing.Prices) {
 			flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 			o.read(change.Key)
 		}
@@ -201,13 +208,31 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 		o.notWritten(w, r, err)
 		return
 	}
-	result, unsure := o.till().Change(ctx, change.Key, t.standing.Subscription, pay.IDs(change.Prices), at)
+	// Noted before it is asked: where nothing says what became of it, it is looked for by its wish.
+	change.Subscription = t.standing.Subscription
+	asked, err := o.Main.ChangeAsked(o.ID, change.Key)
+	if err != nil {
+		o.notWritten(w, r, err)
+		return
+	}
+	change.Asked = asked
+	if err := o.Main.Watch(o.ID, change); err != nil {
+		o.notWritten(w, r, err)
+		return
+	}
+	result, unsure := o.till().Change(pay.AskedAt(ctx, change.Asked), change.Key, t.standing.Subscription, pay.IDs(change.Prices), at)
 	if unsure != nil {
 		log.Printf("organization %s: something bigger: %v", o.ID, unsure)
 	}
-	// Only a request that we gave up on may still be under way at Stripe: nothing else is taken
-	// for on its way.
-	if !errors.Is(unsure, context.DeadlineExceeded) && !errors.Is(unsure, context.Canceled) {
+	if unsure == nil || refused(unsure) || errors.Is(unsure, pay.ErrChanged) || errors.Is(unsure, pay.ErrNotActive) {
+		if err := o.Main.WatchOver(o.ID, change.Key); err != nil {
+			o.failed(w, r, err)
+			return
+		}
+	}
+	// Only a request that we gave up on, or one that was sent and not answered, may still be under
+	// way at Stripe: nothing else is taken for on its way. The owner waits a minute for it.
+	if !errors.Is(unsure, pay.ErrUnconfirmed) && !errors.Is(unsure, context.DeadlineExceeded) && !errors.Is(unsure, context.Canceled) {
 		if err := o.Main.ChangeAnswered(o.ID, change.Key); err != nil {
 			o.failed(w, r, err)
 			return

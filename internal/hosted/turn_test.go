@@ -26,12 +26,15 @@ var (
 )
 
 // partsBack are the sums that went back of the payment that April was paid with.
-func (x ready) partsBack() (cents []int) {
+func (x ready) partsBack() (cents []int) { x.t.Helper(); return x.partsBackOf(aprilBegins, mayBegins) }
+
+// partsBackOf are those of the payments from one moment to another.
+func (x ready) partsBackOf(from, to time.Time) (cents []int) {
 	x.t.Helper()
 	rows, _ := x.stripe.Does("GET", "charges", "customer", x.customer, "limit", "100")["data"].([]any)
 	for _, one := range rows {
 		c := one.(map[string]any)
-		if at := time.Unix(int64(c["created"].(float64)), 0); at.Before(aprilBegins) || !at.Before(mayBegins) {
+		if at := time.Unix(int64(c["created"].(float64)), 0); at.Before(from) || !at.Before(to) {
 			continue
 		}
 		all, _ := x.stripe.Does("GET", "refunds", "payment_intent", c["payment_intent"].(string))["data"].([]any)

@@ -114,7 +114,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	// Somebody caught is told what a new sign-up would be. The address is never
 	// looked up, or this would say who is on the list, and leave no trace.
-	if trapped(r, "waitlist submit: dropped sign-up for "+waitlistID) {
+	if trapped(r, store.UsualTrap, "waitlist submit: dropped sign-up for "+waitlistID) {
 		next, err := h.Store.NextPosition(waitlistID)
 		if err != nil {
 			log.Printf("waitlist submit: next position of %s: %v", waitlistID, err)

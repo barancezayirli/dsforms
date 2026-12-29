@@ -206,7 +206,8 @@ func TestNewsSaysWhomToLookAt(t *testing.T) { // PAY-AC31, design E1 and E23
 		"checkout.session.completed": {int(pay.ACustomer), org | customer | subscription},
 		"invoice.created":            {int(pay.ACustomer), org | customer | subscription}, "invoice.paid": {int(pay.ACustomer), org | customer | subscription},
 		"payment_intent.succeeded": {int(pay.ACustomer), customer | payment}, "charge.refunded": {int(pay.ACustomer), customer | payment},
-		"charge.dispute.created": {int(pay.ACustomer), payment},
+		"charge.dispute.created":  {int(pay.ACustomer), payment},
+		"payment_method.attached": {int(pay.Nothing), 0}, // customer.updated comes beside it
 	}
 	seen := map[string]bool{}
 	for _, one := range s.News() {

@@ -41,6 +41,12 @@ func takenBack(p pay.Payment, since time.Time) pay.Payment {
 	return p
 }
 
+// undone is a change that came late, as it is once what it did to the balance was taken back.
+func undone(p pay.Payment) pay.Payment {
+	p.Undone, p.WentBack = true, at("2027-03-09 12:00:00")
+	return p
+}
+
 func usd(cents int64) pay.Money { return pay.Money{Amount: cents, Currency: "usd"} }
 
 var (
@@ -130,7 +136,9 @@ func TestAChangeThatIsPaidBackIsUndone(t *testing.T) { // PAY-AC29, PAY-R13, des
 		"one of the month before":                      {prices{big}, []pay.Payment{paid(1, 3300, big), inFebruary(back(changed(9, 1500, prices{small}, big), 1500)), february}, []string{"big"}},
 		"one that is undone at Stripe":                 {prices{small}, []pay.Payment{back(changed(9, 1500, prices{small}, big), 1500), month}, []string{"small"}},
 		"one that is undone at Stripe, before another": {prices{small, mail}, []pay.Payment{changed(15, 400, nil, mail), back(changed(9, 1500, prices{small}, big), 1500), month}, []string{"mail", "small"}},
-		"one that was bought once more":                {prices{big}, []pay.Payment{changed(15, 900, prices{small}, big), back(changed(9, 1500, prices{small}, big), 1500), month}, []string{"big"}},
+		"one that came late and was undone": {prices{huge}, []pay.Payment{
+			undone(changed(9, 0, prices{huge}, big)), changed(9, 5000, prices{small}, huge), month}, []string{"huge"}},
+		"one that was bought once more": {prices{big}, []pay.Payment{changed(15, 900, prices{small}, big), back(changed(9, 1500, prices{small}, big), 1500), month}, []string{"big"}},
 	} {
 		got := pay.Stands(having(tc.has, tc.payments...), at("2027-03-20 12:00:00"))
 		var products []string
@@ -318,6 +326,29 @@ func TestADisputeIsAPaymentThatIsMissing(t *testing.T) { // PAY-R13, PAY-D10, de
 		}
 		if want := map[bool]string{true: "", false: "small mail"}[tc.state == pay.Ended]; gives(got) != want {
 			t.Errorf("design E32 with a dispute of %s it gives %q, want %q", what, gives(got), want)
+		}
+	}
+}
+
+// TestWhatIsStillBought: a change that was paid is, also while the bank has its money, and a part that somebody gave back
+// changes nothing. One of which all went back or that was undone is as if it had never been bought.
+func TestWhatIsStillBought(t *testing.T) { // PAY-R13, PAY-AC29, design E28, E32
+	t.Parallel()
+	bigger := changed(9, 1500, []pay.Price{small}, big)
+	for what, tc := range map[string]struct {
+		p    pay.Payment
+		gone bool
+	}{
+		"paid":                          {bigger, false},
+		"a cent is back":                {back(bigger, 1), false},
+		"all but a cent is back":        {back(bigger, 1499), false},
+		"all is back":                   {back(bigger, 1500), true},
+		"it is disputed":                {takenBack(bigger, at("2027-03-12 09:00:00")), false},
+		"it came late, and was undone":  {undone(changed(9, 0, []pay.Price{huge}, big)), true},
+		"it cost nothing that was paid": {changed(9, 0, nil, mail), false},
+	} {
+		if got := pay.Gone(tc.p); got != tc.gone {
+			t.Errorf("PAY-AC29 %s: that it is no longer bought is %v, want %v", what, got, tc.gone)
 		}
 	}
 }

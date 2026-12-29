@@ -146,7 +146,7 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	switch {
 	case forBank(t.change):
 		d.Confirm, d.ConfirmBy = o.bankWaits(t)
-	case pending(t.change):
+	case t.toConfirm():
 		if t.change.Kind == service.ChangeMore {
 			d.Waits = true
 		} else {

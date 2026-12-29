@@ -68,8 +68,8 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	d.Mail, d.Whom = asking.Mail(), asking.Whom()
 	o.offers(&d, asking)
 
-	messages := handler.PlanRow{Label: "Submissions this month", Says: unread,
-		Note: "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."}
+	d.Again = "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."
+	messages := handler.PlanRow{Label: "Submissions this month", Says: unread}
 	tally, err := o.Store.Tally(plan.Month(now))
 	room := may.Room(plan.Messages, plan.Usage{Messages: tally.Accepted})
 	if !missing("the messages of the month", err) {
@@ -147,13 +147,17 @@ func lines(has, without plan.Plan) []handler.PlanLine {
 	number := func(n, usual int, one, many string) handler.PlanLine {
 		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Agreed: n > usual}
 	}
-	return []handler.PlanLine{
+	all := []handler.PlanLine{
 		number(has.Forms, without.Forms, "form", "forms"),
 		number(has.Users, without.Users, "user", "users"),
 		number(has.Messages, without.Messages, "submission a month", "submissions a month"),
 		number(has.Emails, without.Emails, "email a month", "emails a month"),
-		{Text: "Agents", In: has.Agents, Agreed: has.Agents && !without.Agents},
 	}
+	for _, f := range plan.AllFeatures {
+		in := plan.InForce{Plan: has}.Has(f)
+		all = append(all, handler.PlanLine{Text: features[f].line, In: in, Agreed: in && !(plan.InForce{Plan: without}).Has(f)})
+	}
+	return all
 }
 
 // changes names each thing that the organization has otherwise than its plan.
@@ -170,11 +174,13 @@ func changes(has, agreed plan.Plan) (all []string) {
 		all = append(all, "spam held for "+handler.Counted(has.HeldDays, "day", "days")+" instead of "+sender.Count(agreed.HeldDays))
 	}
 	number(has.Emails, agreed.Emails, "email a month", "emails a month")
-	switch {
-	case has.Agents && !agreed.Agents:
-		all = append(all, "agents")
-	case !has.Agents && agreed.Agents:
-		all = append(all, "no agents")
+	for _, f := range plan.AllFeatures {
+		switch is, was := (plan.InForce{Plan: has}).Has(f), (plan.InForce{Plan: agreed}).Has(f); {
+		case is && !was:
+			all = append(all, features[f].given)
+		case !is && was:
+			all = append(all, features[f].taken)
+		}
 	}
 	return all
 }

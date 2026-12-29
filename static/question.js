@@ -46,7 +46,7 @@
   // two buttons and from Escape, never from "close": the browser tells of a
   // closing late, when the box may already be asking the next question. Each
   // question replaces the handlers of the one before.
-  function ask(box, title, text, name, other, yes) {
+  function ask(box, title, text, name, other, yes, rows) {
     var ok = $('[data-question-ok]', box);
     var no = $('[value="cancel"]', box);
     function answer(said) {
@@ -59,6 +59,11 @@
     breakable(heading, title || '');
     heading.hidden = !title;
     breakable($('p', box), text);
+    var shown = $('[data-question-more]', box);
+    if (shown) shown.remove();
+    if (rows) $('p', box).after(rows.content.cloneNode(true));
+    // The box is announced with the rows while they are there.
+    box.setAttribute('aria-labelledby', 'question-title question-text' + (rows ? ' question-rows' : ''));
     words(ok, name || 'Confirm');
     words(no, other || 'Cancel');
     ok.removeAttribute('title');
@@ -145,7 +150,7 @@
         unasked(false);
         answered = null;
       }
-    });
+    }, $('[data-question-rows]', form));
   });
 
   /* — trying a chat address —————————————————————————————————————————————

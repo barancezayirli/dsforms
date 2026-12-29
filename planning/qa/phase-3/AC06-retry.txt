@@ -1,6 +1,0 @@
-Once more from a clean start: a new data folder, a new organization.
-choose first plan: headings {"top":["Choose a plan"],"h2":["Guide first (made up)","Guide second (made up)","Guide third (made up)","Extras"]}
-pay-first: headings {"top":["Upgrade to the Guide second (made up) plan"],"h2":[]}
-unfit: headings {"top":["Go down to the Guide first (made up) plan"],"h2":[]}
-unfit-phone: headings {"top":["Go down to the Guide first (made up) plan"],"h2":[]}
-extra-add: headings {"top":["Add email"],"h2":[]}

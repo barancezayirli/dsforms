@@ -22,7 +22,7 @@ const holds: Holds = {
 const [change, cancel, keep, toMe] = ['Change on the payment page', 'Cancel the plan', 'Keep the plan', 'Send them to me'];
 
 const test = ofTheService.extend<{ opens(path?: string, email?: string, options?: BrowserContextOptions): Promise<Page>; paying(options?: BrowserContextOptions): Promise<Page> }>({
-  sells: sold,
+  sells: { ...sold, Middle: { ...sold.Middle, settings: { ...sold.Middle.settings, twenty: 'yes', freebie: 'yes', own_name: 'yes' } } }, // so that each thing stops
   holds,
   opens: async ({ browserOf, hosted }, use) => use(async (path = '/admin/plan/payment', email = ada, options) => {
     const page = await (await browserOf(email, options)).newPage();
@@ -107,6 +107,14 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(box).toContainText('Cancel the plan?');
     await expect(box).toContainText(`until ${lastDay(stripe)}`);
     await expect(box).toContainText('nothing is deleted');
+    const named = [/emails? stop/i, /agents stop/i, /\bTwenty stops/, /freebie stops/i, /Formward name shows again/];
+    for (const one of named) await expect(box, 'ACT-R23: what stops is named').toContainText(one);
+    if (javaScriptEnabled) { // what a screen reader says as the box opens
+      const told = await box.evaluate((el) => ['aria-labelledby', 'aria-describedby'].flatMap((by) => (el.getAttribute(by) ?? '').split(/\s+/).filter(Boolean))
+        .map((id) => document.getElementById(id)?.textContent ?? `nothing has the id ${id}`).join(' '));
+      for (const one of [/Cancel the plan\?/, /nothing is deleted/, ...named]) expect.soft(told, 'ACT-R23: the box is announced with what stops').toMatch(one);
+      expect(told).not.toContain('nothing has the id');
+    }
     await expect(box.getByRole('button', { name: 'Cancel', exact: true }), 'beside "Cancel the plan" nobody knows what it does').toHaveCount(0);
     expect(await stops(), 'before a yes').toBe(false);
     await no.click();
@@ -262,6 +270,10 @@ test('PAY-AC13: a page that waits asks again where there is no answer, and is lo
       };
     }, refused);
     await page.route(plan, (route) => route.fulfill({ status: refused, contentType: 'text/html', body: `<main>Refused with ${refused}</main>` }));
+    // Once every five seconds, however long the answer is trouble: an organization's pages ask Stripe only so often.
+    await page.clock.runFor(14_000);
+    const asked = await page.evaluate(() => (window as unknown as { asked: number }).asked);
+    expect([1, 2], `it asked ${asked} times in 14 seconds`).toContain(asked);
     // It goes on asking and the page stays, until it is refused: then whoever waits reads what is so.
     await expect.poll(async () => {
       await page.clock.runFor(5_000);

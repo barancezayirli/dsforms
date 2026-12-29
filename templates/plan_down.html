@@ -14,6 +14,12 @@
         <span class="end"><a class="btn btn-secondary" href="{{.To}}">{{.Open}}</a></span>
       </li>
       {{end}}
+      {{range .Stops}}
+      <li class="line">
+        <svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+        <span><strong>{{.Head}}</strong><small>{{.Says}}</small></span>
+      </li>
+      {{end}}
     </ul>
   </div>
   {{else}}
@@ -22,16 +28,7 @@
       <div class="field-key">Now</div><div class="field-val" dir="auto">{{.Now}}</div>
       <div class="field-key">{{.From}}</div><div class="field-val" dir="auto">{{.Then}}</div>
     </div>
-    {{with .Stops}}
-    <ul class="has">
-      {{range .}}
-      <li>
-        <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
-        <span><strong>{{.Head}}</strong><br>{{.Says}}</span>
-      </li>
-      {{end}}
-    </ul>
-    {{end}}
+    {{template "stops" .Stops}}
     {{range .Notes}}<p class="muted">{{.}}</p>{{end}}
     <p class="muted">Nothing is paid today, and nothing is deleted.</p>
   </div>
@@ -43,7 +40,7 @@
       <button class="btn btn-primary" type="submit" {{if .Unfit}}disabled{{end}}>{{.On}}</button>
     </form>
     {{end}}
-    <a class="btn btn-secondary" href="{{.Cancel}}">{{if .On}}Keep my plan{{else}}Cancel{{end}}</a>
+    <a class="btn btn-secondary" href="{{.Cancel}}">{{if .On}}Keep my plan{{else}}{{.Leaves}}{{end}}</a>
   </div>
 </div>
 {{end}}

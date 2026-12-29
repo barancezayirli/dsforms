@@ -198,7 +198,7 @@ func refused(t *testing.T, item string, all []pay.Product) []pay.Mistake {
 
 // TestAWrongSettingIsNamed: one wrong thing is one mistake, with the plan, the setting and the
 // value in it as they were typed.
-func TestAWrongSettingIsNamed(t *testing.T) { // PAY-AC3, design E13
+func TestAWrongSettingIsNamed(t *testing.T) { // PAY-AC3, ACT-R23, design E13
 	t.Parallel()
 	const left = "\x00" // the setting isn't there
 	cases := map[string]map[string][]string{"small": {}, "mail": {}}
@@ -207,6 +207,12 @@ func TestAWrongSettingIsNamed(t *testing.T) { // PAY-AC3, design E13
 	}
 	cases["small"]["held_days"] = append(cases["small"]["held_days"], "3651")
 	cases["small"]["agents"] = []string{left, "", "maybe", "1", "true"}
+	// One of the three from phase 4 may be left out (ACT-R23), and is set as agents is.
+	for _, setting := range []string{"twenty", "freebie", "own_name"} {
+		cases["small"][setting] = []string{"", "  ", "maybe", "1", "true", "Yes", "NO", "yes no"}
+		cases["mail"][setting] = []string{"yes", "no", ""}
+	}
+	cases["small"]["own-name"] = []string{"yes"} // as the command calls it
 	cases["small"]["first"] = []string{"", "maybe", "1", "true"}
 	cases["small"]["froms"] = []string{"7", ""} // which nobody knows
 	cases["small"]["messages"] = []string{"70"} // as the command calls it
@@ -398,10 +404,42 @@ func TestNothingOfOursIsAMistake(t *testing.T) { // PAY-AC3
 	for _, p := range archived {
 		p.OnSale = false
 	}
-	for what, all := range map[string][]pay.Product{"nothing": nil, "an extra alone": {*s["mail"]}, "none on sale": archived.list()} {
+	for what, all := range map[string][]pay.Product{"nothing": nil, "an extra alone": {*s["mail"]}, "none on sale": archived.list(),
+		"what is sold for something else": {product("lamp", "Lamp (made up)", 1900, "colour=red")}} {
 		for _, m := range refused(t, "PAY-AC3 "+what, all) {
 			if m.String() == "" || m.Why == "" {
 				t.Errorf("PAY-AC3 of %s it says %+v", what, m)
+			}
+		}
+	}
+}
+
+// TestWhatIsSoldForSomethingElseIsLeftAlone: whoever sells other things by the same account has them neither among the plans
+// nor among the mistakes, whatever is wrong with them here.
+func TestWhatIsSoldForSomethingElseIsLeftAlone(t *testing.T) { // PAY-AC3, design §2, E23
+	t.Parallel()
+	alone := newShop().read(t)
+	s := newShop()
+	lamp, broken := product("lamp", "Lamp (made up)", 1900, "colour=red place=1"), product("a", "", 5, "forms=abc first=yes")
+	lamp.Prices[0].Sum.Currency, broken.Prices = "eur", nil
+	s["lamp"], s["a"] = &lamp, &broken
+	if got := s.read(t); !reflect.DeepEqual(got, alone) {
+		t.Errorf("design E23 beside other products the list is %+v, want %+v", got, alone)
+	}
+}
+
+// TestAProductWithoutANameIsNamedByItsID: there is nothing else by which somebody finds it in Stripe.
+func TestAProductWithoutANameIsNamedByItsID(t *testing.T) { // PAY-AC3, design E13
+	t.Parallel()
+	for _, id := range []string{"small", "mail"} {
+		for _, name := range []string{"", "  "} {
+			s := newShop()
+			s[id].Name = name
+			got := refused(t, "PAY-AC3 "+id+" without a name", s.list())
+			if len(got) != 1 || got[0].Product != id || got[0].Setting != "name" || got[0].Why == "" {
+				t.Errorf("PAY-AC3 %s with the name %q is %+v, want one mistake that says so", id, name, got)
+			} else if said := got[0].String(); name == "" && !strings.Contains(said, id) || !strings.Contains(said, "name") {
+				t.Errorf("PAY-AC3 %s with the name %q says %q, without what tells which one it is", id, name, said)
 			}
 		}
 	}
@@ -484,10 +522,10 @@ func TestTheReaderChangesNothingOfWhatItReads(t *testing.T) { // PAY-AC1
 }
 
 // TestTheSettingsThatAreKnownAreThoseThatAreRead, so that the guide can be held to them.
-func TestTheSettingsThatAreKnownAreThoseThatAreRead(t *testing.T) { // PAY-AC3, design §2
+func TestTheSettingsThatAreKnownAreThoseThatAreRead(t *testing.T) { // PAY-AC3, ACT-R23, design §2
 	t.Parallel()
 	for kind, want := range map[string]string{
-		"plan":  "agents emails first forms formward held_days place submissions users",
+		"plan":  "agents emails first forms formward freebie held_days own_name place submissions twenty users",
 		"extra": "emails forms formward place submissions users",
 	} {
 		got := slices.Clone(pay.Settings(kind))
@@ -530,7 +568,7 @@ func TestWhatIsTakenHereIsTakenByThePlansToo(t *testing.T) { // PAY-AC3, PAY-AC1
 				continue // no number of a plan is so big
 			}
 			ok, yes := 1, true
-			c := plan.Change{Forms: &ok, Users: &ok, Messages: &ok, Emails: &ok, HeldDays: &ok, Agents: &yes}
+			c := plan.Change{Forms: &ok, Users: &ok, Messages: &ok, Emails: &ok, HeldDays: &ok, Agents: &yes, Twenty: &yes, Freebie: &yes, OwnName: &yes}
 			*tc.of(&c) = &n
 			if _, err := plan.New("Small (made up)", c); (err == nil) != taken {
 				t.Errorf("PAY-AC3 a plan with %s=%s ends with %v, want it taken: %v", setting, value, err, taken)

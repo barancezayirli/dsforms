@@ -205,8 +205,8 @@ func TestThePlansPageSaysWhatIsUsed(t *testing.T) { // ORG-AC17, ORG-R10, plan.u
 		t.Errorf("ORG-AC17 when the counts start again is said %d times, want once", n)
 	}
 	first := strings.Index(p.words, "Counts start again")
-	if first < strings.Index(p.words, thisMonth) || first > strings.Index(p.words, "Forms") {
-		t.Errorf("ORG-AC17 that the counts start again does not stand with the submissions, the only row it is so of: %s", p.words)
+	if first < strings.Index(p.words, "What you use") || first > strings.Index(p.words, thisMonth) {
+		t.Errorf("ORG-AC17 that the counts start again does not stand under the heading, before the first bar: %s", p.words)
 	}
 	p.hasNot(t, "ORG-AC17", `(?i)\binvites?\b`, `\bextra`, `waiting`, `left this month`, `\buntil\b`)
 	if !strings.Contains(p.body, `mailto:hello@forms.example?subject=Acme"`) {
@@ -280,25 +280,101 @@ func TestWaitingInvitesArePeople(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-R11
 }
 
 // TestWhatThePlanHasInWords: each line that is on or off says so in words, not by a mark alone.
-func TestWhatThePlanHasInWords(t *testing.T) { // ORG-AC17, plan.usage.small
+func TestWhatThePlanHasInWords(t *testing.T) { // ORG-AC17, ACT-R23, plan.usage.small
 	t.Parallel()
 	o := newTeam(t)
 	o.on("2026-12-22T09:00:00Z")
 	no := regexp.MustCompile(`(?i)\bnot\b|\bno\b`)
-	for _, agents := range []bool{true, false} {
-		for emails, says := range map[int]string{0: "", 1: "1 email a month", 2500: "2,500 emails a month"} {
-			c := small(5, 3, 1000)
-			c.Agents, c.Emails = &agents, &emails
-			o.has("Small", c)
-			p := o.planPage()
-			for line, want := range map[string]bool{"Agents": agents, "email": emails > 0} {
-				words := p.line(t, line)
-				if no.MatchString(words) == want || len(words) <= len(line) {
-					t.Errorf("ORG-AC17 with agents %v and %d emails the line of %s reads %q, which does not say in words that it is %v", agents, emails, line, words, want)
+	for _, f := range plan.AllFeatures {
+		for _, on := range []bool{true, false} {
+			for emails, says := range map[int]string{0: "", 1: "1 email a month", 2500: "2,500 emails a month"} {
+				c := settingsOf(!on) // it is told apart from each of the others
+				c.Emails = &emails
+				o.has("Small", support.Switch(c, f, on))
+				p := o.planPage()
+				lines := map[string]bool{"email": emails > 0}
+				for _, one := range plan.AllFeatures {
+					lines[wordFor(t, one)] = (one == f) == on
 				}
+				for line, want := range lines {
+					words := p.line(t, line)
+					if no.MatchString(words) == want || len(words) <= len(line) {
+						t.Errorf("ACT-R23 with %s %v, the others not so, and %d emails the line of %s reads %q, which does not say in words that it is %v", f, on, emails, line, words, want)
+					}
+				}
+				p.has(t, "PAY-R17", says)
+				p.hasNot(t, "PAY-R17", `(?i)emails (for new messages|to waitlists)`)
 			}
-			p.has(t, "PAY-R17", says)
-			p.hasNot(t, "PAY-R17", `(?i)emails (for new messages|to waitlists)`)
+		}
+	}
+}
+
+// settingsOf is small with every feature or none.
+func settingsOf(on bool) plan.Change {
+	c := small(5, 3, 1000)
+	for _, f := range plan.AllFeatures {
+		c = support.Switch(c, f, on)
+	}
+	return c
+}
+
+// wordFor is the word by which a line, or a sentence, about a feature is found: how it is called there
+// is drawn for agents alone. A feature that is added later has to be said on the pages too.
+func wordFor(t *testing.T, f plan.Feature) string {
+	t.Helper()
+	word := map[plan.Feature]string{plan.Agents: "agents", plan.Twenty: "twenty", plan.Freebie: "freebie", plan.OwnName: "name"}[f]
+	if word == "" {
+		t.Fatalf("ACT-R23 no test looks for %q on the pages of a plan", f)
+	}
+	return word
+}
+
+// TestAFeatureThatWasAgreedOnIsNamed, given or taken away, until its last day and not after. Whoever
+// has the same plan sees nothing of it.
+func TestAFeatureThatWasAgreedOnIsNamed(t *testing.T) { // ACT-R23, ORG-D6, plan.usage.exception
+	t.Parallel()
+	sentence := regexp.MustCompile(`You have ([^.]*), agreed with us until March 31\.`)
+	for _, f := range plan.AllFeatures {
+		for _, gives := range []bool{true, false} {
+			t.Run(fmt.Sprint(f, " ", gives), func(t *testing.T) {
+				t.Parallel()
+				o := newTeam(t)
+				o.on("2027-03-31T23:30:00Z")
+				o.has("Small", settingsOf(!gives))
+				other, err := o.main.CreateOrganization("Boxworks", o.mia.ID)
+				o.must(err)
+				o.excepts("2027-03-31", support.Switch(plan.Change{}, f, gives))
+				p := o.planPage()
+				said := sentence.FindStringSubmatch(p.words)
+				if said == nil {
+					t.Fatalf("ACT-R23 the page does not say what was agreed: %s", p.words)
+				}
+				agreed := strings.ToLower(said[1])
+				for _, one := range plan.AllFeatures {
+					if strings.Contains(agreed, wordFor(t, one)) != (one == f) {
+						t.Errorf("ACT-R23 agreed is %s %v, and the page says %q", f, gives, said[1])
+					}
+				}
+				if strings.HasPrefix(agreed, "no ") == gives {
+					t.Errorf("ACT-R23 agreed is %s %v, and the page says %q, want it to begin with \"no\" where it is taken away, as with agents", f, gives, said[1])
+				}
+				line := p.line(t, wordFor(t, f))
+				if not := regexp.MustCompile(`(?i)\bnot\b`).MatchString(line); not == gives || strings.Contains(line, "agreed") != gives {
+					t.Errorf("ACT-R23 agreed is %s %v, and its line reads %q", f, gives, line)
+				}
+
+				here := o.id
+				o.as(o.mia)
+				o.id = other.ID
+				o.planPage().hasNot(t, "ACT-R23 of another organization with the plan", `(?i)\bagreed\b`)
+				o.id = here
+				o.on("2027-04-01T00:30:00Z")
+				p = o.planPage()
+				p.hasNot(t, "ACT-R23 the day after", `(?i)\bagreed\b`)
+				if line := p.line(t, wordFor(t, f)); regexp.MustCompile(`(?i)\bnot\b`).MatchString(line) != gives {
+					t.Errorf("ACT-R23 the day after the line of %s reads %q", f, line)
+				}
+			})
 		}
 	}
 }
@@ -414,8 +490,8 @@ func TestNoneOfSomethingIsNotIncluded(t *testing.T) { // ORG-AC17, plan.usage.sm
 				t.Errorf("ORG-AC17 the plan has none, and a line with a tick reads %q", readable(item))
 			}
 		}
-		if ticked != 4 { // two numbers, that of the emails, and the agents
-			t.Errorf("ORG-AC17 %d lines have a tick, want 4: %s", ticked, p.words)
+		if want := 3 + len(plan.AllFeatures); ticked != want { // two numbers, that of the emails, and each feature
+			t.Errorf("ORG-AC17 %d lines have a tick, want %d: %s", ticked, want, p.words)
 		}
 		for _, one := range c.rest {
 			if line := p.line(t, one); strings.Contains(line, "not included") {

@@ -39,7 +39,7 @@ func init() { // the routes ask for what asks for them
 		"DELETE subscriptions/*":                {"prorate invoice_now", endSubscription},
 		"POST subscription_schedules":           {"from_subscription", makeSchedule},
 		"GET subscription_schedules/*":          byID("subscription_schedule", "subscription schedule"),
-		"POST subscription_schedules/*":         {"end_behavior phases[][start_date] phases[][end_date] phases[][proration_behavior] phases[][items][][price] phases[][items][][quantity] phases[][duration][interval] phases[][duration][interval_count]", changeSchedule},
+		"POST subscription_schedules/*":         {"end_behavior phases[][start_date] phases[][end_date] phases[][proration_behavior] phases[][items][][price] phases[][items][][quantity] phases[][duration][interval] phases[][duration][interval_count] metadata", changeSchedule},
 		"POST subscription_schedules/*/release": {"", release},
 		"POST invoices/create_preview":          {"subscription " + changeNames("subscription_details"), preview},
 		"GET invoices":                          {"customer subscription status", listInvoices},
@@ -179,6 +179,9 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	i["auto_advance"], i["_subscription"] = true, sub["id"]
 	i["lines"] = list("invoices/"+id+"/lines", lines[:min(within, len(lines))], len(lines) > within)
 	i["_lines"] = lines
+	for _, one := range lines {
+		one["_invoice"] = id
+	}
 	for _, one := range waited { // it is on this one now, and waits no more
 		one["invoice"] = id
 	}
@@ -430,7 +433,7 @@ func (s *Stripe) linesOf(waited []obj) (lines []obj) {
 func (s *Stripe) waits(sub obj, lines []obj) {
 	for _, one := range lines {
 		of := one["parent"].(obj)["subscription_item_details"].(obj)
-		s.make("ii", "invoiceitem", obj{"amount": one["amount"], "currency": one["currency"], "customer": sub["customer"], "date": s.unix(), "description": one["description"], "invoice": nil, "period": one["period"], "pricing": one["pricing"], "proration": true, "quantity": int64(1), "_subscription": sub["id"],
+		s.make("ii", "invoiceitem", obj{"amount": one["amount"], "currency": one["currency"], "customer": sub["customer"], "date": s.unix(), "description": one["description"], "invoice": nil, "period": one["period"], "pricing": one["pricing"], "proration": true, "proration_details": one["_credits"], "quantity": int64(1), "_subscription": sub["id"],
 			"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "subscription_item": of["subscription_item"]}}})
 	}
 }

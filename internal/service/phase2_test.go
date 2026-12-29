@@ -87,7 +87,7 @@ func TestADatabaseFromBeforeKeepsAllElse(t *testing.T) { // PAY-R17, design §2
 	w := ofPhase2(t)
 	w.Main = w.opened()
 	id := w.named("on both")
-	same(t, "design §2 a plan is", w.inForce(id), planned("Emails for both", 9, 9, 9, 14, 1000, true))
+	same(t, "design §2 a plan is", w.inForce(id), but(planned("Emails for both", 9, 9, 9, 14, 1000, true), from3))
 	same(t, "design §2 the exception of another has", w.inForce(w.named("both, agreed forms")).Forms, 12)
 	all, err := w.Exceptions()
 	w.must(err)

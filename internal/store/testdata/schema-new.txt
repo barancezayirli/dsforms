@@ -88,6 +88,9 @@ index sqlite_autoindex_filter_rules_1 ON filter_rules
 index sqlite_autoindex_filter_rules_2 ON filter_rules
 (made by SQLite)
 
+index sqlite_autoindex_form_fields_1 ON form_fields
+(made by SQLite)
+
 index sqlite_autoindex_forms_1 ON forms
 (made by SQLite)
 
@@ -189,6 +192,16 @@ CREATE TABLE filter_rules (
     UNIQUE(kind, type, value)
 )
 
+table form_fields ON form_fields
+CREATE TABLE form_fields (
+    form_id  TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    place    INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    kind     TEXT NOT NULL CHECK(kind IN ('text','email','number','long')),
+    required INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(form_id, place)
+)
+
 table forms ON forms
 CREATE TABLE forms (
     id             TEXT PRIMARY KEY,
@@ -205,7 +218,9 @@ CREATE TABLE forms (
     -- steps still writes them, for the version before (docs/upgrading.md).
     steps_made     INTEGER NOT NULL DEFAULT 0,
     -- What waited and was let in, and who was told of it (came_in.go). Empty on an install.
-    came_in        TEXT NOT NULL DEFAULT ''
+    came_in        TEXT NOT NULL DEFAULT '',
+    chosen_fields  INTEGER NOT NULL DEFAULT 0,
+    trap           TEXT NOT NULL DEFAULT '_honeypot'
 )
 
 table oauth_auth_codes ON oauth_auth_codes

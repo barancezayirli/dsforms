@@ -42,7 +42,7 @@ type Queries struct {
 	away bool // the test's own queries are neither counted nor refused
 	// Nor is what a request leaves to the background, see OfTheRequestAlone.
 	alone bool
-	left  bool // a sweep counts it all the same, see WithWhatIsLeft
+	left  bool // a sweep counts it all the same, and everything a round, see WithWhatIsLeft
 
 	who, last []string // who asked those that n counts, and those of the last During
 
@@ -85,8 +85,8 @@ func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
 	if q.away {
 		return nil
 	}
-	who, beside := whoAsks()
-	if q.alone && beside {
+	who, beside, round := whoAsks()
+	if q.alone && beside || round && !q.left {
 		return nil
 	}
 	q.n++
@@ -230,7 +230,9 @@ func (q *Queries) Waits() []int {
 }
 
 // During does one thing while the queries that fail says are refused, counted
-// from 1, and returns how many were asked. A nil fail refuses none. Where another refused none
+// from 1, and returns how many were asked. What the program looks for by the clock meanwhile
+// (a round of underway.Work) is not of that one thing, and comes when it comes: it is neither
+// counted nor refused, but see WithWhatIsLeft. A nil fail refuses none. Where another refused none
 // either, the test fails, unless it looks at how many were asked: it tests less than it says.
 func (q *Queries) During(fail func(n int) bool, do func()) int {
 	refused := 0
@@ -274,6 +276,25 @@ func (q *Queries) Without(who string, do func()) (met bool) {
 	return met
 }
 
+// WithoutAnother does one thing while the first of its queries that isn't in refused is refused, and notes it there. It says
+// whether there was one, so that called again and again it refuses each query once. A query is known by who asks, as Who
+// names them, and by how many of theirs came before: what goes on beside a request comes at another place each time, and
+// the n-th query is another one then.
+func (q *Queries) WithoutAnother(refused map[string]bool, do func()) (met bool) {
+	seen := map[string]int{}
+	q.During(func(int) bool {
+		who := q.who[len(q.who)-1]
+		seen[who]++
+		one := fmt.Sprint(who, ", ", seen[who])
+		if met || refused[one] {
+			return false
+		}
+		met, refused[one] = true, true
+		return true
+	}, do)
+	return met
+}
+
 // Who is who asked each query that the last During counted, in turn: the function and its line,
 // what that did it for, and whether it was beside the request. With it a test says why a number
 // is not as wanted.
@@ -286,18 +307,46 @@ func (q *Queries) Who() []string {
 // Unwatched does something of the test's own, such as putting back what was
 // changed, whose queries are neither counted nor refused. Meanwhile the database keeps its
 // connections as it does in the program: to open one takes longer than most queries.
-func (q *Queries) Unwatched(do func()) {
-	set := func(away bool) {
+func (q *Queries) Unwatched(do func()) { q.unwatched(true, do) }
+
+// Watched has the queries counted and refused again within an Unwatched, for a test that mostly asks for
+// something in which nothing is refused.
+func (q *Queries) Watched(do func()) { q.unwatched(false, do) }
+
+func (q *Queries) unwatched(away bool, do func()) {
+	set := func(away bool) (was bool) {
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		q.away = away
+		was, q.away = q.away, away
+		return was
 	}
-	set(true)
-	defer set(false)
-	if q.keeps != nil {
-		q.keeps(kept)
-		defer q.keeps(0) // before anything is counted again
+	keeps := func(away bool) {
+		if q.keeps == nil {
+			return
+		}
+		if away {
+			q.keeps(kept)
+		} else {
+			q.keeps(0)
+		}
 	}
+	// What is kept is let go before anything is counted again.
+	if !away {
+		keeps(false)
+	}
+	was := set(away)
+	if away {
+		keeps(true)
+	}
+	defer func() {
+		if !was {
+			keeps(false)
+		}
+		set(was)
+		if was {
+			keeps(true)
+		}
+	}()
 	do()
 }
 
@@ -316,7 +365,8 @@ func (q *Queries) OfTheRequestAlone() {
 // WithWhatIsLeft has a sweep (Each) refuse also what a request begins in the background, for a
 // test of what becomes of that, or of a request that waits for some of it, such as for its
 // organization's database to be opened. Which query is the n-th is a matter of chance then, so
-// what the test asks has to hold for any, and it can't ask for a certain one to be refused.
+// what the test asks has to hold for any, and it can't ask for a certain one to be refused. The
+// rounds that go by the clock are counted and refused then too, also by During.
 func (q *Queries) WithWhatIsLeft() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -337,10 +387,11 @@ func (q *Queries) sweeps() (done func()) {
 	}
 }
 
-// whoAsks is who has this connection opened, and whether that is something that underway.Work
-// does beside whoever began it. database/sql opens one where it is asked for, as long as a
-// database has no limit of connections, and Watch takes that away.
-func whoAsks() (who string, beside bool) {
+// whoAsks is who has this connection opened, whether that is something that underway.Work
+// does beside whoever began it, and whether it is a round, which no request began. database/sql
+// opens one where it is asked for, as long as a database has no limit of connections, and Watch
+// takes that away.
+func whoAsks() (who string, beside, round bool) {
 	const program = "github.com/barancezayirli/formward/"
 	steps := 0
 	calls := make([]uintptr, 100)
@@ -351,8 +402,16 @@ func whoAsks() (who string, beside bool) {
 		file := filepath.Base(frame.File)
 		// Neither this file nor what each query goes through says anything.
 		silent := !ours || file == "dbfail.go" || strings.HasPrefix(name, "internal/dbconn.")
-		if strings.HasPrefix(name, "internal/underway.(*Work).") {
-			return who + ", beside the request", true
+		// The steps of a message go on in goroutines of their own, which a Work only counts.
+		if strings.HasPrefix(name, "internal/underway.(*Work).") || strings.HasPrefix(name, "internal/steps.(*Runner).chain") {
+			beside = true
+			round = round || name == "internal/underway.(*Work).round"
+		}
+		if beside { // who asks is known, and only whether it is a round is not
+			if !more {
+				return who + ", beside the request", true, round
+			}
+			continue
 		}
 		switch {
 		case silent || steps == 2:
@@ -364,7 +423,7 @@ func whoAsks() (who string, beside bool) {
 			steps++
 		}
 		if !more {
-			return who, false
+			return who, false, false
 		}
 	}
 }
@@ -492,7 +551,7 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 	})
 	path := fileOf(t, db)
 	// It has a cache of its own: what one cache shares it does not count.
-	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
+	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro&cache=private"))
 	if err != nil {
 		t.Fatal(err)
 	}

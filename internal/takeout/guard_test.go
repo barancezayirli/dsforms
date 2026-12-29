@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -28,6 +29,15 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"forms.webhook_format": {"forms.csv", "webhook_format", "", "discord"},
 	"forms.created_at":     {"forms.csv", "created_at", "2031-01-02 03:04:05", "2031-01-02T03:04:05Z"},
 	"forms.spam_threshold": {"forms.csv", "spam_threshold", "8", "8"},
+
+	"forms.chosen_fields": {"forms.csv", "accepts", "1", "chosen fields"},
+	"forms.trap":          {"forms.csv", "trap", "zz_trap", "zz_trap"},
+
+	"form_fields.form_id":  {"fields.csv", "form_id", "", "zz-form"},
+	"form_fields.place":    {"fields.csv", "place", "1", "1"},
+	"form_fields.name":     {"fields.csv", "name", "zz asked", "zz asked"},
+	"form_fields.kind":     {"fields.csv", "kind", "number", "number"},
+	"form_fields.required": {"fields.csv", "required", "1", "true"},
 
 	"submissions.id":             {"messages", "id", "", "zz-message"},
 	"submissions.form_id":        {"messages", "form", "", "zz name"},
@@ -115,7 +125,7 @@ var ofTheMain = map[string]string{
 	"invites": "whoever is invited is no member yet, and a link of an invite lets somebody in", "leavers": "an address of who is no member any more",
 	"former_emails": "an address that somebody has no more, which is theirs", "notice_addresses": "which address said yes; the address itself is in forms.csv",
 	"addresses": "the ids of forms and waitlists, which are in their files", "exceptions": "of the plan", "subscription_extras": "of the plan", "usage": "of the plan",
-	"subscriptions": "of the plan, and how Stripe knows it", "changes": "of the plan, while a change is unfinished", "stopped_extras": "of the plan", "checkouts": "what Stripe is asked with, while a payment page is open",
+	"subscriptions": "of the plan, and how Stripe knows it", "changes": "of the plan, while a change is unfinished", "stopped_extras": "of the plan", "watched_purchases": "of the plan, while it isn't known if a purchase went through", "checkouts": "what Stripe is asked with, while a payment page is open",
 	"missing_payments": "what the service has to do", "payment_emails": "what the service has to do",
 	"second_subscriptions": "a payment too many that is paid back, which Stripe has among its payments", "stripe_news": "what the service has to do",
 	"emails_used": "of the plan", "limit_emails": "of the plan", "to_look_at": "what the service has to do", "mail_due": "what the service has to do", "steps_due": "what the service has to do",
@@ -181,8 +191,9 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	t.Parallel()
 	o := newOffice(t)
 	o.form(o.own, "zz-form", "Contact")
-	o.must(o.own.UpdateForm(store.Form{ID: "zz-form", Name: "Contact", EmailTo: "zz@notify.example", Redirect: "https://zz.example",
-		WebhookURL: "https://zz-left-out.example", WebhookFormat: "discord"}))
+	o.must(o.own.SaveFields("zz-form", fields.Rules{List: []fields.Field{{Name: "x", Kind: fields.Text}}}, store.UsualTrap))
+	o.must(o.own.SaveBasics("zz-form", "Contact", "zz@notify.example"))
+	o.must(o.own.SaveAfterSubmit("zz-form", "https://zz.example", "https://zz-left-out.example", "discord"))
 	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")

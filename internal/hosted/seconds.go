@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -336,13 +335,11 @@ func (b *Background) tellSecond(of service.Second) {
 }
 
 func secondEmail(organization string, back pay.Money) email {
-	e := written("A second subscription was ended", "A second subscription was ended",
-		"An organization paid for two subscriptions at once. One of them stands and the other was ended. Given back is what was paid for it for days that another one has paid for too, and for days after its end.",
-		"", "", "Nothing has to be done. The organization, and what was given back:")
 	given := "nothing was paid twice"
 	if back.Amount > 0 {
 		given = back.String()
 	}
-	e.Body = []letter.Span{{Text: organization + "\n" + given}}
-	return e
+	return listed("A second subscription was ended",
+		"An organization paid for two subscriptions at once. One of them stands and the other was ended. Given back is what was paid for it for days that another one has paid for too, and for days after its end.",
+		"The organization, and what was given back:", []string{organization, given}, "Nothing has to be done.")
 }

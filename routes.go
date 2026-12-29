@@ -268,7 +268,8 @@ func routes(d serverDeps) *chi.Mux {
 		Consents:         d.consents,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents}
+		MayTest: d.mayTest, Consents: d.consents,
+		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -297,7 +298,7 @@ func routes(d serverDeps) *chi.Mux {
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
-	submitHandler.Runner, quarantineHandler.Runner = runner, runner
+	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
@@ -493,6 +494,13 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/new", adminHandler.CreateForm)
 		may(roles.Forms).Get("/admin/forms/{id}/edit", adminHandler.EditFormPage)
 		may(roles.Forms).Post("/admin/forms/{id}/edit", adminHandler.EditForm)
+		may(roles.Forms).Get("/admin/forms/{id}/connect", adminHandler.ConnectPage)
+		may(roles.Forms).Get("/admin/forms/{id}/fields", adminHandler.FieldsPage)
+		may(roles.Forms).Post("/admin/forms/{id}/fields", adminHandler.SaveFields)
+		may(roles.Forms).Get("/admin/forms/{id}/spam", adminHandler.SpamPage)
+		may(roles.Forms).Post("/admin/forms/{id}/spam", adminHandler.SaveSpam)
+		may(roles.Forms).Get("/admin/forms/{id}/after", adminHandler.AfterPage)
+		may(roles.Forms).Post("/admin/forms/{id}/after", adminHandler.SaveAfter)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
@@ -503,6 +511,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		}
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
+		may(roles.Mark).Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", adminHandler.TryAgain)
 		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
 		may(roles.Read).Get("/admin/search", searchHandler.Page)
 		may(roles.Read).Get("/admin/quarantine", quarantineHandler.Page)

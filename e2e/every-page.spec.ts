@@ -147,7 +147,7 @@ test.describe('in a busy app, on a phone', () => {
 
 test('GRD-AC31: at 320 a long address to copy scrolls in its own box, and the page does not', async ({ page, allowStatus, seeded }) => {
   await page.setViewportSize(narrow);
-  await open(page, allowStatus, pages.find((p) => p.name === 'form settings')!, seeded);
+  await open(page, allowStatus, pages.find((p) => p.name === 'form connect')!, seeded);
   const box = page.locator('#endpoint-url');
   await expect(box).toContainText(`/f/${seeded.form.id}`);
   const { shown, whole } = await box.evaluate((el) => ({ shown: el.clientWidth, whole: el.scrollWidth }));

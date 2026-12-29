@@ -201,32 +201,23 @@ func addSettings(tx *sql.Tx, f Form) error {
 	return nil
 }
 
-// saveSettings changes the first step that is on of each setting of a form to what f says,
-// keeping its id, adds one where there is none, and takes it out where f says nothing.
-func saveSettings(tx *sql.Tx, f Form) error {
-	for i, kinds := range [][]StepKind{mailKinds, chatKinds, pageKinds} {
-		want := settingsOf(f)[i]
-		want.Target = kept(want.Kind, want.Target)
-		all, err := stepsOf(tx, f.ID)
-		if err != nil {
-			return err
-		}
-		at := slices.IndexFunc(all, func(o Step) bool { return o.On && slices.Contains(kinds, o.Kind) })
-		switch {
-		case at < 0 && want.Target == "":
-		case at < 0:
-			if _, err := appendStep(tx, want); err != nil {
-				return err
-			}
-		case want.Target == "":
-			if err := removeStep(tx, f.ID, all[at].ID); err != nil {
-				return err
-			}
-		case all[at].Kind != want.Kind || all[at].Target != want.Target:
-			if _, err := tx.Exec("UPDATE steps SET kind = ?, target = ? WHERE id = ?", want.Kind, want.Target, all[at].ID); err != nil {
-				return err
-			}
-		}
+// saveSetting changes the first step that is on of the kinds of one old setting of a form to what
+// want says, keeping its id, adds one where there is none, and takes it out where want says nothing.
+func saveSetting(tx *sql.Tx, want Step, kinds []StepKind) error {
+	want.Target = kept(want.Kind, want.Target)
+	all, err := stepsOf(tx, want.FormID)
+	if err != nil {
+		return err
 	}
-	return noteForBefore(tx, f.ID)
+	at := slices.IndexFunc(all, func(o Step) bool { return o.On && slices.Contains(kinds, o.Kind) })
+	switch {
+	case at < 0 && want.Target == "":
+	case at < 0:
+		_, err = appendStep(tx, want)
+	case want.Target == "":
+		err = removeStep(tx, want.FormID, all[at].ID)
+	case all[at].Kind != want.Kind || all[at].Target != want.Target:
+		_, err = tx.Exec("UPDATE steps SET kind = ?, target = ? WHERE id = ?", want.Kind, want.Target, all[at].ID)
+	}
+	return err
 }

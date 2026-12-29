@@ -33,12 +33,12 @@ type PlanChange struct {
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // planColumns are of a table that is named p.
-const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.emails, p.agents, p.first, " +
+const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.emails, p.agents, p.twenty, p.freebie, p.own_name, p.first, " +
 	"p.product, p.price, p.cents, p.currency, p.place, p.on_sale"
 
 // into is where planColumns are read to.
 func (p *Plan) into() []any {
-	return append([]any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Emails, &p.Agents, &p.First},
+	return append([]any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Emails, &p.Agents, &p.Twenty, &p.Freebie, &p.OwnName, &p.First},
 		offerInto(&p.Offer)...)
 }
 
@@ -74,11 +74,12 @@ func (m *Main) SetPlan(id string, c PlanChange) (Plan, error) {
 			}
 			set.First = true
 		}
-		_, err = tx.Exec("INSERT INTO plans (id, name, forms, users, messages, held_days, emails, agents, first) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, forms = excluded.forms, "+
+		_, err = tx.Exec("INSERT INTO plans (id, name, forms, users, messages, held_days, emails, agents, twenty, freebie, own_name, first) "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, forms = excluded.forms, "+
 			"users = excluded.users, messages = excluded.messages, held_days = excluded.held_days, "+
-			"emails = excluded.emails, agents = excluded.agents, first = excluded.first",
-			set.ID, set.Name, set.Forms, set.Users, set.Messages, set.HeldDays, set.Emails, set.Agents, set.First)
+			"emails = excluded.emails, agents = excluded.agents, twenty = excluded.twenty, freebie = excluded.freebie, "+
+			"own_name = excluded.own_name, first = excluded.first",
+			set.ID, set.Name, set.Forms, set.Users, set.Messages, set.HeldDays, set.Emails, set.Agents, set.Twenty, set.Freebie, set.OwnName, set.First)
 		return err
 	})
 	if err != nil {
@@ -209,12 +210,13 @@ func (m *Main) SetException(e Exception) error {
 	if _, err := plan.NewException(e.Change, e.LastDay); err != nil {
 		return fmt.Errorf("set exception: %w", err)
 	}
-	res, err := m.db.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, why, last_day) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL "+
+	res, err := m.db.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, twenty, freebie, own_name, why, last_day) "+
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET forms = excluded.forms, users = excluded.users, messages = excluded.messages, "+
 		"held_days = excluded.held_days, emails = excluded.emails, "+
-		"agents = excluded.agents, why = excluded.why, last_day = excluded.last_day",
-		e.Forms, e.Users, e.Messages, e.HeldDays, e.Emails, e.Agents, e.Why,
+		"agents = excluded.agents, twenty = excluded.twenty, freebie = excluded.freebie, own_name = excluded.own_name, "+
+		"why = excluded.why, last_day = excluded.last_day",
+		e.Forms, e.Users, e.Messages, e.HeldDays, e.Emails, e.Agents, e.Twenty, e.Freebie, e.OwnName, e.Why,
 		e.LastDay.UTC().Format(time.DateOnly), e.Organization)
 	if err := dbconn.Reached(res, err, noOrganization(e.Organization)); err != nil {
 		return fmt.Errorf("set exception: %w", err)
@@ -231,7 +233,7 @@ func (m *Main) EndException(organization string) error {
 	return nil
 }
 
-const exceptionColumns = "e.forms, e.users, e.messages, e.held_days, e.emails, e.agents, e.last_day"
+const exceptionColumns = "e.forms, e.users, e.messages, e.held_days, e.emails, e.agents, e.twenty, e.freebie, e.own_name, e.last_day"
 
 // keptException is exceptionColumns as they are read.
 type keptException struct {
@@ -241,7 +243,7 @@ type keptException struct {
 
 func (k *keptException) into() []any {
 	c := &k.change
-	return []any{&c.Forms, &c.Users, &c.Messages, &c.HeldDays, &c.Emails, &c.Agents, &k.lastDay}
+	return []any{&c.Forms, &c.Users, &c.Messages, &c.HeldDays, &c.Emails, &c.Agents, &c.Twenty, &c.Freebie, &c.OwnName, &k.lastDay}
 }
 
 // exception is what was read, or why it can't be one.

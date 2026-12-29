@@ -99,7 +99,7 @@ func TestNothingIsSaidToBeDoneThatIsNot(t *testing.T) { // T15-AC2, GRD-AC27, GR
 		sent url.Values
 	}{
 		"a new form":            {"/admin/forms/new", url.Values{"name": {"Jobs"}, "webhook_url": {"https://hooks.example/b"}}},
-		"a form's settings":     {"/admin/forms/f1/edit", url.Values{"name": {"Contact us"}, "spam_threshold": {"9"}}},
+		"a form's settings":     {"/admin/forms/f1/edit", url.Values{"name": {"Contact us"}}},
 		"a form deleted":        {"/admin/forms/f1/delete", nil},
 		"a form marked read":    {"/admin/forms/f1/read-all", nil},
 		"a message deleted":     {"/admin/submissions/s2/delete", nil},

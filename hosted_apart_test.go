@@ -88,7 +88,14 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/new":           {{fields: fieldsWith("name", "zz-new"), no: noID}},
 	"GET /admin/forms/{id}":           {{path: "/admin/forms/<form>?page=1"}},
 	"GET /admin/forms/{id}/edit":      {{path: "/admin/forms/<form>/edit"}},
-	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new", "spam_threshold", "0")}},
+	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new")}},
+	"GET /admin/forms/{id}/connect":   {{path: "/admin/forms/<form>/connect"}},
+	"GET /admin/forms/{id}/fields":    {{path: "/admin/forms/<form>/fields"}},
+	"POST /admin/forms/{id}/fields":   {{path: "/admin/forms/<form>/fields", fields: fieldsWith("accept", "list", "row", "1", "name-1", "zz-field", "kind-1", "text", "trap", "zz-trap")}},
+	"GET /admin/forms/{id}/spam":      {{path: "/admin/forms/<form>/spam"}},
+	"POST /admin/forms/{id}/spam":     {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
+	"GET /admin/forms/{id}/after":     {{path: "/admin/forms/<form>/after"}},
+	"POST /admin/forms/{id}/after":    {{path: "/admin/forms/<form>/after", fields: fieldsWith("redirect", "https://zz-new.example")}},
 	"GET /admin/forms/{id}/export":    {{path: "/admin/forms/<form>/export"}},
 	"POST /admin/forms/{id}/delete":   {{path: "/admin/forms/<form>/delete"}},
 	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
@@ -98,8 +105,9 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/{id}/send-link":    {{path: "/admin/forms/<form>/send-link"}},
 	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
 		{path: "/admin/forms/<form>/submissions/<held>"}},
-	"POST /admin/submissions/{id}/delete": {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
-	"GET /admin/search":                   {{path: "/admin/search?q=<word>"}},
+	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {{path: "/admin/forms/<form>/submissions/<message>/runs/<run>/again"}},
+	"POST /admin/submissions/{id}/delete":                               {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
+	"GET /admin/search":                                                 {{path: "/admin/search?q=<word>"}},
 
 	"GET /admin/quarantine": {{path: "/admin/quarantine?sel=<held2>"}, {path: "/admin/quarantine?focus=<held2>"}},
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
@@ -229,7 +237,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -364,6 +372,7 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 		connects(t, h.main.For(id), asker.ID)
 		h.tokenNamed(asker, id, "Asker "+mark)
 		h.tokenNamed(colleague, id, "Colleague "+mark)
+		h.in(id, func(s *store.Store) { hasFailed(t, s, mark+"-1", mark+"-r1") })
 		one := func(query string, args ...any) string { return value(t, h.main.DB(), query, args...) }
 		var leave string // the key of the link by which the first of the waitlist leaves it
 		h.in(id, func(s *store.Store) {
@@ -373,7 +382,7 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 			t.Fatal(err)
 		}
 		w.ids[whose] = map[string]string{
-			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3",
+			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3", "run": mark + "-r1",
 			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "leave": leave, "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
 			"token":      one("SELECT id FROM api_tokens WHERE name = ?", "Asker "+mark),
 			"theirtoken": one("SELECT id FROM api_tokens WHERE name = ?", "Colleague "+mark),

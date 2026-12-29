@@ -60,7 +60,7 @@ func TestATestMessageSaysHowItWent(t *testing.T) { // T15-AC2
 		asked := httptest.NewRequest("POST", path, nil)
 		asked.Header.Set("Accept", "text/html,*/*;q=0.8")
 		a := in.do(asked)
-		if a.code != 303 || a.to != "/admin/forms/"+tt.form+"/edit" || a.kind != tt.kind || a.told != tt.page {
+		if a.code != 303 || a.to != "/admin/forms/"+tt.form+"/after" || a.kind != tt.kind || a.told != tt.page {
 			t.Errorf("T15-AC2 %s, in a browser: %d to %q, told %q %q; want the settings with %q %q", tt.name, a.code, a.to, a.kind, a.told, tt.kind, tt.page)
 		}
 

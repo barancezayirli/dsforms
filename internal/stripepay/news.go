@@ -181,7 +181,11 @@ func about(kind string, o map[string]any, before any) pay.News {
 				out.Subscription = text(o, under, details, "subscription")
 			}
 		}
-		if out.Organization == "" || out.Customer == "" { // another product's on the same account
+		// A customer that somebody made by hand may not say whose they are, while their
+		// subscription does. News of a change of one, as of their card, comes with the customer
+		// alone: whether that is ours is for whoever keeps them to say.
+		unnamed := out.Organization == "" && kind != "customer.updated"
+		if unnamed || out.Customer == "" { // another product's on the same account
 			return pay.News{}
 		}
 		out.About = pay.ACustomer

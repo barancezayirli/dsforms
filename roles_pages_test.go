@@ -478,7 +478,7 @@ func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Sto
 	form, err := s.GetForm("zz-acme-f")
 	if err == nil {
 		form.EmailTo, form.WebhookURL = notifies, chatAddress
-		err = s.UpdateForm(form)
+		err = updateForm(s, form)
 	}
 	if err == nil {
 		err = s.CreateUser("jonas", theirPassphrase)

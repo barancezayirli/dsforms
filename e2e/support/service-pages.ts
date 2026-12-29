@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
+import { fiveSteps, saysAllFive } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
@@ -171,6 +172,8 @@ export const asksStripe = async (page: Page) => {
   await expect(atStripe(page, 'card')).toBeVisible();
   await leavesUnpaid(page);
   await heading(page, 'Payment and invoices');
+  // An organization's pages ask Stripe only so often. One that got no turn says so, and looks again by itself.
+  await expect(main(page).getByText("Your invoices can't be shown now.")).toHaveCount(0, { timeout: 30_000 });
 };
 /** The next month there is paid with such a card. It is an hour after Stripe tried to take it, and the service knows. */
 export const failsThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>, how: Parameters<typeof picks>[1] = 'is refused') => {
@@ -282,7 +285,7 @@ const stranger = sixty('aurelia');
 /** The owner types an address of nobody in the organization into a form, in a browser of their own or this one. */
 const saysWhere = async (page: Page, hosted: Hosted) => {
   await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
-  await sends(page, { 'Notify address': stranger }, 'Save changes');
+  await sends(page, { 'Send an email to': stranger }, 'Save changes');
   await says(page, `Saved. We sent a link to ${stranger}.`); // The next page would break off the save.
 };
 const asksStranger = async ({ page, hosted }: Here) => {
@@ -1122,7 +1125,7 @@ export const ofTheService: ServiceState[] = [
   { name: 'a bigger plan whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the plan that they go back to' }, act: async (here) => {
     await toTheInvoices(here);
     await isDisputedThere(here, 'a bigger plan');
-    await says(here.page, /goes back to the Middle plan\. Nothing is deleted\.$/);
+    await says(here.page, /goes back to the Middle plan\. Email stops\. Nothing is deleted\.$/);
   } },
   { name: 'an extra whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the extra that stops' }, act: async (here) => {
     await toTheInvoices(here);
@@ -1274,9 +1277,9 @@ export const ofTheService: ServiceState[] = [
   // Which addresses are taken is a rule of the service's own: an install takes this one, whose domain is one word (T30).
   ...([['new form', 'form_new.html', '/admin/forms/new', 'Create form', 'form.new.errors'], ['form settings', 'form_edit.html', `/admin/forms/${form.id}/edit`, 'Save changes', 'form.settings.errors']] as const).map(([name, template, path, press, drawn]): ServiceState => ({
     name: `${name}, an address that is none`, template, who: owner, path: at(path), drawn: { not: `"${drawn}" with the error at the address alone` }, act: async ({ page }) => {
-      await sends(page, { Name: 'Quotes', 'Notify address': 'sales@lind' }, press);
+      await sends(page, { Name: 'Quotes', [press === 'Create form' ? 'Notify address' : 'Send an email to']: 'sales@lind' }, press);
       await isWrong(page, 1);
-      await says(page, 'Type one email address.');
+      await says(page, 'This is not an email address.');
     },
   })),
   // An address outside of the organization (T17): it says yes before a message goes to it.
@@ -1372,6 +1375,11 @@ export const ofTheService: ServiceState[] = [
     name: `${empty.template} with nothing in it, for a member`, template: empty.template, who: member, path: (h) => h.at(empty.in === 'Cargo' ? first : second, empty.path),
     drawn: { not: 'the empty page of phase 1 with the sentences for a member' }, holds: nothing,
   })),
+  { name: 'message, what each of its steps did', template: 'submission_detail.html', who: member, path: at(`/admin/forms/${form.id}/submissions/${form.id}-1`), drawn: { not: 'as at an install (message-light.png and message-dark.png of batch-1)' }, act: async ({ page, hosted }) => {
+    fiveSteps(join(hosted.folder, 'hosted', 'orgs', `${hosted.id(first)}.db`), form.id, `${form.id}-1`, { hosted: true });
+    await page.reload();
+    await saysAllFive(page);
+  } },
   { name: 'form, a member may not delete', template: 'form_detail.html', who: admin, path: at(`/admin/forms/${form.id}`), drawn: 'role.no.action', act: async ({ page, hosted }) => {
     hosted.becomes(admin, first, 'member');
     await rows(page).first().getByRole('button', { name: /^Delete/ }).click();

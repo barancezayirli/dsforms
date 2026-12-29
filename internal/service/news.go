@@ -27,6 +27,16 @@ func (m *Main) NoteNews(n pay.News) error {
 	return nil
 }
 
+// KeepsCustomer says whether this customer at Stripe is kept for an organization, one or more.
+func (m *Main) KeepsCustomer(customer string) (bool, error) {
+	var kept bool
+	err := m.db.QueryRow("SELECT EXISTS (SELECT 1 FROM subscriptions WHERE customer = ?)", customer).Scan(&kept)
+	if err != nil {
+		return false, fmt.Errorf("whether a customer is kept here: %w", err)
+	}
+	return kept, nil
+}
+
 // NewsToLookAt is the news about this that nobody has looked at yet, the longest noted first.
 func (m *Main) NewsToLookAt(about pay.About) ([]pay.News, error) {
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (n pay.News, err error) {
