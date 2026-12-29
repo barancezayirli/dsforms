@@ -120,6 +120,8 @@ var waysDown = map[string]aWayDown{
 	}, thePage("narrow")},
 	"the first plan that is paid": {"start", "small", func(t *testing.T) (*counter, *visitor) {
 		c := aCounter(t, aMarchDay)
+		c.inStripe("POST", "products/"+c.product["mail"], "active", "false") // with it: TestAnExtraToTickCanKeepTheEmails
+		c.takesOver()
 		return c, c.forYears(c.ada)
 	}, thePage("small")},
 }
@@ -211,6 +213,73 @@ func TestCancellingAsksWithTheRowsOfGoingDown(t *testing.T) { // PAY-AC25, PAY-R
 		if !strings.Contains(box, words) {
 			t.Errorf("PAY-AC25 the box over the page doesn't say %q: %q", words, box)
 		}
+	}
+}
+
+// TestWhatStopsIsSaidInAFewWords on the page of a payment that is missing: each thing by its name in one
+// sentence, and of the name of the service that it shows again. A bigger plan that is disputed has the
+// same sentence, about the plan that they go back to.
+func TestWhatStopsIsSaidInAFewWords(t *testing.T) { // ACT-R23, PAY-AC26, PAY-D10, plan.failed.pay, review N1 of T43
+	t.Parallel()
+	of := map[string]string{
+		"":                                     "",
+		"email":                                " Email stops.",
+		"agents":                               " Agents stop.",
+		"twenty":                               " Twenty stops.",
+		"freebie":                              " The freebie stops.",
+		"own_name":                             " The Formward name shows again.",
+		"email agents":                         " Email and agents stop.",
+		"twenty freebie":                       " Twenty and the freebie stop.",
+		"freebie own_name":                     " The freebie stops, and the Formward name shows again.",
+		"agents own_name":                      " Agents stop, and the Formward name shows again.",
+		"email agents twenty":                  " Email, agents and Twenty stop.",
+		"email agents twenty freebie":          " Email, agents, Twenty and the freebie stop.",
+		"email twenty freebie own_name":        " Email, Twenty and the freebie stop, and the Formward name shows again.",
+		"email agents twenty freebie own_name": " Email, agents, Twenty and the freebie stop, and the Formward name shows again.",
+	}
+	for name, goes := range map[string]string{
+		"a month that was refused":       "Acme zz-acme goes to the Start plan.",
+		"a month that is disputed":       "Acme zz-acme goes to the Start plan.",
+		"a bigger plan that is disputed": "Acme zz-acme goes back to the Small plan.",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			way := waysDown[name]
+			c, v := way.begins(t)
+			for lost, says := range of {
+				c.hasOnly(way.from, func(string) bool { return true })
+				c.hasOnly(way.to, func(what string) bool { return !slices.Contains(strings.Fields(lost), what) })
+				for where, got := range way.says(t, c, v) {
+					if want := goes + says + " Nothing is deleted."; !strings.Contains(got, want) {
+						t.Errorf("ACT-R23 where %q stops, %s is %q, want %q", lost, where, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestAnExtraToTickCanKeepTheEmails: the page before the first payment doesn't say that emails stop while
+// an extra on it adds some, ticked or not. What else stops stands there, and so do the emails where no
+// extra on it has any.
+func TestAnExtraToTickCanKeepTheEmails(t *testing.T) { // ACT-R23, PAY-AC7, plan.pay.first, review N4 of T43
+	t.Parallel()
+	c := aCounter(t, aMarchDay)
+	ada := c.forYears(c.ada)
+	c.hasOnly("start", func(string) bool { return true })
+	c.hasOnly("small", func(what string) bool { return what != "email" && what != "agents" })
+	c.alsoSells("room", "Room", 500, "formward=extra place=2 forms=5")
+	if page := c.opensPay(ada, "small"); page.box("Email, 430 a month") == nil {
+		t.Fatalf("PAY-AC7 there is no extra to tick, or this tests nothing: %.700s", page.reads())
+	} else if got := losesIn(t, page.stopping()); got != "agents" {
+		t.Errorf("ACT-R23 with an extra to tick that adds emails, the page says that %q stops, want agents alone: %q", got, page.stopping())
+	}
+	c.inStripe("POST", "products/"+c.product["mail"], "active", "false")
+	c.takesOver()
+	if page := c.opensPay(ada, "small"); page.box("Email, 430 a month") != nil || !strings.Contains(page.reads(), "Room") {
+		t.Fatalf("PAY-AC7 the extra without emails is not the only one, or this tests nothing: %.700s", page.reads())
+	} else if got := losesIn(t, page.stopping()); got != "agents email" {
+		t.Errorf("ACT-R23 with no extra to tick that adds emails, the page says that %q stops, want agents and emails: %q", got, page.stopping())
 	}
 }
 

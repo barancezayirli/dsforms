@@ -36,7 +36,7 @@ var disputes = map[string]aDispute{
 		"then you go back to the Small plan.", "zz-name 0 goes back to the Small plan. Nothing is deleted.",
 		"Boxworks goes back to the Small plan, and nothing is deleted."},
 	"a plan beside Email alone": {[]string{"mail"}, []string{"small", "mail"},
-		"then you go back to the Start plan.", "zz-name 0 goes back to the Start plan and agents stop. Nothing is deleted.",
+		"then you go back to the Start plan.", "zz-name 0 goes back to the Start plan. Agents stop. Nothing is deleted.",
 		"Boxworks goes back to the Start plan, and nothing is deleted."},
 }
 
@@ -395,7 +395,7 @@ func TestTheMonthIsDisputedBesideAChange(t *testing.T) { // PAY-D10, design E32,
 		b.changesTo(b.standing(0).Subscription, "big", "mail")
 		b.hearsAll()
 		b.lastsUntilDone()
-		b.reads("N2", b.opens(ada, toFix), "The payment of April 1 is disputed", "April 15 zz-name 0 goes to the Start plan and email and agents stop. Nothing is deleted.", "not: goes back")
+		b.reads("N2", b.opens(ada, toFix), "The payment of April 1 is disputed", "April 15 zz-name 0 goes to the Start plan. Email and agents stop. Nothing is deleted.", "not: goes back")
 	})
 }
 

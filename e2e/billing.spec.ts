@@ -107,7 +107,14 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(box).toContainText('Cancel the plan?');
     await expect(box).toContainText(`until ${lastDay(stripe)}`);
     await expect(box).toContainText('nothing is deleted');
-    for (const one of [/email/i, /agents/i, /\bTwenty\b/, /freebie/i, /\bname\b/i]) await expect(box, 'ACT-R23: what stops is named').toContainText(one);
+    const named = [/emails? stop/i, /agents stop/i, /\bTwenty stops/, /freebie stops/i, /Formward name shows again/];
+    for (const one of named) await expect(box, 'ACT-R23: what stops is named').toContainText(one);
+    if (javaScriptEnabled) { // what a screen reader says as the box opens
+      const told = await box.evaluate((el) => ['aria-labelledby', 'aria-describedby'].flatMap((by) => (el.getAttribute(by) ?? '').split(/\s+/).filter(Boolean))
+        .map((id) => document.getElementById(id)?.textContent ?? `nothing has the id ${id}`).join(' '));
+      for (const one of [/Cancel the plan\?/, /nothing is deleted/, ...named]) expect.soft(told, 'ACT-R23: the box is announced with what stops').toMatch(one);
+      expect(told).not.toContain('nothing has the id');
+    }
     await expect(box.getByRole('button', { name: 'Cancel', exact: true }), 'beside "Cancel the plan" nobody knows what it does').toHaveCount(0);
     expect(await stops(), 'before a yes').toBe(false);
     await no.click();

@@ -392,7 +392,7 @@ var stories = map[string]aStory{
 	"a month, three days after it was paid": {
 		does: []aDeed{{at: aprilThe(4, 12, 0), disputed: []string{"the month"}}},
 		says: []aSaid{
-			{aprilThe(4, 13, 0), "April 18", "April 1", "April 4", "", "zz-name 0 goes to the Start plan and email and agents stop. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 1, []string{"small"}},
+			{aprilThe(4, 13, 0), "April 18", "April 1", "April 4", "", "zz-name 0 goes to the Start plan. Email and agents stop. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 1, []string{"small"}},
 			{on: aprilThe(18, 13, 0), letters: 1},
 		}},
 	"a month, once the change has gone": {
@@ -401,7 +401,7 @@ var stories = map[string]aStory{
 		says: []aSaid{
 			{inMarch.Add(time.Hour), "April 9", "March 26", "March 26", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big"}},
 			{on: aprilThe(9, 13, 0), letters: 1, has: []string{"small"}},
-			{aprilThe(9, 19, 0), "April 23", "April 1", "April 9", "", "zz-name 0 goes to the Start plan and email and agents stop. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 2, []string{"small"}},
+			{aprilThe(9, 19, 0), "April 23", "April 1", "April 9", "", "zz-name 0 goes to the Start plan. Email and agents stop. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 2, []string{"small"}},
 		}},
 }
 
@@ -531,7 +531,7 @@ func TestARefusedMonthIsSaidBeforeADisputedChange(t *testing.T) { // PAY-D10, PA
 				}
 				g := b.opens(ada, toFix)
 				b.reads("O3", g, "Fix your payment", "The bank said no to Visa ending in 0341 on April 1.", "$18.00", "April 1 The payment failed. Everything still works.",
-					"April 8 We try again.", "April 15 zz-name 0 goes to the Start plan and email and agents stop. Nothing is deleted.", "not: disputed")
+					"April 8 We try again.", "April 15 zz-name 0 goes to the Start plan. Email and agents stop. Nothing is deleted.", "not: disputed")
 				b.is("O3 the page has the buttons", strings.Join(pressedOn(g), ", "), "Pay with another card, Try this card again")
 				refused := b.lettersOf(ada, "Your payment did not go through")
 				if len(refused) != 1 || !strings.Contains(refused[0], "On April 15 zz-name 0 goes to the Start plan, and nothing is deleted.") {
