@@ -147,6 +147,74 @@ func TestAProgramIsKnownByItsNameOrItsFirstBytes(t *testing.T) { // ACT-AC32, de
 	}
 }
 
+// opensAndRuns are the endings of what a computer or a phone runs, installs, or opens as a disk or a
+// shortcut to something else, when somebody presses it.
+var opensAndRuns = strings.Fields(`
+	.apk .app .appx .bash .bat .bin .cmd .com .command .cpl .deb .dll .dmg .exe .hta .ipa .jar .js .jse .lnk .msc .msi .msix .msp
+	.php .pif .pkg .pl .ps1 .psm1 .py .rb .reg .rpm .run .scpt .scr .sh .vbe .vbs .wsf .wsh .zsh
+	.appimage .application .appref-ms .appxbundle .chm .gadget .jnlp .msixbundle .mst .scf .url .ws .xll
+	.img .iso .vhd .vhdx`)
+
+func TestWhatRunsWhenItIsOpenedIsAProgram(t *testing.T) { // ACT-AC32, design E34
+	t.Parallel()
+	for _, ending := range opensAndRuns {
+		for _, sent := range []string{"setup" + ending, "Setup" + strings.ToUpper(ending), "list.pdf" + ending, "setup" + ending + " ."} {
+			if !freebie.Program(sent, []byte("just words")) {
+				t.Errorf("ACT-AC32 %q is no program, and runs when it is opened", sent)
+			}
+		}
+	}
+	for _, ending := range strings.Fields(`
+		.pdf .doc .docx .odt .rtf .txt .md .pages .xls .xlsx .ods .numbers .csv .tsv .ppt .pptx .odp .key .ics .vcf .html .htm .xml .json
+		.jpg .jpeg .png .gif .webp .avif .heic .svg .tif .tiff .bmp .psd .ai .eps .indd .fig .sketch .dwg .dxf .stl .gpx .kml
+		.mp3 .m4a .wav .flac .ogg .aac .mid .mp4 .m4v .mov .avi .mkv .webm .srt
+		.zip .7z .rar .gz .tar .tgz .ttf .otf .woff .woff2 .epub .mobi .azw3`) {
+		for _, sent := range []string{"list" + ending, "LIST" + strings.ToUpper(ending), "about setup.exe" + ending} {
+			if freebie.Program(sent, []byte("just words")) {
+				t.Errorf("ACT-AC32 %q is taken for a program, and is something to give", sent)
+			}
+		}
+	}
+}
+
+// TestTheNameThatIsGivenOutIsJudgedToo: a long name is cut, and what the visitor gets must not end as a
+// program does where the name that was sent did not. Each ending comes to stand at each place around the
+// two cuts, which are at 100 signs of Windows and at 180 bytes.
+func TestTheNameThatIsGivenOutIsJudgedToo(t *testing.T) { // ACT-AC32
+	t.Parallel()
+	near := func(is, cut int) bool { return is >= cut-3 && is <= cut+3 }
+	behind := []string{strings.Repeat("x", 17), strings.Repeat("x", 40), strings.Repeat("é", 40), strings.Repeat("価", 40), strings.Repeat("🎁", 40), strings.Repeat("x ", 40), strings.Repeat("x", 40) + ".pdf"}
+	for _, ending := range append([]string{".pdf", ".価格", ".été"}, opensAndRuns...) {
+		tried, other, given := 0, 0, 0
+		for _, letter := range []string{"a", "é", "価", "🎁"} {
+			for _, between := range []string{"", " ", ".", " . ", "...", noWidth} {
+				for n := 1; n <= 104; n++ {
+					start := strings.Repeat(letter, n) + ending + between
+					if !near(len(utf16.Encode([]rune(start))), 100) && !near(len(start), 180) {
+						continue
+					}
+					for _, more := range behind {
+						sent := start + more
+						tried++
+						got := freebie.Name(sent)
+						if again := freebie.Name(got); again != got && other < 1 {
+							other++
+							t.Errorf("ACT-AC32 %q is called %q, and that %q when it is sent again", sent, got, again)
+						}
+						if freebie.Program(got, nil) && !freebie.Program(sent, nil) && given < 1 {
+							given++
+							t.Errorf("ACT-AC32 %q is no program, and is given out as %q, which is one", sent, got)
+						}
+					}
+				}
+			}
+		}
+		if tried == 0 {
+			t.Errorf("%s never came near a cut", ending)
+		}
+	}
+}
+
 func TestALinkIsAFullAddressOfAWebsite(t *testing.T) { // ACT-AC32
 	t.Parallel()
 	for typed, want := range map[string]bool{
