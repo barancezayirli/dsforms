@@ -198,6 +198,13 @@ func TestABodyThatCannotBeReadGetsThePageForIt(t *testing.T) { // GRD-AC42
 				}
 				continue
 			}
+			if route == "/admin/forms/{id}/freebie" { // which reads it itself, and says what became of the file
+				if a.to != "" || a.status >= 500 || !regexp.MustCompile(keptNothing).MatchString(a.words) {
+					t.Errorf("%s answers %d, to %q %q; want the page that says that nothing was kept", where, a.status, a.to, mainOf(a).words)
+					break
+				}
+				continue
+			}
 			if a.status < 400 || a.status > 499 {
 				t.Errorf("%s answers %d, to %q; want that it can't be read", where, a.status, a.to)
 				break
@@ -261,6 +268,8 @@ func TestAFormSentInPartsIsReadLikeAnyOther(t *testing.T) { // GRD-AC42
 		{"a form's strictness", "/admin/forms/f1/spam", url.Values{"spam_threshold": {"9"}}, "SELECT spam_threshold FROM forms WHERE id = 'f1'", "9"},
 		{"a form's fields", "/admin/forms/f1/fields", typedFields(acceptsList, "Straße", aRow{"Größe", "number", true}),
 			"SELECT trap || ', ' || a.name || ', ' || kind || ', ' || required FROM forms JOIN form_fields a ON form_id = id", "Straße, Größe, number, 1"},
+		{"what a form gives", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://example.com/guide"}, "link_name": {"Größe"}, "subject": {"Yours"}, "text": {"Line 1\r\nLine 2"}},
+			"SELECT link || ', ' || name || ', ' || subject || ', ' || replace(body, char(13), '') FROM freebies WHERE form_id = 'f1'", "https://example.com/guide, Größe, Yours, Line 1\nLine 2"},
 		{"where a form leads", "/admin/forms/f1/after/new/page", url.Values{"show": {"own"}, "target": {"https://example.com/thanks"}},
 			"SELECT kind || ' ' || target FROM steps WHERE form_id = 'f1' AND kind = 'page'", "page https://example.com/thanks"},
 		{"which chat a form tells", "/admin/forms/f1/after/new/slack", url.Values{"target": {"https://chat.example.com/größe"}},

@@ -14,7 +14,7 @@ test('T2-AC3: every page the program registers is on the list', () => {
   // They answer with a redirect, plain text or a file, not a page.
   // The address of a form or a waitlist, opened, is a page for visitors (look.spec.ts, visitor_pages_test.go), and so are
   // a ready-made form, whose colours are not the app's, and a link to leave a waitlist: both are among the states.
-  const notPages = ['/embed.js', '/f/{formID}/form', '/f/{formID}', '/w/{waitlistID}', '/w/{waitlistID}/leave/{key}', '/', '/healthz', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export', '/.well-known/oauth-authorization-server',
+  const notPages = ['/embed.js', '/f/{formID}/form', '/f/{formID}', '/w/{waitlistID}', '/w/{waitlistID}/leave/{key}', '/', '/healthz', '/f/{formID}/thanks/{key}/file', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export', '/.well-known/oauth-authorization-server',
     '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/mcp', '/static/*', // for apps and agents, and the files of the pages
     '/admin/plan/*']; // whatever else is below: refused, as an address of paying is
   expect(all, 'the search finds the routes').toEqual(expect.arrayContaining(['/admin/forms/{id}', '/oauth/authorize', '/verify/{secret}']));

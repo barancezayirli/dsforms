@@ -1,0 +1,329 @@
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Dialog, Download, Page } from '@playwright/test';
+import { expectAccessible, expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
+import { getsOne, gives, newForm } from './support/made.ts';
+import { button, field, main, says, tabsTo } from './support/parts.ts';
+import { signIn } from './support/signin.ts';
+import { expect, inOwnApp, test } from './support/test.ts';
+
+// What a form gives (T41 of phase 4): what only a browser shows. What is saved and refused is in freebie_page_test.go, who
+// gets it in freebie_thanks_test.go, every state of the pages in support/pages.ts, and that all of it is done without a
+// script in support/actions.ts.
+
+const tenMegabytes = 10 * 1024 * 1024;
+const files = (page: Page) => main(page).locator('input[type=file]');
+const pdf = (name: string, buffer: Buffer) => ({ name, mimeType: 'application/pdf', buffer });
+const section = (form: string) => `/admin/forms/${form}/freebie`;
+
+async function contentOf(file: Download): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const part of await file.createReadStream()) parts.push(part as Buffer);
+  return Buffer.concat(parts);
+}
+/** Presses "Download" in the page or a frame of it, and says what comes. */
+async function downloads(page: Page, within: Pick<Page, 'getByRole'> = page): Promise<{ name: string; content: Buffer }> {
+  const [file] = await Promise.all([page.waitForEvent('download'), within.getByRole('link', { name: 'Download' }).click()]);
+  return { name: file.suggestedFilename(), content: await contentOf(file) };
+}
+/** Opens where the first freebie is chosen, as somebody does who has none yet. */
+async function adds(page: Page, form: string): Promise<void> {
+  await page.goto(section(form));
+  await main(page).getByRole('link', { name: 'Add a freebie' }).click();
+  await expect(button(page, 'Save changes')).toBeVisible();
+}
+
+/** A website of somebody else, on this computer, until the test is done with it. */
+async function website<T>(answers: (path: string) => string, does: (url: string, asked: IncomingMessage[]) => Promise<T>): Promise<T> {
+  const asked: IncomingMessage[] = [];
+  const server = createServer((req, res) => {
+    asked.push(req);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(answers(req.url ?? ''));
+  });
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  try {
+    return await does(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, () => {
+    test.use({ ...inOwnApp, javaScriptEnabled });
+
+    test('ACT-AC32, form.freebie.big: a file of 10 MB is taken; one with a byte more is refused by its name and size, and the one from before is still given', async ({ page }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      const whole = Buffer.alloc(tenMegabytes, 'a line of the catalogue\n');
+      await adds(page, id);
+      await files(page).setInputFiles(pdf('Catalogue.pdf', whole));
+      await field(page, 'Subject').fill('Your catalogue');
+      await field(page, 'Text').fill('Here it is.');
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await says(page, 'Catalogue.pdf');
+
+      let sent = 0;
+      page.on('request', (r) => (sent += r.method() === 'POST' ? 1 : 0));
+      // The second is as drawn. Without a script a browser that is still sending has to come to the answer all the same.
+      for (const [more, size] of [
+        [1, /^Bigger\.pdf is 10\.1 MB\. Choose a file up to 10 MB, or give a link\.$/],
+        [14 * 1024 * 1024, /^Bigger\.pdf is 24(\.1)? MB\. Choose a file up to 10 MB, or give a link\.$/],
+      ] as const) {
+        await page.goto(section(id));
+        await field(page, 'Subject').fill('Your bigger catalogue');
+        await files(page).setInputFiles(pdf('Bigger.pdf', Buffer.concat([whole, Buffer.alloc(more)])));
+        if (await button(page, 'Save changes').isEnabled()) await button(page, 'Save changes').click();
+        await says(page, size);
+        if (!javaScriptEnabled) continue;
+        expect(sent, 'a script says it before anything is sent').toBe(0);
+        await expect(field(page, 'Subject'), 'what was typed is still there').toHaveValue('Your bigger catalogue');
+      }
+
+      await page.goto(section(id));
+      await expect(main(page)).not.toContainText('Bigger.pdf');
+      await page.goto(await getsOne(page, id));
+      const given = await downloads(page);
+      expect(given.name).toBe('Catalogue.pdf');
+      expect(given.content.equals(whole), 'the same bytes').toBe(true);
+    });
+
+    test('ACT-AC32, form.freebie.link: after a file that is too large a link is given instead, and it is saved with its words', async ({ page }) => {
+      await signIn(page);
+      // Without a script the file goes with it: as much of it as the service reads.
+      for (const mega of javaScriptEnabled ? [12, 41] : [12]) {
+        const id = await newForm(page, { name: 'Contact' });
+        await adds(page, id);
+        await files(page).setInputFiles(pdf('Bigger.pdf', Buffer.alloc(mega * 1024 * 1024, 'a line of the catalogue\n')));
+        if (javaScriptEnabled) await says(page, `Bigger.pdf is ${mega} MB. Choose a file up to 10 MB, or give a link.`);
+        await main(page).getByText('A link', { exact: true }).click();
+        if (javaScriptEnabled) {
+          await expect(files(page), `${mega} MB: the file does not go with a link`).toBeDisabled();
+          await main(page).getByText('A file', { exact: true }).click();
+          await expect(files(page), `${mega} MB: back at the file`).toBeEnabled();
+          expect(await files(page).evaluate((el: HTMLInputElement) => el.files?.[0]?.name), 'the file is still chosen').toBe('Bigger.pdf');
+          await says(page, `Bigger.pdf is ${mega} MB. Choose a file up to 10 MB, or give a link.`);
+          await main(page).getByText('A link', { exact: true }).click();
+        }
+        await field(page, 'Link').fill('https://boxworks.example/guide');
+        await field(page, 'Subject').fill('Your guide');
+        await field(page, 'Text').fill('Here it is.');
+        await button(page, 'Save changes').click();
+        await says(page, 'Saved.');
+        await expect(field(page, 'Link'), `${mega} MB`).toHaveValue('https://boxworks.example/guide');
+        await expect(field(page, 'Subject'), `${mega} MB`).toHaveValue('Your guide');
+        await expect(field(page, 'Text'), `${mega} MB`).toHaveValue('Here it is.');
+      }
+    });
+
+    test('ACT-AC32, form.freebie.link: only what is chosen is asked for, a file or a link, and what was typed is there again', async ({ page }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      await adds(page, id);
+      await expect(main(page).getByRole('radio', { name: 'A file' })).toBeChecked();
+      await expect(field(page, 'Link')).toBeHidden();
+      await main(page).getByText('A link', { exact: true }).click();
+      await field(page, 'Link').fill('https://boxworks.example/guide');
+      await expect(main(page).getByText('Up to 10 MB')).toBeHidden();
+      await main(page).getByText('A file', { exact: true }).click();
+      await expect(field(page, 'Link')).toBeHidden();
+      await expect(main(page).getByText('Up to 10 MB')).toBeVisible();
+      await main(page).getByText('A link', { exact: true }).click();
+      await expect(field(page, 'Link')).toHaveValue('https://boxworks.example/guide');
+    });
+  });
+}
+
+test.describe('in an app of its own', () => {
+  test.use(inOwnApp);
+
+  test('ACT-AC32: a link is given with the keyboard alone, and a file can be chosen with it', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await adds(page, id);
+    await main(page).getByRole('radio', { name: 'A file' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(files(page), 'the next thing is the file').toBeFocused();
+    await main(page).getByRole('radio', { name: 'A file' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(main(page).getByRole('radio', { name: 'A link' })).toBeChecked();
+    await page.keyboard.press('Tab');
+    await expect(field(page, 'Link')).toBeFocused();
+    await page.keyboard.type('https://boxworks.example/guide');
+    await main(page).locator('input[name=link_name]').fill('The box guide');
+    await field(page, 'Subject').fill('Your guide');
+    await field(page, 'Text').fill('Here it is.');
+    await tabsTo(page, 'Save changes');
+    await page.keyboard.press('Enter');
+    await says(page, 'Saved.');
+    await expect(field(page, 'Link')).toHaveValue('https://boxworks.example/guide');
+  });
+
+  test('ACT-AC32, form.freebie.big: a file is dropped where it says so, its name is shown, and one that falls beside it is not opened', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await adds(page, id);
+    const drop = (on: ReturnType<Page['locator']>, name: string) =>
+      on.evaluate((el, name) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['a list'], name));
+        // The browser opens the file when nobody says otherwise, in either of the two.
+        return ['dragover', 'drop'].filter((type) => el.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true })));
+      }, name);
+    for (const place of ['body', 'main', 'main h1']) expect(await drop(page.locator(place).first(), 'beside.pdf'), `left to the browser on ${place}`).toEqual([]);
+    await expect(main(page)).not.toContainText('beside.pdf');
+    expect(await drop(main(page).getByText('Drop a file here, or choose one'), 'Price list 2027.pdf'), 'left to the browser where it says to drop it').toEqual([]);
+    await says(page, 'Price list 2027.pdf');
+    await field(page, 'Subject').fill('Your price list for 2027');
+    await field(page, 'Text').fill('Here it is.');
+    await button(page, 'Save changes').click();
+    await says(page, 'Saved.');
+    await page.goto(await getsOne(page, id));
+    expect((await downloads(page)).content.toString()).toBe('a list');
+  });
+
+  test('ACT-AC32, form.freebie.big: the name of a file is shown as it is, whatever signs are in it', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await adds(page, id);
+    const name = "A $& B $$ C $` D $' {size}.pdf";
+    await files(page).setInputFiles(pdf(name, Buffer.from('a list')));
+    await expect(main(page).locator('[data-dropzone-name]')).toHaveText(name);
+    await files(page).setInputFiles(pdf(name, Buffer.alloc(12 * 1024 * 1024)));
+    await expect(main(page).getByRole('alert').filter({ visible: true })).toHaveText(`${name} is 12 MB. Choose a file up to 10 MB, or give a link.`);
+  });
+
+  test('ACT-AC32, form.freebie.link: back at the page, the file goes by what is chosen there', async ({ page }) => {
+    await signIn(page);
+    page.on('dialog', (dialog) => dialog.accept()); // what was changed is left
+    for (const [was, now] of [['A link', 'A file'], ['A file', 'A link']] as const) {
+      const id = await newForm(page, { name: 'Contact' });
+      await gives(page, id, was === 'A link' ? { link: 'https://boxworks.example/guide', called: 'The guide' } : { name: 'list.pdf', content: Buffer.from('a list') });
+      await page.goto(section(id));
+      await main(page).getByText(now, { exact: true }).click();
+      await page.goto('/admin/account');
+      await page.goBack();
+      // The browser has the choice as it was left.
+      await expect(main(page).getByRole('radio', { name: now }), `${was} is given, ${now} was chosen`).toBeChecked();
+      if (now === 'A link') {
+        await expect(files(page), 'no file goes with a link').toBeDisabled();
+        continue;
+      }
+      await expect(files(page), 'a file can be chosen').toBeEnabled();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), files(page).click()]);
+      await chooser.setFiles(pdf('new.pdf', Buffer.from('a new list')));
+      await says(page, 'new.pdf');
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await page.goto(await getsOne(page, id));
+      expect((await downloads(page)).content.toString()).toBe('a new list');
+    }
+  });
+
+  test('ACT-AC52: a file that was chosen, and a text, are asked about before they are lost, and not once they are saved', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await gives(page, id, { name: 'list.pdf', content: Buffer.from('a list') });
+    const asked: string[] = [];
+    page.on('dialog', (dialog: Dialog) => {
+      asked.push(dialog.type());
+      return dialog.dismiss();
+    });
+    const at = () => new URL(page.url()).pathname;
+    for (const [what, changes] of [
+      ['a file', () => files(page).setInputFiles(pdf('newer.pdf', Buffer.from('a newer list')))],
+      ['a text', () => field(page, 'Text').fill('Another text')],
+    ] as const) {
+      await page.goto(section(id));
+      await changes();
+      await main(page).getByRole('link', { name: 'Spam', exact: true }).click({ noWaitAfter: true });
+      await expect.poll(() => asked, `${what}: asked before it is lost`).toEqual(['beforeunload']);
+      expect(at(), 'and it stays').toBe(section(id));
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      expect(asked, `${what}: saving asks nothing`).toHaveLength(1);
+      await main(page).getByRole('link', { name: 'Spam', exact: true }).click();
+      await expect.poll(at, `${what}: saved, and it leads on`).toBe(`/admin/forms/${id}/spam`);
+      asked.length = 0;
+    }
+  });
+
+  test('ACT-AC33: a page of the web that a form gives is downloaded and never shown, whatever it is called', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    const content = Buffer.from('<!DOCTYPE html><title>ran</title><script>document.title = "ran"; alert(1)</script>');
+    await gives(page, id, { name: 'Übersicht "2027".html', content });
+    page.on('dialog', (dialog) => {
+      throw new Error(`something of the file ran: ${dialog.message()}`);
+    });
+    const thanks = await getsOne(page, id);
+    await page.goto(thanks);
+    const given = await downloads(page);
+    expect(given.content.equals(content), 'the same bytes').toBe(true);
+    expect(given.name, 'a browser may leave the quotes out').toMatch(/^Übersicht .?2027.?\.html$/u);
+    // Opened by hand it is not shown either.
+    const [file] = await Promise.all([page.waitForEvent('download'), page.goto(`${thanks}/file`).catch(() => null)]);
+    expect((await contentOf(file)).equals(content)).toBe(true);
+    await expect(page.getByRole('link', { name: 'Download' }), 'the page of thanks is still there').toBeVisible();
+  });
+
+  test('ACT-AC33, public.thanks.link: "Open" leads to the link, and the website there does not learn the key', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await website(() => '<!DOCTYPE html><title>guide</title><link rel="icon" href="data:,"><h1>The guide</h1>', async (url, asked) => {
+      await gives(page, id, { link: `${url}/guide?a=1&b=2`, called: 'The box guide' });
+      const thanks = await getsOne(page, id);
+      await page.goto(thanks);
+      await expect(page.getByText('The box guide')).toBeVisible();
+      expect(asked, 'nobody asked for the link yet').toHaveLength(0);
+      await page.getByRole('link', { name: 'Open' }).click();
+      await expect.poll(() => asked.map((r) => r.url), 'the link is opened').toContain('/guide?a=1&b=2');
+      const key = thanks.split('/').at(-1)!;
+      expect(asked.filter((r) => JSON.stringify(r.headers).includes(key) || r.url!.includes(key)), 'who was told the key').toEqual([]);
+    });
+  });
+
+  for (const size of [wide, phone]) {
+    test(`ACT-AC33, public.thanks.file: a form in a frame of a website shows the freebie there, and gives it, at ${size.width}`, async ({ page, ownApp }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      const content = Buffer.from('a list');
+      await gives(page, id, { name: 'Price list 2027.pdf', content });
+      await page.setViewportSize(size);
+      const pages = (path: string) => (path === '/form'
+        ? `<!DOCTYPE html><title>form</title><form method="post" action="${ownApp.url}/f/${id}"><label>Email <input name="email"></label><label>Message <input name="message"></label><button>Send</button></form>`
+        : '<!DOCTYPE html><meta name="viewport" content="width=device-width"><title>shop</title><link rel="icon" href="data:,"><h1>The shop</h1><iframe title="contact" src="/form" width="340" height="560"></iframe>');
+      await website(pages, async (url) => {
+        await page.goto(url);
+        const frame = page.frameLocator('iframe');
+        await frame.getByLabel('Email').fill('elif@example.com');
+        await frame.getByLabel('Message').fill('Hello');
+        await frame.getByRole('button', { name: 'Send' }).click();
+        await expect(frame.getByText('Thanks, that came through')).toBeVisible();
+        await expect(frame.getByText('Price list 2027.pdf')).toBeVisible();
+        const given = await downloads(page, frame);
+        expect(given.name).toBe('Price list 2027.pdf');
+        expect(given.content.equals(content), 'the same bytes').toBe(true);
+        await expect(page.getByRole('heading', { name: 'The shop' }), 'the website is still there').toBeVisible();
+        await expect(frame.getByText('Price list 2027.pdf'), 'and so is the page of thanks').toBeVisible();
+      });
+    });
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`ACT-AC33: the page of thanks stays usable at 320 with a file whose name has no blank, in ${colorScheme}`, async ({ page }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      await gives(page, id, { name: `${'Preisliste'.repeat(9)}.pdf`, content: Buffer.from('a list') });
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(await getsOne(page, id));
+      await expect(page.getByRole('link', { name: 'Download' })).toBeInViewport({ ratio: 1 });
+      await expectNoSidewaysScroll(page);
+      await expectAccessible(page);
+    });
+  }
+});

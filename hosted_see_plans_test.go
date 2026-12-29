@@ -31,7 +31,7 @@ import (
 const (
 	seePlans  = "See plans"
 	whoCan    = "ada@people.example, the owner, can change the plan."
-	fullLimit = "forms=1 users=2 submissions=1 held_days=14 agents=no twenty=no"
+	fullLimit = "forms=1 users=2 submissions=1 held_days=14 agents=no twenty=no freebie=no"
 )
 
 // showsPlans fails unless a box leads an owner to the plans of an organization by its root, and
@@ -88,7 +88,7 @@ func atEveryLimit(t *testing.T, is whose, emails int) *hosted {
 	if is == noStripe {
 		h = theService(t, func(d *hostedDeps) { withAppsAndContact(d); d.sendsTo(box) })
 		h.clock.Store(aMarchDay.UnixNano())
-		h.allows(plan.Change{Forms: number(1), Users: number(2), Messages: number(1), HeldDays: number(14), Emails: number(emails), Agents: ptrTo(false), Twenty: ptrTo(false)})
+		h.allows(plan.Change{Forms: number(1), Users: number(2), Messages: number(1), HeldDays: number(14), Emails: number(emails), Agents: ptrTo(false), Twenty: ptrTo(false), Freebie: ptrTo(false)})
 	} else {
 		c := aCounter(t, aMarchDay, withApps, func(d *hostedDeps) { d.sendsTo(box) })
 		small := []string{"start"}
@@ -102,9 +102,9 @@ func atEveryLimit(t *testing.T, is whose, emails int) *hosted {
 			}
 			c.inStripe("POST", "products/"+c.product[short], form...)
 		}
-		if is == aBiggerOne { // which has Twenty
+		if is == aBiggerOne { // which has Twenty and the freebie
 			for _, short := range []string{"small", "big"} {
-				c.inStripe("POST", "products/"+c.product[short], "metadata[twenty]", "yes")
+				c.inStripe("POST", "products/"+c.product[short], "metadata[twenty]", "yes", "metadata[freebie]", "yes")
 			}
 		}
 		c.takesOver()
@@ -186,6 +186,9 @@ func limitPlaces() []aPlace {
 		{"writing to a waitlist, all used", "of March", onPage("/waitlists/zz-acme-w/broadcast"), onlyMembers, 1, []string{"internal/handler/limits_mail.go usedUp", "internal/handler/waitlist_broadcast.go compose"}},
 		{"an email that is on its way, all used", "of March", onPage("/waitlists/zz-acme-w/broadcasts/zz-going"), onlyMembers, 1, nil},
 
+		{"the freebie of a form that gives none", noFreebieInPlan, onPage("/forms/zz-acme-f/freebie"), onlyMembers, -1, nil},
+		{"a freebie to add", noFreebieInPlan, onPage("/forms/zz-acme-f/freebie?add=1"), onlyMembers, -1, []string{"internal/handler/form_freebie.go whoGetsIt"}},
+
 		{"the tokens", notInPlan, onPage("/tokens"), nil, -1, []string{"internal/handler/limits_agents.go agentsBox"}},
 		{"a new token", notInPlan, onPage("/tokens/new"), nil, -1, nil},
 		{"an app that asks to be let in", notInPlan, func(h *hosted, v *visitor) answer {
@@ -201,7 +204,10 @@ func limitPlaces() []aPlace {
 	}
 }
 
-const notInYourPlan = "Email is not in your plan"
+const (
+	notInYourPlan   = "Email is not in your plan"
+	noFreebieInPlan = "A freebie is not in your plan"
+)
 
 // whereItIsAdded are the words of a place where email can be added, if they are others than those
 // where nothing is sold.

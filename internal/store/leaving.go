@@ -59,12 +59,11 @@ func (s *Store) LeaveKey(waitlistID, email string) (string, error) {
 			if err := tx.QueryRow(of, waitlistID, email, email).Scan(&row, &key); err != nil || key != "" {
 				return err
 			}
-			random := make([]byte, 16)
-			if _, err := rand.Read(random); err != nil {
+			var err error
+			if key, err = randomKey(); err != nil {
 				return err
 			}
-			key = base64.RawURLEncoding.EncodeToString(random)
-			_, err := tx.Exec("UPDATE waitlist_entries SET leave_key = ? WHERE rowid = ?", key, row)
+			_, err = tx.Exec("UPDATE waitlist_entries SET leave_key = ? WHERE rowid = ?", key, row)
 			return err
 		})
 	}
@@ -306,4 +305,13 @@ func markRemoved(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// randomKey is 128 bits by chance, as they stand in an address.
+func randomKey() (string, error) {
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(random), nil
 }

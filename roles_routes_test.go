@@ -51,6 +51,7 @@ var theTable = []struct {
 		"GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}",
 		"GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/on",
 		"POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link",
+		"GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie/remove",
 		"GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link",
 		"GET /admin/twenty", "POST /admin/twenty", "POST /admin/twenty/again", "POST /admin/twenty/disconnect"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
@@ -283,7 +284,7 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 				if fields.Has("name") {
 					fields.Set("name", "") // settings that are sent as they stand change nothing
 				}
-				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4"} {
+				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "text": "zz-new"} {
 					if fields.Has(name) {
 						fields.Set(name, other) // so do the other sections of a form
 					}
@@ -445,6 +446,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 		t.Run(string(role), func(t *testing.T) {
 			t.Parallel()
 			h := withForms(t)
+			h.in(h.acme, func(s *store.Store) { alreadyGives(t, s, "zz-acme-f") })
 			table := h.table(h.acme)
 			all := asksOf(t, table, rootOf(h.acme))
 			mia := h.as(h.mia, h.acme)

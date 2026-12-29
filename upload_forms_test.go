@@ -201,57 +201,77 @@ func postRoutes(t *testing.T) map[string]string {
 	return out
 }
 
-// formFileNamesByMethod maps "TypeName.MethodName" to the FormFile names that
-// method reads.
+// formFileNamesByMethod maps "TypeName.MethodName" to the names of the files that the method
+// reads: with FormFile, or part by part, where it compares FormName() with the name. What it calls
+// in its package reads for it.
 func formFileNamesByMethod(t *testing.T) map[string]map[string]bool {
 	t.Helper()
 	_, files := astcheck.Package(t, "internal/handler")
 
-	out := map[string]map[string]bool{}
+	named, calls := map[string][]string{}, map[string][]string{} // by the name of a function or a method
+	methods := map[string]string{}
 	for _, f := range files {
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 || fn.Body == nil {
+			if !ok || fn.Body == nil {
 				continue
 			}
-			typ := fn.Recv.List[0].Type
-			if star, ok := typ.(*ast.StarExpr); ok {
-				typ = star.X
+			name := fn.Name.Name
+			if fn.Recv != nil && len(fn.Recv.List) == 1 {
+				typ := fn.Recv.List[0].Type
+				if star, ok := typ.(*ast.StarExpr); ok {
+					typ = star.X
+				}
+				if id, ok := typ.(*ast.Ident); ok {
+					methods[id.Name+"."+name] = name
+				}
 			}
-			id, ok := typ.(*ast.Ident)
-			if !ok {
-				continue
-			}
-			key := id.Name + "." + fn.Name.Name
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok || len(call.Args) != 1 {
-					return true
+				var said ast.Expr
+				switch n := n.(type) {
+				case *ast.CallExpr:
+					called := calledName(n)
+					calls[name] = append(calls[name], called)
+					if called == "FormFile" && len(n.Args) == 1 {
+						said = n.Args[0]
+					}
+				case *ast.BinaryExpr:
+					if call, ok := n.X.(*ast.CallExpr); ok && calledName(call) == "FormName" {
+						said = n.Y
+					}
 				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "FormFile" {
-					return true
+				if lit, ok := said.(*ast.BasicLit); ok {
+					if file, err := strconv.Unquote(lit.Value); err == nil {
+						named[name] = append(named[name], file)
+					}
 				}
-				lit, ok := call.Args[0].(*ast.BasicLit)
-				if !ok {
-					return true
-				}
-				name, err := strconv.Unquote(lit.Value)
-				if err != nil {
-					return true
-				}
-				if out[key] == nil {
-					out[key] = map[string]bool{}
-				}
-				out[key][name] = true
 				return true
 			})
 		}
 	}
-	if len(out) == 0 {
-		t.Fatal("found no FormFile call sites in internal/handler; the scan is no longer matching them")
+	if len(named) == 0 {
+		t.Fatal("found nothing in internal/handler that reads a file; the scan is no longer matching it")
+	}
+	out := map[string]map[string]bool{}
+	for key, name := range methods {
+		out[key] = map[string]bool{}
+		for _, by := range append([]string{name}, calls[name]...) {
+			for _, file := range named[by] {
+				out[key][file] = true
+			}
+		}
 	}
 	return out
+}
+
+func calledName(call *ast.CallExpr) string {
+	switch fun := call.Fun.(type) {
+	case *ast.Ident:
+		return fun.Name
+	case *ast.SelectorExpr:
+		return fun.Sel.Name
+	}
+	return ""
 }
 
 // normalizePath reduces a template action and a chi route pattern to a common

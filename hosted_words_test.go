@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -88,17 +87,8 @@ type breaking struct {
 
 func (b *breaking) clock(now func() time.Time) func() time.Time {
 	return func() time.Time {
-		if in, _ := b.in.Load().(string); in != "" {
-			var at [40]uintptr
-			for frames := runtime.CallersFrames(at[:runtime.Callers(2, at[:])]); ; {
-				frame, more := frames.Next()
-				if strings.Contains(frame.Function, in) {
-					panic(theBug)
-				}
-				if !more {
-					break
-				}
-			}
+		if in, _ := b.in.Load().(string); in != "" && support.CalledBy(in) {
+			panic(theBug)
 		}
 		return now()
 	}

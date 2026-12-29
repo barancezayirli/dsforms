@@ -465,6 +465,7 @@ var namesARole = regexp.MustCompile(`(?i)\b(roles?|members?|admins|owners)\b|\bo
 func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.Kept, string) {
 	t.Helper()
 	v, r, s, token := installOf(t, everyone)
+	alreadyGives(t, s, "zz-acme-f")
 	return v, r, dbfail.Keep(t, s.DB()), token
 }
 

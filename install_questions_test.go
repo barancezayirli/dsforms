@@ -34,6 +34,8 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/after/new":               7, // the steps, to know what can be added
 	"/admin/forms/{id}/after/new/{kind}":        7,
 	"/admin/forms/{id}/after/{step}":            9, // two more since for Twenty: the connection, and what the form's messages have (T36)
+	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
+	"/admin/forms/{id}/freebie?add":             7,
 	"/admin/forms/{id}/ready":                   6, // T39: as the others
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,

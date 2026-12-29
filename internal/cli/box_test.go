@@ -33,6 +33,15 @@ var boxHas = []struct {
 		{"form_id": "f-stays", "place": "2", "name": "zz-email", "kind": "email"},
 		{"form_id": "f-back", "place": "1", "name": "zz-message", "kind": "number"}, // chosen once, and any field is accepted again
 	}},
+	// A file, whose bytes are no text, and a link.
+	{"freebies", []record{
+		{"form_id": "f-stays", "id": "g-file", "name": "zz-list.pdf", "size": "8", "file": "g-file-2", "subject": "zz-yours", "body": "zz-here", "since": "2027-02-02 03:04:05"},
+		{"form_id": "f-back", "id": "g-link", "link": "https://zz.example/guide", "name": "zz-guide", "since": "2027-02-03 03:04:05"},
+	}},
+	{"freebie_files", []record{
+		{"freebie_id": "g-file", "file": "g-file-2", "piece": "1", "bytes": "%PDF\x00\xff"},
+		{"freebie_id": "g-file", "file": "g-file-2", "piece": "2", "bytes": "\r\n"},
+	}},
 	{"connections", []record{{"kind": "twenty", "address": "https://zz-crm.example", "api_key": "zz-key", "key_until": "2028-01-02 03:04:05",
 		"since": "2027-01-02 03:04:05", "lost_at": "2027-03-01 03:04:05", "lost_why": "zz-ended"}}},
 	// Beside those that the forms were given, one that is off.
@@ -48,6 +57,11 @@ var boxHas = []struct {
 		// Owed both ways, tried once each, and with a sender when the copy was made.
 		{"id": "m-owed", "form_id": "f-stays", "data": `{"message":"zz-desk"}`, "created_at": "2027-03-11 03:04:05", "notified": "0", "chat_notice": "1",
 			"send_tries": "1", "sending_until": "2027-03-15 03:35:00", "chat_tries": "2", "chat_until": "2027-03-15 03:36:00"},
+	}},
+	// Of one the key still works, and the freebie of the other was removed.
+	{"gifts", []record{
+		{"submission_id": "m-in", "form_id": "f-stays", "freebie_id": "g-file", "name": "zz-ann", "email": "zz-ann@example.org", "key": "zz-key-1", "on_page": "1", "until": "2027-04-02 03:04:05"},
+		{"submission_id": "m-back", "form_id": "f-back", "freebie_id": "g-gone", "email": "zz-ben@example.org", "key": "zz-key-2", "until": "2027-03-01 03:04:05"},
 	}},
 	// One of each state, and one that waits for what is held.
 	{"runs", []record{
@@ -129,6 +143,7 @@ func (o *offices) goesOn() {
 		"UPDATE submissions SET notified = 1, chat_notice = 2, sending_until = '', chat_until = ''",
 		"UPDATE waitlist_entries SET confirm_owed = 0, sending_until = ''",
 		"UPDATE deliveries SET status = 'sent', error = ''", "UPDATE broadcasts SET status = 'done'",
+		"DELETE FROM freebies WHERE form_id = 'f-stays'",
 		"DELETE FROM form_fields WHERE place = 2", "UPDATE form_fields SET name = 'zz-since', required = 0",
 		"UPDATE forms SET name = 'zz-renamed', trap = 'zz_since', chosen_fields = 0, email_to = 'ada@people.example' WHERE id = 'f-stays'", "DELETE FROM filter_rules", "DELETE FROM tally")
 	o.puts(box, "forms", record{"id": "f-new", "name": "zz-new", "email_to": "ada@people.example"})
@@ -165,6 +180,9 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 var comesBack = map[string]string{
 	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours",
 	"form_fields":      "form_id place name kind required",
+	"freebies":         "form_id id link name size file subject body since",
+	"freebie_files":    "freebie_id file piece bytes",
+	"gifts":            "submission_id form_id freebie_id name email key on_page until", // keys from before still work (ACT-AC39)
 	"steps":            "id form_id place kind is_on target fields",
 	"connections":      "kind address api_key key_until since lost_at lost_why",
 	"runs":             "id submission_id step_id kind place tries",
@@ -256,7 +274,7 @@ func isBack(was, is kept, months []record) string {
 		find := func(k kept) map[string]record {
 			by := map[string]record{}
 			for _, r := range k[table] {
-				by[cmp.Or(r["id"], r["form_id"]+", field "+r["place"])] = r
+				by[cmp.Or(r["id"], r["submission_id"], r["freebie_id"]+r["form_id"]+", "+r["piece"]+r["place"])] = r
 			}
 			return by
 		}

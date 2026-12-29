@@ -7,11 +7,14 @@ package sqlfile
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -228,3 +231,85 @@ var ErrOwnDatabase = errors.New("the program's own database failed")
 
 // ErrWrongValue says that a database has a value that is not one of its column's.
 var ErrWrongValue = errors.New("it has a value that is none of its column")
+
+// RoomToSpare is what stays free on a disk beside what a piece of work takes, so that the
+// messages that come meanwhile still find room.
+const RoomToSpare = 100 << 20
+
+// CopyTimes is how many times its own size a file needs free while it is taken into a database:
+// put aside, written, and written again beside it.
+const CopyTimes = 3
+
+// PutAside is what a file that was sent is called while it is put aside beside a database
+// (os.CreateTemp). The start of the program sweeps what is left of them.
+const PutAside = "formward-freebie-*"
+
+// FreeRoom is how many bytes are free for us on the disk that holds dir.
+func FreeRoom(dir string) (uint64, error) {
+	var s syscall.Statfs_t
+	if err := syscall.Statfs(dir, &s); err != nil {
+		return 0, err
+	}
+	return uint64(s.Bavail) * uint64(s.Bsize), nil
+}
+
+// Rooms is what the files that are being written on a disk still take, so that two don't both
+// count the same free bytes. The zero Rooms is ready.
+type Rooms struct {
+	mu    sync.Mutex
+	needs map[string]int64 // what each takes in all, by the file that is being written
+}
+
+// Take says that the writing of file takes needs bytes in all, where its disk has room for them
+// and RoomToSpare beside what the others still take. free is nil for FreeRoom. release is for
+// when it is written. short is how many bytes are missing, and then nothing is taken. Where the
+// free room can't be read err says why.
+func (r *Rooms) Take(free func(dir string) (uint64, error), file string, needs int64) (release func(), short int64, err error) {
+	return r.take(free, file, func(int64) int64 { return needs })
+}
+
+// take is Take, with needs told what of the free room nobody has taken and is not to be spared.
+func (r *Rooms) take(free func(dir string) (uint64, error), file string, of func(left int64) int64) (release func(), short int64, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if free == nil {
+		free = FreeRoom
+	}
+	owed := int64(0)
+	for other, all := range r.needs {
+		// What is written is gone from what is free. It is read first: a byte that is written
+		// between the two is then counted twice, not missed.
+		if written, err := os.Stat(other); err == nil {
+			all -= written.Size()
+		}
+		owed += max(all, 0)
+	}
+	has, err := free(filepath.Dir(file))
+	if err != nil {
+		return nil, 0, fmt.Errorf("how much room there is: %w", err)
+	}
+	needs := of(max(int64(min(has, math.MaxInt64))-RoomToSpare-owed, 0))
+	if short = needs + owed + RoomToSpare - int64(min(has, math.MaxInt64)); short > 0 {
+		return nil, short, nil
+	}
+	if r.needs == nil {
+		r.needs = map[string]int64{}
+	}
+	r.needs[file] = needs
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.needs, file)
+	}, 0, nil
+}
+
+// TakeRest takes for file all that Left has, by one reading of the free room: for what does not
+// say how long it is. most is what was taken. One byte at least is asked for, so that a disk with
+// nothing to give is refused. The rest is as Take has it.
+func (r *Rooms) TakeRest(free func(dir string) (uint64, error), file string) (release func(), most, short int64, err error) {
+	release, short, err = r.take(free, file, func(left int64) int64 {
+		most = max(left, 1)
+		return most
+	})
+	return release, most, short, err
+}

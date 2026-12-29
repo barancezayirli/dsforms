@@ -334,7 +334,7 @@ func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
 		}
 		text := page.String()
 		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
-		visitors := file == "success.html" || file == "form_gone.html" || file == "public_form.html" || file == "leave.html" || file == "oauth_consent.html" || file == "reset.html"
+		visitors := file == "success.html" || file == "form_gone.html" || file == "public_form.html" || file == "thanks.html" || file == "leave.html" || file == "oauth_consent.html" || file == "reset.html"
 		if file == "invite.html" && all == 0 { // the letter's page is below no organization, and may have none
 			visitors = true
 		}

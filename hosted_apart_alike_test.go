@@ -31,6 +31,12 @@ type side struct {
 	strange  []string // what belongs to the other one, and may be in nothing that this one is told
 }
 
+// connectedOn is since when each has its Twenty, which is what its page says of the connection: long
+// ago, so that nothing else is of that day.
+var connectedOn = map[string]time.Time{"zz-acme": time.Date(2019, time.November, 14, 10, 0, 0, 0, time.UTC), "zz-box": time.Date(2019, time.November, 27, 10, 0, 0, 0, time.UTC)}
+
+const dayAndYear = "January 2, 2006"
+
 // alikeInAll gives both what is the same to the letter, but for a mark in what only a person reads,
 // and as many more messages this month as extra says.
 func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
@@ -43,6 +49,7 @@ func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
 	}
 	acme.strange = slices.AppendSeq(acme.strange, maps.Values(box.ids))
 	box.strange = slices.AppendSeq(box.strange, maps.Values(acme.ids))
+	acme.strange, box.strange = append(acme.strange, connectedOn["zz-box"].Format(dayAndYear)), append(box.strange, connectedOn["zz-acme"].Format(dayAndYear))
 	sides = []side{acme, box}
 	for i, one := range sides {
 		sides[i].token = h.tokenNamed(one.who, one.id, "Reads")
@@ -57,6 +64,13 @@ func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
 			if err == nil {
 				_, err = s.DB().Exec("INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES (?, ?, 'sam@visitors.example', ?, '')",
 					one.mark+"-s-1", one.mark+"-s", `{"company": "`+one.mark+`"}`)
+			}
+			missedTwenty(t, s, one.mark+"-f")
+			if err == nil {
+				_, err = s.DB().Exec("UPDATE connections SET api_key = ?, since = ?", one.mark+".made-up.key", connectedOn[one.mark].Format(time.DateTime))
+			}
+			if err == nil {
+				_, err = s.DB().Exec("UPDATE runs SET said = ? WHERE id = 'zz-missed'", "It was not taken, "+one.mark)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -99,6 +113,7 @@ func showsItsOwn(t *testing.T, both bool) {
 		"GET /admin/forms/{id}": "The same words, MARK", "GET /admin/forms/{id}/export": "The same words, MARK", "GET /admin/search": "The same words, MARK",
 		"GET /admin/quarantine": "The same words, MARK", "GET /admin/rules": "casino MARK", "GET /admin/waitlists/{id}": "MARK",
 		"GET /admin/waitlists/{id}/export": "MARK", "GET /admin/members": "lee@MARK.example", "GET /admin/plan": "",
+		"GET /admin/twenty": "Used by: Quotes MARK", "GET /admin/forms/{formID}/submissions/{subID}": "It was not taken, MARK",
 	}
 	for i, one := range sides {
 		v, table := w.as(one.who, one.id), w.table(one.id)
@@ -136,6 +151,9 @@ func showsItsOwn(t *testing.T, both bool) {
 			if words = strings.ReplaceAll(words, "MARK", one.mark); !ok || !strings.Contains(has, words) {
 				t.Errorf("%s of %s was opened: %v, and does not have %q, so this tests little", name, one.mark, ok, words)
 			}
+		}
+		if since := connectedOn[one.mark].Format(dayAndYear); !strings.Contains(seen["GET /admin/twenty"], "Connected on "+since) {
+			t.Errorf("ORG-AC9 the page of Twenty of %s does not say that it is connected since %s", one.mark, since)
 		}
 		for name := range asksOf(t, table, v.root) {
 			if method, route, _ := strings.Cut(name, " "); method == "GET" && strings.HasPrefix(route, "/admin") && !onlyWithStripe(route) && seen[name] == "" {

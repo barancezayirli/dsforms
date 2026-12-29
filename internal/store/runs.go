@@ -211,10 +211,12 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		if m.IsHeld {
 			return endRun(tx, id, RunIsOut, WhySpam, "", now)
 		}
-		var kind StepKind
-		var on bool
-		var target string
-		switch err := tx.QueryRow("SELECT kind, is_on, target FROM steps WHERE id = ?", r.StepID).Scan(&kind, &on, &target); {
+		kind, on, target := r.Kind, true, ""
+		// The email of a freebie is of no step.
+		if r.StepID != string(StepFreebie) {
+			err = tx.QueryRow("SELECT kind, is_on, target FROM steps WHERE id = ?", r.StepID).Scan(&kind, &on, &target)
+		}
+		switch {
 		case errors.Is(err, ErrNotFound):
 			return endRun(tx, id, RunIsOut, WhyRemoved, "The step was removed", now)
 		case err != nil:
@@ -249,7 +251,7 @@ func endRun(q dbconn.ExecQuerier, id string, state RunState, why Why, said strin
 	// (docs/upgrading.md).
 	_, err := q.Exec("UPDATE submissions SET "+
 		"notified = CASE WHEN r.kind = 'email' THEN 1 ELSE notified END, "+
-		"chat_notice = CASE WHEN r.kind <> 'email' THEN ? ELSE chat_notice END "+
+		"chat_notice = CASE WHEN r.kind NOT IN ('email', 'freebie') THEN ? ELSE chat_notice END "+
 		"FROM (SELECT submission_id, kind FROM runs WHERE id = ?) r WHERE submissions.id = r.submission_id AND "+arrived,
 		chatTold, id)
 	return err
@@ -424,4 +426,10 @@ func endWaitingRuns(path string) (err error) {
 		return fmt.Errorf("end the steps that wait: %w", err)
 	}
 	return nil
+}
+
+// awaitsAFreebiesSender says that r is the email of a freebie that was left out, as nobody
+// sends it yet.
+func (r Run) awaitsAFreebiesSender() bool {
+	return r.StepID == string(StepFreebie) && r.State == RunIsOut && r.Why == WhyNobodyDoes
 }

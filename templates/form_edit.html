@@ -167,6 +167,65 @@
 </div>
 {{end}}
 
+{{else if eq .Section "/freebie"}}
+{{with .Freebie}}
+{{range .Notices}}{{template "notice" .}}{{end}}
+{{if .None}}
+<div class="card">{{template "empty" (dict "Icon" "gift" "Title" "Give something back" "Under" true "Text" "A price list, a guide or a discount page, for whoever fills in the form." "Link" .AddHref "LinkText" "Add a freebie" "LinkIcon" "plus")}}</div>
+{{else}}
+<div class="row row-lists">
+  <div class="col-main stack">
+    <form class="stack give" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie" enctype="multipart/form-data" data-unsaved="{{if $.Changed}}changed{{end}}">
+      <div class="card">
+        <span class="card-title">The freebie</span>
+        <div class="field-choice" role="radiogroup" aria-label="What to give">
+          <label class="field-choice-opt"><input type="radio" name="give" value="file" {{if eq .Give "file"}}checked{{end}}><span>A file</span></label>
+          <label class="field-choice-opt"><input type="radio" name="give" value="link" {{if eq .Give "link"}}checked{{end}}><span>A link</span></label>
+        </div>
+        <div class="give-file stack">
+          {{with .File}}
+          {{template "connection" (dict "Icon" "file" "Title" (breakable .Name) "Says" .Says "Href" $.Freebie.ReplaceHref "Remove" "freebie-remove")}}
+          {{end}}
+          <div class="dropzone" {{if .File}}hidden {{end}}data-dropzone data-dropzone-max="{{.Max}}" data-dropzone-over="{name} is {size} MB. Choose a file up to 10 MB, or give a link.">
+            <svg class="i" aria-hidden="true"><use href="#ph-upload-simple"/></svg>
+            <strong id="freebie-name" dir="auto" data-dropzone-name>Drop a file here, or choose one</strong>
+            <span class="muted" id="freebie-size" data-dropzone-size>Up to 10 MB</span>
+            <input type="file" name="file" aria-labelledby="freebie-name freebie-size" {{if $.At "file"}}aria-invalid="true" aria-describedby="file-error"{{end}}>
+          </div>
+          <span id="file-over" role="alert" data-dropzone-error hidden><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span></span></span>
+          {{with $.At "file"}}<span class="field-error" id="file-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+          {{if and .Exists (not .File) (eq .Give "file")}}<div class="cluster"><button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button></div>{{end}}
+        </div>
+        <div class="give-link stack">
+          {{template "field" (dict "Name" "link" "Label" "Link" "Value" .Link "Inputmode" "url" "Autofocus" ($.First "link") "Error" ($.At "link"))}}
+          {{template "field" (dict "Name" "link_name" "Label" "Name on the page" "Value" .LinkName "Hint" "Leave it empty to show the address." "Autofocus" ($.First "link_name") "Error" ($.At "link_name"))}}
+          {{if .Exists}}<div class="cluster"><button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button></div>{{end}}
+        </div>
+      </div>
+      <div class="card">
+        <span class="card-title">The email</span>
+        {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Autofocus" ($.First "subject") "Error" ($.At "subject"))}}
+        {{template "field" (dict "Name" "text" "Label" "Text" "Type" "textarea" "Value" .Text "Hint" .Hint "Autofocus" ($.First "text") "Error" ($.At "text"))}}
+        <div class="cluster">
+          <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
+        </div>
+      </div>
+    </form>
+    {{if .Exists}}<form id="freebie-remove" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/remove" data-confirm-title="{{.AskTitle}}" data-confirm="{{.AskText}}"></form>{{end}}
+  </div>
+  <div class="col-side stack">
+    {{if or .Sees .Exists}}
+    <div class="card">
+      <span class="card-title">What they see</span>
+      {{with .Sees}}<p class="card-body">{{.}}</p>{{end}}
+      {{if .Exists}}<div class="cluster"><a class="btn btn-secondary" href="{{.Page}}"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See the page</a></div>{{end}}
+    </div>
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
 {{else if eq .Section "/ready"}}
 {{if .Addresses.Has .Kept.ID}}
 <div class="row row-lists">

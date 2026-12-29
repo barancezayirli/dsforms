@@ -44,6 +44,18 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"form_fields.kind":     {"fields.csv", "kind", "number", "number"},
 	"form_fields.required": {"fields.csv", "required", "1", "true"},
 
+	"freebies.form_id": {"freebies.csv", "form_id", "", "zz-form"},
+	"freebies.name":    {"freebies.csv", "name", "zz list.pdf", "zz list.pdf"},
+	"freebies.size":    {"freebies.csv", "size", "", "6"},
+	"freebies.link":    {"freebies.csv", "link", "", ""}, // a file has none (TestTheFileHasWhatEachFormGives)
+	"freebies.subject": {"freebies.csv", "subject", "zz yours", "zz yours"},
+	"freebies.body":    {"freebies.csv", "body", "zz here it is", "zz here it is"},
+	"freebies.since":   {"freebies.csv", "since", "2031-01-02 03:04:06", "2031-01-02T03:04:06Z"},
+
+	"gifts.submission_id": {"gifts.csv", "message_id", "", "zz-message"},
+	"gifts.form_id":       {"gifts.csv", "form_id", "", "zz-form"},
+	"gifts.name":          {"gifts.csv", "name", "zz Ada", "zz Ada"},
+	"gifts.email":         {"gifts.csv", "email", "zz@got.example", "zz@got.example"},
 	"connections.kind":    {"connections.csv", "kind", "", "twenty"},
 	"connections.address": {"connections.csv", "address", "https://zz-crm.example", "set"}, // that there is one, and never which
 	"connections.api_key": {"connections.csv", "key", "zz-crm-key", "set"},
@@ -108,6 +120,7 @@ const (
 	ofRemoved = "the owner removed them from the list, and what stays is a hash that names nobody"
 	ofTheKey  = "how it stands with a key that the file does not have"
 	ofAStep   = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
+	itsBytes  = "the file itself is in the folder freebies"
 )
 
 var notInTheFile = map[string]string{
@@ -117,6 +130,8 @@ var notInTheFile = map[string]string{
 	"steps.id":         ofAStep, "steps.form_id": ofAStep, "steps.place": ofAStep, "steps.kind": ofAStep, "steps.is_on": ofAStep, "steps.target": ofAStep, "steps.fields": ofAStep,
 	"runs.id": onItsWay, "runs.submission_id": onItsWay, "runs.step_id": onItsWay, "runs.kind": onItsWay, "runs.place": onItsWay, "runs.state": onItsWay, "runs.why": onItsWay,
 	"runs.tries": onItsWay, "runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.said": onItsWay, "runs.ended_at": onItsWay,
+	"freebies.id": "nobody ever sees it", "freebies.file": itsBytes, "freebie_files.freebie_id": itsBytes, "freebie_files.file": itsBytes, "freebie_files.piece": itsBytes, "freebie_files.bytes": itsBytes,
+	"gifts.key": "it opens the page with the freebie", "gifts.until": "until when that opens it", "gifts.on_page": onItsWay, "gifts.freebie_id": "nobody ever sees it",
 	"runs_taken_off.run_id": onItsWay, "runs_taken_off.waitlist_id": onItsWay, // that a step is not to put them back (T37)
 	"submissions.is_held":     "which of the files a message stands in",
 	"submissions.unread_text": "of a held one over the plan the file has the number alone",
@@ -208,6 +223,7 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	o.must(o.own.SaveFields("zz-form", fields.Rules{List: []fields.Field{{Name: "x", Kind: fields.Text}}}, store.UsualTrap))
 	o.must(o.own.SaveBasics("zz-form", "Contact", "zz@notify.example"))
 	o.must(savedform.After(o.own, store.Form{ID: "zz-form", Redirect: "https://zz.example", WebhookURL: "https://zz-left-out.example", WebhookFormat: "discord"}))
+	o.must(o.own.SaveFreebie(store.Freebie{FormID: "zz-form", Name: "x.pdf", Since: noon}, strings.NewReader("a list")))
 	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")

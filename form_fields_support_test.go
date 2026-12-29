@@ -156,6 +156,7 @@ func ofTheForm(t *testing.T, db *sql.DB, id string) map[string]string {
 		out[name] = values[i].String
 	}
 	out["form_fields"] = value(t, db, "SELECT coalesce(group_concat(place || ' ' || name || ' ' || kind || ' ' || required, '; '), '') FROM (SELECT * FROM form_fields WHERE form_id = ? ORDER BY place)", id)
+	out["freebies"] = value(t, db, "SELECT coalesce(group_concat(link || ' ' || name || ' ' || subject || ' ' || body), '') FROM freebies WHERE form_id = ?", id)
 	return out
 }
 
