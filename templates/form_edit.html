@@ -60,8 +60,6 @@
 <form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/fields" data-unsaved="{{if $.Changed}}changed{{end}}">
   <!-- What Enter in a field presses: without it that would be a button of the first row. -->
   <button type="submit" tabindex="-1" hidden></button>
-  <!-- Where app.js says to a screen reader that words have come to be shown at a field. -->
-  <p class="unseen" role="status"></p>
   <div class="card">
     <span class="card-title">Which fields</span>
     <label class="field-pick">
