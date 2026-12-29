@@ -56,6 +56,8 @@ type ExportOptions struct {
 	// how many bytes are free in a folder; nil asks the system.
 	TakeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
 	Room    func(dir string) (free uint64, err error)
+	// Rooms is the count of what is being written on the disk; nil is one of its own.
+	Rooms *sqlfile.Rooms
 }
 
 // Exports makes and keeps those files.
@@ -75,7 +77,8 @@ type Exports struct {
 	// into a hand or leaves it: none that is being made is seen in nobody's by chance.
 	rows sync.Mutex
 
-	room sqlfile.Rooms // what those that are being written still take
+	// room is the count of what is being written on the disk, which uploads share.
+	room *sqlfile.Rooms
 }
 
 // NewExports begins nothing yet.
@@ -85,6 +88,9 @@ func NewExports(o ExportOptions) *Exports {
 	}
 	if o.Room == nil {
 		o.Room = sqlfile.FreeRoom
+	}
+	if o.Rooms == nil {
+		o.Rooms = &sqlfile.Rooms{}
 	}
 	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), telling: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}, back: map[string]func(){}}
 }

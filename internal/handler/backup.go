@@ -14,7 +14,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
-	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -36,8 +35,9 @@ type BackupHandler struct {
 	Counts ContentsCounter
 	// Room is how many bytes are free in a folder; nil asks the system.
 	Room func(dir string) (free uint64, err error)
-	// rooms is what the restores that are under way still take.
-	rooms sqlfile.Rooms
+	// Rooms is the count of what is being written on the disk, which the uploads of freebies
+	// share; nil is one of its own.
+	Rooms *sqlfile.Rooms
 }
 
 // Export streams the database as a downloadable backup file.
@@ -167,7 +167,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 }
 
 // copyTimes is how many times its own size a copy needs free while it is put back.
-const copyTimes = 3
+const copyTimes = sqlfile.CopyTimes
 
 // takeCopy takes the room for an upload that is put aside in file and says it is length bytes
 // long, or -1 for one that does not say, which takes all there is. most is how much of it may be
@@ -181,10 +181,13 @@ func (h *BackupHandler) takeCopy(file string, length int64) (release func(), mos
 	}
 	needs := copyTimes * length
 	var err error
+	if h.Rooms == nil {
+		h.Rooms = &sqlfile.Rooms{}
+	}
 	if length < 0 {
-		release, needs, short, err = h.rooms.TakeRest(room, file)
+		release, needs, short, err = h.Rooms.TakeRest(room, file)
 	} else {
-		release, short, err = h.rooms.Take(room, file, needs)
+		release, short, err = h.Rooms.Take(room, file, needs)
 	}
 	switch {
 	case err != nil:
@@ -196,16 +199,9 @@ func (h *BackupHandler) takeCopy(file string, length int64) (release func(), mos
 	return release, needs / copyTimes, 0
 }
 
-// noRoom says that the disk can't take a copy. short is how much is missing, 0 where the upload
-// did not say how long it is.
+// noRoom says that the disk can't take a copy, on the page.
 func noRoom(short int64) string {
-	missing := "Free some disk space"
-	if short > 0 {
-		missing = "Free at least " + freebie.Over(short) + " of disk space"
-	}
-	return "There is not enough room on the disk to restore this copy: it takes three times its size, and " +
-		freebie.Size(sqlfile.RoomToSpare) + " more for the messages that come meanwhile. " + missing +
-		", then try again. Your database is unchanged."
+	return backup.NoRoom(short) + " Your database is unchanged."
 }
 
 var errNoRoom = errors.New("there is no room for more of it")

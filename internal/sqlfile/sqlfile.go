@@ -236,6 +236,10 @@ var ErrWrongValue = errors.New("it has a value that is none of its column")
 // messages that come meanwhile still find room.
 const RoomToSpare = 100 << 20
 
+// CopyTimes is how many times its own size a file needs free while it is taken into a database:
+// put aside, written, and written again beside it.
+const CopyTimes = 3
+
 // PutAside is what a file that was sent is called while it is put aside beside a database
 // (os.CreateTemp). The start of the program sweeps what is left of them.
 const PutAside = "formward-freebie-*"

@@ -82,6 +82,8 @@ type SubmitStore interface {
 
 // SubmitHandler handles form submissions via POST /f/{formID}.
 type SubmitHandler struct {
+	// Sent says what the first try of a filled-in form got (store.GiftOfSent); nil says nothing.
+	Sent     func(form, key string, data map[string]string) (store.Gift, error)
 	Store    SubmitStore
 	Limits   Limits
 	Notifier Notifier
@@ -299,7 +301,11 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Screener.Taken(in, v, kept == store.Again)
 		h.Limits.Counted()
-		taken("")
+		again := ""
+		if gives && kept == store.Again {
+			again = h.keyOfSent(formID, key, data)
+		}
+		taken(again)
 		return
 	}
 
@@ -350,6 +356,10 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	if gives && where == store.InInbox {
 		given = h.keyOf(sub.ID)
 	}
+	// Who sends the same words with the same key is who sent it: what the first try got is theirs.
+	if gives && where == store.Again {
+		given = h.keyOfSent(formID, key, data)
+	}
 	taken(given)
 
 	// After the answer, which waits for no step. One that waits for room has none yet: it
@@ -372,6 +382,18 @@ func (h *SubmitHandler) gives(formID string) bool {
 	}
 	// A copy that was put back can have a program, which nobody is given.
 	return (f.Link != "" || !freebie.Program(f.Name, nil)) && h.Limits.Allowance().Freebie()
+}
+
+// keyOfSent is the key of what the first try of a filled-in form got, "" for nothing.
+func (h *SubmitHandler) keyOfSent(form, key string, data map[string]string) string {
+	if h.Sent == nil {
+		return ""
+	}
+	g, err := h.Sent(form, key, data)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Printf("submit: form %s: the gift of a first try: %v", logline.ID(form), err)
+	}
+	return g.Key
 }
 
 // keyOf is the key of what one message got, "" for nothing.

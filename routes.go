@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
@@ -82,6 +83,12 @@ type serverDeps struct {
 	// room is how many bytes are free in a folder, which a restore asks before it reads a copy;
 	// nil asks the system.
 	room func(dir string) (free uint64, err error)
+	// rooms is the count of what is being written on the disk, and place counts one more
+	// upload of this organization: of the hosted service both, and nil on an install, which
+	// counts its own and has no number. stopping ends the downloads; nil is that of work.
+	rooms    *sqlfile.Rooms
+	place    func() (done func(), ok bool)
+	stopping <-chan struct{}
 	// from is the name of the organization, on the hosted service, and unknown the limit of
 	// its front door on what asks for what nobody has.
 	from    func() (string, error)
@@ -209,6 +216,7 @@ func routes(d serverDeps) *chi.Mux {
 
 	submitHandler := &handler.SubmitHandler{
 		Store:            d.store,
+		Sent:             firstGift(d.store),
 		Limits:           d.limits,
 		Notifier:         d.mailer,
 		Webhook:          d.webhook,
@@ -281,6 +289,18 @@ func routes(d serverDeps) *chi.Mux {
 		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
 		Unhurried:     uploadTime,
 		SetAside:      func(file io.Reader) (*store.Aside, error) { return store.PutAsideFreebie(d.store, file) }}
+	rooms, stopping := d.rooms, d.stopping
+	if rooms == nil {
+		rooms = &sqlfile.Rooms{}
+	}
+	if stopping == nil {
+		stopping = d.work.Stopping()
+	}
+	folder, err := store.Folder(d.store)
+	if err != nil {
+		log.Printf("routes: where the database lies: %v", err)
+	}
+	adminHandler.Uploads = handler.Uploads{Folder: folder, Rooms: rooms, Free: d.room, Place: d.place}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -304,7 +324,7 @@ func routes(d serverDeps) *chi.Mux {
 	if d.member != nil {
 		tokensHandler.Of = d.member
 	}
-	backupHandler := &handler.BackupHandler{Room: d.room, Base: base, Store: d.store, Counts: d.store}
+	backupHandler := &handler.BackupHandler{Room: d.room, Rooms: rooms, Base: base, Store: d.store, Counts: d.store}
 
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
@@ -397,12 +417,16 @@ func routes(d serverDeps) *chi.Mux {
 	// Looking at a ready-made form has a limit of its own, so that it takes nothing from sending.
 	looks := ratelimit.Running(lookBurst, looksPerMinute, time.Now, d.work)
 	ready := &handler.ReadyFormHandler{Store: d.store, Pages: visitors}
-	thanks := &handler.ThanksHandler{Store: d.store, Pages: visitors, Limits: d.limits, Plan: base.Plan, Mails: d.mailer != nil}
+	thanks := &handler.ThanksHandler{Store: d.store, Pages: visitors, Limits: d.limits, Plan: base.Plan, Mails: d.mailer != nil, Stopping: stopping}
+	downloads := posted{do: thanks.File}
+	if !hosted { // there the front door counts them, of all organizations together
+		downloads.through = fewAtOnce(visitors.ThanksTooMany)
+	}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
 		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
-		thanksRoutes{posted{do: thanks.Page}, posted{do: thanks.File}},
+		thanksRoutes{posted{do: thanks.Page}, downloads},
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 
@@ -641,4 +665,11 @@ func zoneInForce(local *time.Location) (zone, refused string) {
 		refused = tz
 	}
 	return zone, refused
+}
+
+// firstGift says what the first try of a filled-in form got.
+func firstGift(s *store.Store) func(string, string, map[string]string) (store.Gift, error) {
+	return func(form, key string, data map[string]string) (store.Gift, error) {
+		return store.GiftOfSent(s, form, key, data, time.Now())
+	}
 }

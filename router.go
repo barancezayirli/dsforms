@@ -254,6 +254,31 @@ func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp pos
 	handler.Open(r, forVisitors).Get("/success", success.Success)
 }
 
+// A download of a freebie takes so long as its reader does, so there are so many at once.
+const mostDownloadsOfOne, mostDownloads = 6, 64
+
+// fewAtOnce counts the downloads of one program, by place and all, and answers one too many.
+func fewAtOnce(tooMany http.HandlerFunc) chi.Middlewares {
+	places, all := &ratelimit.AtOnce{Most: mostDownloadsOfOne}, &ratelimit.AtOnce{Most: mostDownloads}
+	return chi.Middlewares{func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			done, ok := places.Take(handler.CountedAs(r))
+			if !ok {
+				tooMany(w, r)
+				return
+			}
+			defer done()
+			gone, ok := all.Take("")
+			if !ok {
+				tooMany(w, r)
+				return
+			}
+			defer gone()
+			next.ServeHTTP(w, r)
+		})
+	}}
+}
+
 // thanksRoutes are the page of thanks and the file of its freebie.
 type thanksRoutes struct{ page, file posted }
 

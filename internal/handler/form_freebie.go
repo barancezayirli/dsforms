@@ -28,10 +28,14 @@ const freebieSection = "/freebie"
 const (
 	// mostSent is how much of one post is read: a file that is too large is read on for a
 	// while, so that its browser hears the answer and the size can be said.
-	mostSent      = 40 << 20
-	mostOfAWord   = 64 << 10
-	mostOfAName   = 200
-	mostOfALetter = 10000
+	mostSent = 40 << 20
+	// mostSkipped is how much of a post is read where its file is passed over, for the words
+	// behind it.
+	mostSkipped     = 500 << 20
+	mostOfAnAddress = 2000
+	mostOfAWord     = 64 << 10
+	mostOfAName     = 200
+	mostOfALetter   = 10000
 )
 
 // sentName reads a file's name as a browser sends it: with a quote and a line break written
@@ -44,6 +48,8 @@ const sniffed = 512
 // What a page says of an upload that did not make it.
 const (
 	uploadBrokeOff = "The upload broke off, so it was not saved. Send it again."
+	// tooLargeToPass is of a file that was chosen before a link, and is too much to read past.
+	tooLargeToPass = "The file you had chosen is too large to be sent along, so nothing was saved. Take it away, then give the link."
 	uploadTooLong  = "The upload took too long, so it was not saved. Send it again."
 	freebieNotKept = "It was not saved, and nothing is wrong with the file. Try again."
 	notALink       = "That isn't a full web address. Start it with https:// or http://."
@@ -102,7 +108,7 @@ func (h *AdminHandler) seeFreebie(w http.ResponseWriter, r *http.Request, id str
 	case err != nil:
 		h.Broke(w, err)
 	case file && given.Link == "":
-		if err := sendFile(w, given, h.Store.FreebieFile); err != nil {
+		if err := sendFile(w, given, h.Store.FreebieFile, nil); err != nil {
 			h.Broke(w, err)
 		}
 	case file:
@@ -141,7 +147,11 @@ func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form
 		d.AskText = "Whoever has it can no longer get it. This cannot be undone."
 	}
 	if typed != nil {
-		d.Give, d.Link, d.LinkName, d.Subject, d.Text = typed.give, typed.link, typed.linkName, typed.subject, typed.text
+		typed.fill(given)
+		d.Link, d.LinkName, d.Subject, d.Text = typed.link, typed.linkName, typed.subject, typed.text
+		if typed.give != "" {
+			d.Give = typed.give
+		}
 	}
 	if !d.None {
 		h.whoGetsIt(r, data, d, form)
@@ -219,21 +229,34 @@ type freebiePost struct {
 	broke string
 	// failed says that the file could not be put aside, which is nothing wrong with it.
 	failed bool
+	// came are the words that arrived. skipped says that the file was passed over, putOff why it
+	// was not taken, and release gives back its place and room.
+	came    map[string]bool
+	skipped bool
+	putOff  string
+	release func()
 }
 
 func (p *freebiePost) close() {
 	if p.aside != nil {
 		p.aside.Close()
 	}
+	if p.release != nil {
+		p.release()
+	}
 }
 
 // word sets the field that is called name. Line breaks of a form are made one kind.
 func (p *freebiePost) word(name, value string) {
+	if p.came == nil {
+		p.came = map[string]bool{}
+	}
+	p.came[name] = true
 	switch name {
 	case "give":
 		p.give = value
 	case "link":
-		p.link = value
+		p.link = strings.TrimSpace(value)
 	case "link_name":
 		p.linkName = strings.TrimSpace(value)
 	case "subject":
@@ -269,8 +292,7 @@ func why(err error) string {
 
 // readFreebie reads a save: its words, and its file beside the database. The words may stand
 // before the file or behind it.
-func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, mayTake func() bool) (post *freebiePost) {
-	post = &freebiePost{}
+func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, post *freebiePost, there func() bool) {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || kind != "multipart/form-data" {
 		r.Body = http.MaxBytesReader(w, r.Body, mostOfAWord)
@@ -280,33 +302,45 @@ func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, mayTa
 		for name := range r.PostForm {
 			post.word(name, r.PostForm.Get(name))
 		}
-		return post
+		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, mostSent)
+	body := &atMost{ReadCloser: r.Body, left: mostSent}
+	r.Body = body
 	parts, err := r.MultipartReader()
 	if err != nil {
 		post.broke = uploadBrokeOff
-		return post
+		return
 	}
 	for {
 		part, err := parts.NextPart()
 		// Not errors.Is: a body that ends early is an error that holds io.EOF.
 		if err == io.EOF {
-			return post
+			return
 		}
 		if err != nil {
 			post.cut(r, err)
-			return post
+			return
 		}
 		from := &readCount{Reader: part}
-		if part.FormName() == "file" && post.give != "link" && post.sent == "" && part.FileName() != "" {
-			if !mayTake() {
-				return post
+		if part.FormName() == "file" && !post.skipped && post.sent == "" && part.FileName() != "" {
+			if post.give != "link" {
+				// Nothing is read of a file for a form that is not there.
+				if !there() {
+					return
+				}
+				post.release, post.putOff = h.Uploads.take(r.ContentLength)
+			}
+			// One that is passed over is read for what stands behind it.
+			if post.give == "link" || post.putOff != "" {
+				post.skipped = true
+				body.left += mostSkipped - mostSent
 			}
 			if h.Unhurried != nil {
 				h.Unhurried(w)
 			}
-			h.takeFile(post, part.FileName(), from)
+			if !post.skipped {
+				h.takeFile(post, part.FileName(), from)
+			}
 		} else if part.FileName() == "" && part.FormName() != "file" {
 			value, _ := io.ReadAll(io.LimitReader(from, mostOfAWord))
 			post.word(part.FormName(), string(value))
@@ -320,20 +354,43 @@ func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, mayTa
 		}
 		if from.err != nil {
 			post.cut(r, from.err)
-			return post
+			return
 		}
 	}
 }
 
 // cut notes a body that was not read to its end. A file that is past what is read is too large,
-// and as long as its request says.
+// and as long as its request says. Of one that was passed over nothing says that it broke off.
 func (p *freebiePost) cut(r *http.Request, err error) {
-	var over *http.MaxBytesError
-	if errors.As(err, &over) && p.sent != "" {
+	over := errors.Is(err, errNoRoom)
+	switch {
+	case over && p.skipped && p.putOff == "":
+		p.broke = tooLargeToPass
+	case over && !p.skipped && p.sent != "":
 		p.large, p.size = true, max(r.ContentLength, p.size)
+	default:
+		p.broke = why(err)
+	}
+}
+
+// fill has what is kept stand for what did not arrive: a browser sends the words of the email
+// after the file, and what broke off has none of them.
+func (p *freebiePost) fill(given store.Freebie) {
+	if given.ID == "" {
 		return
 	}
-	p.broke = why(err)
+	link, name, give := given.Link, given.Name, "link"
+	if given.Link == "" {
+		name, give = "", "file"
+	}
+	for _, one := range []struct {
+		field, stored string
+		typed         *string
+	}{{"give", give, &p.give}, {"link", link, &p.link}, {"link_name", name, &p.linkName}, {"subject", given.Subject, &p.subject}, {"text", given.Text, &p.text}} {
+		if !p.came[one.field] {
+			*one.typed = one.stored
+		}
+	}
 }
 
 // takeFile puts the file aside, unless it is one that is not taken.
@@ -373,7 +430,10 @@ func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 	}
 	switch {
 	case p.give == "link":
-		if !freebie.Link(p.link) {
+		switch {
+		case utf8.RuneCountInString(p.link) > mostOfAnAddress:
+			out = append(out, mistake{"link", "That is too long."})
+		case !freebie.Link(p.link):
 			out = append(out, mistake{"link", notALink})
 		}
 		if utf8.RuneCountInString(p.linkName) > mostOfAName {
@@ -391,9 +451,6 @@ func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 		out = append(out, mistake{"file", p.sent + " is " + size + ". Choose a file up to " + freebie.Size(freebie.Most) + ", or give a link."})
 	case p.aside == nil && !p.failed && (given.ID == "" || given.Link != ""):
 		out = append(out, mistake{"file", chooseFile})
-	}
-	if p.large && p.subject == "" && p.text == "" {
-		p.subject, p.text = given.Subject, given.Text // cut before the words came
 	}
 	// An email without a subject or a text is T42's to refuse, where it is sent.
 	for _, one := range []struct {
@@ -420,8 +477,10 @@ func (h *AdminHandler) SaveFreebie(w http.ResponseWriter, r *http.Request) {
 		}
 		return there
 	}
-	post := h.readFreebie(w, r, look)
+	// Before anything is read, so that whatever ends it leaves nothing aside.
+	post := &freebiePost{}
 	defer post.close()
+	h.readFreebie(w, r, post, look)
 	if !look() {
 		return
 	}
@@ -439,6 +498,11 @@ func (h *AdminHandler) SaveFreebie(w http.ResponseWriter, r *http.Request) {
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		log.Printf("freebie: %s: %v", logline.ID(form.ID), err)
 		refuse(nil, freebieNotKept)
+		return
+	}
+	post.fill(given)
+	if post.putOff != "" {
+		refuse(nil, "", map[string]any{"Kind": "error", "Text": post.putOff})
 		return
 	}
 	if wrong := post.wrong(given); len(wrong) > 0 {
@@ -503,8 +567,9 @@ func linkSays(link string) string {
 
 // sendFile answers with the file of a freebie, for the disk alone and kept by nobody on the way.
 // The error says that nothing was sent yet; one later is logged, and leaves the answer short.
-func sendFile(w http.ResponseWriter, f store.Freebie, write func(store.Freebie, io.Writer) error) error {
-	out := &fileAnswer{w: w, f: f}
+// until, where there is one, is asked before each small piece whether it goes on.
+func sendFile(w http.ResponseWriter, f store.Freebie, write func(store.Freebie, io.Writer) error, until func() error) error {
+	out := &fileAnswer{w: w, f: f, until: until}
 	err := write(f, out)
 	switch {
 	case err == nil:
@@ -524,6 +589,7 @@ type fileAnswer struct {
 	w     http.ResponseWriter
 	f     store.Freebie
 	begun bool
+	until func() error
 }
 
 func (a *fileAnswer) Write(p []byte) (int, error) {
@@ -541,5 +607,19 @@ func (a *fileAnswer) Write(p []byte) (int, error) {
 		mayBeFramed(a.w)
 		a.begun = true
 	}
-	return a.w.Write(p)
+	if a.until == nil {
+		return a.w.Write(p)
+	}
+	n := 0
+	for len(p) > 0 {
+		if err := a.until(); err != nil {
+			return n, err
+		}
+		m, err := a.w.Write(p[:min(len(p), 4<<10)])
+		n, p = n+m, p[m:]
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }

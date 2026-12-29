@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/logline"
@@ -28,9 +29,11 @@ type ThanksStore interface {
 
 // ThanksHandler shows it.
 type ThanksHandler struct {
-	Store  ThanksStore
-	Pages  VisitorPages
-	Limits Limits
+	// Stopping is closed when the program is asked to end, which ends the downloads.
+	Stopping <-chan struct{}
+	Store    ThanksStore
+	Pages    VisitorPages
+	Limits   Limits
 	// Plan is what the plan is asked, on the hosted service: nil on an install.
 	Plan PlanAsked
 	// Mails says that there is a mail server.
@@ -216,6 +219,57 @@ func (h *ThanksHandler) emailed(g store.Gift) bool {
 	return false
 }
 
+// longestDownload is how long one may take in all. A slow phone has the largest file in less.
+// One of which nothing is taken is ended long before (stop.go).
+const longestDownload = time.Hour
+
+var errCut = errors.New("the download is ended")
+
+// bounded says between two pieces of a download whether it goes on, and ends it at a stop, also
+// while a piece waits for its reader. over is for when the download is.
+func (h *ThanksHandler) bounded(w http.ResponseWriter) (until func() error, over func()) {
+	began := time.Now()
+	until = func() error {
+		select {
+		case <-h.Stopping:
+			return errCut
+		default:
+		}
+		if time.Since(began) >= longestDownload {
+			return errCut
+		}
+		return nil
+	}
+	if h.Stopping == nil {
+		return until, func() {}
+	}
+	done, gone := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(gone)
+		select {
+		case <-done:
+			return
+		case <-h.Stopping:
+		}
+		// Again and again: each new piece sets a deadline of its own.
+		to := http.NewResponseController(w)
+		for {
+			if err := to.SetWriteDeadline(time.Now()); err != nil {
+				return
+			}
+			select {
+			case <-done:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}()
+	return until, func() {
+		close(done)
+		<-gone
+	}
+}
+
 // File gives the file of a freebie to whoever has a key that works.
 func (h *ThanksHandler) File(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.form(w, r)
@@ -224,7 +278,9 @@ func (h *ThanksHandler) File(w http.ResponseWriter, r *http.Request) {
 	}
 	is, _, f, err := h.open(id, chi.URLParam(r, "key"))
 	if err == nil && is == given && f.Link == "" {
-		err = sendFile(w, f, h.Store.FreebieFile)
+		until, over := h.bounded(w)
+		defer over()
+		err = sendFile(w, f, h.Store.FreebieFile, until)
 		if err == nil {
 			return
 		}

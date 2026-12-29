@@ -196,9 +196,11 @@
       if (file) zone.hidden = false;
       var over = '';
       if (error) {
+        // Where the choice has put the file away, as for a link, none is sent with it.
+        input.disabled = !zone.parentNode.getClientRects().length;
         // Rounded up, so that it never says that the limit itself is too much.
         over = file && file.size > most && zone.getClientRects().length
-          ? zone.getAttribute('data-dropzone-over').replace('{name}', file.name).replace('{size}', Math.ceil(file.size * 10 / 1048576) / 10)
+          ? zone.getAttribute('data-dropzone-over').replace('{size}', Math.ceil(file.size * 10 / 1048576) / 10).replace('{name}', function () { return file.name; })
           : '';
         mark('aria-invalid', over ? 'true' : invalid);
         mark('aria-describedby', over ? error.id : described);
@@ -227,7 +229,13 @@
     if (error) {
       input.form.addEventListener('change', chosen);
       input.form.addEventListener('submit', function (e) {
-        if (!error.hidden) e.preventDefault();
+        if (!error.hidden && !input.disabled) e.preventDefault();
+      });
+      // The file goes last, so that the words are there also where it breaks off.
+      input.form.addEventListener('formdata', function (e) {
+        var files = e.formData.getAll(input.name);
+        e.formData.delete(input.name);
+        files.forEach(function (file) { e.formData.append(input.name, file, file.name); });
       });
     }
     ['dragenter', 'dragover'].forEach(function (t) {

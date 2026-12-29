@@ -97,6 +97,8 @@ type AdminHandler struct {
 	Judge func(address string, lookingUp bool) error
 	// Runner does the steps of a message that somebody asks to be tried again.
 	Runner *runs.Runner
+	// Uploads is what files of freebies may take.
+	Uploads Uploads
 	// Unhurried gives the request the time that an upload may take.
 	Unhurried func(http.ResponseWriter)
 	// SetAside puts the file of a freebie beside the database, as store.PutAsideFreebie does.

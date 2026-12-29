@@ -186,6 +186,13 @@ func putAside(folder string, file io.Reader) (put *os.File, size int64, err erro
 	if err != nil {
 		return nil, 0, err
 	}
+	// Taken away here unless it is given on, also where reading is a bug.
+	kept := false
+	defer func() {
+		if !kept {
+			drop(put)
+		}
+	}()
 	size, err = io.Copy(put, io.LimitReader(file, freebie.Most+1))
 	switch {
 	case err != nil:
@@ -197,9 +204,9 @@ func putAside(folder string, file io.Reader) (put *os.File, size int64, err erro
 		_, err = put.Seek(0, io.SeekStart)
 	}
 	if err != nil {
-		drop(put)
 		return nil, 0, err
 	}
+	kept = true
 	return put, size, nil
 }
 
@@ -286,6 +293,25 @@ func scanGift(row dbconn.RowScanner) (g Gift, err error) {
 	err = row.Scan(&g.SubmissionID, &g.FormID, &g.FreebieID, (*text)(&g.Name), (*text)(&g.Email), (*text)(&g.Key), &g.OnPage, (*when)(&g.Until))
 	return g, err
 }
+
+// GiftOfSent is what the first try of a filled-in form got, which was sent again with its key
+// (tookBefore). Returns ErrNotFound if that got nothing.
+func GiftOfSent(s *Store, form, sentKey string, data map[string]string, now time.Time) (Gift, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
+	}
+	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE submission_id IN "+
+		"(SELECT id FROM submissions INDEXED BY idx_submissions_created_at WHERE created_at >= ? AND form_id = ? AND sent_key = ? AND data = ?)",
+		dbconn.Timestamp(now.Add(-triedAgainWithin)), form, sentKey, string(raw)))
+	if err != nil {
+		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
+	}
+	return g, nil
+}
+
+// Folder is where the database of s lies, and what is put aside for it.
+func Folder(s *Store) (string, error) { return s.folder() }
 
 // Gift is who got a freebie of a form with this key, whether it still works or not. Returns
 // ErrNotFound if nobody of that form has it.
