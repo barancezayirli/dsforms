@@ -35,6 +35,10 @@ type Submission struct {
 	Read      bool
 	CreatedAt time.Time
 
+	// LandsElsewhere says, of one that arrives, that its visitor lands on a page of the owner's
+	// own: what the form gives is then for its email alone. No read fills it in.
+	LandsElsewhere bool
+
 	// Quarantine state. Always populated *on a read*: every read path selects
 	// heldColumns and scans through scanHeld, so these mean the same thing
 	// whichever function returned the value. Guarded by

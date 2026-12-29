@@ -480,6 +480,19 @@ func TestWhoIsNotLetInGetsNothing(t *testing.T) { // ACT-AC33, design E2, E12
 	}
 }
 
+// TestWhoLandsOnAnotherPageGetsItByEmailAlone.
+func TestWhoLandsOnAnotherPageGetsItByEmailAlone(t *testing.T) { // ACT-AC33, design E32
+	t.Parallel()
+	b, _ := inFile(t)
+	b.gives("f1", "list.pdf", []byte("a list"))
+	sub := b.typed("m1", "f1")
+	sub.LandsElsewhere = true
+	b.must(second(b.TakeSubmission(sub, b.limits(9, 9))))
+	if g := b.giftOf("m1"); g == nil || g.OnPage || b.runOf("m1", isGift).State != RunWaits {
+		t.Errorf("ACT-AC33 whoever lands on the owner's own page got %+v, want it not on the page, and its email waiting", g)
+	}
+}
+
 // TestAMessageGetsItsGiftOnce: marked as spam and back, it has the key of before.
 func TestAMessageGetsItsGiftOnce(t *testing.T) { // ACT-AC33, E9, E10
 	t.Parallel()
