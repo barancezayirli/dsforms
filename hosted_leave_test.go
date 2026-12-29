@@ -315,7 +315,9 @@ func TestASendingThatWaitsForThePlanLeavesOutWhoLeft(t *testing.T) { // ACT-AC45
 	h.allows(plan.Change{Emails: number(has + 10)})
 	h.behind.LookAtChanges(context.Background())
 	h.behind.SendMail(context.Background())
-	mailTo(t, box, rest[1], 1)
+	if is, hers := wayOut(t, "ACT-R20 a sending of the service", mailTo(t, box, rest[1], 1)), h.leaveLink(rest[1]); is != hers {
+		t.Errorf("ACT-R20 the email of %s leads to %q, want %q", rest[1], is, hers)
+	}
 	status("done 2 2")
 	h.settled()
 	if n := len(lettersTo(box, rest[0])); n != 0 {

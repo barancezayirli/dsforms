@@ -22,6 +22,7 @@ type world struct {
 	rule                    string
 	delivery, failed, begun string // one waits, one was given up, one is under way
 	mark                    HeldMark
+	link, leftLink          string // of amir, who is on the waitlist, and of dana, who left it
 }
 
 func aWorld(t *testing.T) *world {
@@ -78,6 +79,13 @@ func aWorld(t *testing.T) *world {
 	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1))
 	_, err = s.StartDelivery(w.begun)
 	must(err)
+	_, err = s.TakeEntry(WaitlistEntry{ID: "dana", WaitlistID: "w1", Email: "dana@example.com"}, NoLimit())
+	must(err)
+	w.link, err = s.LeaveKey("w1", "amir@example.com")
+	must(err)
+	w.leftLink, err = s.LeaveKey("w1", "dana@example.com")
+	must(err)
+	must(s.Leave("w1", w.leftLink, time.Now()))
 	return w
 }
 
@@ -144,31 +152,36 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 			newer, older, at, of, err := w.Neighbours("f1", "s1")
 			return []any{newer, older, at, of}, err
 		},
-		"SearchSubmissions":       func(w *world) (any, error) { return w.SearchSubmissions("price", all, 9) },
-		"ListSubmissions":         func(w *world) (any, error) { return w.ListSubmissions("f1") },
-		"ListSubmissionsFiltered": func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, all, 9, 0) },
-		"CountAllSubmissions":     func(w *world) (any, error) { return w.CountAllSubmissions(all) },
-		"GetSubmission":           func(w *world) (any, error) { return w.GetSubmission("s1") },
-		"ListSubmissionsPaged":    func(w *world) (any, error) { return w.ListSubmissionsPaged("f1", 9, 0) },
-		"CountSubmissions":        func(w *world) (any, error) { return w.CountSubmissions("f1") },
-		"UnreadCount":             func(w *world) (any, error) { return w.UnreadCount("f1") },
-		"GetWaitlist":             func(w *world) (any, error) { return w.GetWaitlist("w1") },
-		"ListWaitlists":           func(w *world) (any, error) { return w.ListWaitlists() },
-		"NextPosition":            func(w *world) (any, error) { return w.NextPosition("w1") },
-		"CountEntries":            func(w *world) (any, error) { return w.CountEntries("w1") },
-		"ListEntriesPaged":        func(w *world) (any, error) { return w.ListEntriesPaged("w1", 9, 0) },
-		"ListEntries":             func(w *world) (any, error) { return w.ListEntries("w1") },
-		"Tally":                   func(w *world) (any, error) { return w.Tally(time.Now().UTC().Format("2006-01")) },
-		"Waiting":                 func(w *world) (any, error) { return w.Waiting(all) },
-		"LetInSince":              func(w *world) (any, error) { return w.LetInSince(time.Time{}) },
-		"OldestWaiting":           func(w *world) (any, error) { return w.OldestWaiting("f1") },
-		"GoesIn":                  func(w *world) (any, error) { return w.GoesIn("h1", roomy()) },
-		"Claimed":                 func(w *world) (any, error) { return w.Claimed(time.Now()) },
-		"Steps":                   func(w *world) (any, error) { return w.Steps("f1") },
-		"Runs":                    func(w *world) (any, error) { return w.Runs("s1") },
-		"DueRuns":                 func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
-		"NextRun":                 func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
-		"OwedEntries":             func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
+		"SearchSubmissions":        func(w *world) (any, error) { return w.SearchSubmissions("price", all, 9) },
+		"ListSubmissions":          func(w *world) (any, error) { return w.ListSubmissions("f1") },
+		"ListSubmissionsFiltered":  func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, all, 9, 0) },
+		"CountAllSubmissions":      func(w *world) (any, error) { return w.CountAllSubmissions(all) },
+		"GetSubmission":            func(w *world) (any, error) { return w.GetSubmission("s1") },
+		"ListSubmissionsPaged":     func(w *world) (any, error) { return w.ListSubmissionsPaged("f1", 9, 0) },
+		"CountSubmissions":         func(w *world) (any, error) { return w.CountSubmissions("f1") },
+		"UnreadCount":              func(w *world) (any, error) { return w.UnreadCount("f1") },
+		"GetWaitlist":              func(w *world) (any, error) { return w.GetWaitlist("w1") },
+		"ListWaitlists":            func(w *world) (any, error) { return w.ListWaitlists() },
+		"NextPosition":             func(w *world) (any, error) { return w.NextPosition("w1") },
+		"CountEntries":             func(w *world) (any, error) { return w.CountEntries("w1") },
+		"CountSubscribed":          func(w *world) (any, error) { return w.CountSubscribed("w1") },
+		"Left":                     func(w *world) (any, error) { return w.Left("w1", "dana@example.com") },
+		"Linked":                   func(w *world) (any, error) { return w.Linked("w1", w.leftLink) },
+		"EntryOf":                  func(w *world) (any, error) { return w.EntryOf("w1", "amir@example.com") },
+		"LeaveKey, of who has one": func(w *world) (any, error) { return w.LeaveKey("w1", "amir@example.com") },
+		"ListEntriesPaged":         func(w *world) (any, error) { return w.ListEntriesPaged("w1", 9, 0) },
+		"ListEntries":              func(w *world) (any, error) { return w.ListEntries("w1") },
+		"Tally":                    func(w *world) (any, error) { return w.Tally(time.Now().UTC().Format("2006-01")) },
+		"Waiting":                  func(w *world) (any, error) { return w.Waiting(all) },
+		"LetInSince":               func(w *world) (any, error) { return w.LetInSince(time.Time{}) },
+		"OldestWaiting":            func(w *world) (any, error) { return w.OldestWaiting("f1") },
+		"GoesIn":                   func(w *world) (any, error) { return w.GoesIn("h1", roomy()) },
+		"Claimed":                  func(w *world) (any, error) { return w.Claimed(time.Now()) },
+		"Steps":                    func(w *world) (any, error) { return w.Steps("f1") },
+		"Runs":                     func(w *world) (any, error) { return w.Runs("s1") },
+		"DueRuns":                  func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
+		"NextRun":                  func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
+		"OwedEntries":              func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
 	}
 }
 
@@ -218,16 +231,23 @@ func methods() map[string]dbfail.Method[*world] {
 		"TakeEntry": func(w *world) error {
 			return second(w.TakeEntry(WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "new@example.com"}, roomy()))
 		},
-		"HoldByHand":     func(w *world) error { return second(w.HoldByHand("s1", "ada", roomy())) },
-		"ReleaseHeld":    func(w *world) error { return second(w.ReleaseHeld([]string{"h0", "h1", "h2"}, roomy())) },
-		"ReleaseWaiting": func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
-		"TellCameIn":     func(w *world) error { return second(w.TellCameIn("f1", "", "someone", always, time.Now())) },
-		"DropWaiting":    func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
-		"DropHeld":       func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
-		"ClaimEntry":     func(w *world) error { return third(w.ClaimEntry("chen", time.Now(), 2)) },
-		"UnclaimEntry":   func(w *world) error { return w.UnclaimEntry("bea") },
-		"EntrySent":      func(w *world) error { return w.EntrySent("chen") },
-		"EntryFailed":    func(w *world) error { return second(w.EntryFailed("chen")) },
+		"TakeEntry, of who left": func(w *world) error {
+			return second(w.TakeEntry(WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "dana@example.com"}, roomy()))
+		},
+		"DeleteEntry, of who left": func(w *world) error { return w.DeleteEntry("w1", "dana") },
+		"LeaveKey":                 func(w *world) error { return second(w.LeaveKey("w1", "chen@example.com")) },
+		"Leave":                    func(w *world) error { return w.Leave("w1", w.link, time.Now()) },
+		"JoinAgain":                func(w *world) error { return w.JoinAgain("w1", w.leftLink) },
+		"HoldByHand":               func(w *world) error { return second(w.HoldByHand("s1", "ada", roomy())) },
+		"ReleaseHeld":              func(w *world) error { return second(w.ReleaseHeld([]string{"h0", "h1", "h2"}, roomy())) },
+		"ReleaseWaiting":           func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
+		"TellCameIn":               func(w *world) error { return second(w.TellCameIn("f1", "", "someone", always, time.Now())) },
+		"DropWaiting":              func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
+		"DropHeld":                 func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
+		"ClaimEntry":               func(w *world) error { return third(w.ClaimEntry("chen", time.Now(), 2)) },
+		"UnclaimEntry":             func(w *world) error { return w.UnclaimEntry("bea") },
+		"EntrySent":                func(w *world) error { return w.EntrySent("chen") },
+		"EntryFailed":              func(w *world) error { return second(w.EntryFailed("chen")) },
 		"AddStep": func(w *world) error {
 			return second(w.AddStep(Step{FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com"}))
 		},

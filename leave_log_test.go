@@ -103,7 +103,7 @@ func TestAPageThatBreaksLeavesNoKeyBehind(t *testing.T) { // ACT-R20
 		}()
 		inARow(t, 1, worker.RunOnce)
 	}()
-	keptOut(t, "a panic as an email is sent", said.String(), "", link)
+	keptOut(t, "a panic as an email is sent", said.String(), "panic", link)
 
 	q := watchQueries(t, l.s)
 	said.Reset()

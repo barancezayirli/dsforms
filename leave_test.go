@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -421,26 +420,12 @@ func TestManyLeaveAndComeBackAtOnce(t *testing.T) { // ACT-AC43, ACT-AC46
 	}
 }
 
-// wayOut is the path of the link to leave by in an email, which both versions and the head have.
+// wayOut is the path of the link to leave by in an email, which has no other.
 func wayOut(t *testing.T, item string, e postbox.Email) string {
 	t.Helper()
-	links := e.Page.Links()
-	if len(links) == 0 || !strings.HasPrefix(links[len(links)-1], site+"/w/") || !strings.Contains(links[len(links)-1], "/leave/") {
-		t.Fatalf("%s the email %q has the links %q, want one to leave by at its end", item, e.Subject, links)
+	path, ok := strings.CutPrefix(e.WayOut(t, site), site)
+	if !ok {
+		t.Fatalf("%s the email %q has no link to leave by", item, e.Subject)
 	}
-	link := links[len(links)-1]
-	if got := e.Header["List-Unsubscribe"]; !slices.Equal(got, []string{"<" + link + ">"}) {
-		t.Errorf("%s the head of %q leads to %q, and its foot to %s", item, e.Subject, got, link)
-	}
-	if got := e.Header["List-Unsubscribe-Post"]; !slices.Equal(got, []string{oneClick}) {
-		t.Errorf("%s the head of %q has List-Unsubscribe-Post %q", item, e.Subject, got)
-	}
-	if !strings.Contains(e.Text, leaveIt+": "+link) {
-		t.Errorf("%s the plain text of %q has no way out: %q", item, e.Subject, e.Text)
-	}
-	at, err := url.Parse(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return at.Path
+	return path
 }

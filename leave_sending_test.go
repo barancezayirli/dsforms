@@ -146,17 +146,9 @@ func TestOnAnInstallWithoutHttpsTheFootHasTheLink(t *testing.T) { // ACT-R20, E5
 	inARow(t, 2, l.worker(3).RunOnce)
 	for n := range 2 {
 		e := mailTo(t, l.box, "hannah@example.com", n+1)
-		for name := range e.Header {
-			if strings.HasPrefix(name, "List-") {
-				t.Errorf("ACT-R20 on http the head of %q has %s", e.Subject, name)
-			}
-		}
-		links := e.Page.Links()
-		if len(links) == 0 || !strings.HasPrefix(links[len(links)-1], at+"/w/w1/leave/") || !strings.Contains(e.Text, links[len(links)-1]) {
-			t.Fatalf("ACT-R20 on http the foot of %q leads to %q", e.Subject, links)
-		}
+		link := e.WayOut(t, at) // which has no head on http
 		if n == 1 {
-			leavesByMail(t, "ACT-R20", l.r, strings.TrimPrefix(links[len(links)-1], at))
+			leavesByMail(t, "ACT-R20", l.r, strings.TrimPrefix(link, at))
 		}
 	}
 	isOut(t, "ACT-R20 by the link of an install on http", l.s, "w1", "hannah@example.com", true)
