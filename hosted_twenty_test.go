@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,9 +11,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty/twentytest"
@@ -130,6 +134,26 @@ func (c *crm) savesPeopleOnceConnected() {
 	c.savesPeople("f1")
 }
 
+// everyTool has an agent ask each tool about one message, but those that would take it away.
+func (h *hosted) everyTool(token, message, form string, look func(name, said string)) {
+	h.t.Helper()
+	for _, one := range toolsOf(h.t, h, token) {
+		if strings.HasPrefix(one.Name, "delete") || strings.HasPrefix(one.Name, "empty") || strings.HasPrefix(one.Name, "mark_spam") {
+			continue
+		}
+		args := one.args()
+		for name := range args {
+			if name == "submission_id" {
+				args[name] = message
+			}
+			if name == "form_id" {
+				args[name] = form
+			}
+		}
+		look(one.Name, h.asks(token, one.Name, args))
+	}
+}
+
 // TestNeitherAnAgentNorAFileHasTheKey: no tool gives it or the address, and the file that an
 // organization takes along says that there is one.
 func TestNeitherAnAgentNorAFileHasTheKey(t *testing.T) { // ACT-R5, ACT-AC15, PAY-AC34
@@ -145,25 +169,12 @@ func TestNeitherAnAgentNorAFileHasTheKey(t *testing.T) { // ACT-R5, ACT-AC15, PA
 		h.ServeHTTP(list, mcpRequest(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, token))
 		look("the list of the tools", list.Body.String())
 		about := 0
-		for _, one := range toolsOf(t, h, token) {
-			if strings.HasPrefix(one.Name, "delete") || strings.HasPrefix(one.Name, "empty") || strings.HasPrefix(one.Name, "mark_spam") {
-				continue // it would take the message away
-			}
-			args := one.args()
-			for name := range args {
-				if name == "submission_id" {
-					args[name] = id
-				}
-				if name == "form_id" {
-					args[name] = "f1"
-				}
-			}
-			said := h.asks(token, one.Name, args)
-			look("the answer of "+one.Name, said)
+		h.everyTool(token, id, "f1", func(name, said string) {
+			look("the answer of "+name, said)
 			if strings.Contains(said, "Twenty") || strings.Contains(said, `twenty`) {
 				about++
 			}
-		}
+		})
 		if about == 0 {
 			t.Error("ACT-R6 no tool says what became of the message in Twenty, so this looks at nothing")
 		}
@@ -448,4 +459,143 @@ func TestWhatIsMissedIsAskedOfOneOrganizationAlone(t *testing.T) { // ACT-R5, AC
 			}
 		})
 	})
+}
+
+// TestNothingOfARefusalIsSaidAnywhere: whoever is at an address chose each word of its answer. In
+// whatever way it is asked, none of them comes into a line of the log, onto a page or to an agent.
+func TestNothingOfARefusalIsSaidAnywhere(t *testing.T) { // ACT-R5, ACT-AC18, ACT-AC49
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	const forged = "zz-forged"
+	h, tw := withTwenty(t, withAgents)
+	var refuses atomic.Bool
+	tw.Before = func(r twentytest.Request) http.HandlerFunc {
+		if !refuses.Load() {
+			return nil
+		}
+		says, err := json.Marshal(map[string]any{"statusCode": 418, "messages": []string{forged + " " + r.Key}, "error": forged,
+			"code": "BAD\n2027/01/01 00:00:00 " + forged + ": " + r.Key + " <b>" + strings.Repeat("ZZ", 100_000)})
+		if err != nil {
+			t.Error(err)
+		}
+		return twentytest.Page(http.StatusTeapot, "application/json; charset=utf-8", string(says))
+	}
+	h.twentyOf(h.acme, "f1", h.ada, tw, func(c *crm) {
+		c.savesPeopleOnceConnected()
+		step := c.opensPeople("f1")
+		connect := h.twentyPageOf(h.box, h.ben, tw)
+		token := h.token(h.ada, h.acme)
+		log := ownprocess.LogOf(t)
+		refuses.Store(true)
+		looks := func(where, text string) {
+			t.Helper()
+			showsNoPart(t, "ACT-R5", where, text, forged, c.Key, "ZZZZ")
+		}
+		looks("the page that connects", plainly(connect(c.Key)).body)
+		looks("the page of the step", c.opensPeople("f1").body)
+		looks("the page after a test", plainly(c.v.lands(c.v.post(c.maps(step, sendATest)))).body)
+		id := c.tried("f1", "name=Ada Lovelace", "email=ada@example.com", "message=Hello.")
+		if one := c.line(id); one.done {
+			t.Fatalf("the step of the message is done, so this tests nothing: %q", one.words)
+		}
+		looks("the page of a message", c.v.at("/forms/f1/submissions/"+id).body)
+		looks("the list of the steps", c.v.theList("f1").body)
+		h.everyTool(token, id, "f1", func(name, said string) { looks("the answer of "+name, said) })
+		h.settled()
+		said := log.String()
+		if !strings.Contains(strings.ToLower(said), "twenty") {
+			t.Errorf("the log says nothing of Twenty, so this looks at nothing: %.600q", said)
+		}
+		looks("the log", said)
+	})
+}
+
+// twentyPageOf opens the page that connects for somebody of an organization, and types a key there.
+func (h *hosted) twentyPageOf(id string, who access.User, tw *twentytest.Twenty) (types func(key string) answer) {
+	h.t.Helper()
+	c := &crm{Twenty: tw, t: h.t, address: twentyOverHTTPS, followed: &followed{t: h.t, r: h, v: h.as(who, id)}}
+	page := c.page()
+	return func(key string) answer { return c.types(page, twentyOverHTTPS, key) }
+}
+
+// TestConnectingIsCountedWithTheTests: it asks another server just as "Send a test" does, so the ten
+// tries in a minute are for both together, and the one more is refused in the same words and asks
+// nobody. The other organizations have their own.
+func TestConnectingIsCountedWithTheTests(t *testing.T) { // ACT-AC15, ORG-AC30, ORG-AC28, E16
+	t.Parallel()
+	for what, isTest := range map[string]func(n int) bool{
+		"connecting alone": func(int) bool { return false }, "after tests alone": func(int) bool { return true }, "in turn": func(n int) bool { return n%2 == 0 },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h, tw := withTwenty(t)
+			h.twentyOf(h.acme, "f1", h.ada, tw, func(c *crm) {
+				c.connects(c.Key) // the first try
+				c.disconnects()
+				page, hook := c.page(), kindNamed(store.StepWebhook)
+				test := func() answer {
+					return plainly(c.v.lands(c.v.press(c.v.adds("f1", hook), sendATest, typing{hook.field: "https://crm.example.com/zz-hook"})))
+				}
+				// What no Twenty is asked about is no try.
+				for range testsInAMinute {
+					for _, a := range []answer{c.types(page, twentyOverHTTPS, ""), c.types(page, "crm.example.com", c.Key)} {
+						if got := reasonAt(a); got == "" || strings.Contains(got, tooManyTests) {
+							t.Fatalf("ACT-AC15 of what is not typed right the page says %q", got)
+						}
+					}
+				}
+				for n := range testsInAMinute - 1 {
+					a := answer{}
+					if isTest(n) {
+						a = test()
+					} else {
+						c.Forget()
+						if a = c.types(page, twentyOverHTTPS, fmt.Sprintf("zz-wrong.key-%d.typed", n)); len(c.Requests()) == 0 {
+							t.Errorf("ACT-AC15 after %d tries Twenty is not asked about a key", n+1)
+						}
+					}
+					if strings.Contains(mainOf(a).reads(), tooManyTests) {
+						t.Fatalf("ORG-AC30 after %d tries the page says %.300q", n+1, mainOf(a).reads())
+					}
+				}
+				c.Forget()
+				a := c.types(page, twentyOverHTTPS, c.Key)
+				if words := mainOf(a).reads(); !strings.Contains(words, tooManyTests) {
+					t.Errorf("ORG-AC30 after ten tries one more to connect is answered %d, %.600q; want %q", a.status, words, tooManyTests)
+				}
+				if n := len(c.Requests()); n != 0 {
+					t.Errorf("ORG-AC30 after ten tries Twenty was asked %d times, want none", n)
+				}
+				c.is("ORG-AC30", "after ten tries", "none")
+				if f := a.buttonOf(connectIt); f == nil || f.values.Get(f.fields[addressOfTwenty]) != twentyOverHTTPS || f.values.Get(f.fields[keyOfTwenty]) != "" {
+					t.Errorf("ACT-AC15 after it the page holds %+v; want the address as it was typed, and no key", f)
+				}
+				if words := mainOf(test()).reads(); !strings.Contains(words, tooManyTests) {
+					t.Errorf("ORG-AC30 after ten tries a test is not refused: %.300q", words)
+				}
+				if a := h.twentyPageOf(h.box, h.ben, tw)(c.Key); strings.Contains(mainOf(a).reads(), tooManyTests) || !strings.Contains(mainOf(a).reads(), "Connected on") {
+					t.Errorf("ORG-AC28 another organization can't connect: %.600s", mainOf(a).reads())
+				}
+				h.later(time.Minute)
+				c.connects(c.Key)
+				// With a connection that is lost the page asks for a new key, and is counted the same.
+				if _, err := c.s.LoseConnection(store.StepTwenty, c.Key, noLongerTaken, h.now()); err != nil {
+					t.Fatal(err)
+				}
+				lost := c.page()
+				for n := range testsInAMinute - 1 {
+					if a := c.types(lost, "", fmt.Sprintf("zz-other.key-%d.typed", n)); wrongAt(a) != keyOfTwenty || strings.Contains(mainOf(a).reads(), tooManyTests) {
+						t.Fatalf("ACT-AC19 after %d tries to connect again a wrong key is told as %q at %q", n+1, reasonAt(a), wrongAt(a))
+					}
+				}
+				c.Forget()
+				if a := c.types(lost, "", c.Key); !strings.Contains(mainOf(a).reads(), tooManyTests) || len(c.Requests()) != 0 {
+					t.Errorf("ORG-AC30 after ten tries to connect again the next asks Twenty %d times, and the page says %.600q", len(c.Requests()), mainOf(a).reads())
+				}
+				c.isLost("ORG-AC30", "after ten tries to connect again", c.Key)
+			})
+		})
+	}
 }

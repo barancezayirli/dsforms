@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -341,4 +342,17 @@ func TestWhatIsPostedToThePageOfTwentyIsRead(t *testing.T) { // ACT-AC15
 	if _, there, err := c.s.Connection(store.StepTwenty); there || err != nil {
 		t.Error("ACT-AC15 it is connected", err)
 	}
+}
+
+// TestAnInstallConnectsAsOftenAsItLikes: the limit on tries is one of the service.
+func TestAnInstallConnectsAsOftenAsItLikes(t *testing.T) { // ORG-AC29, ACT-R23
+	t.Parallel()
+	c := newCRM(t)
+	page := c.page()
+	for n := range 2*testsInAMinute + 5 {
+		if a := c.types(page, c.address, fmt.Sprintf("zz-wrong.key-%d.typed", n)); strings.Contains(mainOf(a).reads(), "Too many") || wrongAt(a) != keyOfTwenty {
+			t.Fatalf("ORG-AC29 after %d wrong keys an install says %.300q at %q", n, mainOf(a).reads(), wrongAt(a))
+		}
+	}
+	c.connects(c.Key)
 }
