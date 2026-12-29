@@ -25,10 +25,18 @@ func (s *Store) changeStep(what, id string, change func(tx *sql.Tx, form string)
 	})
 }
 
-// SwitchStep switches a step on or off. What waited of one that is off is left out for good.
-func (s *Store) SwitchStep(id string, on bool) error {
-	return s.changeStep("switch step", id, func(tx *sql.Tx, _ string) error {
-		if _, err := tx.Exec("UPDATE steps SET is_on = ? WHERE id = ?", on, id); err != nil || on {
+// SwitchOnStep switches a step on.
+func (s *Store) SwitchOnStep(id string) error {
+	return s.changeStep("switch step on", id, func(tx *sql.Tx, _ string) error {
+		_, err := tx.Exec("UPDATE steps SET is_on = 1 WHERE id = ?", id)
+		return err
+	})
+}
+
+// SwitchOffStep switches a step off. What waited of it is left out for good.
+func (s *Store) SwitchOffStep(id string) error {
+	return s.changeStep("switch step off", id, func(tx *sql.Tx, _ string) error {
+		if _, err := tx.Exec("UPDATE steps SET is_on = 0 WHERE id = ?", id); err != nil {
 			return err
 		}
 		return leaveOutOfStep(tx, id, time.Now())

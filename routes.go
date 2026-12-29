@@ -67,7 +67,7 @@ type serverDeps struct {
 	// mayTest is handler.AdminHandler.MayTest.
 	mayTest func() string
 	// judge is handler.AdminHandler.Judge.
-	judge func(address string) error
+	judge func(address string, lookingUp bool) error
 	// consents is handler.AdminHandler.Consents.
 	consents handler.Consents
 	// member says of an organization of the hosted service what its pages and its agents

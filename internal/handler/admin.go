@@ -49,7 +49,8 @@ type AdminStore interface {
 	Failing(formID string) (map[string]int, error)
 	AddStep(one store.Step) (store.Step, error)
 	RetargetStep(id, target string) error
-	SwitchStep(id string, on bool) error
+	SwitchOnStep(id string) error
+	SwitchOffStep(id string) error
 	ShiftStep(id string, by int) error
 	MoveStep(id string, place int) error
 	RemoveStep(id string) error
@@ -77,9 +78,9 @@ type AdminHandler struct {
 	// Mailer sends the test email of a step, as it sends the email of a message. nil where no
 	// mail server is set up.
 	Mailer Notifier
-	// Judge says whether an address that was typed may be called, as of reach.Guard. nil on an
-	// install, which calls any.
-	Judge func(address string) error
+	// Judge says whether an address that was typed may be called, as of reach.Guard, with
+	// lookingUp also by where its name leads. nil on an install, which calls any.
+	Judge func(address string, lookingUp bool) error
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

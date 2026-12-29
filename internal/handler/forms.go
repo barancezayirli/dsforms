@@ -351,7 +351,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	typed := typedForm(r)
 	f, wrong, _ := checkForm(typed, !h.Hosted, nil) // nothing is read for a new one
 	// The service calls no address inside a network, so it keeps none.
-	if h.Judge != nil && f.WebhookURL != "" && wrong.At("webhook_url") == "" && errors.Is(h.Judge(f.WebhookURL), reach.ErrRefused) {
+	if h.Judge != nil && f.WebhookURL != "" && wrong.At("webhook_url") == "" && errors.Is(h.Judge(f.WebhookURL, true), reach.ErrRefused) {
 		wrong = append(wrong, mistake{"webhook_url", insideAddress})
 	}
 	if len(wrong) > 0 {

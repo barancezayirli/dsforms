@@ -12,7 +12,7 @@
 {{template "page-head" (dict "Title" .Kind.Title)}}
 
 <div class="stack narrow">
-  <form class="stack" method="POST" action="{{.Action}}" data-unsaved="{{if .Differs}}changed{{end}}">
+  <form class="stack" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/after/{{.StepPath}}" data-unsaved="{{if .Differs}}changed{{end}}">
     <div class="card">
       {{if eq (print .Kind.Kind) "page"}}
       <span class="card-title">After the submit, show</span>
@@ -34,7 +34,7 @@
     <div class="cluster">
       <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save action</button>
       {{if .Kind.Tested}}<button class="btn btn-secondary" type="submit" name="do" value="test"><svg class="i" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg>Send a test</button>{{end}}
-      {{if eq (print .Kind.Kind) "page"}}<a class="btn btn-secondary" href="/success" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See our page</a>{{end}}
+      {{if eq (print .Kind.Kind) "page"}}<a class="btn btn-secondary" href="{{.OurPage}}" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See our page</a>{{end}}
       {{if .StepID}}<button class="btn btn-quiet" type="submit" form="remove-step">Remove</button>{{end}}
     </div>
   </form>

@@ -310,7 +310,7 @@
 {{define "step-kind"}}
 {{if .Href}}<a class="step-kind" href="{{.Href}}">{{else}}<div class="step-kind step-kind-off">{{end}}
   <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
-  <span><strong>{{.Title}}</strong><small>{{.Hint}}</small>{{with .Why}}<small class="step-why">{{.}}</small>{{end}}</span>
+  <span><strong>{{.Title}}</strong><small>{{.Hint}}</small>{{with .Why}}<small>{{.}}</small>{{end}}</span>
 {{if .Href}}</a>{{else}}</div>{{end}}
 {{end}}
 
