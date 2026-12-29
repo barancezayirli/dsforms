@@ -20,6 +20,7 @@ type Terms struct {
 // or nothing. Its user name is the email as readEmail gives it, which has to be known to be
 // theirs, as by an invite that was sent there: it counts as verified. Whoever only says so
 // goes through SignUp.
+// Exported for the tests of other packages: of the program, only what fills a folder for them calls it.
 func (m *Main) CreateAccount(email, password, terms string) (access.User, error) {
 	if sender.TrimBlank(terms) == "" {
 		return access.User{}, ErrNoTerms
@@ -102,6 +103,7 @@ func acceptTerms(tx *sql.Tx, userID, version string, now time.Time) error {
 }
 
 // AcceptedTerms is what an account accepted when it was made.
+// Exported for the tests of other packages: the program calls it nowhere.
 func (m *Main) AcceptedTerms(userID string) (Terms, error) {
 	var t Terms
 	if err := m.db.QueryRow("SELECT version, accepted_at FROM terms_accepted WHERE user_id = ?", userID).Scan(&t.Version, &t.At); err != nil {

@@ -572,6 +572,7 @@ func (a *Orgs) Each(ctx context.Context, do func(*Org) error) error {
 
 // CloseIdle closes what nobody has used for as long as Limits says, and of what is open
 // beyond their number what nobody uses now. New has it done from time to time.
+// Exported for the tests of other packages: the program calls closeUnused.
 func (a *Orgs) CloseIdle() { a.closeUnused().Wait() }
 
 // closeUnused begins to close those, side by side: one that is slow holds up nobody but
