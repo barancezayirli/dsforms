@@ -674,7 +674,7 @@ func (b *tabOfBasics) is() (name, steps string) {
 // saves presses "Save changes" on a page of Basics.
 func (b *tabOfBasics) saves(page answer, what typing) answer {
 	b.t.Helper()
-	return plainly(b.v.lands(b.v.press(page, "Save changes", what)))
+	return b.v.lands(b.v.press(page, "Save changes", what))
 }
 
 const (
@@ -683,8 +683,32 @@ const (
 	aSlack               = "slack http://hook.example/zz1"
 )
 
-// meanwhileChanged is how a page says that somebody else has changed the address, in whichever words.
-var meanwhileChanged = regexp.MustCompile(`(?i)\b(changed|meantime|meanwhile)\b`)
+// isNow is what a page says once somebody else has changed the address, and to which: "" is to none.
+// An address is set apart, as each is that stands in a sentence.
+func isNow(address string) string {
+	if address == "" {
+		return "It is empty now."
+	}
+	return "It is \u2068" + address + "\u2069 now."
+}
+
+// toldOf says whether a page that saved nothing says so, with the address that is stored now.
+func (b *tabOfBasics) toldOf(page answer) error {
+	b.t.Helper()
+	first := ""
+	b.in(func(s *store.Store) {
+		f, err := s.GetForm(b.form) // whose address is that of the first email step that is on (E68)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		first = f.EmailTo
+	})
+	want := isNow(first) + " Nothing was saved. Press Save changes again to use what you typed."
+	if says := strings.TrimSpace(notices(page) + " " + reasonAt(page)); !strings.Contains(says, want) || strings.Contains(says, "Saved.") {
+		return fmt.Errorf("the page says %q, want %q", says, want)
+	}
+	return nil
+}
 
 // sinceOpened is what others did to the list while a page of Basics was open, and what the steps are
 // once another address, or none, is saved over that, which is then the first address (E68).
@@ -744,8 +768,8 @@ func TestAnOldBasicsOverwritesNoOtherAddress(t *testing.T) { // ACT-AC4, ACT-AC1
 					if name, steps := b.is(); name != "Quote request" || steps != others {
 						t.Errorf("ACT-AC4 with the address %q typed too, the form is %q and the steps are %q; want nothing saved, %q", address, name, steps, others)
 					}
-					if says := notices(a) + reasonAt(a); !meanwhileChanged.MatchString(says) || strings.Contains(says, "Saved.") {
-						t.Errorf("ACT-AC4 with the address %q typed too, the page says %q; want that the address was changed in the meantime", address, says)
+					if err := b.toldOf(a); err != nil {
+						t.Errorf("ACT-AC4 with the address %q typed too: %v", address, err)
 					}
 					if a.buttonOf("Save changes") == nil {
 						t.Fatalf("ACT-AC4 what was typed can't be saved again: %d %.300s", a.status, a.reads())
@@ -785,8 +809,8 @@ func TestAfterTheWarningASecondPressSaves(t *testing.T) { // ACT-AC4, ACT-AC1, E
 				eachTab(t, tc.list, func(t *testing.T, b *tabOfBasics) {
 					b.changes(tc.change)
 					told := b.saves(b.page, typing{basicsName: "zz-new", basicsTo: address})
-					if says := notices(told) + reasonAt(told); !meanwhileChanged.MatchString(says) {
-						t.Fatalf("ACT-AC4 the first press says %q", says)
+					if err := b.toldOf(told); err != nil {
+						t.Errorf("ACT-AC4 the first press: %v", err)
 					}
 					// A mistake on the page that told them, which makes them no stranger to it.
 					wrong := b.saves(told, typing{basicsName: ""})
@@ -808,8 +832,11 @@ func TestAfterTheWarningASecondPressSaves(t *testing.T) { // ACT-AC4, ACT-AC1, E
 			for _, theirs := range []string{"theirs@people.example", "again@people.example"} {
 				b.changes(func(s *store.Store, _ string, ids []string) error { return s.RetargetStep(ids[0], theirs) })
 				page = b.saves(page, typed)
-				if name, steps := b.is(); name != "Quote request" || steps != "email "+theirs+", "+aSlack || !meanwhileChanged.MatchString(notices(page)+reasonAt(page)) {
-					t.Fatalf("ACT-AC4 over %s the form is %q, the steps are %q, and the page says %q", theirs, name, steps, notices(page)+reasonAt(page))
+				if name, steps := b.is(); name != "Quote request" || steps != "email "+theirs+", "+aSlack {
+					t.Fatalf("ACT-AC4 over %s the form is %q, and the steps are %q", theirs, name, steps)
+				}
+				if err := b.toldOf(page); err != nil {
+					t.Errorf("ACT-AC4 over %s: %v", theirs, err)
 				}
 				typed = nil // it stands there
 			}
@@ -819,6 +846,33 @@ func TestAfterTheWarningASecondPressSaves(t *testing.T) { // ACT-AC4, ACT-AC1, E
 			}
 		})
 	})
+}
+
+// TestAnOldEditPageNamesTheAddressThatIsStored: a page of 1.3.0 doesn't say what it showed, and saves
+// nothing. Where another address is stored than the one it sends, the next page names that one, since
+// "Save changes" there writes over it.
+func TestAnOldEditPageNamesTheAddressThatIsStored(t *testing.T) { // ACT-AC4, ACT-AC52, E68
+	t.Parallel()
+	for is, list := range map[string][]string{"one@people.example": {oneAt, aSlack}, "": {aSlack}} {
+		eachTab(t, list, func(t *testing.T, b *tabOfBasics) {
+			at := b.v.root + "/admin/forms/" + b.form + "/edit"
+			old := func(address string) answer {
+				return b.v.post(at, url.Values{"name": {"zz-new"}, "email_to": {address}, "redirect": {""}, "webhook_url": {""}, "webhook_format": {"generic"}, "spam_threshold": {"0"}})
+			}
+			_, before := b.is()
+			a := old(mineAt)
+			if name, steps := b.is(); name != "Quote request" || steps != before || !strings.Contains(mainOf(a).words, isNow(is)) {
+				t.Errorf("ACT-AC4 stored is %q and %s is sent: the form is %q, the steps are %q, and the page says %q; want %q", is, mineAt, name, steps, mainOf(a).words, isNow(is))
+			}
+			if same := mainOf(old(is)).words; strings.Contains(same, "It is ") {
+				t.Errorf("ACT-AC4 stored is %q, which is sent, and the page says %q; want nothing of the address", is, same)
+			}
+			b.saves(a, nil)
+			if name, steps := b.is(); name != "zz-new" || !strings.HasPrefix(steps, "email "+mineAt) {
+				t.Errorf("ACT-AC4 pressed again the form is %q, and the steps are %q; want what was typed", name, steps)
+			}
+		})
+	}
 }
 
 // TestAnOldBasicsStillSavesItsAddress where the step that it shows is the first address all the same.
