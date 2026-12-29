@@ -81,6 +81,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 ### Phase 5: tags and agent skills
 - **F47** Tags: see and filter messages by tag, set by a person or an agent, and run an action only for some tags. (FW-11) · screens: tags on a message, in the inbox and in an action
 - **F58** More for agents: create and edit forms, set a form's actions and tag messages through MCP, within what the token allows. (FW-11) · screens: the new permissions on a token and on the approval page
+- **F65** A form takes JSON too, with simple fields, from a page on any site. (owner, 2026-12-29)
 - **F48** Skill, spam that learns: an agent reviews the quarantine, suggests block rules with a reason, and adds the ones you agree to. (FW-11)
 - **F49** Skill, sorting by intent: an agent tags each message, such as sales lead or support. (FW-11)
 - **F50** Skill, forms built by an agent: describe a form and get it with its actions and freebie set up. (FW-11)

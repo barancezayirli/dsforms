@@ -10,7 +10,7 @@ Every message looks the same today, whether it is a big order or a question abou
 
 ## 2. Scope
 ### 2.1 In scope
-- F47 tags, F58 more for agents, F48 spam that learns, F49 sorting by intent, F50 forms built by an agent; JSON for a form (owner, 2026-12-29).
+- F47 tags, F58 more for agents, F48 spam that learns, F49 sorting by intent, F50 forms built by an agent; F65 JSON for a form (owner, 2026-12-29).
 ### 2.2 Out of scope
 - AI in the app; tags given by rules without an agent; colours of tags; tagging many ticked messages at once; tags on waitlists.
 - Switching from Formspree (F46): after launch.
@@ -23,29 +23,29 @@ Every message looks the same today, whether it is a big order or a question abou
 
 ## 4. Requirements
 **Tags (F47)**
-- **R1.** A person or an agent puts tags on a message and takes them off; it is seen which ones an agent set.
-- **R2.** A form's messages show their tags with counts, can be filtered by one, and take them along into every export and backup.
-- **R3.** A step runs for every message, or only when a given tag is added; once for each message.
+- **R1.** A person or an agent puts tags on a message and takes them off; it is seen which ones an agent set. (F47)
+- **R2.** A form's messages show their tags with counts, can be filtered by one, and take them along into every export and backup. (F47)
+- **R3.** A step runs for every message, or only when a given tag is added; once for each message. (F47)
 
 **Agents (F58)**
-- **R4.** Tagging and setting up forms are permissions of their own; no token or connection from before has them.
-- **R5.** An agent with them can tag messages, and make and change forms, with fields, steps, texts and freebie, as far as the plan allows.
-- **R6.** A new place that an agent sets does nothing until a person turned it on.
-- **R7.** An agent can't delete a form, take away, switch off or change what a person set up as a step, or make a form that has messages refuse or hold more of them.
+- **R4.** Tagging and setting up forms are permissions of their own; no token or connection from before has them. (F58)
+- **R5.** An agent with them can tag messages, and make and change forms, with fields, steps, texts and freebie, as far as the plan allows. (F58)
+- **R6.** A new place that an agent sets does nothing until a person turned it on. (F58)
+- **R7.** An agent can't delete a form, take away, switch off or change what a person set up as a step, or make a form that has messages refuse or hold more of them. (F58)
 
 **Skills (F48, F49, F50)**
-- **R8.** Three skills can be copied or downloaded in the app, on an install and on hosted, and each does its job with an agent.
-- **R9.** The spam skill adds only the rules somebody agreed to, after it showed what each would have caught.
+- **R8.** Three skills can be copied or downloaded in the app, on an install and on hosted, and each does its job with an agent. (F48, F49, F50)
+- **R9.** The spam skill adds only the rules somebody agreed to, after it showed what each would have caught. (F48)
 
 **JSON**
-- **R10.** A form and a waitlist accept JSON with simple fields, from any site, with the same checks, limits and results as a form.
+- **R10.** A form and a waitlist accept JSON with simple fields, from any site, with the same checks, limits and results as a form. (F65)
 
 **Fields**
-- **R11.** A field of the kind Email is the person's address, whatever its name, when there is none called `email`.
+- **R11.** A field of the kind Email is the person's address, whatever its name, when there is none called `email`. (F56)
 
 **Self-hosted and hosted**
-- **R12.** An install has all of it, without a limit or a word about plans. On hosted a plan says whether agents, Twenty and the freebie are in it.
-- **R13.** An existing form, step, token and connection does the same after the update as before.
+- **R12.** An install has all of it, without a limit or a word about plans. On hosted a plan says whether agents, Twenty and the freebie are in it. (F31)
+- **R13.** An existing form, step, token and connection does the same after the update as before. (F47, F58)
 
 ## 5. Acceptance criteria
 **Tags**

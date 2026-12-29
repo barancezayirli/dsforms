@@ -11,7 +11,7 @@ What each feature is: [`features.md`](features.md). What it looks like: [`design
 | 2 Organizations and plans (hosted) | Sign up, work in an organization with other people, and see what your plan gives you | 1 | F28–F33 | ✓ |
 | 3 Payments (hosted) | Pay, change plan, cancel, take your data with you | 2 | F34, F35, F62 | ✓ |
 | 4 After-submit actions | Send each message on, give a freebie, paste a ready-made form | 1; its hosted parts also need 2 | F36–F43, F45, F56, F57 | |
-| 5 Tags and agent skills | Let your agent sort, clean and set up forms | 4 | F47–F50, F58 | |
+| 5 Tags and agent skills | Let your agent sort, clean and set up forms | 4 | F47–F50, F58, F65 | |
 | 6 Ready to launch (mostly hosted) | Find Formward, understand it, and trust it; the owner can run the service | 2, 3, 5 | F51–F54 | |
 
 Why this order: the new name and look come first so that nothing is drawn twice. Organizations change who owns every form, so they come before anything is added to a form. The website comes last because it shows the finished product.
