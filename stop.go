@@ -31,6 +31,7 @@ var (
 	postWithin    = "5m"  // for the body of every post but the uploads of a backup and a freebie, and /mcp
 	uploadWithin  = "10m" // for the upload of a freebie
 	pieceWithin   = "2m"  // for whoever asked to take the next piece of an answer
+	takenWithin   = "1m"  // for whoever downloads a freebie to take the next piece of it
 	recordWithin  = "1s"  // the end of a stop, kept for writing down what was cut off
 	unreadWithin  = "1s"  // for the rest of a body, once it is answered before all of it was read
 )
