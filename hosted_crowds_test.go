@@ -265,7 +265,11 @@ func (c *crowd) isHeldOpen(t *testing.T, mails *slowMails, meanwhile func()) {
 	c.comesDown(t, fmt.Sprintf("while %d visitors go on after the emails", c.atOnce))
 	may := c.atMost
 	may.files += placesBehind * 7 // who tries again what was put off has places beside the visitors'
-	after().isWithin(t, may, "from when the mail server goes on until it has come down again")
+	const then = "from when the mail server goes on until it has come down again"
+	most = after()
+	if most.isWithin(t, may, then); most.open > c.most+placesBehind {
+		t.Errorf("E12 %s %d databases were open at one moment, want at most the %d of the visitors and the %d of the work behind", then, most.open, c.most, placesBehind)
+	}
 }
 
 // placesBehind is how many databases the work behind has open beside those of the visitors, by
