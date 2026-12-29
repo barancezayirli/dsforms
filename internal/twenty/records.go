@@ -82,9 +82,9 @@ func (s stream) record(k kind) (record, error) {
 }
 
 // anySign is a text as a pattern of Twenty's that finds it, and more: every sign that means
-// something in a filter stands for any sign. Quoting does not do, since a filter has no way
+// something in a filter stands for any sign, but "%" and "_", which a "\" takes for themselves. Quoting does not do, since a filter has no way
 // to write its own quotes, and a line break fails.
-var anySign = strings.NewReplacer(`"`, "_", `'`, "_", "(", "_", ")", "_", "[", "_", "]", "_", ",", "_", "%", "_", `\`, "_", ":", "_",
+var anySign = strings.NewReplacer(`"`, "_", `'`, "_", "(", "_", ")", "_", "[", "_", "]", "_", ",", "_", "%", `\%`, "_", `\_`, `\`, "_", ":", "_",
 	"\n", "_", "\r", "_", "\u2028", "_", "\u2029", "_")
 
 // ilike is the condition that field is like the pattern, capitals aside.
