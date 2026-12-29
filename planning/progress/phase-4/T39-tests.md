@@ -22,6 +22,8 @@ A throwaway build (not kept) passed the new Go tests, both specs and the lists I
 - G2: `TestAKeyThatWasTakenOpensNoWayRoundTheCheck` in `ready_tries_test.go`. The row "a message whose answer was lost, and another" is green today and has to stay: a stored message that is tried again must not count either.
 - G3: "comes into it" (six). Several new fields stand in the owner's order, and the first of them has the focus; the answer 422 has them in the order of the alphabet.
 
+- Found by the guards: `TestEveryPageThatBreaksSaysSomethingWentWrong` (a broken `public_form.html` ends in a panic, since `icons()` takes the sprite for granted), and `every-page.spec.ts`, "a ready-made form that was not sent" (the notice has no sign; the drawing has none either, so the lead decides).
+
 ## Yours, not changed here
 `internal/handler/templates_test.go:327` (the new template, a page for visitors), `testdata/schema-*.txt`, `look_test.go` `templateParts` and AGENTS.md if `ready-form` goes into `parts.html`.
 

@@ -346,6 +346,14 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
     expect(await height(page, 0), 'a height of a billion').toBeLessThan(20_000);
     expect([page.url(), await page.title()]).toEqual([`${site.url}/`, 'shop']);
     expect(before[1]).toBe(now[1]);
+
+    // And what stands in its own frame once that shows a page of somebody else.
+    await page.locator('iframe').first().evaluate((frame: HTMLIFrameElement) => { frame.src = '/other'; });
+    await expect(page.frameLocator('iframe').first().getByText('something else')).toBeVisible();
+    const last = await heights();
+    await sends(page, page.frames().find((f) => f !== other && f.url().endsWith('/other'))!, forged);
+    expect(await heights(), 'heights after what another page in its frame sent').toEqual(last);
+    expect([page.url(), await page.title()], 'where the site is after that').toEqual([`${site.url}/`, 'shop']);
   });
 
   test('the frame obeys no message at all', async ({ page, ownApp, siteOf }) => {
