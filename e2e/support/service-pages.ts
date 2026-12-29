@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
-import { fiveSteps, saysAllFive } from './happened.ts';
+import { emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
-import { gives } from './made.ts';
+import { getsOne, gives } from './made.ts';
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
@@ -1328,6 +1328,15 @@ export const ofTheService: ServiceState[] = [
     await here.page.reload();
     await says(here.page, /A freebie is not in your plan/);
     await says(here.page, 'Price list 2027.pdf');
+  } },
+  // Who got it (T42 of phase 4). It is drawn as at an install, and the service has a reason more why nothing goes out.
+  { name: 'who got the freebie, sent again when the plan has none', template: 'recipients.html', who: owner, path: at('/admin/forms'), drawn: { not: '"form.recipients.failed" with "Not in your plan" on the line' }, act: async (here) => {
+    await givesOne('The freebie')(here);
+    await getsOne(here.page, form.id);
+    const list = at(`/admin/forms/${form.id}/freebie/recipients`)(here.hosted);
+    await emailsEnded(here.page, join(here.hosted.folder, 'hosted', 'orgs', `${here.hosted.id(first)}.db`), list, ['elif@example.com'], /email failed/);
+    here.hosted.allows({ freebie: false });
+    await sendsAgain(here.page, /not in your plan/i);
   } },
   { name: 'form freebie, that a plan does not have', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/freebie`), drawn: { not: '"form.freebie.none" with "A freebie is not in your plan"' }, holds: with_({ freebie: false }), act: ({ page }) => says(page, /A freebie is not in your plan/) },
   { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },

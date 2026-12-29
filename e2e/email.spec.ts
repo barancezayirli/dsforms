@@ -55,6 +55,8 @@ const letters = {
   daily: daily(['Ada', 'Mehmet Yılmaz', long, 'مرحبا '.repeat(16).trim(), 'mehmet.yilmaz.with.a.long.address@example.net']),
   long: message(long.repeat(5)),
   waitlist: { Brand: long, Title: `You are number 3, ${long}`, Body: [{ Text: `Hi ${long}, see https://boxworks.example/${long}`, Own: true }], Foot: `You get this because you joined ${long}` },
+  // What a form gives: its subject and text are its owner's, and the name of a file may have no place to break (T42 of phase 4).
+  freebie: { Brand: 'Formward', Mark: true, Title: 'Your price list for 2027', Body: [{ Text: 'Hi Elif,\n\nhere is the price list you asked for. Write back if you have a question.\n\nAda, Boxworks', Own: true }], Button: { Text: `Download ${'Donaudampfschifffahrt'.repeat(5)}.pdf`, URL: `https://forms.example.com/f/f1/thanks/${'k'.repeat(22)}` }, Foot: 'You get this because you filled in a form at boxworks.example.' },
   // The longest name an organization can have, in quotes and set apart, in a sentence of each part.
   name: named(`“\u2068${'W'.repeat(60)}\u2069”`),
   // A word of nobody's quotes, as an email address is.
@@ -138,7 +140,7 @@ for (const width of [390, 1280]) {
 
 // 195 is a phone of 390 at 200 %.
 for (const width of [195, 320, 390, 1280]) {
-  for (const name of ['daily', 'long', 'waitlist', 'arabic', 'name', 'word'] as const) {
+  for (const name of ['daily', 'long', 'waitlist', 'freebie', 'arabic', 'name', 'word'] as const) {
     test(`T10-S2: at ${width} the ${name} email has no sideways scroll`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.setContent(pages[name]);
@@ -219,7 +221,7 @@ const coloursOf = (page: Page) =>
 const [black, white] = [[0, 0, 0], [255, 255, 255]];
 const isDark = (colour: number[]) => contrast(colour, white) > contrast(colour, black);
 
-for (const name of ['english', 'daily', 'waitlist'] as const) {
+for (const name of ['english', 'daily', 'waitlist', 'freebie'] as const) {
   test(`ORG-AC32: the ${name} email is dark where the computer is, light where it is not, and can be read in both`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     const drawn = {} as Record<'light' | 'dark', Awaited<ReturnType<typeof coloursOf>>>;

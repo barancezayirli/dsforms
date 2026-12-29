@@ -4,10 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
-import { fiveSteps, happened, saysAllFive } from './happened.ts';
+import { emailsEnded, fiveSteps, happened, saysAllFive, sendsAgain } from './happened.ts';
 import { addStep, choose, getsOne, gives, newForm, stepsOf, write, type Freebie, type Row } from './made.ts';
 import { menuButton, openMenu, place } from './menu.ts';
-import { field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
+import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { signsIn } from './signin.ts';
 import { expect, type Allows } from './test.ts';
@@ -66,6 +66,7 @@ export const pages: PageEntry[] = [
   { name: 'form spam', route: '/admin/forms/{id}/spam', path: (d) => `/admin/forms/${d.form.id}/spam`, shows: (d) => d.form.name, ...seeded },
   { name: 'form after a submit', route: '/admin/forms/{id}/after', path: (d) => `/admin/forms/${d.form.id}/after`, shows: (d) => d.form.name, ...seeded },
   { name: 'form freebie', route: '/admin/forms/{id}/freebie', path: (d) => `/admin/forms/${d.form.id}/freebie`, shows: (d) => d.form.name, ...seeded },
+  { name: 'who got the freebie', route: '/admin/forms/{id}/freebie/recipients', path: (d) => `/admin/forms/${d.form.id}/freebie/recipients`, shows: (d) => d.form.name, ...seeded },
   { name: 'thanks of a form', route: '/f/{formID}/thanks', path: (d) => `/f/${d.form.id}/thanks`, ...on('seeded', false) },
   { name: 'thanks of a form, a key that nobody has', route: '/f/{formID}/thanks/{key}', path: (d) => `/f/${d.form.id}/thanks/nobody`, ...on('seeded', false) },
   { name: 'a new action, its kinds', route: '/admin/forms/{id}/after/new', path: (d) => `/admin/forms/${d.form.id}/after/new`, ...seeded },
@@ -97,7 +98,7 @@ export const templates: Record<string, string> = {
   '/admin': 'home.html', '/admin/search': 'search.html', '/admin/quarantine': 'quarantine.html', '/admin/rules': 'rules.html',
   '/admin/forms': 'dashboard.html', '/admin/forms/new': 'form_new.html', '/admin/forms/{id}': 'form_detail.html', '/admin/forms/{id}/edit': 'form_edit.html',
   '/admin/forms/{id}/connect': 'form_edit.html', '/admin/forms/{id}/fields': 'form_edit.html', '/admin/forms/{id}/spam': 'form_edit.html', '/admin/forms/{id}/after': 'form_edit.html',
-  '/admin/forms/{id}/freebie': 'form_edit.html', '/f/{formID}/thanks': 'thanks.html', '/f/{formID}/thanks/{key}': 'thanks.html',
+  '/admin/forms/{id}/freebie': 'form_edit.html', '/admin/forms/{id}/freebie/recipients': 'recipients.html', '/f/{formID}/thanks': 'thanks.html', '/f/{formID}/thanks/{key}': 'thanks.html',
   '/admin/forms/{id}/after/new': 'form_step_new.html', '/admin/forms/{id}/after/new/{kind}': 'form_step.html', '/admin/forms/{id}/after/{step}': 'form_step.html',
   '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
@@ -179,6 +180,17 @@ const thanks = (what: Freebie, words: string | RegExp, meanwhile?: (at: At) => P
   await at.page.goto(to);
   await expect(at.page.getByText(words).filter({ visible: true }).first()).toBeVisible();
 };
+/** Has it give this to these, whose emails are over, some failed, and opens who got it. */
+const gotIt = (who: Record<string, string>[], failed: string[], words: string | RegExp) => async ({ page, app, d }: Pick<At, 'page' | 'app' | 'd'>) => {
+  await gives(page, d.form.id, aFile);
+  for (const typed of who) await getsOne(page, d.form.id, typed);
+  await emailsEnded(page, join(app.folder, 'app.db'), `/admin/forms/${d.form.id}/freebie/recipients`, failed, words);
+};
+/** As they are drawn, with a name and an address as long as they may be, and one who left none. */
+const people = [
+  { name: 'Jane Doe', email: 'jane@example.com' }, { name: 'Priya Nair', email: 'priya@example.com' }, { name: 'Marc' },
+  { name: 'Wolfeschlegelsteinhausenbergerdorff'.repeat(2).slice(0, 60), email: `${'elif'.repeat(15)}@${'boxworks'.repeat(7)}.example.com` },
+];
 /** Nobody listens there: what waits to be sent goes on waiting. */
 const withEmail = { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com', BROADCAST_MAX_ATTEMPTS: '100000' };
 /** Has the form lead its visitors to a page of its owner. */
@@ -301,16 +313,7 @@ export const states: State[] = [
   { name: 'thanks, with a file', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, 'Here is your freebie.') },
   { name: 'thanks, with a file that goes by email too', template: 'thanks.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
     await thanks(aFile, 'Here is your freebie.')(at);
-    const said = at.page.getByText('We also send it to elif@example.com.');
-    // Who sends it comes with T42. Until then it is left out as soon as its turn comes, and is said here to have gone out.
-    await expect.poll(async () => {
-      if (await said.isVisible()) return true;
-      const db = new DatabaseSync(join(at.app.folder, 'app.db'), { timeout: 5_000 });
-      db.exec("UPDATE runs SET state = 'done', why = '' WHERE kind = 'freebie' AND state <> 'waits'");
-      db.close();
-      await at.page.reload();
-      return said.isVisible();
-    }, 'the page speaks of the email').toBe(true);
+    await expect(at.page.getByText('We also send it to elif@example.com.')).toBeVisible();
   } },
   { name: 'thanks, with a link', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aLink, 'The box guide') },
   { name: 'thanks, after the 30 days', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, /fill in the form again/i, async ({ app, allowStatus }) => {
@@ -436,6 +439,12 @@ export const states: State[] = [
     await main(at.page).getByRole('button', { name: 'Save changes' }).click();
     await expect(field(at.page, 'Link')).toHaveAttribute('aria-invalid', 'true');
   } },
+  { name: 'form freebie, no subject and no text', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    for (const name of ['Subject', 'Text']) await field(at.page, name).fill(' ');
+    await button(at.page, 'Save changes').click();
+    await expect(main(at.page).locator('.field-error')).toHaveCount(2);
+  } },
   { name: 'form freebie, without email', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: givesOne(aFile, 'Email is not set up on this server') },
   { name: 'form freebie, by email alone', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
     await landsElsewhere(at);
@@ -444,6 +453,29 @@ export const states: State[] = [
   { name: 'form freebie, that nobody gets', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await landsElsewhere(at);
     await givesOne(aFile, /nobody gets/i)(at);
+  } },
+  // Who got it, and how (T42).
+  { name: 'who got the freebie, on the page and by email', template: 'recipients.html', path: '/admin/forms', data: 'own', env: withEmail, act: gotIt(people, [], /page\s+email[^]*Priya/) },
+  { name: 'who got the freebie, an email that failed', template: 'recipients.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
+    await gotIt([...people, { name: 'Hannah Lee', email: 'hannah@example.cmo' }], ['hannah@example.cmo', people[3]!.email!], /email failed/)(at);
+    await expect(button(at.page, /^Send again/)).toHaveCount(2);
+  } },
+  { name: 'who got the freebie, an email that waits for its turn', template: 'recipients.html', path: '/admin/forms', data: 'own', env: withEmail, act: async ({ page, d }) => {
+    await gives(page, d.form.id, aFile);
+    await getsOne(page, d.form.id);
+    await page.goto(`/admin/forms/${d.form.id}/freebie/recipients`);
+    await says(page, 'Elif Demir');
+    await expect(button(page, /^Send again/)).toHaveCount(0);
+  } },
+  { name: 'who got the freebie, sent again without a mail server', template: 'recipients.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await gotIt(people, ['priya@example.com'], /email failed/)(at);
+    await sendsAgain(at.page, /no mail server|email is not set up/i);
+  } },
+  { name: 'who got the freebie, the second page', template: 'recipients.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await gives(page, d.form.id, aFile);
+    for (let n = 0; n <= 100; n++) await getsOne(page, d.form.id, { name: `Visitor ${n}`, email: `visitor-${n}@example.com`, message: `Question ${n} about boxes` });
+    await page.goto(`/admin/forms/${d.form.id}/freebie/recipients?page=2`);
+    await says(page, /^Visitor \d+$/);
   } },
   { name: 'form freebie, the question before it is removed', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await givesOne(aFile, 'The freebie')(at);

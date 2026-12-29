@@ -43,9 +43,9 @@ export async function gives(page: Asking, form: string, what: Freebie, letter = 
 }
 
 /** Fills in a form that gives something, from an address of its own, and says which page of thanks that leads to. */
-export async function getsOne(page: Asking, form: string, email = 'elif@example.com'): Promise<string> {
+export async function getsOne(page: Asking, form: string, typed: Record<string, string> = { name: 'Elif Demir', email: 'elif@example.com' }): Promise<string> {
   const from = `2001:db8::${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}`;
-  const sent = await page.request.post(`/f/${form}`, { form: { name: 'Elif Demir', email, message: 'A question about boxes' }, headers: { 'x-forwarded-for': from }, maxRedirects: 0 });
+  const sent = await page.request.post(`/f/${form}`, { form: { message: 'A question about boxes', ...typed }, headers: { 'x-forwarded-for': from }, maxRedirects: 0 });
   const to = new URL(sent.headers()['location'] ?? '', 'http://nowhere.example').pathname;
   if (!new RegExp(`^/f/${form}/thanks/[^/]+$`).test(to)) throw new Error(`no page with the freebie: ${sent.status()} to ${to}`);
   return to;
