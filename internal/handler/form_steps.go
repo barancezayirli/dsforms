@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"log"
 	"net/url"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -92,25 +91,6 @@ type stepsData struct {
 	Unread  bool
 }
 
-// listNames is the names of the waitlists by their ids, asked once however many steps have
-// one, and nil where none has or they can't be read.
-func (h *AdminHandler) listNames(all []store.Step, data *formEditData) map[string]string {
-	if !slices.ContainsFunc(all, func(o store.Step) bool { return o.Kind == store.StepWaitlist }) {
-		return nil
-	}
-	lists, err := h.Store.ListWaitlists()
-	if err != nil {
-		log.Printf("form settings: waitlists: %v", err)
-		data.Degraded = true
-		return nil
-	}
-	names := map[string]string{}
-	for _, one := range lists {
-		names[one.ID] = one.Name
-	}
-	return names
-}
-
 // stepList adds the list to the section "After a submit".
 func (h *AdminHandler) stepList(data *formEditData) {
 	id := data.Form.ID
@@ -127,13 +107,13 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		log.Printf("form settings: failed steps of %s: %v", logline.ID(id), err)
 		data.Degraded = true
 	}
-	lists := h.listNames(all, data)
+	names := h.chosenNames(all, data)
 	for i, one := range all {
 		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: saysOf(one), Icon: stepLooks[one.Kind].icon}
-		if one.Kind == store.StepWaitlist {
+		if kind := stepLooks[one.Kind].choices; kind != nil {
 			row.Says = ""
-			if lists != nil {
-				row.Says = cmp.Or(lists[one.Target], waitlistRowGone)
+			if of := names[one.Kind]; of != nil {
+				row.Says = cmp.Or(of[one.Target], kind.GoneRow)
 			}
 		}
 		row.Up, row.Down, row.Switch = moveName("up", row.Title, row.Index), moveName("down", row.Title, row.Index), switchName(row.Title, row.Index)
