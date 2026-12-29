@@ -31,6 +31,7 @@ type filled struct {
 	token, forNew           string // forNew invites eve, who has no account
 	inviteID, code, toShare string
 	notice                  string // the secret of a link that asks an address for its yes
+	endsNotice              string // the key of the link of an address that said yes, which ends its emails
 	toMia                   string // the id of toShare
 	client                  string
 	look                    service.Look
@@ -76,6 +77,10 @@ func aFilledOne(t *testing.T) *filled {
 	asked, err := w.NewNoticeLink(f.id, "asked@x.example", noon.Add(time.Hour), false, oneMore)
 	w.must(err)
 	f.notice = asked.Secret
+	f.saysYes(f.id, "agreed@x.example")
+	f.endsNotice, err = w.NoticeEndKey(f.id, "agreed@x.example")
+	w.must(err)
+	f.saysYes(f.id, "agreed2@x.example") // which has no link yet
 	shared, err := w.LookAtInvite(f.toShare)
 	w.must(err)
 	f.toMia = shared.ID
@@ -180,6 +185,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Leavers":             func(f *filled) error { return second(f.Leavers(f.id)) },
 		"AddressesOf":         func(f *filled) error { return second(f.AddressesOf(f.id, f.mia.ID)) },
 		"NoticeAddress":       func(f *filled) error { return second(f.NoticeAddress(f.id, "asked@x.example")) },
+		"LookAtNoticeEnd":     func(f *filled) error { return second(f.LookAtNoticeEnd(f.endsNotice)) },
 		"LookAtNoticeLink":    func(f *filled) error { return second(f.LookAtNoticeLink(f.notice)) },
 		"LookAtInvite":        func(f *filled) error { return second(f.LookAtInvite(f.toShare)) },
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
@@ -279,6 +285,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"NewNoticeLink": func(f *filled) error {
 			return second(f.NewNoticeLink(f.id, "new@x.example", noon.Add(time.Hour), false, oneMore))
 		},
+		"NoticeEndKey": func(f *filled) error { return second(f.NoticeEndKey(f.id, "agreed2@x.example")) },
+		"SayNo":        func(f *filled) error { return second(f.SayNo(f.endsNotice)) },
 		"SayYes":       func(f *filled) error { return third(f.SayYes(f.notice)) },
 		"LeaverDone":   func(f *filled) error { return f.LeaverDone(f.id, "lea@x.example") },
 		"EndToken":     func(f *filled) error { return f.EndToken(f.id, f.tokenID, f.ada.ID) },

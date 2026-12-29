@@ -27,6 +27,7 @@ func Written(typed string) (key string, ok bool) {
 type NoticeAddress struct {
 	Own     bool      // of a member, now or from before: nothing is asked
 	SaidYes time.Time // zero where nobody said yes
+	SaidNo  bool      // somebody there said no, and nobody yes since: no link goes by itself
 	LinkOut bool      // a link is out that still works
 }
 
