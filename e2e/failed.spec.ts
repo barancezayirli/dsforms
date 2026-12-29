@@ -1,9 +1,10 @@
 import type { BrowserContextOptions, Locator, Page } from '@playwright/test';
-import { navigations, notAsked, ofFailing, test as ofTheService, expect, type Holds } from './support/hosted.ts';
+import { navigations, ofFailing, test as ofTheService, expect, type Holds } from './support/hosted.ts';
 import { pixels } from './support/drawn.ts';
 import { button, heading, main, notices, says } from './support/parts.ts';
-import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { notComeTo } from './support/seen.ts';
 import { asksStripe, failsThere, isDisputedThere } from './support/service-pages.ts';
 import { atStripe, leaves, pays, picks, saysToTheBank, sold, type AtStripe } from './support/stripe.ts';
 
@@ -268,9 +269,5 @@ test('GRD-R11: every address and every sentence of a payment that failed is come
   await says(page, 'Your plan has ended.');
   await look();
 
-  expect(notAsked(ofFailing.pages, sent.filter((one) => one.method === 'GET').map((one) => one.path)), 'addresses that nobody came to').toEqual([]);
-  expect(notAsked(ofFailing.posts, sent.filter((one) => one.method === 'POST').map((one) => one.path)), 'forms that nobody sent').toEqual([]);
-  const wanted = [...ofFailing.templates.flatMap((file) => wordsOf(file)), ...wordsOfTheService(ofFailing.sentences)];
-  expect(wanted.length, 'the search finds them').toBeGreaterThan(8);
-  expect(wanted.filter((one) => !seen.includes(one)), 'words that no page here showed').toEqual([]);
+  expect(notComeTo(ofFailing, { asked: sent, seen })).toEqual([]);
 });

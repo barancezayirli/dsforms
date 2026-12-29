@@ -198,7 +198,7 @@ export const two: Holds = {
   alone: ['jon@example.com'],
 };
 
-interface OnlyThere {
+export interface OnlyThere {
   pages: string[];
   posts: string[];
   templates: string[];
