@@ -131,6 +131,8 @@ type Orgs struct {
 	// behind is how many of held are in a place of the work behind, and staying how many
 	// of those UseToStay has a part in.
 	behind, staying int
+	wishes          []wish // the line for the place of UseToStay, the next first
+	stayFree        func() // WhenPlaceToStayIsFree
 }
 
 // held is one organization that is being opened, is open, or is being closed.
@@ -147,6 +149,9 @@ type held struct {
 	behind, stays bool
 	works         int
 	usual         func() // Org.WhenUsual
+	// had says that what goes on long has begun a piece, and leaving that it is to be closed
+	// (stay.go).
+	had, leaving bool
 }
 
 // who is whoever uses an organization.
@@ -156,6 +161,7 @@ const (
 	aVisitor who = iota
 	aWork        // behind
 	aStaying     // behind, and what it begins goes on for long
+	aTrying      // aStaying, which does not wait for its place
 )
 
 // New opens nothing yet. From then on what nobody uses is closed by itself.
@@ -291,7 +297,7 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 		}
 		h := a.held[id]
 		if h != nil && h.closing == nil {
-			a.joins(h, by)
+			a.joins(id, h, by)
 			a.mu.Unlock()
 			return h, nil
 		}
@@ -300,12 +306,12 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 		var shut string // whom to close, so that there is room
 		if h != nil {
 			wait = h.closing
-		} else if room, ofWork, shut = a.place(by); room {
+		} else if room, ofWork, shut = a.place(id, by); room {
 			h = &held{ready: make(chan struct{}), behind: ofWork}
 			if ofWork {
 				a.behind++
 			}
-			a.joins(h, by)
+			a.joins(id, h, by)
 			a.held[id] = h
 			// In the background, so that whoever goes away need not wait for it.
 			a.o.Work.Go("", func() { a.open(id, path, h) })
@@ -315,6 +321,14 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 			wait = a.changed
 			if by == aVisitor && refused == nil && len(a.held)-a.behind >= a.o.Limits.Most {
 				refused = time.After(a.o.Limits.Wait)
+			}
+		}
+		// Whoever wants to stay and finds no place stands in the line for it.
+		if h == nil && (by == aStaying || by == aTrying) {
+			a.wishesToStay(id)
+			if by == aTrying && shut == "" {
+				a.mu.Unlock()
+				return nil, ErrNoPlace
 			}
 		}
 		var closes *held
@@ -334,13 +348,18 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 			return nil, ErrBusy
 		}
 		if err := ctx.Err(); err != nil {
+			if by == aStaying {
+				a.mu.Lock()
+				a.wishesNoMore(id)
+				a.mu.Unlock()
+			}
 			return nil, err
 		}
 	}
 }
 
 // joins counts one more who uses h. mu is held.
-func (a *Orgs) joins(h *held, by who) {
+func (a *Orgs) joins(id string, h *held, by who) {
 	h.users++
 	switch by {
 	case aVisitor:
@@ -350,9 +369,19 @@ func (a *Orgs) joins(h *held, by who) {
 		}
 	default:
 		h.works++
-		if by == aStaying && h.behind && !h.stays && a.staying == 0 {
+		if by != aStaying && by != aTrying {
+			return
+		}
+		switch {
+		case !h.behind: // it has a usual place, and needs no turn
+			a.wishesNoMore(id)
+		case h.stays:
+		case a.mayStay(id):
 			h.stays = true
 			a.staying++
+			a.wishesNoMore(id)
+		default:
+			a.wishesToStay(id)
 		}
 	}
 }
@@ -364,9 +393,13 @@ func (a *Orgs) leavesBehind(h *held) {
 	}
 	h.behind = false
 	a.behind--
+	h.had, h.leaving = false, false
 	if h.stays {
 		h.stays = false
 		a.staying--
+		if a.stayFree != nil {
+			a.stayFree()
+		}
 	}
 	if h.usual != nil {
 		h.usual()
@@ -376,14 +409,14 @@ func (a *Orgs) leavesBehind(h *held) {
 // place says whether one more may be opened now, and whether in a place of the work behind.
 // Where not, and no closing is waited for, it names the one that nobody uses for the longest,
 // to be closed. mu is held.
-func (a *Orgs) place(by who) (room, ofWork bool, shut string) {
+func (a *Orgs) place(id string, by who) (room, ofWork bool, shut string) {
 	// Those of the visitors, and of the work behind where it found a usual place.
 	usual := len(a.held) - a.behind
 	if usual < a.o.Limits.Open {
 		return true, false, ""
 	}
 	if by != aVisitor && a.behind < a.o.Limits.Behind && len(a.held) < a.o.Limits.Most+a.o.Limits.Behind &&
-		(by != aStaying || a.staying == 0) {
+		(by != aStaying && by != aTrying || a.mayStay(id)) {
 		return true, true, ""
 	}
 	for id, h := range a.held {
