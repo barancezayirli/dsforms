@@ -48,6 +48,9 @@ type serverDeps struct {
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
 	work      *underway.Work // nil in a test that stops nothing
+	// noRounds has an install look for no steps that are due: for a test, which would count, refuse
+	// or read in the log what such a look does meanwhile. The program never sets it.
+	noRounds bool
 	// sending ends what is being sent, as the program must end. nil never does.
 	sending context.Context
 	// root stands before /admin in the address of every page: empty on a
@@ -319,7 +322,7 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
-	if !hosted && d.work != nil {
+	if !hosted && d.work != nil && !d.noRounds {
 		d.work.Whenever("", stepsEvery, nil, func() {
 			if err := runner.Due(time.Now()); err != nil {
 				log.Printf("steps that are due: %v", err)

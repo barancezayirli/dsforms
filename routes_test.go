@@ -3,11 +3,13 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -27,7 +29,8 @@ func testRouter(t *testing.T) (*chi.Mux, *store.Store) {
 	return testRouterWith(t, func(*serverDeps) {})
 }
 
-// testRouterWith is testRouter with something else in it: a mailer, a setting.
+// testRouterWith is testRouter with something else in it: a mailer, a setting, or the rounds for
+// what is due, which it has none of by itself: they come when they come, beside whatever is tested.
 func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.Store) {
 	t.Helper()
 
@@ -40,9 +43,53 @@ func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.St
 		everyone:  roles.Everything(),
 		limits:    handler.NoLimits{},
 		work:      untilTheEnd(t),
+		noRounds:  true,
 	}
 	change(&deps)
 	return routes(deps), s
+}
+
+// TestOnlyWithItsRoundsAnInstallSendsWhatIsDue by itself. What a test makes has none, or one would come
+// into what is counted and into the log wherever a test takes longer than from one to the next.
+func TestOnlyWithItsRoundsAnInstallSendsWhatIsDue(t *testing.T) { // T32, ACT-AC14
+	t.Parallel()
+	installs := map[string]func(*testing.T, *chat, bool) *store.Store{
+		"testRouterWith": func(t *testing.T, to *chat, rounds bool) *store.Store {
+			_, s := testRouterWith(t, func(d *serverDeps) {
+				d.webhook = to
+				if rounds {
+					d.noRounds = false
+				}
+			})
+			return s
+		},
+		"routerWith": func(t *testing.T, to *chat, _ bool) *store.Store {
+			_, s := routerWith(t, serverDeps{webhook: to})
+			return s
+		},
+	}
+	for _, tt := range []struct {
+		of     string
+		rounds bool
+		sent   int
+	}{{"testRouterWith", false, 0}, {"testRouterWith", true, 1}, {"routerWith", false, 0}} {
+		t.Run(fmt.Sprintf("%s, rounds %v", tt.of, tt.rounds), func(t *testing.T) {
+			onAClockThatStands(t, func(t *testing.T) {
+				to := &chat{}
+				s := installs[tt.of](t, to, tt.rounds)
+				if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: chatAddress, WebhookFormat: "slack"}); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second) // after the look at the start
+				accepted(t, s, "f1", "m1", 0, map[string]string{"message": "A price, please"})
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				if len(to.sent) != tt.sent {
+					t.Errorf("in a minute it sent %d messages that were due, want %d", len(to.sent), tt.sent)
+				}
+			})
+		})
+	}
 }
 
 // TestRoutesServeTheStyledErrorPages pins the production wiring of the error
