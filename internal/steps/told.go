@@ -102,6 +102,8 @@ func Reason(run store.Run, hosted bool) string {
 		return cmp.Or(map[store.Why]string{store.WhyRefused: "It was refused", store.WhyTries: "Each try failed"}[run.Why], "It was not taken")
 	case said == SaidMailRefused && hosted:
 		return "The email was refused"
+	case said == SaidLoginRefused && hosted:
+		return saidNotTaken
 	}
 	said = strings.TrimPrefix(said, "send webhook: ")
 	if status, is := strings.CutPrefix(said, "status "); is {

@@ -48,26 +48,33 @@ type Outcome struct {
 
 // The sentences that a try is noted with and that Reason says in other words, or not at all.
 const (
+	saidNotTaken    = "It was not taken"
 	SaidSent        = "Sent"
 	SaidSentOn      = "Sent. The address passed it on, so it may not have been taken"
 	SaidMailRefused = "The mail server refused it"
+	// SaidLoginRefused is of a mail server that would not have our login.
+	SaidLoginRefused = "The mail server refused the login"
 )
 
 // Result is what came of something that was handed over, by what the send said: nil is that it
 // was taken, an error with Unconfirmed that it may have been, and a mail server's answer from
-// 500 on that no try will change it.
+// 500 on that no try will change it. A send that says BeforeTheAddress failed before the server
+// knew whom it was for: whatever it answered is about us, and is tried again.
 func Result(err error) Outcome {
 	var unsure interface{ Unconfirmed() string }
 	var answer *textproto.Error
+	var ours interface{ BeforeTheAddress() string }
 	switch {
 	case err == nil:
 		return Outcome{Is: Done, Said: SaidSent}
 	case errors.As(err, &unsure):
 		return Outcome{Is: Done, Said: "Handed over, but not confirmed", Unsure: true, Err: err}
+	case errors.As(err, &ours):
+		return Outcome{Is: Failed, Said: cmp.Or(ours.BeforeTheAddress(), saidNotTaken), Err: err}
 	case errors.As(err, &answer) && answer.Code >= 500:
 		return Outcome{Is: Refused, Said: SaidMailRefused, Err: err}
 	}
-	return Outcome{Is: Failed, Said: "It was not taken", Err: err}
+	return Outcome{Is: Failed, Said: saidNotTaken, Err: err}
 }
 
 // Message is what a step is done with.
