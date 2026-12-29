@@ -103,8 +103,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 input::placeholder, textarea::placeholder { color: var(--quieter); }
 textarea { min-height: 90px; padding-block: 10px; resize: vertical; line-height: 1.6; }
 /* One with so many lines (the part "field"), and more where its text takes more, but never more
-   than the window has room for under its head: beyond that it scrolls. */
-textarea[rows] { field-sizing: content; min-height: calc(var(--rows) * 1lh + 22px); max-height: 40vh; }
+   than the window has room for under its head: beyond that it scrolls. A browser whose boxes
+   can't grow with their text gets no ceiling either: there it is dragged larger by hand. */
+textarea[rows] { min-height: calc(var(--rows) * 1lh + 22px); }
+@supports (field-sizing: content) {
+  textarea[rows] { field-sizing: content; max-height: 40vh; }
+}
 select {
   appearance: none;
   padding-right: 34px;
