@@ -135,15 +135,11 @@ func (h *AdminHandler) askTwenty(ctx context.Context, closed bool) (a asked, err
 	ctx, done := context.WithTimeout(ctx, askTime)
 	defer done()
 	all, err := a.client.Fields(ctx)
-	var slow twenty.SlowDown
 	switch {
 	case errors.Is(err, twenty.ErrLost):
 		h.loseTwenty(&a)
-	case errors.As(err, &slow): // during a pause nothing was asked
-		a.away = slowedDown
 	case err != nil:
-		log.Printf("twenty: fields: %v", err)
-		a.away = twentyAway
+		a.away = twentyFailed("fields", err)
 	default:
 		a.known = true
 		a.own = slices.DeleteFunc(all, func(f twenty.Field) bool { return !twenty.TakesText(f) })
@@ -609,16 +605,12 @@ func (h *AdminHandler) testTwenty(ctx context.Context, a *asked, rows []store.Ma
 	if err == nil {
 		fields, err = a.client.Fields(ctx)
 	}
-	var slow twenty.SlowDown
 	switch {
 	case errors.Is(err, twenty.ErrLost):
 		h.loseTwenty(a)
 		return failed(twenty.KeyLost + ". Connect again.")
-	case errors.As(err, &slow):
-		return failed(slowedDown)
 	case err != nil:
-		log.Printf("twenty: test: %v", err)
-		return failed(twentyAway)
+		return failed(twentyFailed("test", err))
 	case len(rights.Unread) > 0:
 		return failed(fmt.Sprintf(mayNotSee, sqlfile.List(rights.Unread)))
 	}

@@ -285,6 +285,21 @@ func (h *AdminHandler) connectedAt(form string) string {
 	return at + "/new/" + string(store.StepTwenty) + "?connected=1"
 }
 
+// twentyFailed is what a page says of a call to Twenty that failed: of a right that the key lacks,
+// and of an address that is not called, the words that a run keeps. A key that does not hold is
+// each caller's own to say.
+func twentyFailed(what string, err error) (words string) {
+	var slow twenty.SlowDown
+	if errors.As(err, &slow) {
+		return slowedDown
+	}
+	if errors.Is(err, twenty.ErrMayNot) || errors.Is(err, reach.ErrRefused) {
+		return twenty.Said(err) + "."
+	}
+	log.Printf("twenty: %s: %v", what, err)
+	return twentyAway
+}
+
 // checkTwenty says why an address and a key are not saved, and at which field. Nothing is written
 // to Twenty.
 func (h *AdminHandler) checkTwenty(ctx context.Context, address, key string) (field, words string) {
@@ -295,10 +310,10 @@ func (h *AdminHandler) checkTwenty(ctx context.Context, address, key string) (fi
 	switch {
 	case errors.Is(err, twenty.ErrLost):
 		return "key", keyNotTaken
-	case errors.As(err, &slow):
-		return "key", slowedDown
+	case errors.As(err, &slow), errors.Is(err, twenty.ErrMayNot):
+		return "key", twentyFailed("connect", err)
 	case errors.Is(err, reach.ErrRefused):
-		return "address", insideAddress
+		return "address", twentyFailed("connect", err)
 	case err != nil:
 		log.Printf("twenty: connect: %v", err)
 		return "address", noTwentyThere
