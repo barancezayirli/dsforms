@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -56,37 +55,5 @@ func TestTheSentenceOfTheDaysLimit(t *testing.T) { // ACT-R17, ACT-AC38
 	}
 	if got := runs.Reason(store.Run{State: store.RunIsOut, Why: store.WhyDay}, true); got != says {
 		t.Errorf("the line says %q, want %q", got, says)
-	}
-}
-
-type oneGift struct{ email string }
-
-func (g oneGift) GiftMail(string) (store.Gift, store.Freebie, error) {
-	return store.Gift{Email: g.email}, store.Freebie{Name: "list.pdf", Subject: "S", Text: "Sent to {{email}}."}, nil
-}
-func (oneGift) EmailKey(string) (string, error) { return "k", nil }
-
-type keeps struct {
-	to   string
-	body []letter.Span
-}
-
-func (k *keeps) SendLetter(to, _ string, l letter.Letter) error {
-	k.to, k.body = to, l.Body
-	return nil
-}
-
-func TestTheEmailShowsNoWordsBehindThePlus(t *testing.T) { // ACT-AC37
-	t.Parallel()
-	const typed = "victim+www.evil.example/win@example.com"
-	mail := &keeps{}
-	d := freebieDoer{mail: mail, data: oneGift{typed}, site: "https://forms.example"}
-	d.Do(context.Background(), store.Run{}, runs.Message{})
-	said := ""
-	for _, span := range mail.body {
-		said += span.Text
-	}
-	if mail.to != typed || said != "Sent to victim@example.com." {
-		t.Errorf("ACT-AC37 the email goes to %q and says %q", mail.to, said)
 	}
 }

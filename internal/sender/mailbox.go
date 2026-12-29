@@ -45,14 +45,15 @@ func Untagged(address string) string {
 // CountedBox is what the few emails of a day are counted by, for an address that a stranger typed.
 // It is coarser than Mailbox: a domain with a sign beyond ASCII can be written in many ways (wide
 // letters, other dots, "ü" or "xn--") that nothing here maps onto one, so all such domains count as
-// one for what stands before the "@". Two people of one name at two of them share the count.
+// one for what stands before the "@", without its dots, since it may be Gmail in wide letters. Two
+// people of one name at two of them share the count.
 func CountedBox(typed string) string {
 	box := Mailbox(typed)
 	at := strings.LastIndex(box, "@")
 	if at < 0 || !beyondASCII(box[at+1:]) {
 		return box
 	}
-	return box[:at] + "@(beyond ASCII)"
+	return strings.ReplaceAll(box[:at], ".", "") + "@(beyond ASCII)"
 }
 
 // beyondASCII says that a domain, in small letters, has a sign beyond ASCII, as written or in the

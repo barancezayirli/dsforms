@@ -138,6 +138,8 @@ func leftOut(why store.Why, hosted bool) string {
 		return "It is no longer given"
 	case store.WhyNoAddress:
 		return NoAddress
+	case "": // a line of who got a freebie that says no more than that it was not sent
+		return ""
 	}
 	return "Nothing here does this step"
 }

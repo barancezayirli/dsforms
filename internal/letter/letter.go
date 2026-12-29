@@ -87,8 +87,8 @@ type Person struct {
 }
 
 // fill puts a person's name, email and position where an owner's text has
-// "{{name}}", "{{email}}" and "{{position}}". What was filled in is not the
-// owner's own. A blank that stays empty still has a span, so that Render knows
+// "{{name}}", "{{email}}" and "{{position}}", the address without what stands
+// behind a "+" (sender.Untagged). What was filled in is not the owner's own. A blank that stays empty still has a span, so that Render knows
 // that one was there. A position of 0 is someone who is no longer on the list.
 //
 // A position inside a web address is left as the address takes it, with no
@@ -101,7 +101,7 @@ func fill(text string, p Person) []Span {
 	if p.Position > 0 {
 		position, bare = sender.Count(p.Position), strconv.Itoa(p.Position)
 	}
-	blanks := []struct{ mark, value string }{{"{{name}}", p.Name}, {"{{email}}", p.Email}, {"{{position}}", position}}
+	blanks := []struct{ mark, value string }{{"{{name}}", p.Name}, {"{{email}}", sender.Untagged(p.Email)}, {"{{position}}", position}}
 	if p.noList {
 		blanks = blanks[:2]
 	}

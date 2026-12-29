@@ -394,7 +394,7 @@ func (d freebieDoer) Do(_ context.Context, _ store.Run, m runs.Message) runs.Out
 	}
 	subject, l := letter.ForFreebie(brand, m.Form.Name, freebie.Subject, freebie.Text,
 		letter.Link{Text: button, URL: letter.GiftAt(d.site, m.Form.ID, key)},
-		letter.Person{Name: gift.Name, Email: sender.Untagged(to)})
+		letter.Person{Name: gift.Name, Email: to})
 	err = d.mail.SendLetter(to, subject, l)
 	if errors.Is(err, ErrHeldBack) {
 		return heldBack(err, m)
