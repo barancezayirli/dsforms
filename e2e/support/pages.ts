@@ -8,10 +8,11 @@ import { fiveSteps, happened, saysAllFive } from './happened.ts';
 import { addStep, choose, deletesWaitlist, newForm, newWaitlist, stepsOf, write, type Row } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
-import { field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
+import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { signsIn } from './signin.ts';
 import { expect, type Allows } from './test.ts';
+import { connects, savesPeople, startTwenty, type AtTwenty } from './twenty.ts';
 
 export interface PageEntry {
   /** The page and its state, as a test's title says it. */
@@ -69,6 +70,7 @@ export const pages: PageEntry[] = [
   { name: 'a new action, its kinds', route: '/admin/forms/{id}/after/new', path: (d) => `/admin/forms/${d.form.id}/after/new`, ...seeded },
   { name: 'a new action, a webhook', route: '/admin/forms/{id}/after/new/{kind}', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, ...seeded },
   { name: 'an action', route: '/admin/forms/{id}/after/{step}', path: (d) => `/admin/forms/${d.emptyForm.id}/after/${d.step.id}`, ...seeded },
+  { name: 'Twenty, not connected', route: '/admin/twenty', path: '/admin/twenty', ...seeded },
   { name: 'form ready-made', route: '/admin/forms/{id}/ready', path: (d) => `/admin/forms/${d.form.id}/ready`, shows: (d) => d.form.name, ...seeded },
   { name: 'message', route: '/admin/forms/{formID}/submissions/{subID}', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, shows: (d) => d.message.text, ...seeded },
   { name: 'search', route: '/admin/search', path: (d) => `/admin/search?q=${encodeURIComponent(d.message.text)}`, shows: (d) => d.form.name, ...seeded },
@@ -102,7 +104,7 @@ export const templates: Record<string, string> = {
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
   '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html',
-  '/admin/account': 'account.html', '/admin/backups': 'backups.html',
+  '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/twenty': 'twenty.html',
 };
 
 /** What a state has to work with. `d` is what `fill` made, or in an app of its own what `seed` did. */
@@ -190,6 +192,25 @@ const fails = (app: App, form: string, step: string, times: number) => {
   } finally {
     db.close();
   }
+};
+/** A Twenty that is connected, and a form that saves there who writes. It ends with the worker. */
+const inTwenty = async ({ page, d }: Pick<At, 'page' | 'd'>, more?: (twenty: AtTwenty) => Promise<void>): Promise<AtTwenty> => {
+  const twenty = await startTwenty();
+  await more?.(twenty);
+  await connects(page, twenty);
+  await savesPeople(page, d.form.id);
+  return twenty;
+};
+/** The same once the key has ended, which the page of a step finds out. */
+const lostTwenty = async (at: Pick<At, 'page' | 'd'>): Promise<AtTwenty> => {
+  const twenty = await inTwenty(at);
+  await twenty.endsKey(twenty.key);
+  await write(at.page, at.d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }]);
+  await expect(async () => {
+    await at.page.goto('/admin/twenty');
+    await expect(button(at.page, 'Connect again')).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+  return twenty;
 };
 /** Presses something that is asked about first, and leaves the question open. */
 const asks = (button: string | RegExp) => async ({ page }: At) => {
@@ -418,6 +439,62 @@ export const states: State[] = [
   } },
   { name: 'an action, with a mistake', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/slack`, data: 'seeded', act: send({ 'Webhook address': `hooks.example.com/${'w'.repeat(200)}` }, 'Save action', /Start the address with https:\/\//) },
   { name: 'an action, tested and not saved', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: send({ Address: `http://127.0.0.1:9/${'w'.repeat(200)}` }, 'Send a test', /The test did not arrive\./) },
+  { name: 'Twenty, with an address that is none', template: 'twenty.html', path: '/admin/twenty', data: 'seeded', act: send({ 'Address of your Twenty': `crm.example.com/${'w'.repeat(200)}`, 'API key': 'zz' }, 'Connect', /Start the address with https:\/\//) },
+  { name: 'Twenty, with a key that it does not take', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => send({ 'Address of your Twenty': (await startTwenty()).at, 'API key': 'zz-other.key.typed' }, 'Connect', 'Connect Twenty')(at) },
+  { name: 'Twenty, connected', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await startTwenty();
+    await connects(at.page, twenty, await twenty.keyUntil('2099-01-02T00:00:00Z'));
+    await savesPeople(at.page, at.d.form.id);
+    await at.page.goto('/admin/twenty');
+    await says(at.page, /January 2/);
+  } },
+  { name: 'Twenty, a question before it is disconnected', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    await inTwenty(at);
+    await at.page.goto('/admin/twenty');
+    await asks('Disconnect')(at);
+  } },
+  { name: 'Twenty, the key does not hold any more', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => { await lostTwenty(at); } },
+  { name: 'Twenty, connected again with one that was missed', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await lostTwenty(at);
+    await field(at.page, 'API key').fill(await twenty.newKey());
+    await button(at.page, 'Connect again').click();
+    await at.page.goto('/admin/twenty');
+    await expect(button(at.page, /^Try .*1.* again$/)).toBeVisible();
+  } },
+  { name: 'form after a submit, Twenty lost', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await lostTwenty(at);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after`);
+    await says(at.page, /Twenty no longer accepts the API key/);
+  } },
+  { name: 'a new action, what goes where in Twenty', template: 'form_step_twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await startTwenty();
+    await twenty.addsField('budget', 'Budget'.repeat(20));
+    await choose(at.page, at.d.form.id, someFields);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/new/twenty`);
+    await field(at.page, 'Address of your Twenty').fill(twenty.at);
+    await field(at.page, 'API key').fill(twenty.key);
+    await button(at.page, 'Connect').click();
+    await says(at.page, 'What goes where');
+  } },
+  { name: 'an action, a field that is gone from Twenty', template: 'form_step_twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await inTwenty(at, (one) => one.addsField('budget', 'Budget'));
+    const [step] = (await stepsOf(at.page, at.d.form.id)).slice(-1);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${step}`);
+    await main(at.page).getByRole('combobox').nth(5).selectOption({ label: 'Budget' });
+    await button(at.page, 'Save action').click();
+    await says(at.page, 'Saved.');
+    await twenty.removesField('budget');
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${step}`);
+    await says(at.page, /Budget/);
+  } },
+  { name: 'an action, one place in Twenty chosen twice', template: 'form_step_twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    await inTwenty(at);
+    const [step] = (await stepsOf(at.page, at.d.form.id)).slice(-1);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${step}`);
+    await main(at.page).getByRole('combobox').nth(1).selectOption({ label: 'Email' });
+    await button(at.page, 'Save action').click();
+    await expect(main(at.page).locator('select[aria-invalid="true"]').first()).toBeVisible();
+  } },
   { name: 'an action, a question before it is removed', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async (at) => {
     const id = await addStep(at.page, at.d.form.id, 'webhook', 'https://crm.example/hook');
     await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}`);

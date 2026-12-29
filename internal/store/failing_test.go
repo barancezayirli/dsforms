@@ -67,6 +67,11 @@ func aWorld(t *testing.T) *world {
 	must(err)
 	w.rule = rule.ID
 
+	must(s.Connect(aConnection(1, seen)))
+	ended := aConnection(3, seen) // one that holds no more, of a kind that has none in the program
+	ended.Kind = StepWebhook
+	must(s.Connect(ended))
+	must(second(s.LoseConnection(StepWebhook, ended.Key, "zz-why", seen)))
 	must(s.CreateWaitlist(Waitlist{ID: "w1", Name: "Launch"}))
 	for _, name := range []string{"amir", "bea", "chen"} {
 		_, err := s.TakeEntry(WaitlistEntry{ID: name, WaitlistID: "w1", Email: name + "@example.com", RawData: `{"name":"` + name + `"}`}, NoLimit())
@@ -121,6 +126,8 @@ func (w *world) someOwed(t *testing.T) {
 		"INSERT INTO steps (id, form_id, place, kind, target) VALUES ('zz-one', 'f1', 8, 'email', 'ada@example.com'), ('zz-two', 'f1', 9, 'slack', 'https://hooks.example/a')",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place) VALUES ('zz-waits', 's0', 'zz-one', 'email', 8)",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place, tries, claimed_until) VALUES ('zz-begun', 's1', 'zz-one', 'email', 8, 1, '9999-01-01 00:00:00')",
+		"INSERT INTO steps (id, form_id, place, kind) VALUES ('zz-crm', 'f1', 10, 'twenty')",
+		"INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-missed', 's1', 'zz-crm', 'twenty', 10, 'failed', 'tries', 5)",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-failed', 's1', 'zz-two', 'slack', 9, 'failed', 'tries', 5)",
 	} {
 		if _, err := w.DB().Exec(one); err != nil {
@@ -194,6 +201,9 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Steps":                    func(w *world) (any, error) { return w.Steps("f1") },
 		"Runs":                     func(w *world) (any, error) { return w.Runs("s1") },
 		"RunsOf":                   func(w *world) (any, error) { return w.RunsOf("s1") },
+		"Missed":                   func(w *world) (any, error) { return w.Missed(StepTwenty) },
+		"FormsWithStep":            func(w *world) (any, error) { return w.FormsWithStep(StepTwenty) },
+		"Connection":               func(w *world) (any, error) { c, _, err := w.Connection(StepTwenty); return c, err },
 		"Failing":                  func(w *world) (any, error) { return w.Failing("f1") },
 		"DueRuns":                  func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
 		"NextRun":                  func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
@@ -223,6 +233,11 @@ func methods() map[string]dbfail.Method[*world] {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))
 		},
 		"DeleteFilterRule": func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
+		"Connect":          func(w *world) error { return w.Connect(aConnection(2, time.Now())) },
+		"Disconnect":       func(w *world) error { return w.Disconnect(StepTwenty) },
+		"LoseConnection":   func(w *world) error { return second(w.LoseConnection(StepTwenty, "zz-key-1", "zz-why", time.Now())) },
+		"ConnectionHolds":  func(w *world) error { return w.ConnectionHolds(StepWebhook, "zz-key-3") },
+		"TryMissed":        func(w *world) error { return second(w.TryMissed(StepTwenty)) },
 		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
 		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
 		"SaveBasics":       func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
@@ -283,6 +298,7 @@ func methods() map[string]dbfail.Method[*world] {
 			return w.SaveStep(Step{ID: "zz-one", Kind: StepEmail, Target: "other@example.com"})
 		},
 		"RetargetStep":  func(w *world) error { return w.RetargetStep("zz-one", "other@example.com") },
+		"RemapStep":     func(w *world) error { return w.RemapStep("zz-crm", MapTo([]Mapped{{From: "email", To: ToEmail}})) },
 		"SwitchOnStep":  func(w *world) error { return w.SwitchOnStep("zz-one") },
 		"SwitchOffStep": func(w *world) error { return w.SwitchOffStep("zz-one") },
 		"ShiftStep":     func(w *world) error { return w.ShiftStep("zz-two", -1) },

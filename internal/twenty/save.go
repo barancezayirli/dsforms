@@ -335,8 +335,12 @@ func (c *Client) company(ctx context.Context, m *message, person record) error {
 	return c.write(ctx, m, person.id(), []change{{"companyId", company.id(), -1, without}})
 }
 
-// note adds the message's note and links it to the person, once.
+// note adds the message's note and links it to the person, once. A message without a text, of
+// which all could be sent, has none.
 func (c *Client) note(ctx context.Context, m *message, person string) error {
+	if strings.TrimSpace(m.Note) == "" && len(m.cant()) == 0 {
+		return nil
+	}
 	body, err := m.blocknote()
 	if err != nil {
 		return err
@@ -360,11 +364,8 @@ func (c *Client) note(ctx context.Context, m *message, person string) error {
 	return err
 }
 
-// blocknote is the note in the form in which Twenty keeps its own text, a paragraph for each
-// line, which both versions show as it was typed. Below it stands what can't be sent.
-func (m *message) blocknote() (string, error) {
-	text := m.Note
-	var cant []string
+// cant are the lines of the note for what can't be sent.
+func (m *message) cant() (cant []string) {
 	if m.noCompany {
 		cant = append(cant, cmp.Or(clean(m.CompanyLabel), "Company")+": "+m.Company)
 	}
@@ -376,7 +377,14 @@ func (m *message) blocknote() (string, error) {
 			cant = append(cant, m.More[i].Label+": "+m.More[i].Text)
 		}
 	}
-	if len(cant) > 0 {
+	return cant
+}
+
+// blocknote is the note in the form in which Twenty keeps its own text, a paragraph for each
+// line, which both versions show as it was typed. Below it stands what can't be sent.
+func (m *message) blocknote() (string, error) {
+	text := m.Note
+	if cant := m.cant(); len(cant) > 0 {
 		text += "\n\n" + strings.Join(cant, "\n")
 	}
 	type piece struct {
