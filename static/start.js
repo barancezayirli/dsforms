@@ -181,12 +181,26 @@
     var label = $('[data-dropzone-name]', zone);
     var size = $('[data-dropzone-size]', zone);
     var was = [label && label.textContent, size && size.textContent];
-    var submit = $(zone.getAttribute('data-dropzone-submit') || '');
+    var toPress = zone.getAttribute('data-dropzone-submit');
+    var submit = toPress ? $(toPress) : null;
+    // A file over the zone's limit is said before anything is sent, in the words of the page.
+    var most = Number(zone.getAttribute('data-dropzone-max'));
+    var error = $('[data-dropzone-error]', zone.parentNode);
 
     function chosen() {
       var file = input.files[0];
       if (label) label.textContent = file ? file.name : was[0];
       if (size) size.textContent = file ? Math.ceil(file.size / 1024) + ' KB' : was[1];
+      if (error) {
+        // Rounded up, so that it never says that the limit itself is too much.
+        var over = file && file.size > most && zone.getClientRects().length
+          ? zone.getAttribute('data-dropzone-over').replace('{name}', file.name).replace('{size}', Math.ceil(file.size * 10 / 1048576) / 10)
+          : '';
+        input.setCustomValidity(over);
+        error.className = 'field-error';
+        error.hidden = !over;
+        $('span', error).textContent = over;
+      }
       if (!submit) return;
       submit.disabled = !file;
       // With a file there it is the thing to do here, and says what it does.
@@ -199,6 +213,8 @@
     zone.classList.add('dropzone-live');
     chosen();
     input.addEventListener('change', chosen);
+    // What else is chosen on the form can put the zone away, and bring it back.
+    if (error) input.form.addEventListener('change', chosen);
     ['dragenter', 'dragover'].forEach(function (t) {
       zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add('over'); });
     });

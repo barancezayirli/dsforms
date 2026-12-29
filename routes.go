@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -277,7 +278,8 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
 		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
-		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
+		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
+		SetAside:      func(file io.Reader) (*store.Aside, error) { return store.PutAsideFreebie(d.store, file) }}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -301,7 +303,7 @@ func routes(d serverDeps) *chi.Mux {
 	if d.member != nil {
 		tokensHandler.Of = d.member
 	}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
+	backupHandler := &handler.BackupHandler{Room: d.room, Base: base, Store: d.store, Counts: d.store}
 
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
@@ -394,10 +396,12 @@ func routes(d serverDeps) *chi.Mux {
 	// Looking at a ready-made form has a limit of its own, so that it takes nothing from sending.
 	looks := ratelimit.Running(lookBurst, looksPerMinute, time.Now, d.work)
 	ready := &handler.ReadyFormHandler{Store: d.store, Pages: visitors}
+	thanks := &handler.ThanksHandler{Store: d.store, Pages: visitors, Limits: d.limits, Plan: base.Plan, Mails: d.mailer != nil}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
 		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
+		thanksRoutes{posted{do: thanks.Page}, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 
@@ -520,6 +524,9 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/on", adminHandler.SwitchStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/move", adminHandler.MoveStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/remove", adminHandler.RemoveStep)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie", adminHandler.FreebiePage)
+		g.base.Asking(r.With(uploadTime), roles.Forms, g.readable).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/remove", adminHandler.RemoveFreebie)
 		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
 		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)

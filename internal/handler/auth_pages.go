@@ -10,6 +10,7 @@ type Piece struct {
 	Text   string
 	Strong bool
 	Href   string
+	Code   bool // something to type, as a name of a setting
 }
 
 // SignUpData is signup.html.

@@ -67,7 +67,11 @@ func (l *Limits) Allowance() store.Allowance {
 
 // allows is the Allowance of what is in force, at a moment.
 func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
-	return store.Allow(at, may.Messages, may.Messages, may.HeldDays)
+	a := store.Allow(at, may.Messages, may.Messages, may.HeldDays)
+	if !may.Has(plan.Freebie) {
+		a = a.WithoutFreebie()
+	}
+	return a
 }
 
 // StepsDue notes in the main database that a step of a message is to be done then, so that the

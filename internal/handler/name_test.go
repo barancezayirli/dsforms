@@ -55,6 +55,9 @@ func standalonePageDataAt(root string) map[string][]any {
 			InviteData{AssetVer: "a", Root: root, State: "sign-in", Title: "T", Icon: "envelope-open", SignIn: root + "/admin/login"},
 		},
 		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
+		"thanks.html": {thanksPage{AssetVer: "a", Icon: "check-circle", Title: cameThrough, Text: hereItIs, Words: []Piece{{Text: "a@x.example", Strong: true}},
+			Gift: &giftShown{Icon: "file", Name: "a.pdf", Says: "1 MB", To: "/f/f1/thanks/k/file", Button: "Download", ButtonIcon: "download-simple"}},
+			thanksPage{AssetVer: "a", Title: "This is no longer given"}},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
 		"public_form.html": {readyPage{AssetVer: "a", State: "form", ID: "f1", Button: "Send", Thanks: "Thanks", KeyName: "_sent", Key: "k", Trap: "_honeypot",
 			Fields: []readyField{{ID: "f0", Name: "name", Label: "Name", Type: "text", Required: true}}},
@@ -112,7 +115,7 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 			}
 			// A visitor's pages do not name the product (GRD-AC29, GRD-D9, GRD-R17;
 			// TestTheThankYouPageIsTheVisitorsOwn, visitor_pages_test.go).
-			if name == "success.html" || name == "form_gone.html" || name == "public_form.html" {
+			if name == "success.html" || name == "form_gone.html" || name == "public_form.html" || name == "thanks.html" {
 				continue
 			}
 			if title := pageTitle.FindStringSubmatch(page); title == nil || !strings.HasSuffix(title[1], "Formward") {

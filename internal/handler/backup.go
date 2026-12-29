@@ -180,16 +180,12 @@ func (h *BackupHandler) takeCopy(file string, length int64) (release func(), mos
 		room = sqlfile.FreeRoom
 	}
 	needs := copyTimes * length
+	var err error
 	if length < 0 {
-		free, err := room(filepath.Dir(file))
-		if err != nil {
-			log.Printf("backup import: how much room there is: %v", err)
-			return none, math.MaxInt64, 0
-		}
-		// One byte at least is asked for, so that a disk with nothing to give is refused.
-		needs = max(h.rooms.Left(free), 1)
+		release, needs, short, err = h.rooms.TakeRest(room, file)
+	} else {
+		release, short, err = h.rooms.Take(room, file, needs)
 	}
-	release, short, err := h.rooms.Take(room, file, needs)
 	switch {
 	case err != nil:
 		log.Printf("backup import: %v", err)

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -61,6 +62,10 @@ type AdminStore interface {
 	MoveStep(id string, place int) error
 	RemoveStep(id string) error
 	SaveReady(form, title, button, thanks, colours string) error
+	Freebie(form string) (store.Freebie, error)
+	SaveFreebie(f store.Freebie, file io.Reader) error
+	RemoveFreebie(form string) error
+	FreebieFile(f store.Freebie, into io.Writer) error
 	FieldRules(form string) (fields.Rules, error)
 	SaveFields(form string, rules fields.Rules, trap string) error
 }
@@ -92,6 +97,8 @@ type AdminHandler struct {
 	Judge func(address string, lookingUp bool) error
 	// Runner does the steps of a message that somebody asks to be tried again.
 	Runner *runs.Runner
+	// SetAside puts the file of a freebie beside the database, as store.PutAsideFreebie does.
+	SetAside func(file io.Reader) (*store.Aside, error)
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

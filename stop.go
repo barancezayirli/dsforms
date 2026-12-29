@@ -28,7 +28,8 @@ var (
 	stopWithin    = "8s"  // to finish what is under way; Docker waits 10
 	headersWithin = "10s" // for the headers of a request
 	idleWithin    = "3m"  // for a connection without a request; longer than a proxy keeps its own
-	postWithin    = "5m"  // for the body of every post but the upload of a backup and /mcp
+	postWithin    = "5m"  // for the body of every post but the uploads of a backup and a freebie, and /mcp
+	uploadWithin  = "10m" // for the upload of a freebie
 	pieceWithin   = "2m"  // for whoever asked to take the next piece of an answer
 	recordWithin  = "1s"  // the end of a stop, kept for writing down what was cut off
 	unreadWithin  = "1s"  // for the rest of a body, once it is answered before all of it was read
@@ -148,6 +149,15 @@ func (a *answering) Unwrap() http.ResponseWriter { return a.ResponseWriter }
 func noHurry(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		readUntil(w, time.Time{})
+		next.ServeHTTP(w, r)
+	})
+}
+
+// uploadTime gives the upload of a freebie its own time. Behind the check of who is asking, as
+// noHurry is.
+func uploadTime(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		readUntil(w, time.Now().Add(howLong(uploadWithin)))
 		next.ServeHTTP(w, r)
 	})
 }

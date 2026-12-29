@@ -34,9 +34,24 @@ const stripeNews = "/stripe/news"
 // and read it themselves, among the pages at root.
 func readsItsOwnBody(root string) func(string) bool {
 	return func(path string) bool {
-		return path == root+"/admin/backups/import" || path == "/mcp" || path == stripeNews ||
+		return path == root+"/admin/backups/import" || isFreebiePost(root, path) || path == "/mcp" || path == stripeNews ||
 			strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
 	}
+}
+
+// isFreebiePost says that path is where the freebie of one form is saved, and no other. The
+// router of the whole hosted service has no root of its own, and sees that of the organization.
+func isFreebiePost(root, path string) bool {
+	if rest, below := strings.CutPrefix(path, "/o/"); below && root == "" {
+		_, after, _ := strings.Cut(rest, "/")
+		path = "/" + after
+	}
+	id, ok := strings.CutPrefix(path, root+"/admin/forms/")
+	if !ok {
+		return false
+	}
+	id, ok = strings.CutSuffix(id, "/freebie")
+	return ok && id != "" && !strings.Contains(id, "/")
 }
 
 // rootAt is root for a path at or below it, and none for any other: what answers
@@ -219,7 +234,7 @@ const leaveAddress = "/w/{waitlistID}/leave/{key}"
 
 // mountVisitors mounts what a website and its visitors ask for, in either program: a form
 // and a sign-up, the page that says thanks, and the files of the pages.
-func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, leave http.HandlerFunc, ready posted, files http.Handler, success handler.AdminHandler) {
+func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, leave http.HandlerFunc, ready posted, thanks thanksRoutes, files http.Handler, success handler.AdminHandler) {
 	// Every method but POST, which is named after it and so takes its place.
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
@@ -232,8 +247,15 @@ func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp pos
 	// The ready-made form, and the script that puts it into a page of any website.
 	handler.Open(r.With(ready.through...), forVisitors).Get("/f/{formID}/form", ready.do)
 	handler.Open(r, publicFile).Get("/embed.js", embedScript)
+	// The page of thanks, and the file of a freebie, for whoever has its key.
+	handler.Open(r.With(thanks.page.through...), forVisitors).Get("/f/{formID}/thanks", thanks.page.do)
+	handler.Open(r.With(thanks.page.through...), forVisitors).Get("/f/{formID}/thanks/{key}", thanks.page.do)
+	handler.Open(r.With(thanks.file.through...), forVisitors).Get("/f/{formID}/thanks/{key}/file", thanks.file.do)
 	handler.Open(r, forVisitors).Get("/success", success.Success)
 }
+
+// thanksRoutes are the page of thanks and the file of its freebie.
+type thanksRoutes struct{ page, file posted }
 
 // maxBody is how long the body of a request may be, but where its address has its own.
 const maxBody = 64 * 1024

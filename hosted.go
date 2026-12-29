@@ -415,7 +415,7 @@ func newDoor(d hostedDeps) *door {
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		h.leaving(&handler.LeaveHandler{Pages: h.visitors}),
 		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
-		staticHandler(true), success)
+		h.thanks(), staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
 		handler.Open(r, "Stripe, which proves each of its news").Post("/stripe/news", h.stripeTells) // written out: the browser tests read the addresses
@@ -657,6 +657,12 @@ func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFun
 			h.serve(w, r, id, body, func() { gone(w, r) }, func() { unavailable(w, r) })
 		}
 	}
+}
+
+// thanks asks the organization of a form for its page of thanks.
+func (h *hosting) thanks() thanksRoutes {
+	whose := posted{do: h.whose("formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
+	return thanksRoutes{whose, whose}
 }
 
 // notThere is the answer to whoever asks for what is not theirs: the same as for what

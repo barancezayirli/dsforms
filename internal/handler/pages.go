@@ -54,6 +54,7 @@ var Pages = []Page{
 	{File: "success.html", Bare: true},
 	{File: "form_gone.html", Bare: true},
 	{File: "public_form.html", Bare: true},
+	{File: "thanks.html", Bare: true},
 	{File: "leave.html", Bare: true},
 	{File: "404.html", Bare: true},
 	{File: "500.html", Bare: true},

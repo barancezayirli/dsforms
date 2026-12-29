@@ -29,7 +29,7 @@
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if .Once}}data-once="yes"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
   <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
-  <span>{{if .Title}}<strong>{{.Title}}</strong><br>{{end}}{{with .Text}}{{breakable .}}{{end}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</span>
+  <span>{{if .Title}}<strong>{{.Title}}</strong><br>{{end}}{{with .Text}}{{breakable .}}{{end}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else if .Code}}<code>{{.Text}}</code>{{else}}{{breakable .Text}}{{end}}{{end}}</span>
   {{if .Link}}<a class="{{if .Button}}btn btn-primary{{else}}notice-link{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 {{if not .Open}}</div>{{end}}
 {{end}}

@@ -86,7 +86,9 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 	if f.Link != "" {
 		file = nil
 	}
-	if file != nil {
+	if a, aside := file.(*Aside); aside {
+		put, f.Size = a.file, a.Size
+	} else if file != nil {
 		folder, err := s.folder()
 		if err != nil {
 			return fmt.Errorf("save freebie: %w", err)
@@ -199,6 +201,33 @@ func putAside(folder string, file io.Reader) (put *os.File, size int64, err erro
 		return nil, 0, err
 	}
 	return put, size, nil
+}
+
+// Aside is a file that was put aside for SaveFreebie, so that what was sent with it can be read
+// first. Close takes it away.
+type Aside struct {
+	file *os.File
+	Size int64
+}
+
+func (a *Aside) Read(p []byte) (int, error) { return a.file.Read(p) }
+
+// Close removes the file.
+func (a *Aside) Close() { drop(a.file) }
+
+// PutAsideFreebie reads a file of a freebie to its end into one beside the database of s. It is
+// ErrFileEmpty or ErrFileTooLarge as SaveFreebie has them. It is no method: it asks nothing of
+// what is stored.
+func PutAsideFreebie(s *Store, file io.Reader) (*Aside, error) {
+	folder, err := s.folder()
+	if err != nil {
+		return nil, err
+	}
+	put, size, err := putAside(folder, file)
+	if err != nil {
+		return nil, err
+	}
+	return &Aside{file: put, Size: size}, nil
 }
 
 // drop closes and removes a file that was put aside.
