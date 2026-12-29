@@ -1,5 +1,5 @@
 # Phase 5 — Tags and agents
-Status: Draft
+Status: Approved (owner, 2026-12-29)
 Spec: specs/tags-and-agents.md · Design: designs/phase-5-tags-and-agents.md · Handoff: the pictures in design/batch-1 (message, messages), batch-3 (form.action), batch-4 (settings) and batch-9
 Done when: a real agent, connected with our three skills, builds a form from one sentence, sorts what comes in so that only sales leads go to Twenty, and suggests block rules that a person agrees to; and no message a stranger writes can make it send anything to a new place. On an install and on hosted.
 

@@ -1,8 +1,8 @@
 # Tags and agents: technical design
 
-Status: Draft
+Status: Approved (owner, 2026-12-29)
 Phase: 5 · Boards: `design/batch-1/` (`message`, `messages`), `design/batch-3/` (`form.action.*`, "Run it for"), `design/batch-4/` (`settings.skills`, `settings.newtoken`, `settings.approve`), `design/batch-9/` (an action that waits, an action only for a tag) · Code map: auditor at 5b8da6e2, 2026-12-29
-Every choice below is the lead's proposal (default) unless marked with the owner's date.
+The plan was approved as a whole; a choice marked (default) was the lead's proposal.
 
 ## 1. What changes, in one paragraph
 

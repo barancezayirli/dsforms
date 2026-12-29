@@ -2,7 +2,7 @@
 
 **ID:** TAG
 **Phase:** 5
-**Status:** Draft. **Scope:** sorting messages with tags, and what a customer's own agent can do with them and with forms. Defines desired behaviour, not implementation.
+**Status:** Approved (owner, 2026-12-29). **Scope:** sorting messages with tags, and what a customer's own agent can do with them and with forms. Defines desired behaviour, not implementation.
 **Related:** `specs/after-a-submit.md`, `design/batch-1/`, `design/batch-3/`, `design/batch-4/`, `design/batch-9/`, `designs/phase-5-tags-and-agents.md`
 
 ## 1. Purpose
