@@ -58,6 +58,9 @@ const (
 	// readyHeader is what that form sends, and whyHeader what it may be told in return.
 	readyHeader = "Formward-Form"
 	whyHeader   = "Formward-Refused"
+	nextHeader  = "Formward-Next"
+	// labelsHeader has the label of each field that is named as wrong.
+	labelsHeader = "Formward-Labels"
 )
 
 // fromReadyForm says whether the script of a ready-made form sends this.

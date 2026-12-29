@@ -355,6 +355,7 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .code-row .code { flex: 1 1 420px; min-width: 0; }
 .code-row .btn { color: var(--blue-ink); padding-left: 14px; }
 .code { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; color: var(--ink); background: var(--wash-2); border-radius: 12px; padding: 10px 14px; overflow-x: auto; white-space: pre; }
+.code-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* — side panel: details beside a list. app.js puts them into it — */
 .side-panel .backdrop { position: fixed; inset: 0; z-index: 65; background: var(--veil); }

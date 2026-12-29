@@ -83,7 +83,7 @@
     refused({ fields: why });
   }
 
-  function refused(answer) {
+  function refused(answer, labels) {
     var has = function (name) { return Object.prototype.hasOwnProperty.call(answer.fields, name); };
     var placed = {};
     var first = null;
@@ -98,7 +98,7 @@
     });
     // A field that was chosen since the page was opened has no place here.
     var others = Object.keys(answer.fields).filter(function (name) { return !placed['=' + name]; }).map(function (name) {
-      return ' ' + ((answer.labels && answer.labels[name]) || name) + ': ' + answer.fields[name];
+      return ' ' + ((labels && labels.get(name)) || name) + ': ' + answer.fields[name];
     });
     if (others.length) {
       said.textContent = failed.getAttribute('data-refused') + others.join('');
@@ -116,10 +116,11 @@
     else window.location.assign(next);
   }
 
-  function answered(status, why, answer) {
+  function answered(status, header, answer) {
+    var why = header('Formward-Refused');
     var read = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {};
-    if (status === 200 && read.success === true) return thank(read.next);
-    if (status === 422 && read.fields) return refused(read);
+    if (status === 200 && read.success === true) return thank(header('Formward-Next'));
+    if (status === 422 && read.fields) return refused(read, new URLSearchParams(header('Formward-Labels') || ''));
     if (why === 'too-long') return fail('long');
     if (why === 'empty') return fail('empty');
     if (why === 'address') return noAddress();
@@ -157,7 +158,7 @@
       return response.text().then(function (text) {
         var answer = null;
         try { answer = JSON.parse(text); } catch (e) { console.warn('Formward: not our answer', e); }
-        if (done()) answered(response.status, response.headers.get('Formward-Refused'), answer);
+        if (done()) answered(response.status, function (name) { return response.headers.get(name); }, answer);
       });
     }).catch(function (e) {
       console.warn('Formward: no answer', e);

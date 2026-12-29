@@ -164,7 +164,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	redirectURL := redirectTarget(r, "submit: form "+formID, form.Redirect, h.BaseURL, ip)
 
-	next := h.nextFor(r, form, redirectURL)
+	next := h.nextFor(r, form)
 	got, ok := h.accept(w, r, form, files)
 	if !ok {
 		return
@@ -407,17 +407,17 @@ func tryOf(key string, data map[string]string) string {
 
 // nextFor is where the ready-made form sends the page that it stands on, once the message is
 // taken: the page of the owner's own, as a whole address, or "" for the thank-you of the form.
-func (h *SubmitHandler) nextFor(r *http.Request, form store.Form, redirectURL string) string {
+func (h *SubmitHandler) nextFor(r *http.Request, form store.Form) string {
 	if form.Redirect == "" || !fromReadyForm(r) {
 		return ""
 	}
-	// Read as a browser reads it that was sent to the form's address.
+	// Read as a browser reads it that was sent to the form's address. Neither address goes into a line: what
+	// can't be read of one may be somebody's.
 	from, err := url.Parse(h.BaseURL + "/f/" + url.PathEscape(form.ID))
-	if err != nil {
-		log.Printf("submit: form %s: the next page: %v", form.ID, err)
-		return ""
+	var to *url.URL
+	if err == nil {
+		to, err = from.Parse(form.Redirect)
 	}
-	to, err := from.Parse(redirectURL)
 	if err != nil {
 		log.Printf("submit: form %s: the next page can't be read", form.ID)
 		return ""
@@ -427,9 +427,8 @@ func (h *SubmitHandler) nextFor(r *http.Request, form store.Form, redirectURL st
 
 // respondTaken is respondSuccess, which tells the ready-made form where to lead.
 func respondTaken(w http.ResponseWriter, r *http.Request, redirectURL, next string) {
-	if next != "" && wantsJSON(r) {
-		writeJSON(w, http.StatusOK, map[string]any{"success": true, "next": next})
-		return
+	if next != "" {
+		w.Header().Set(nextHeader, next)
 	}
 	respondSuccess(w, r, redirectURL)
 }

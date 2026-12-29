@@ -3,7 +3,6 @@ package handler
 import (
 	"html"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -66,9 +65,7 @@ func (h *AdminHandler) SaveReady(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !slices.ContainsFunc(readyColours, func(o option) bool { return o.Value == colours }) {
-		// No page of ours sends another one: nothing is saved, and the section shows what is.
-		http.Redirect(w, r, h.Root+"/admin/forms/"+url.PathEscape(id)+readySection, http.StatusFound)
-		return
+		colours = "" // no page of ours sends another one, and the one that is kept stays
 	}
 	refuse := func(failed string) {
 		h.refuse(w, r, readySection, id, func(f *store.Form) {

@@ -178,7 +178,7 @@
         {{template "field" (dict "Name" "title" "Label" "Title" "Value" .Form.ReadyTitle "Autofocus" (.First "title") "Error" (.At "title"))}}
         {{template "field" (dict "Name" "button" "Label" "Button" "Value" .Form.ReadyButton "Placeholder" "Send" "Autofocus" (.First "button") "Error" (.At "button"))}}
         {{template "field" (dict "Name" "thanks" "Label" "Thank-you text" "Value" .Form.ReadyThanks "Placeholder" "Thanks, that came through" "Autofocus" (.First "thanks") "Error" (.At "thanks"))}}
-        <div class="field" role="group" aria-labelledby="colours-label">
+        <div class="field-picks" role="radiogroup" aria-labelledby="colours-label">
           <span id="colours-label">Colours</span>
           <div class="field-choice">
             {{range .Ready.Colours}}<label class="field-choice-opt"><input type="radio" name="colours" value="{{.Value}}" {{if .Picked}}checked{{end}}><span>{{.Label}}</span></label>{{end}}
@@ -192,7 +192,7 @@
     <div class="card">
       <span class="card-title">Put it on your site</span>
       <p class="card-body">Paste this where the form should be.</p>
-      {{template "code" (dict "ID" "embed-line" "Text" .Ready.Line "Copy" "Copy the code")}}
+      {{template "code" (dict "ID" "embed-line" "Text" .Ready.Line "Copy" "Copy the code" "Wrap" true)}}
     </div>
   </div>
   <div class="col-side stack">

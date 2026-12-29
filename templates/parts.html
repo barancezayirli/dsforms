@@ -141,7 +141,7 @@
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
+  <pre class="code{{if .Wrap}} code-wrap{{end}}" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else if .Fields}}{{range $i, $f := .Fields}}{{if $i}}
 {{end}}  &lt;label&gt;{{inPasted .Label}} {{if .Long}}&lt;textarea name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;&lt;/textarea&gt;{{else}}&lt;input type="{{.Type}}" name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;{{end}}&lt;/label&gt;{{end}}{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;

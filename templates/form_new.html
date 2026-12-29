@@ -14,18 +14,16 @@
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" .NameFocus "Placeholder" "Contact form" "Error" (.At "name"))}}
     {{template "field" (dict "Name" "email_to" "Label" "Send an email to" "Type" "email" "Value" .Form.EmailTo "Autofocus" (.First "email_to") "Placeholder" "you@example.com" "Hint" "Leave it empty to only keep messages here." "Error" (.At "email_to"))}}
     {{- with .MailBox}}{{if not .Above}}{{template "notice" .}}{{end}}{{end}}
-    <div class="field" role="group" aria-labelledby="start-label">
+    <div class="field-picks" role="radiogroup" aria-labelledby="start-label">
       <span id="start-label">Your form</span>
-      <div class="stack">
-        <label class="field-pick">
-          <input type="radio" name="start" value="html" {{if eq .Start "html"}}checked{{end}}>
-          <span><strong>I have my own HTML</strong><small>You get an address to put in it.</small></span>
-        </label>
-        <label class="field-pick">
-          <input type="radio" name="start" value="ready" {{if eq .Start "ready"}}checked{{end}}>
-          <span><strong>Give me a ready-made form</strong><small>You paste one line into your site.</small></span>
-        </label>
-      </div>
+      <label class="field-pick">
+        <input type="radio" name="start" value="html" {{if eq .Start "html"}}checked{{end}}>
+        <span><strong>I have my own HTML</strong><small>You get an address to put in it.</small></span>
+      </label>
+      <label class="field-pick">
+        <input type="radio" name="start" value="ready" {{if eq .Start "ready"}}checked{{end}}>
+        <span><strong>Give me a ready-made form</strong><small>You paste one line into your site.</small></span>
+      </label>
     </div>
     {{- /* A page that was open since before an update sends these two, and they are not dropped without a word. */}}
     {{if .Form.Redirect}}{{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Error" (.At "redirect"))}}{{end}}

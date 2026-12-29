@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"crypto/rand"
 	"errors"
 	"html/template"
@@ -135,13 +134,11 @@ var readyIcons = regexp.MustCompile(`<symbol id="ph-(?:check|warning-circle)".*?
 
 // icons is a sprite of those alone, taken from the whole one.
 func (p VisitorPages) icons() template.HTML {
-	var all bytes.Buffer
-	if err := p.Templates["public_form.html"].ExecuteTemplate(&all, "icons", nil); err != nil {
-		log.Printf("visitor page: icons: %v", err)
-	}
+	// The sprite is text alone, so it is read as it stands: page.go alone runs a template.
+	all := p.Templates["public_form.html"].Lookup("icons").Tree.Root.String()
 	// Our own file of icons, cut: nothing of anybody's words is in it.
 	return template.HTML(`<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">` +
-		strings.Join(readyIcons.FindAllString(all.String(), -1), "") + `</svg>`)
+		strings.Join(readyIcons.FindAllString(all, -1), "") + `</svg>`)
 }
 
 // ready sends the page. Nothing of it is kept: each carries a key of its own.
