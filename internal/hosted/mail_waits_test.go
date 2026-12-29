@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
@@ -66,6 +67,19 @@ func (f *folder) givesClaimsBack(n, times int, ids ...string) {
 		return back, !slices.ContainsFunc(ids, func(id string) bool {
 			return len(slices.DeleteFunc(slices.Clone(back), func(one string) bool { return one != id })) < times
 		})
+	})
+}
+
+// onItsClock runs a test on a clock that goes on only when everybody waits, from the night on. While
+// somebody else has the turn to write to the main database, each message waits a second for each of
+// its notes there, and whoever waits for that turn gives up after thirty: by the computer's own clock
+// a busy one can come to that before the test lets go.
+func onItsClock(t *testing.T, organizations int, do func(t *testing.T, f *folder)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFolder(t, organizations)
+		f.from(night)
+		do(t, f)
 	})
 }
 
@@ -322,43 +336,44 @@ func TestOneErrorKeepsNoneOfTheOthersThatWaitForAPlace(t *testing.T) { // PAY-AC
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			f := newFolder(t, 1)
-			went := f.owesAll(ids...)
-			f.sql(0, "UPDATE runs SET state = 'waits', tries = 1 WHERE kind = 'slack' AND submission_id = 'm4'")
-			var met atomic.Bool
-			at, goOn := make(chan struct{}), make(chan struct{})
-			goesOn := sync.OnceFunc(func() { close(goOn) })
-			f.answers(func(line string) error {
-				if tc.is(line) && met.CompareAndSwap(false, true) {
-					close(at)
-					<-goOn
+			onItsClock(t, 1, func(t *testing.T, f *folder) {
+				went := f.owesAll(ids...)
+				f.sql(0, "UPDATE runs SET state = 'waits', tries = 1 WHERE kind = 'slack' AND submission_id = 'm4'")
+				var met atomic.Bool
+				at, goOn := make(chan struct{}), make(chan struct{})
+				goesOn := sync.OnceFunc(func() { close(goOn) })
+				f.answers(func(line string) error {
+					if tc.is(line) && met.CompareAndSwap(false, true) {
+						close(at)
+						<-goOn
+					}
+					return nil
+				})
+				r := f.starts(setup{open: 4})
+				t.Cleanup(goesOn)
+				q := dbfail.Watch(t, r.base.DB())
+				letGo, ended := f.waitsForAPlace(r, ids...)
+				letGo()
+				support.Within(t, support.Hangs, at, "the notice during which all else ends")
+				now, done := context.WithCancel(context.Background())
+				done()
+				support.Comes(t, "the night to be all that is under way", func() (any, bool) {
+					left := r.work.Wait(now) // the round, and what it has told beside it
+					return left, len(left) == 2 && left[""] == 2 && left[tc.kind] == 1 && !f.lastRound().IsZero()
+				})
+				q.During(func(n int) bool { return n == 1 }, func() {
+					goesOn()
+					support.Within(t, support.Hangs, ended, "the end of the night")
+					r.settled()
+				})
+				if who := q.Who(); len(who) == 0 || !strings.Contains(who[0], "service.(*Main).inForce") {
+					t.Fatalf("refused was the question of %q, not that of the night for the plan, so this tests nothing", who)
 				}
-				return nil
+				out, owed := went()
+				if len(out) < len(ids)-tc.stays || len(out)+len(owed) != len(ids) {
+					t.Errorf("ORG-AC20, E16 after one error %q went out and %q are owed, want no more than %d of %q owed", out, owed, tc.stays, ids)
+				}
 			})
-			r := f.starts(setup{open: 4})
-			t.Cleanup(goesOn)
-			q := dbfail.Watch(t, r.base.DB())
-			letGo, ended := f.waitsForAPlace(r, ids...)
-			letGo()
-			support.Within(t, support.Hangs, at, "the notice during which all else ends")
-			now, done := context.WithCancel(context.Background())
-			done()
-			support.Comes(t, "the night to be all that is under way", func() (any, bool) {
-				left := r.work.Wait(now) // the round, and what it has told beside it
-				return left, len(left) == 2 && left[""] == 2 && left[tc.kind] == 1 && !f.lastRound().IsZero()
-			})
-			q.During(func(n int) bool { return n == 1 }, func() {
-				goesOn()
-				support.Within(t, support.Hangs, ended, "the end of the night")
-				r.settled()
-			})
-			if who := q.Who(); len(who) == 0 || !strings.Contains(who[0], "service.(*Main).inForce") {
-				t.Fatalf("refused was the question of %q, not that of the night for the plan, so this tests nothing", who)
-			}
-			out, owed := went()
-			if len(out) < len(ids)-tc.stays || len(out)+len(owed) != len(ids) {
-				t.Errorf("ORG-AC20, E16 after one error %q went out and %q are owed, want no more than %d of %q owed", out, owed, tc.stays, ids)
-			}
 		})
 	}
 }
@@ -585,40 +600,41 @@ func TestTheOldestThatWaitForAPlaceHaveTheLastEmailsOfTheMonth(t *testing.T) { /
 	for what, givesBack := range map[string]bool{"as they came": false, "with one that is given back": true} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			f := newFolder(t, 1)
-			f.sql(0, support.NoChat)
-			f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
-			f.sql(0, "UPDATE submissions SET created_at = replace(created_at, '2027', '2026')") // a page has the clock of the computer
-			f.notesClaimsBack(0, "submissions")
-			f.hasEmails(0, places+left)
-			r := f.starts(setup{open: open})
-			letGo := dbfail.HoldTurn(t, f.file(-1))
-			r.takesEveryPlace(0, places, places+1)
-			for range waits - 1 {
-				r.writesIn(0, "zz-new")
-				r.hasUnderWay(places)
-			}
-			if givesBack {
-				r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}})
-				f.givesClaimsBack(0, 1, "h1") // its email begins after the page is answered
-				r.hasUnderWay(places)
-			}
-			waiting := strings.Split(f.list(0, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE r.kind = 'email' AND r.state = 'waits' AND r.claimed_until = '' ORDER BY s.created_at, s.rowid"), ", ")
-			if len(waiting) < waits || givesBack != (waiting[0] == "h1") {
-				t.Fatalf("%q wait for a place, so this tests nothing", waiting)
-			}
-			letGo()
-			r.settled()
-			var got []string
-			for _, line := range f.emailsOut() {
-				if id := strings.TrimPrefix(line, "email 0@people.example "); slices.Contains(waiting, id) {
-					got = append(got, id)
+			onItsClock(t, 1, func(t *testing.T, f *folder) {
+				f.sql(0, support.NoChat)
+				f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
+				f.sql(0, "UPDATE submissions SET created_at = replace(created_at, '2027', '2026')") // a page has the clock of the computer
+				f.notesClaimsBack(0, "submissions")
+				f.hasEmails(0, places+left)
+				r := f.starts(setup{open: open})
+				letGo := dbfail.HoldTurn(t, f.file(-1))
+				r.takesEveryPlace(0, places, places+1)
+				for range waits - 1 {
+					r.writesIn(0, "zz-new")
+					r.hasUnderWay(places)
 				}
-			}
-			slices.SortFunc(got, func(a, b string) int { return slices.Index(waiting, a) - slices.Index(waiting, b) })
-			f.is("PAY-AC18 the last emails of the month went out about", fmt.Sprint(got), fmt.Sprint(waiting[:left]))
-			r.stops()
-			f.countsEmails("PAY-AC18 then", 0, places+left)
+				if givesBack {
+					r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}})
+					f.givesClaimsBack(0, 1, "h1") // its email begins after the page is answered
+					r.hasUnderWay(places)
+				}
+				waiting := strings.Split(f.list(0, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE r.kind = 'email' AND r.state = 'waits' AND r.claimed_until = '' ORDER BY s.created_at, s.rowid"), ", ")
+				if len(waiting) < waits || givesBack != (waiting[0] == "h1") {
+					t.Fatalf("%q wait for a place, so this tests nothing", waiting)
+				}
+				letGo()
+				r.settled()
+				var got []string
+				for _, line := range f.emailsOut() {
+					if id := strings.TrimPrefix(line, "email 0@people.example "); slices.Contains(waiting, id) {
+						got = append(got, id)
+					}
+				}
+				slices.SortFunc(got, func(a, b string) int { return slices.Index(waiting, a) - slices.Index(waiting, b) })
+				f.is("PAY-AC18 the last emails of the month went out about", fmt.Sprint(got), fmt.Sprint(waiting[:left]))
+				r.stops()
+				f.countsEmails("PAY-AC18 then", 0, places+left)
+			})
 		})
 	}
 }
