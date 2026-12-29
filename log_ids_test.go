@@ -490,6 +490,7 @@ var namedInLines = map[string][]string{
 	"POST /admin/waitlists/{id}/entries/{entryID}/delete":               {"waitlist", "entry"},
 	"GET /oauth/authorize":                                              {"client"},
 	"POST /oauth/token":                                                 {"client"},
+	"POST /admin/forms/{id}/ready":                                      {"form"},
 }
 
 // TestALineOfTheLogNamesARealID, or nobody can tell from the log what a trouble was about.

@@ -34,9 +34,9 @@ import (
 var aboutLimits = regexp.MustCompile(`(?i)\b(waits?|waiting|hidden|over the limit|your plan)\b`)
 
 // withoutUnread is what stands on a page but for what it says of the unread ones: that they
-// are waiting for you.
+// are waiting for you; and for the words over a new form, of which only the name is needed (form.new).
 func withoutUnread(a answer) string {
-	return strings.ReplaceAll(mainOf(a).words, "waiting for you", "")
+	return strings.NewReplacer("waiting for you", "", "The rest can wait.", "").Replace(mainOf(a).words)
 }
 
 func number(n int) *int { return &n }

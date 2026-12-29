@@ -34,7 +34,8 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   },
   'tokens, none': { words: ['What your agents and apps may do here.', 'No agent has access', '/mcp', 'Connected apps', 'No apps connected'], controls: ['New token'] },
   'search, no words': { words: ['Search submissions', 'Matches are across every field of every accepted submission.'], controls: [] },
-  'new form': { words: ['A name and a notify address is all it needs.', 'Leave empty to store submissions without emailing anyone.', '_redirect'], controls: ['Name', 'Notify address', 'Redirect after submit', 'Webhook URL', 'Webhook format', 'Create form', 'Cancel'] },
+  // Its landing page and its chat address are chosen once it is there (planning/design/batch-3, form.new).
+  'new form': { words: ['A name is all it needs. The rest can wait.', 'Leave it empty to only keep messages here.', 'You get an address to put in it.', 'You paste one line into your site.'], controls: ['Name', 'Send an email to', 'I have my own HTML', 'Give me a ready-made form', 'Create form', 'Cancel'] },
   'new waitlist': { words: ['{{name}}', '{{email}}', '{{position}}', 'Leave the subject empty to send nothing.', '_redirect'], controls: ['Name', 'Page after joining', 'Subject', 'Text', 'Create waitlist', 'Cancel'] },
   'new user': { words: ['Add a user', 'They can do everything you can.', 'At least 12 characters.'], controls: ['User name', 'Password', 'The same password again', 'Add user', 'Cancel'] },
   'new token': {
@@ -63,18 +64,20 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   },
   'form, no messages': { words: ['/f/', 'inbox zero', 'nothing quarantined', 'No submissions yet'], controls: ['Export CSV', 'Settings', 'Mark all read', 'Get the snippet'] },
   // One page until T38, in sections since (planning/design/batch-3, form.settings, form.connect and form.fields).
-  'form settings': { words: ['/f/', 'Leave it empty to only keep messages here.', 'Delete this form'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Name', 'Send an email to', 'Save changes', 'Export messages', 'Delete form'] },
-  'form connect': { words: ['/f/', 'Address', 'Or start from this form', '_honeypot', 'It works', 'Last message', 'In all'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Copy', 'Copy the form'] },
-  'form fields': { words: ['/f/', 'Which fields', 'Every field your form sends is kept.', 'Trap for bots'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Accept any field', 'Only the fields I choose', 'Name of the trap field', 'Save changes'],
+  'form settings': { words: ['/f/', 'Leave it empty to only keep messages here.', 'Delete this form'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Ready-made form', 'Name', 'Send an email to', 'Save changes', 'Export messages', 'Delete form'] },
+  'form connect': { words: ['/f/', 'Address', 'Or start from this form', '_honeypot', 'It works', 'Last message', 'In all'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Ready-made form', 'Copy', 'Copy the form'] },
+  'form fields': { words: ['/f/', 'Which fields', 'Every field your form sends is kept.', 'Trap for bots'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Ready-made form', 'Accept any field', 'Only the fields I choose', 'Name of the trap field', 'Save changes'],
     notOnAPhone: ['Add a field'], onlyOnAPhone: ['Add a field'] }, // hidden, at every width, while any field is accepted
-  'form spam': { words: ['/f/', 'How strict', 'Nothing is thrown away.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'As for every form', 'Lenient · 9', 'Balanced · 6', 'Strict · 4', 'Save changes'] },
+  'form spam': { words: ['/f/', 'How strict', 'Nothing is thrown away.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Ready-made form', 'As for every form', 'Lenient · 9', 'Balanced · 6', 'Strict · 4', 'Save changes'] },
   // Three fields until T34 of phase 4, a list since (form.actions and form.action).
   'form after a submit': { words: ['/f/', 'What happens after a submit', 'From top to bottom. If one fails, the next ones still run.', 'A message passes the spam check', 'Nothing else yet. The message waits in the inbox.'],
-    controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Add an action'] },
+    controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Ready-made form', 'Add an action'] },
   'a new action, its kinds': { words: ['Add an action', 'What should happen after a submit?', 'to you or a colleague', 'one of yours', 'as JSON, to any address', 'where the visitor lands'],
     controls: ['Send an email', 'Post to Slack', 'Post to Discord', 'Add to a waitlist', 'Send to a webhook', 'Show a page'] },
   'a new action, a webhook': { words: ['Send to a webhook', 'We send each message there as JSON.'], controls: ['All actions', 'Address', 'Save action', 'Send a test'] },
   'an action': { words: ['Show a page', "Simple, and it fits your visitor's light or dark setting."], controls: ['All actions', 'Our thank-you page', 'A page of your own', 'Address', 'Save action', 'See our page'] },
+  'form ready-made': { words: ['/f/', 'Your form', 'The fields come from', 'Put it on your site', 'Paste this where the form should be.', '/embed.js', 'Preview'],
+    controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Ready-made form', 'Title', 'Button', 'Thank-you text', 'Light', 'Dark', 'As the visitor', 'Save changes', 'Copy the code', 'Open it'] },
   message: {
     words: ['1 of 1', 'A visitor', 'visitor-', '2001:db8::', 'email', 'name', 'message', 'Please call me about order', 'Spam check passed', 'score'],
     controls: ['Contact', 'Delete submission', 'Reply'],

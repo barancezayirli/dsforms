@@ -126,6 +126,8 @@ func leftOut(why store.Why, hosted bool) string {
 		return "This month's emails are used up"
 	case store.WhyNotAgreed:
 		return "The address has not been confirmed yet"
+	case store.WhySaidNo:
+		return "The address said no to these emails"
 	case store.WhySpam:
 		return "It was spam"
 	case store.WhyNoAddress:

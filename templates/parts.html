@@ -59,32 +59,33 @@
      Placeholder, Required, Autofocus, Autocomplete, Max (the most letters). What is typed has its own
      direction. Readonly, for one that is shown and not typed into. Autosubmit sends a form as soon as another is
      chosen. Strength, the least number of letters of a new password, draws
-     how strong it is under the field. */}}
-{{define "field"}}
+     how strong it is under the field. ID, where the name can't be one; Waits,
+     for an error that a script fills in. */}}
+{{define "field"}}{{$id := or .ID .Name}}
 <div {{if ne (print .Type) "tick"}}class="field"{{end}}>
-  {{if ne (print .Type) "tick"}}<label for="{{.Name}}">{{.Label}}</label>{{end}}
+  {{if ne (print .Type) "tick"}}<label for="{{$id}}">{{.Label}}</label>{{end}}
   {{if eq (print .Type) "textarea"}}
-  <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
-            {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
+  <textarea id="{{$id}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+            {{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>{{.Value}}</textarea>
   {{else if eq (print .Type) "tick"}}
   <label class="field-pick">
-    <input id="{{.Name}}" name="{{.Name}}" type="checkbox" value="on" {{if .Value}}checked{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}}
-           {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+    <input id="{{$id}}" name="{{.Name}}" type="checkbox" value="on" {{if .Value}}checked{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}}
+           {{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
     <span><strong>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</strong></span>
   </label>
   {{else if eq (print .Type) "select"}}
-  <select id="{{.Name}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Autofocus}}autofocus {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+  <select id="{{$id}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Autofocus}}autofocus {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}
-  <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
+  <input id="{{$id}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
          {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Inputmode}}inputmode="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
-         {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
-         {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
-  {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
+         {{if .Strength}}data-strength="#{{$id}}-strength" data-strength-min="{{.Strength}}"{{end}}
+         {{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
+  {{if .Strength}}<span class="field-strength" id="{{$id}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
-  {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.Error}}</span>{{end}}
+  {{if or .Error .Waits}}<span class="field-error" id="{{$id}}-error" {{if not .Error}}hidden{{end}}><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span data-why>{{.Error}}</span></span>{{end}}
 </div>
 {{end}}
 
@@ -140,7 +141,7 @@
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
+  <pre class="code{{if .Wrap}} code-wrap{{end}}" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else if .Fields}}{{range $i, $f := .Fields}}{{if $i}}
 {{end}}  &lt;label&gt;{{inPasted .Label}} {{if .Long}}&lt;textarea name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;&lt;/textarea&gt;{{else}}&lt;input type="{{.Type}}" name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;{{end}}&lt;/label&gt;{{end}}{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
@@ -386,9 +387,10 @@
 
 {{/* bare-start and bare-end: the whole document of a page without the menu.
      Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
-     product icon in the browser tab), Wide (a wider box). */}}
+     product icon in the browser tab), Wide (a wider box). bare-end takes the
+     icons of a page that has only some of the sprite. */}}
 {{define "bare-start"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en"{{with .Look}} data-look="{{.}}"{{end}}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -397,7 +399,8 @@
   {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
   {{template "styles" .AssetVer}}{{if .Hosted}}
-  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}{{if .ReadyForm}}
+  <link rel="stylesheet" href="/static/form.css?v={{.AssetVer}}">{{end}}
 </head>
 <body>
 <main class="bare">
@@ -413,7 +416,7 @@
 {{define "bare-end"}}
 </div>
 </main>
-{{template "icons"}}
+{{with .}}{{.}}{{else}}{{template "icons"}}{{end}}
 </body>
 </html>
 {{end}}

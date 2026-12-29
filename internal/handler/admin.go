@@ -61,6 +61,7 @@ type AdminStore interface {
 	ShiftStep(id string, by int) error
 	MoveStep(id string, place int) error
 	RemoveStep(id string) error
+	SaveReady(form, title, button, thanks, colours string) error
 	FieldRules(form string) (fields.Rules, error)
 	SaveFields(form string, rules fields.Rules, trap string) error
 }

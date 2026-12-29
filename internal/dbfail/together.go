@@ -32,6 +32,17 @@ func HoldTurn(t testing.TB, path string) (letGo func()) {
 	return letGo
 }
 
+// WhenCounted has a statement done with the write that counts an email of an organization: the last
+// moment before the email is handed over, and what another write that had its turn first leaves.
+func WhenCounted(t testing.TB, main *sql.DB, statement string) {
+	t.Helper()
+	for name, when := range map[string]string{"zz-first": "INSERT ON emails_used", "zz-more": "UPDATE ON emails_used WHEN NEW.emails > OLD.emails"} {
+		if _, err := main.Exec(fmt.Sprintf(`CREATE TRIGGER "%s" AFTER %s BEGIN %s; END`, name, when, statement)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Together has things done at the same moment, each by a program of its own with the same
 // data file, such as the server and the commands beside it: first does the first of them, and
 // another opens one more. They all begin while somebody else has the turn to write, so all are

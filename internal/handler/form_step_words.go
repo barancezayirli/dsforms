@@ -48,6 +48,7 @@ const (
 	mailTested    = "The test email was sent to %s."                                                            // not drawn
 	mailNoServer  = "No mail server is set up, so no test can be sent."                                         // not drawn
 	mailNotAgreed = "This address has not said yes yet, so it gets no test. Save the action to send it a link." // not drawn
+	mailSaidNo    = "This address said no to these emails, so it gets no test."                                 // not drawn
 	mailUsedUp    = "The emails of this month are used up, so no test was sent."                                // not drawn
 	mailNoPlan    = "Your plan sends no emails, so no test was sent."                                           // not drawn
 	mailHeld      = "The test can't be sent right now. Try again."                                              // not drawn

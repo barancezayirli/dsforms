@@ -526,7 +526,7 @@ func TestAStopInOrderIsNoTry(t *testing.T) { // ACT-AC14, E5
 func TestWhatThePlanSaysOfAStep(t *testing.T) { // ACT-R7, E12, E13
 	t.Parallel()
 	const chat = ", slack done 1"
-	for _, why := range []store.Why{store.WhyPlan, store.WhyUsedUp, store.WhyNotAgreed} {
+	for _, why := range []store.Why{store.WhyPlan, store.WhyUsedUp, store.WhyNotAgreed, store.WhySaidNo} {
 		t.Run(string(why), func(t *testing.T) {
 			t.Parallel()
 			atTheBench(t, func(t *testing.T, b *bench) {

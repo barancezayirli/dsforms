@@ -40,6 +40,7 @@ func FormSections() []FormSection {
 		{"Fields", fieldsSection},
 		{"Spam", spamSection},
 		{"After a submit", afterSection},
+		{"Ready-made form", readySection},
 	}
 }
 
@@ -96,6 +97,9 @@ type formEditData struct {
 	Code       []codeField
 	AnyField   bool
 	CodeUnread bool
+
+	// Ready is the section of the ready-made form.
+	Ready *readyData
 }
 
 // codeField is one chosen field in the code to copy.
@@ -247,6 +251,8 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, section 
 		}
 	case afterSection:
 		h.stepList(&data)
+	case readySection:
+		data.Ready = h.readySettings(typed, data.Kept())
 	}
 	return data
 }
