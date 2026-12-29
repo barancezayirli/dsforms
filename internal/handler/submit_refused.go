@@ -27,13 +27,6 @@ func writeVisitorPage(w http.ResponseWriter, templates map[string]*template.Temp
 // mayBeFramed lets an answer for a visitor stand in a frame of their website.
 func mayBeFramed(w http.ResponseWriter) { w.Header().Del("X-Frame-Options") }
 
-// unmade answers a visitor whose page can't be made, on the page that say sends. Never with
-// 500.html: its tab has our name, whatever the switch says.
-func unmade(w http.ResponseWriter, err error, say func(w http.ResponseWriter, status int, title, text string)) {
-	log.Printf("visitor page: %v", err)
-	say(w, http.StatusInternalServerError, cantBeShown, tryAgain)
-}
-
 // VisitorPages is what makes the page such a visitor gets.
 type VisitorPages struct {
 	Templates map[string]*template.Template
@@ -41,9 +34,16 @@ type VisitorPages struct {
 	// Named says whether the pages of one owner's forms have our name (MadeWith.Shown). nil is
 	// where nobody knows whose a page is, and then none has it.
 	Named func() bool
+	// Hosted says that one front door answers for many owners, and says of what never was
+	// what one of them says of what is gone.
+	Hosted bool
 }
 
 func (p VisitorPages) named() bool { return p.Named != nil && p.Named() }
+
+// goneNamed is named for a page that says something is not there. On hosted none has the
+// name: what never was has no owner to ask, and the two must not be told apart.
+func (p VisitorPages) goneNamed() bool { return !p.Hosted && p.named() }
 
 // What the page calls what they sent.
 const (
@@ -156,6 +156,20 @@ type visitorPage struct {
 // page sends the page with a title and a sentence.
 func (p VisitorPages) page(w http.ResponseWriter, status int, icon, title, text string) {
 	p.show(w, visitorPage{Status: status, Icon: icon, Title: title, Text: text})
+}
+
+// unmade answers a visitor whose page can't be made. Not with 500.html, whose tab has our name
+// whatever the switch says: the same words on the page for visitors, which like it no website
+// may frame.
+func (p VisitorPages) unmade(w http.ResponseWriter, err error) {
+	log.Printf("visitor page: %v", err)
+	const title, text = "Something went wrong", "Try again in a moment."
+	err = WritePage(w, p.Templates["form_gone.html"], "form_gone.html", http.StatusInternalServerError,
+		map[string]any{"AssetVer": p.AssetVer, "Icon": "warning", "Title": title, "Text": text})
+	if err != nil {
+		log.Printf("visitor page: %v", err)
+		http.Error(w, title, http.StatusInternalServerError)
+	}
 }
 
 // show sends it, or its words as plain text when it can't be made.

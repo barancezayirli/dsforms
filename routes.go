@@ -348,7 +348,7 @@ func routes(d serverDeps) *chi.Mux {
 	if named.Kept == nil {
 		named.Kept = d.store
 	}
-	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown}
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown, Hosted: named.InForce != nil}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,

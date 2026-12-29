@@ -251,9 +251,11 @@ func leaveHeaders(w http.ResponseWriter) {
 // show sends the page, or its words alone when it can't be made.
 func (h *LeaveHandler) show(w http.ResponseWriter, id string, status int, page LeavePage) {
 	page.AssetVer = h.Pages.AssetVer
-	// On hosted a link that nobody has says the same of a list that never was, whose owner
-	// nobody knows: so it has our name for neither.
-	page.Named = (h.From == nil || page.State != LeaveNoOne) && h.Pages.named()
+	if page.State == LeaveNoOne {
+		page.Named = h.Pages.goneNamed()
+	} else {
+		page.Named = h.Pages.named()
+	}
 	if h.From != nil && page.State != LeaveNoOne {
 		from, err := h.From()
 		if err != nil {
@@ -262,6 +264,6 @@ func (h *LeaveHandler) show(w http.ResponseWriter, id string, status int, page L
 		page.From = from
 	}
 	if err := WritePage(w, h.Pages.Templates["leave.html"], "leave.html", status, page); err != nil {
-		unmade(w, err, h.say)
+		h.Pages.unmade(w, err)
 	}
 }

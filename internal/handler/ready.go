@@ -153,7 +153,12 @@ func (p VisitorPages) icons() template.HTML {
 
 // ready sends the page. Nothing of it is kept: each carries a key of its own.
 func (p VisitorPages) ready(w http.ResponseWriter, status int, page readyPage) {
-	page.AssetVer, page.Icons, page.MadeWith = p.AssetVer, p.icons(), p.named()
+	page.AssetVer, page.Icons = p.AssetVer, p.icons()
+	if page.State == "closed" {
+		page.MadeWith = p.goneNamed()
+	} else {
+		page.MadeWith = p.named()
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	if err := writeVisitorPage(w, p.Templates, "public_form.html", status, page); err != nil {
 		log.Printf("visitor page: %v", err)

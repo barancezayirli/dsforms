@@ -46,8 +46,6 @@ type ThanksHandler struct {
 const (
 	cameThrough = "Thanks, that came through"
 	hereItIs    = "Here is your freebie."
-	cantBeShown = "This page can't be shown right now"
-	tryAgain    = "Try again in a moment."
 )
 
 // thanksPage is what thanks.html shows.
@@ -90,7 +88,7 @@ func (p VisitorPages) thanks(w http.ResponseWriter, status int, page thanksPage)
 	page.AssetVer, page.MadeWith = p.AssetVer, p.named()
 	w.Header().Set("Cache-Control", "no-store")
 	if err := writeVisitorPage(w, p.Templates, "thanks.html", status, page); err != nil {
-		unmade(w, err, func(w http.ResponseWriter, status int, title, text string) { p.page(w, status, "warning", title, text) })
+		p.unmade(w, err)
 	}
 }
 
@@ -103,7 +101,7 @@ func (p VisitorPages) ThanksGone(w http.ResponseWriter, _ *http.Request) {
 
 // ThanksUnavailable answers where it can't be told whose the form is.
 func (p VisitorPages) ThanksUnavailable(w http.ResponseWriter, _ *http.Request) {
-	p.page(w, http.StatusServiceUnavailable, "warning", cantBeShown, tryAgain)
+	p.page(w, http.StatusServiceUnavailable, "warning", "This page can't be shown right now", "Try again in a moment.")
 }
 
 // ThanksTooMany answers whoever asks too often for what is not there.
