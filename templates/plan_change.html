@@ -4,7 +4,7 @@
 {{template "page-head" (dict "Title" .Title "Dir" "ltr")}}
 
 {{with .Said}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
-{{if .Closed}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}</div>{{end}}
+{{if .Closed}}{{template "cost-unknown"}}{{end}}
 {{if .Confirm}}{{template "bank-waits" (dict "ConfirmBy" .ConfirmBy)}}{{end}}
 
 <div class="stack narrow">
