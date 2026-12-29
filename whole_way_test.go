@@ -49,9 +49,14 @@ type beyond struct {
 	at   map[string]string   // the address of each but the mail server
 	says map[string]int      // the status that one answers instead of taking it
 	came map[string][]string // what the chats and the webhook took
+
+	// near is called as something is about to be taken by one of them, and once it was, before they say so.
+	// With true they say nothing: whoever sent it is gone.
+	near func(who string, taken bool) (gone bool)
 }
 
-// newBeyond is a world in a network of the test's own, over https alone, as the service reaches it.
+// newBeyond is a world in a network of the test's own, over https alone, as the service reaches it. Its mail
+// server knows nobody whose address begins with "nobody".
 func newBeyond(t *testing.T) *beyond {
 	t.Helper()
 	o := &beyond{Twenty: twentyForTheService(t), t: t, at: map[string]string{"twenty": twentyOverHTTPS}, says: map[string]int{}, came: map[string][]string{}}
@@ -65,11 +70,27 @@ func newBeyond(t *testing.T) *beyond {
 		if status := o.answer("twenty"); status > 0 {
 			return twentytest.Page(status, "text/plain", "zz-not-now")
 		}
+		if o.isGone("twenty", false) {
+			return twentytest.Lost
+		}
 		return nil
 	}
-	o.box = postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string {
-		if status := o.answer("mail"); status > 0 {
+	o.After = func(twentytest.Request) http.HandlerFunc {
+		if o.isGone("twenty", true) {
+			return twentytest.Lost
+		}
+		return nil
+	}
+	o.box = postbox.Open(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+		switch status := o.answer("mail"); {
+		case status > 0:
 			return fmt.Sprint(status, " not now")
+		case strings.HasPrefix(m.To[0], "nobody"):
+			return "550 no such person"
+		case o.isGone("mail", false):
+			return "421 not taken"
+		case o.isGone("mail", true):
+			return "hold"
 		}
 		return ""
 	}})
@@ -104,10 +125,23 @@ func (o *beyond) takes(who string) http.HandlerFunc {
 		if err != nil {
 			return // it was cut off, so nothing is taken
 		}
+		if o.isGone(who, false) {
+			twentytest.Lost(w, r)
+		}
 		o.mu.Lock()
-		defer o.mu.Unlock()
 		o.came[who] = append(o.came[who], string(body))
+		o.mu.Unlock()
+		if o.isGone(who, true) {
+			twentytest.Lost(w, r)
+		}
 	}
+}
+
+func (o *beyond) isGone(who string, taken bool) bool {
+	o.mu.Lock()
+	near := o.near
+	o.mu.Unlock()
+	return near != nil && near(who, taken)
 }
 
 func (o *beyond) answer(who string) int {
@@ -122,6 +156,20 @@ func (o *beyond) answers(who string, status int) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.says[who] = status
+}
+
+// answersAll has each of them take everything again.
+func (o *beyond) answersAll() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	clear(o.says)
+}
+
+// nears sets near, which each of them asks from then on.
+func (o *beyond) nears(near func(who string, taken bool) (gone bool)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.near = near
 }
 
 // ---- what a form does ----
