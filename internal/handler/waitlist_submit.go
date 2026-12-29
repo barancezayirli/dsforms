@@ -217,7 +217,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			return
 		}
 		if back && h.Confirmed != nil {
-			if _, ok := h.Confirmed.Try(strings.ToLower(entry.Email)); !ok {
+			if _, ok := h.Confirmed.Try(sender.CountedBox(entry.Email)); !ok {
 				log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
 				return
 			}

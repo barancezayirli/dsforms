@@ -313,7 +313,7 @@ func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 	}
 	back, ok := p.b.oneOfTheDay(p.organization, to)
 	if !ok {
-		return handler.LeftOut{Reason: store.WhyDay, Said: "The address has had its emails of today"}
+		return handler.OutOfDay
 	}
 	after, err := p.count(emails)
 	if err != nil {

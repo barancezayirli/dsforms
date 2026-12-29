@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
@@ -33,6 +34,36 @@ func SendsFreebies(r *runs.Runner, mail ConfirmationMailer, data FreebieData, si
 		r.Do[string(store.StepFreebie)] = freebieDoer{mail, data, site, hosted}
 	}
 }
+
+// FewADay is mail that an address somebody typed gets no more of in a day than count has room for,
+// which the confirmations of sign-ups share. One that was surely not handed over is given back.
+// It is the limit of an install; a plan's mailer has its own.
+func FewADay(mail ConfirmationMailer, count *ratelimit.Daily) ConfirmationMailer {
+	if isNil(mail) || count == nil {
+		return mail
+	}
+	return fewADay{mail, count}
+}
+
+type fewADay struct {
+	mail  ConfirmationMailer
+	count *ratelimit.Daily
+}
+
+func (f fewADay) SendLetter(to, subject string, l letter.Letter) error {
+	back, ok := f.count.Try(sender.CountedBox(to))
+	if !ok {
+		return OutOfDay
+	}
+	err := f.mail.SendLetter(to, subject, l)
+	if err != nil && !Unsure(err) {
+		back()
+	}
+	return err
+}
+
+// OutOfDay is why an email is left out once its address has had those of the day.
+var OutOfDay = LeftOut{Reason: store.WhyDay, Said: "The address has had its emails of today"}
 
 type freebieDoer struct {
 	mail   ConfirmationMailer
