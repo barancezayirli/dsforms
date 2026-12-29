@@ -254,6 +254,35 @@ func TestUntilWhenTheKeyHoldsIsSaid(t *testing.T) { // ACT-AC15
 	})
 }
 
+// TestADayOfAnotherYearIsNamedWithItsYear: keys hold for ten years, and a connection stays for long.
+func TestADayOfAnotherYearIsNamedWithItsYear(t *testing.T) { // ACT-AC15, connect.twenty.on
+	t.Parallel()
+	onAClockThatStands(t, func(t *testing.T) {
+		year := time.Now().UTC().Year() + 1
+		time.Sleep(time.Until(time.Date(year, 6, 1, 10, 0, 0, 0, time.UTC)))
+		c := newCRM(t)
+		reads := func(until time.Time, says ...string) {
+			t.Helper()
+			if !until.IsZero() {
+				c.connects(c.aKeyThatHolds(until))
+			}
+			words := mainOf(c.page()).reads()
+			for _, one := range says {
+				if !regexp.MustCompile(one).MatchString(words) {
+					t.Errorf("ACT-AC15 in %s the page does not say %q: %.600s", time.Now().UTC().Format("January 2006"), one, words)
+				}
+			}
+		}
+		const noYear = `\b(?:[^,]|, *\D|$)`
+		reads(time.Date(year, 8, 2, 10, 0, 0, 0, time.UTC), `Connected on June 1`+noYear, `until August 2`+noYear)
+		c.disconnects()
+		reads(time.Date(year+10, 6, 1, 10, 0, 0, 0, time.UTC), `Connected on June 1`+noYear, fmt.Sprintf(`until June 1, %d\b`, year+10))
+		time.Sleep(time.Until(time.Date(year+1, 1, 10, 10, 0, 0, 0, time.UTC)))
+		c.v = admin(t, c.r)
+		reads(time.Time{}, fmt.Sprintf(`Connected on June 1, %d\b`, year), fmt.Sprintf(`until June 1, %d\b`, year+10))
+	})
+}
+
 // TestAKeyThatSaysSomethingElseIsAKeyAllTheSame: what stands in it was written by whoever.
 func TestAKeyThatSaysSomethingElseIsAKeyAllTheSame(t *testing.T) { // ACT-AC15
 	t.Parallel()

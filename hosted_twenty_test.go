@@ -251,6 +251,34 @@ func TestAPlanWithoutTwenty(t *testing.T) { // ACT-R23, ACT-AC48, ACT-AC15, E12
 	})
 }
 
+// TestATestAsksNothingWithoutThePlan: "Send a test" on a page from before says that Twenty is not in the
+// plan, and nothing of whether the key and the fields hold, which nobody looked at.
+func TestATestAsksNothingWithoutThePlan(t *testing.T) { // ACT-AC48, ACT-R23
+	t.Parallel()
+	h, tw := withTwenty(t)
+	h.twentyOf(h.acme, "f1", h.ada, tw, func(c *crm) {
+		c.connects(c.Key)
+		added := c.v.adds("f1", kindNamed(store.StepTwenty))
+		c.savesPeople("f1")
+		for what, page := range map[string]answer{"of the step": c.opensPeople("f1"), "of a new step": added} {
+			path, form := c.maps(page, sendATest)
+			h.plansTwenty(false)
+			c.Forget()
+			words := mainOf(plainly(c.v.post(path, form))).reads()
+			if n := len(c.Requests()); n != 0 {
+				t.Errorf("ACT-AC48 without the plan a test on the page %s asks Twenty %d times", what, n)
+			}
+			if !strings.Contains(words, "ot in your plan") || testWorked.MatchString(words) {
+				t.Errorf("ACT-AC48 without the plan a test on the page %s says %.600s; want that it is not in the plan, and that alone", what, words)
+			}
+			h.plansTwenty(true)
+		}
+	})
+}
+
+// testWorked is how a test that went well is told.
+var testWorked = regexp.MustCompile(`(?i)the key holds`)
+
 // TestTwentyIsNotAddedWithoutThePlan: neither by its page nor by one that is open from before.
 func TestTwentyIsNotAddedWithoutThePlan(t *testing.T) { // ACT-AC48, ACT-R23
 	t.Parallel()
