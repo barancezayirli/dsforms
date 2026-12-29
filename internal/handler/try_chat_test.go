@@ -24,6 +24,7 @@ var theStepPages = []KindPage{
 	{store.StepEmail, "Send an email", "to you or a colleague", true},
 	{store.StepSlack, "Post to Slack", "in a channel", true},
 	{store.StepDiscord, "Post to Discord", "in a channel", true},
+	{store.StepWaitlist, "Add to a waitlist", "one of yours", false},
 	{store.StepWebhook, "Send to a webhook", "as JSON, to any address", true},
 	{store.StepPage, "Show a page", "where the visitor lands", false},
 }

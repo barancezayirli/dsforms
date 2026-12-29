@@ -134,11 +134,22 @@ func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, positi
 // What happens after a submit is done by internal/steps. This is what it is given to do it with:
 // whoever sends emails and notices here.
 
-// NewRunner is what does the runs of a data file with n and wh. A nil one of them is a kind that
-// is not done here. limits gives the clock, and is told of a try that is due where it keeps note
-// of those (NotesTries).
+// Doing is who does the kinds of steps that do more than tell of a message. One without its data
+// is a kind that is not done here.
+type Doing struct {
+	Waitlists WaitlistDoer
+}
+
+// NewRunner is NewStepRunner for whoever only tells of a message.
 func NewRunner(n Notifier, wh WebhookSender, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
-	r := &runs.Runner{Do: doers(n, wh), Data: data, Work: work, Now: limits.Now, Hosted: hosted}
+	return NewStepRunner(n, wh, Doing{}, data, limits, work, hosted)
+}
+
+// NewStepRunner is what does the runs of a data file. limits gives the clock, and is told of a
+// try that is due where it keeps note of those (NotesTries). The program makes its runners with
+// this, so that no kind is done on an install and not on the service.
+func NewStepRunner(n Notifier, wh WebhookSender, with Doing, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
+	r := &runs.Runner{Do: doers(n, wh, with), Data: data, Work: work, Now: limits.Now, Hosted: hosted}
 	if notes, is := limits.(NotesTries); is {
 		r.Later, r.Ran = notes.StepsDue, notes.Ran
 	}
@@ -190,10 +201,14 @@ func (r *runners) of(given *runs.Runner, make func() *runs.Runner) *runs.Runner 
 	return r.made
 }
 
-// doers is who does each kind of step. One that does its own steps is asked, and any other is
-// given the form as it was before there were steps, with the target of the run.
-func doers(n Notifier, wh WebhookSender) map[string]runs.Doer {
+// doers is who does each kind of step, and the one place where that is said. A sender that does
+// its own steps is asked, and any other is given the form as it was before there were steps,
+// with the target of the run.
+func doers(n Notifier, wh WebhookSender, with Doing) map[string]runs.Doer {
 	all := map[string]runs.Doer{}
+	if with.Waitlists.Store != nil {
+		all[string(store.StepWaitlist)] = with.Waitlists
+	}
 	if n != nil {
 		if own, does := n.(runs.Doer); does {
 			all[string(store.StepEmail)] = own

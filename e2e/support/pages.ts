@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
 import { fiveSteps, happened, saysAllFive } from './happened.ts';
-import { addStep, choose, newForm, stepsOf, write, type Row } from './made.ts';
+import { addStep, choose, deletesWaitlist, newForm, newWaitlist, stepsOf, write, type Row } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
@@ -381,7 +381,37 @@ export const states: State[] = [
     await at.page.goto(`/admin/forms/${await tenActions(at)}/after/new`);
     await expect(main(at.page).getByRole('link', { name: 'Send an email' })).toHaveCount(0);
   } },
-  ...(['email', 'slack', 'discord', 'page'] as const).map((kind): State => ({ name: `a new action, ${kind}`, template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/${kind}`, data: 'seeded' })),
+  ...(['email', 'slack', 'discord', 'waitlist', 'page'] as const).map((kind): State => ({ name: `a new action, ${kind}`, template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/${kind}`, data: 'seeded' })),
+  { name: 'a new action, waitlist, with none yet', template: 'form_step.html', path: '/admin/forms', data: 'new', act: async ({ page }) => {
+    await page.goto(`/admin/forms/${await newForm(page, { name: 'Contact' })}/after/new/waitlist`);
+    await expect(main(page).locator('a[href="/admin/waitlists/new"]')).toBeVisible();
+    await expect(main(page).getByRole('button', { name: 'Save action' })).toHaveCount(0);
+  } },
+  { name: 'an action, waitlist, with a long name', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    const id = await addStep(page, d.form.id, 'waitlist', await newWaitlist(page, { name: 'w'.repeat(200) }));
+    await page.goto(`/admin/forms/${d.form.id}/after/${id}`);
+    await expect(field(page, 'Waitlist').locator('option:checked')).toHaveText('w'.repeat(200));
+  } },
+  { name: 'an action, its waitlist is gone', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    const id = await addStep(page, d.form.id, 'waitlist', d.emptyWaitlist.id);
+    await deletesWaitlist(page, d.emptyWaitlist.id);
+    await page.goto(`/admin/forms/${d.form.id}/after/${id}`);
+    await says(page, 'This waitlist is gone. Choose another');
+  } },
+  { name: 'an action, waitlist, one that went meanwhile', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/waitlist`, data: 'own', act: async ({ page, d }) => {
+    await field(page, 'Waitlist').selectOption(d.emptyWaitlist.id);
+    await deletesWaitlist(page, d.emptyWaitlist.id);
+    await main(page).getByRole('button', { name: 'Save action' }).click();
+    await expect(field(page, 'Waitlist')).toHaveAttribute('aria-invalid', 'true');
+  } },
+  { name: 'form after a submit, with waitlists', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await addStep(page, d.form.id, 'waitlist', await newWaitlist(page, { name: 'w'.repeat(200) }));
+    await addStep(page, d.form.id, 'waitlist', d.emptyWaitlist.id);
+    await deletesWaitlist(page, d.emptyWaitlist.id);
+    await page.goto(`/admin/forms/${d.form.id}/after`);
+    await expect(main(page).locator('li.step').filter({ hasText: 'Add to a waitlist' })).toHaveCount(2);
+    await says(page, 'waitlist is gone');
+  } },
   { name: 'an action, with a mistake', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/slack`, data: 'seeded', act: send({ 'Webhook address': `hooks.example.com/${'w'.repeat(200)}` }, 'Save action', /Start the address with https:\/\//) },
   { name: 'an action, tested and not saved', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: send({ Address: `http://127.0.0.1:9/${'w'.repeat(200)}` }, 'Send a test', /The test did not arrive\./) },
   { name: 'an action, a question before it is removed', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async (at) => {
@@ -500,6 +530,12 @@ export const states: State[] = [
   } },
   { name: 'new waitlist, with mistakes', template: 'waitlist_new.html', path: '/admin/waitlists/new', data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Create waitlist', 'Type a name.') },
   { name: 'waitlist settings, with mistakes', template: 'waitlist_edit.html', path: (d) => `/admin/waitlists/${d.crowd.id}/edit`, data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Save changes', 'Type a name.') },
+  { name: 'waitlist settings, a question before it is deleted, forms use it', template: 'waitlist_edit.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await addStep(at.page, at.d.form.id, 'waitlist', at.d.waitlist.id);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/edit`);
+    await asks('Delete waitlist')(at);
+    await expect(at.page.getByRole('dialog')).toContainText(at.d.form.name);
+  } },
   { name: 'new email, with mistakes, after others', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcast`, data: 'full', act: send({ Subject: '   ', Text: '   ' }, 'Send to 54 people', 'Type a text.') },
   { name: 'new email, nobody to get it', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.emptyWaitlist.id}/broadcast`, data: 'full' },
   { name: 'new email, the people can not be counted', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {

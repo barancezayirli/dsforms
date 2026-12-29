@@ -14,6 +14,22 @@ export async function newForm(page: Asking, fields: Record<string, string>): Pro
   return id;
 }
 
+/** A waitlist made through its page, signed in: its id. */
+export async function newWaitlist(page: Asking, fields: { name: string } & Record<string, string>): Promise<string> {
+  const made = await page.request.post('/admin/waitlists/new', { form: fields, maxRedirects: 0 });
+  const id = /^\/admin\/waitlists\/([^/]+)\/edit$/.exec(made.headers()['location'] ?? '')?.[1];
+  if (!id) throw new Error(`the waitlist was not made: ${made.status()} ${await made.text()}`);
+  await page.request.get(`/admin/waitlists/${id}/edit`); // says that it was made
+  return id;
+}
+
+/** Deletes a waitlist, as its settings do. */
+export async function deletesWaitlist(page: Asking, id: string): Promise<void> {
+  const gone = await page.request.post(`/admin/waitlists/${id}/delete`, { maxRedirects: 0 });
+  if (gone.status() !== 302) throw new Error(`the waitlist was not deleted: ${gone.status()} ${await gone.text()}`);
+  await page.request.get('/admin/waitlists'); // says that it is
+}
+
 /** A field that a form accepts: its name, its kind, and whether a message needs it. */
 export type Row = [name: string, kind: 'text' | 'email' | 'number' | 'long', required: boolean];
 
@@ -31,7 +47,7 @@ export async function choose(page: Asking, form: string, fields: Row[], trap = '
 }
 
 /** Adds something that happens after a submit, as its page sends it: its id. */
-export async function addStep(page: Asking, form: string, kind: 'email' | 'slack' | 'discord' | 'webhook' | 'page', target: string): Promise<string> {
+export async function addStep(page: Asking, form: string, kind: 'email' | 'slack' | 'discord' | 'waitlist' | 'webhook' | 'page', target: string): Promise<string> {
   const had = await stepsOf(page, form);
   const saved = await page.request.post(`/admin/forms/${form}/after/new/${kind}`, { form: { target, show: 'own' }, maxRedirects: 0 });
   const added = (await stepsOf(page, form)).filter((id) => !had.includes(id));

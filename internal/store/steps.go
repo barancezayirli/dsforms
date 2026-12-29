@@ -21,16 +21,17 @@ import (
 type StepKind string
 
 const (
-	StepEmail   StepKind = "email"
-	StepSlack   StepKind = "slack"
-	StepDiscord StepKind = "discord"
-	StepWebhook StepKind = "webhook"
-	StepPage    StepKind = "page" // where the visitor lands: it has no run
+	StepEmail    StepKind = "email"
+	StepSlack    StepKind = "slack"
+	StepDiscord  StepKind = "discord"
+	StepWaitlist StepKind = "waitlist" // its target is the id of the waitlist
+	StepWebhook  StepKind = "webhook"
+	StepPage     StepKind = "page" // where the visitor lands: it has no run
 )
 
 // StepKinds is every kind there is. One that nobody does fails
 // TestEveryKindOfAStepHasSomebodyWhoDoesIt.
-var StepKinds = []StepKind{StepEmail, StepSlack, StepDiscord, StepWebhook, StepPage}
+var StepKinds = []StepKind{StepEmail, StepSlack, StepDiscord, StepWaitlist, StepWebhook, StepPage}
 
 // MaxSteps is how many steps a form has at most, those that are off among them.
 const MaxSteps = 10

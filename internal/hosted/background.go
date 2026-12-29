@@ -810,12 +810,14 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	// organization open.
 	limits := NewLimits(b.o.Main, o.ID, o.Store, b.o.Work, b.o.Now)
 	var notifier handler.Notifier
+	var confirms handler.ConfirmationMailer
 	if mail != nil {
-		notifier = mail
+		notifier, confirms = mail, mail
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
-	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
+	r := handler.NewStepRunner(notifier, b.o.Webhook, handler.Doing{
+		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site}}, o.Store, limits, o.Work, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
 	r.Trouble = func(err error) {
@@ -863,7 +865,7 @@ func counting(count *handler.Count) steps.Noted {
 		switch {
 		case out.Is == steps.Done && out.Unsure:
 			count.Unsure.Add(1)
-		case out.Is == steps.Done:
+		case out.Is == steps.Done && !out.Nothing:
 			count.Sent.Add(1)
 		case out.Is == steps.Failed || out.Is == steps.Refused:
 			count.Failed.Add(1)

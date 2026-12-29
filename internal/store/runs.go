@@ -37,6 +37,9 @@ const (
 	WhyOld        Why = "old"         // of a message from before the update, more than a day old
 	WhyCopy       Why = "copy"        // it waited in a copy that was put back
 	WhyNobodyDoes Why = "nobody_does" // nobody here does a step of this kind
+	WhyNoAddress  Why = "no_address"  // the message has no address that a waitlist takes
+	WhyLeft       Why = "left"        // they left the waitlist
+	WhyTakenOff   Why = "taken_off"   // the owner removed them from the waitlist
 )
 
 // Run is one step of one message. Kind and Place are as they were when the message was let in.
