@@ -48,3 +48,24 @@ func TestTheGuideSaysThatANewInstallKnowsNobodyWhoLeft(t *testing.T) { // ACT-R2
 	}
 	t.Error("ACT-R21 docs/operations.md doesn't say that a backup in an empty install brings back who left a waitlist since")
 }
+
+// TestTheGuideSaysWhoIsOutAfterARestoreThoughTheyJoinedAgain: they left before the backup was made, so
+// it has them as somebody who left.
+func TestTheGuideSaysWhoIsOutAfterARestoreThoughTheyJoinedAgain(t *testing.T) { // ACT-R21, E54
+	t.Parallel()
+	raw, err := os.ReadFile("docs/operations.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range regexp.MustCompile(`\n\s*\n`).Split(string(raw), -1) {
+		if !regexp.MustCompile(`(?i)\bwaitlist`).MatchString(part) {
+			continue
+		}
+		for _, sentence := range regexp.MustCompile(`[.:]\s`).Split(part, -1) {
+			if regexp.MustCompile(`(?i)\bleft\b[\s\S]*\bbefore\b`).MatchString(sentence) && regexp.MustCompile(`(?i)\b(joined|signed\s+up)\s+again\b`).MatchString(sentence) {
+				return
+			}
+		}
+	}
+	t.Error("ACT-R21 docs/operations.md doesn't say that who left a waitlist before the backup was made, and joined again since, is out after it is restored")
+}

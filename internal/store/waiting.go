@@ -274,6 +274,7 @@ type Joined struct {
 	Position int
 	Already  bool // the address was on the list, or waits for it
 	Waits    bool
+	Back     bool // they had left, and this put them back in their old place
 	Left     bool // they left the list, so a step doesn't add them: nothing was changed
 }
 

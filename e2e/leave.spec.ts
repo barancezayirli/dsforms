@@ -30,7 +30,7 @@ const programs: Record<string, { of: string; starts(browser: Browser, mail: Kept
     },
   },
   'the hosted service': {
-    of: ' from Acme',
+    of: ' from \u2068Acme\u2069',
     async starts(browser, mail) {
       const ada = 'ada@example.com';
       const app: Hosted = await startHosted({ organizations: [{ name: 'Acme', members: [{ email: ada, role: 'owner' }], waitlists: [{ id: 'places', name: list }] }] }, { mail });
@@ -83,13 +83,13 @@ for (const [name, { of, starts }] of Object.entries(programs)) {
 
         await page.goto(link);
         await heading(page, 'Leave this list?');
-        await expect(main(page)).toContainText(`You get no more emails about ${list}${of}.`);
+        await expect(main(page)).toContainText(`You get no more emails about \u2068${list}\u2069${of}.`);
         await expect(main(page)).not.toContainText(hannah);
         await whole(page, 1);
         await button(page, 'Leave the list').focus();
         await page.keyboard.press('Enter');
         await heading(page, 'You have left the list');
-        await expect(main(page)).toContainText(`${hannah} gets no more emails about ${list}.`);
+        await expect(main(page)).toContainText(`${hannah} gets no more emails about \u2068${list}\u2069.`);
         await whole(page, 1);
         await page.reload(); // which the browser may do by itself, and sends nothing twice that changes anything
         await heading(page, 'You have left the list');

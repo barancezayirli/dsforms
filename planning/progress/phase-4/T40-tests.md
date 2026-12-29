@@ -19,7 +19,8 @@ feature, outside the repository: all green there, the root ones for an install w
 - Pages: `GET` and `POST /w/{waitlist}/leave/{key}`. A link of nobody is 404 in every way of asking; any post that is not one of ours or of a mail
   program is 400, also one that is too long; 429 once an address has used up its limit on links of nobody. A link that somebody has costs nothing.
 - Who has left and opens the link sees "You have left the list" with their address, as drawn. The question never names it.
-- A confirmation goes 3 times a day at most to one address, the first sign-up counted, on an install as on hosted. Any capitals are one address.
+- A confirmation goes 3 times in any 24 hours at most to one address, whatever its capitals. On hosted each sign-up counts; on an install only one
+  that brings somebody back (decided in the review).
 - Coming back answers the website as the first time did, with the old position. The email has the name that was typed the first time.
 - The page to write: "1 person unsubscribed and gets nothing.", no such line when nobody left, "Everyone on this list has unsubscribed." when all did.
   The counts of the list and of its card say 0 too, as drawn.
@@ -45,6 +46,13 @@ feature, outside the repository: all green there, the root ones for an install w
   `internal/letter/letter_test.go` leaves the new field out of its words.
 
 ## Not tested, or left for QA
-- Somebody who came back since the copy that is restored, and a leaving in the same instant as a restore.
+- A leaving in the same instant as a restore.
 - "This week 12 new" is drawn beside the counts and is not on the page of today; no case of T40 asks for it. "Made with Formward" under an email neither.
-- On an install nothing sends an owed confirmation later. One whose link can't be stored is therefore not sent at all there; on hosted it goes later.
+
+## After the review
+- `internal/store/leave_spellings_test.go`: other capitals in a copy than here, the links of one person, the query plan of a link.
+- `leave_owed_test.go`: an install sends the confirmations it owes, in the round and at a start, and none twice after a stop or a kill.
+- `leave_limits_test.go`: who counts for the 3 a day, what a day is (install and hosted), and a limit of its own for links of nobody.
+- `leave_names_test.go`: names set apart in the sentence, and the page by each link of one person. `leave_restore_test.go`: the guide.
+- Field that nothing fills yet: `Joined.Back`. The new index is `idx_waitlist_entries_leave_key` (`piece_test.go`); the `schema-*.txt` get it too.
+- One that was with the mail server as an install was killed is not sent again, also not once its claim is over.

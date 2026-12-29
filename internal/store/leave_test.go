@@ -325,9 +325,11 @@ func TestTwoSpellingsLeaveTogetherAndTheOlderComesBack(t *testing.T) { // ACT-R2
 	t.Parallel()
 	for _, link := range []string{Hannah, inSmalls} {
 		for way, back := range map[string]func(b *box, keys [2]string){
-			"signing up as typed first":     func(b *box, _ [2]string) { b.want("told", b.signsUp(Hannah), Joined{Position: 1}) },
-			"signing up in small letters":   func(b *box, _ [2]string) { b.want("told", b.signsUp(inSmalls), Joined{Position: 1}) },
-			"signing up in capitals":        func(b *box, _ [2]string) { b.want("told", b.signsUp(strings.ToUpper(Hannah)), Joined{Position: 1}) },
+			"signing up as typed first":   func(b *box, _ [2]string) { b.want("told", b.signsUp(Hannah), Joined{Position: 1, Back: true}) },
+			"signing up in small letters": func(b *box, _ [2]string) { b.want("told", b.signsUp(inSmalls), Joined{Position: 1, Back: true}) },
+			"signing up in capitals": func(b *box, _ [2]string) {
+				b.want("told", b.signsUp(strings.ToUpper(Hannah)), Joined{Position: 1, Back: true})
+			},
 			"joining again, the older link": func(b *box, keys [2]string) { b.must(b.JoinAgain("w1", keys[0])) },
 			"joining again, the newer link": func(b *box, keys [2]string) { b.must(b.JoinAgain("w1", keys[1])) },
 		} {
@@ -483,7 +485,7 @@ func TestSigningUpAgainIsBackInTheOldPlace(t *testing.T) { // ACT-AC46, E39
 	before, key := kept(), b.leaves(ada)
 	b.later()
 	// The month is full, and a stranger can type it too.
-	b.want("ACT-AC46 the website is told what a new person is", b.signsUpWith("ADA@x.example", b.limits(2, 0), ThePerson), Joined{Position: 1})
+	b.want("ACT-AC46 the website is told what a new person is", b.signsUpWith("ADA@x.example", b.limits(2, 0), ThePerson), Joined{Position: 1, Back: true})
 	b.want("ACT-AC46 what was typed the first time", kept(), before)
 	b.want("ACT-AC46 the list", b.onIt(), "1 "+ada+", 2 "+ben)
 	b.want("ACT-AC46 an email goes to", b.getIt(), ada+" "+ben)
@@ -512,7 +514,7 @@ func TestSigningUpAgainIsBackInTheOldPlace(t *testing.T) { // ACT-AC46, E39
 	atOnce(c, path, things...)
 	back := 0
 	for _, j := range told {
-		if j == (Joined{Position: 1}) {
+		if j == (Joined{Position: 1, Back: true}) {
 			back++
 		} else if j != (Joined{Position: 1, Already: true}) {
 			t.Errorf("ACT-AC46 one of six at once is told %+v", j)
@@ -613,7 +615,7 @@ func TestBothSpellingsAreRemovedOneByOne(t *testing.T) { // ACT-R21, E55
 	b.want("ACT-R21 an email goes to", b.getIt(), ben)
 	b.want("ACT-R21 the list", b.onIt(), "1 "+Hannah+" left, 2 "+ben)
 	b.want("ACT-R21 a step adds nobody", b.signsUpWith(inSmalls, NoLimit(), AStep), Joined{Left: true})
-	b.want("ACT-R21 they come back in the old place", b.signsUp(inSmalls), Joined{Position: 1})
+	b.want("ACT-R21 they come back in the old place", b.signsUp(inSmalls), Joined{Position: 1, Back: true})
 	b.want("ACT-R21 they have left", b.hasLeft(inSmalls), false)
 	b.want("ACT-R21 an email goes to", b.getIt(), Hannah+" "+ben)
 }

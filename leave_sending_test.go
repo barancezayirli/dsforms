@@ -353,14 +353,15 @@ func TestWhoLeftAndSignsUpAgain(t *testing.T) { // ACT-AC46, E39
 	joins(4, who, "Hannah")
 	l.got("ACT-AC46 back once, and signed up twice", who, 2)
 
-	// One for each leaving, and three a day at most, in whichever capitals.
+	// One for each time they are back, and three a day at most, in whichever capitals. The first
+	// sign-up is none of the three.
 	for n := range 4 {
 		leavesByMail(t, "ACT-AC46", l.r, link)
 		joins(5+n, []string{who, "Hannah@example.com"}[n%2], "Hannah")
 		isOut(t, "ACT-AC46 who signs up again and again", l.s, "w1", who, false)
 	}
-	if n := len(lettersTo(l.box, who)) + len(lettersTo(l.box, "Hannah@example.com")); n != 3 {
-		t.Errorf("ACT-AC46 somebody whom a stranger signs up again and again has %d confirmations in a day, want 3", n)
+	if n := len(lettersTo(l.box, who)) + len(lettersTo(l.box, "Hannah@example.com")); n != 1+3 {
+		t.Errorf("ACT-AC46 somebody whom a stranger signs up again and again has %d confirmations in a day, want the first and 3", n)
 	}
 	l.got("ACT-AC46 meanwhile", "ada@example.com", 1)
 	joins(20, "third@example.com", "Third") // the limit is of one address, not of all
