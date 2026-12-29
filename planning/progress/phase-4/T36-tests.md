@@ -30,3 +30,5 @@ Branch phase-4/t36-twenty: c4d40575 store · e46e0f20 connecting · 265a9639 fie
 **Not drawn, and tested for what they say:** the question before disconnecting, a field gone from Twenty, one place chosen twice, a key without a right. The owner sees a picture of each.
 
 **Where it meets others.** T37, T39, T41: `theKinds` (form_steps_driver_test.go:59), `theStepPages`, steps/told.go, `limitPlaces`, `callsOf`, the schema files, e2e/support/{pages,actions}.ts. To run e2e: `npm ci` in e2e, then `playwright test -g Twenty`. The double import of `steps` in actions.ts is taken over from afaa4244, the same letters.
+
+**After the first look.** Nothing of an answer but a plain code, and what is kept of the turns: internal/twenty/told_test.go, turns_test.go · the same in the log, on the pages and to an agent, and connecting counted with the tests: hosted_twenty_test.go · how large the pages get: twenty_size_test.go. Chosen there (default): a page has 2 MB at the most, and no choice is longer than the name of a field, 200 signs; what is mapped stays however many fields Twenty has; a wrong address or an empty key is no try.
