@@ -186,6 +186,19 @@
 {{end}}
 
 {{/* plan-has: what a plan has and has not, from its lines */}}
+{{define "stops"}}
+{{with .}}
+<ul class="has">
+  {{range .}}
+  <li>
+    <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+    <span><strong>{{.Head}}</strong><br>{{.Says}}</span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{end}}
+
 {{define "plan-has"}}
 <ul class="has plan-has">
   {{range .}}

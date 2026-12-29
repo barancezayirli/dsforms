@@ -17,6 +17,7 @@ type Stops struct{ Icon, Head, Says string }
 // ChangeData is the page of a bigger plan.
 type ChangeData struct {
 	PageData
+	Stops          []Stops
 	Plan           string // its name
 	Action, Cancel string
 	Every, Today   string

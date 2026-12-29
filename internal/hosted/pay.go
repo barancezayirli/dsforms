@@ -224,6 +224,12 @@ func (o *Organization) showPay(w http.ResponseWriter, r *http.Request, c choice,
 	if !says.closed { // which names no sum of today, and no day
 		o.name(r, c, next)
 	}
+	stops, err := o.stops(c.plan, c.ticked, now)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	d.Stops = stops
 	o.Render(w, "plan_pay.html", d)
 }
 

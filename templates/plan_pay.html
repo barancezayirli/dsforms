@@ -20,6 +20,7 @@
       <div class="field-key">Next payment</div><div class="field-val">{{.Next}}</div>
       {{end}}
     </div>
+    {{template "stops" .Stops}}
     {{if .Closed}}
     {{range .Extras}}{{if .Ticked}}<input type="hidden" name="extra" value="{{.ID}}">{{end}}{{end}}
     {{else}}

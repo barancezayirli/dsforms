@@ -5,6 +5,8 @@
 {{define "content"}}
 {{template "page-head" (dict "Title" .Question.Title "Text" .Question.Text "Whole" true)}}
 
+{{with .Question.Stops}}<div class="stack narrow"><div class="card">{{template "stops" .}}</div></div>{{end}}
+
 <form class="cluster" method="POST" action="{{$.Root}}/admin/{{.Below}}">
   <button class="btn btn-primary" type="submit" title="{{.Question.Yes}}"><span class="btn-words"><span class="truncate">{{.Question.Yes}}</span></span></button>
   <a class="btn btn-secondary" href="{{$.Root}}/admin/{{.Back}}">{{or .Question.No "Cancel"}}</a>

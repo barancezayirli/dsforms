@@ -151,6 +151,13 @@ On a service that is older than `twenty`, `freebie` and `own_name`, update the
 service first, then set them in Stripe: the version before refuses a list with a
 setting it doesn't know. `formward plan check` names the plans that leave one out.
 
+If you go back to the version before and forward again, look at `formward org list`:
+an exception that was made or changed in between can carry the older version's switches
+for these three.
+
+A plan that was made by command has `twenty`, `freebie` and `own-name` as `no` after the
+update, until `plan set` names them.
+
 For example, a first plan at 0 with `formward=plan`, `first=yes`, `place=1`,
 `forms=3`, `users=2`, `submissions=70`, `held_days=9`, `emails=0`, `agents=no`; a plan
 at 11 a month with `formward=plan`, `place=2`, `forms=13`, `users=12`,

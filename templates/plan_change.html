@@ -17,6 +17,7 @@
       {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
       {{with .Extras}}<div class="field-key">Extras</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
     </div>
+    {{template "stops" .Stops}}
     {{range .Notes}}<p class="muted">{{.}}</p>{{end}}
   </div>
   <div class="cluster">

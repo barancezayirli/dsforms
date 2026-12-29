@@ -264,16 +264,20 @@ func order(a, b Offer) int {
 	return cmp.Or(cmp.Compare(a.Place, b.Place), cmp.Compare(a.Sum.Amount, b.Sum.Amount), cmp.Compare(a.Product, b.Product))
 }
 
-// NotSet names each setting that a plan on sale may have and leaves out, which is read as no. It
-// is no mistake: the products from before the setting have none.
+// NotSet names each setting that a plan may have and leaves out, which is read as no, also of one
+// that is not sold any more. It is no mistake: the products from before the setting have none.
 func NotSet(all []Product) (out []Mistake) {
 	for _, product := range all {
-		if !product.OnSale || strings.TrimSpace(product.Settings[settingKind]) != kindPlan {
+		if strings.TrimSpace(product.Settings[settingKind]) != kindPlan {
 			continue
 		}
 		for _, setting := range []string{settingTwenty, settingFreebie, settingOwnName} {
 			if _, said := product.Settings[setting]; !said {
-				out = append(out, Mistake{Product: product.ID, Name: product.Name, Setting: setting, Why: "it is not set, and is read as no"})
+				why := "it is not set, and is read as no"
+				if !product.OnSale {
+					why = "it is not sold any more, but whoever still has it gets no"
+				}
+				out = append(out, Mistake{Product: product.ID, Name: product.Name, Setting: setting, Why: why})
 			}
 		}
 	}

@@ -6,7 +6,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
-	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/service"
 )
 
 // What goes where only a change is disputed and the bank doesn't decide in time, in the words
@@ -15,6 +15,10 @@ type lapses struct {
 	back  string   // the plan that they go back to, "" where the plan stays
 	stays string   // the plan that they have then
 	stops []string // the extras that stop
+	// The plan of back, the extras of stops by their ids, and whether one of them gives emails.
+	to         service.Plan
+	stopIDs    []string
+	stopsEmail bool
 }
 
 // lapsesOf reads it off the prices of a standing (pay.Price.Lapses).
@@ -30,33 +34,37 @@ func (b *Background) lapsesOf(prices []pay.Price) (out lapses, err error) {
 	if err != nil {
 		return out, err
 	}
-	planOf := func(product string) (name string, is bool) {
+	planOf := func(product string) (service.Plan, bool) {
 		for _, one := range plans {
 			if one.Product == product && product != "" {
-				return handler.Unmarked(one.Name), true
+				return one, true
 			}
 		}
-		return "", false
+		return service.Plan{}, false
 	}
+	var first service.Plan
 	for _, one := range plans {
 		if one.First {
-			out.stays = handler.Unmarked(one.Name)
+			first, out.stays = one, handler.Unmarked(one.Name)
 		}
 	}
-	first := out.stays
 	for _, price := range prices {
-		name, isPlan := planOf(price.Product)
+		of, isPlan := planOf(price.Product)
 		switch {
 		case isPlan && price.Lapses:
-			if out.back, _ = planOf(price.For); out.back == "" {
-				out.back = first
+			to, known := planOf(price.For)
+			if !known {
+				to = first
 			}
+			out.to, out.back = to, handler.Unmarked(to.Name)
 		case isPlan:
-			out.stays = name
+			out.stays = handler.Unmarked(of.Name)
 		case price.Lapses:
 			for _, one := range extras {
 				if one.Product == price.Product {
 					out.stops = append(out.stops, handler.Unmarked(one.Name))
+					out.stopIDs = append(out.stopIDs, one.ID)
+					out.stopsEmail = out.stopsEmail || one.Emails > 0
 				}
 			}
 		}
@@ -76,21 +84,10 @@ func disputedPayment(s pay.Standing) time.Time {
 }
 
 // stopping is "Email stops".
-func (l lapses) stopping() string {
-	verb := " stops"
-	if len(l.stops) > 1 {
-		verb = " stop"
-	}
-	return sqlfile.List(l.stops) + verb
-}
+func (l lapses) stopping() string { return stopSaid(l.stops) }
 
 // andStops follows the plan that they go back to.
-func (l lapses) andStops() string {
-	if len(l.stops) == 0 {
-		return ""
-	}
-	return " and " + l.stopping()
-}
+func (l lapses) andStops() string { return andStopSaid(l.stops) }
 
 // then follows the day until which all works.
 func (l lapses) then() string {
