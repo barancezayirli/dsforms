@@ -407,6 +407,24 @@ func TestAVisitorWaitsForNoClosingOfTheWorkBehind(t *testing.T) { // ORG-AC30, E
 	happens(t, "a visitor, while one of the work behind is slow to close", visitor.in)
 }
 
+// TestAPlaceOfTheWorkBehindIsKeptUntilItsDatabaseIsClosed, and not given to the next as the
+// closing begins: that would be one more than both may have.
+func TestAPlaceOfTheWorkBehindIsKeptUntilItsDatabaseIsClosed(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	w, _ := full(t, 1, 2, 1)
+	g := newGate()
+	defer g.letGo()
+	w.must(w.UseBehind(t.Context(), "b0", func(o *orgs.Org) error { o.Work.AtStop("", g.wait); return nil }))
+	happens(t, "the closing to begin", g.came)
+	next := w.stays(w.UseBehind, "b1")
+	next.waits(t, "while the one place of the work behind is being closed")
+	w.isOpen("with the one of the work behind being closed", 3)
+	g.letGo()
+	happens(t, "the next to have the place once it is closed", next.in)
+	w.isOpen("with the next in that place", 3)
+	next.ends(t)
+}
+
 // TestTheWorkBehindBringsNoVisitorARefusal: one waits for the one usual place, which takes ten
 // seconds to be free. Fewer than visitors may have are open, and only with the work behind it is
 // as many: they are not refused after the five seconds of whoever finds all taken. The clock is
