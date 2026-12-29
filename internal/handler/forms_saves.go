@@ -23,15 +23,25 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	typed := store.Form{ID: id, Name: r.FormValue("name"), EmailTo: r.FormValue("email_to")}
 	lay := func(f *store.Form) { f.Name, f.EmailTo = typed.Name, typed.EmailTo }
+	// The page says which address it showed, and keeps saying it until that is told to be old.
+	shown, saw := r.PostForm.Get("shown"), r.PostForm.Has("shown")
+	keep := func(data *formEditData) {
+		if saw {
+			data.Shown = shown
+		}
+	}
 	refuse := func(wrong mistakes, failed string) {
-		h.refuse(w, r, basicsSection, id, lay, wrong, failed, nil)
+		h.refuse(w, r, basicsSection, id, lay, wrong, failed, keep)
 	}
 	// FormValue above has read the post.
 	if r.PostForm.Has("redirect") || r.PostForm.Has("webhook_url") || r.PostForm.Has("spam_threshold") {
-		h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { data.NotSaved = oldPage })
+		h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { keep(data); data.NotSaved = oldPage })
 		return
 	}
 	f, wrong, err := checkBasics(typed, !h.Hosted, func() (string, error) {
+		if saw {
+			return shown, nil // unchanged, it changes no step
+		}
 		saved, err := h.Store.GetForm(id)
 		return saved.EmailTo, err
 	})
@@ -45,9 +55,19 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		log.Printf("edit form: the address of %s: %v", logline.ID(id), err)
 		refuse(nil, notSaved)
 	default:
-		err := h.Store.SaveBasics(id, f.Name, f.EmailTo)
-		if errors.Is(err, store.ErrStepsFull) {
+		var err error
+		if saw {
+			err = h.Store.SaveBasicsSeen(id, f.Name, f.EmailTo, shown)
+		} else {
+			err = h.Store.SaveBasics(id, f.Name, f.EmailTo)
+		}
+		switch {
+		case errors.Is(err, store.ErrStepsFull):
 			refuse(mistakes{{"email_to", basicsFull}}, "")
+			return
+		case errors.Is(err, store.ErrAddressChanged):
+			// Now the page shows the address as it is, so that another press saves knowingly.
+			h.refuse(w, r, basicsSection, id, lay, mistakes{{"email_to", addressChanged}}, "", nil)
 			return
 		}
 		h.told(w, r, basicsSection, id, f.EmailTo, err, func(failed string) { refuse(nil, failed) })

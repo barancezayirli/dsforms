@@ -28,7 +28,10 @@
       </div>
       {{end}}
       {{template "field" (dict "Name" "target" "Label" .Label "Type" .Type "Value" .Target "Placeholder" .Placeholder "Hint" .Hint "Autofocus" (.First "target") "Error" (.At "target"))}}
-      {{with .AsksYes}}{{template "notice" .}}{{end}}
+      {{- with .AsksYes}}{{template "notice" .}}{{if .PostText}}
+  <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
+</div>{{end}}
+      {{- end}}
     </div>
     {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}
     <div class="cluster">
@@ -38,6 +41,9 @@
       {{if .StepID}}<button class="btn btn-quiet" type="submit" form="remove-step">Remove</button>{{end}}
     </div>
   </form>
+  {{with .AsksYes}}{{if .PostText}}
+  <form id="send-link" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/after/{{$.StepID}}/send-link"></form>
+  {{end}}{{end}}
   {{if .StepID}}
   <form id="remove-step" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/after/{{.StepID}}/remove"
         data-confirm-title="Remove this action?" data-confirm="{{.RemoveText}}" data-confirm-yes="Remove">

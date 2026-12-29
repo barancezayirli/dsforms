@@ -225,16 +225,20 @@ type ContextNotifier interface {
 	Within(ctx context.Context) Notifier
 }
 
+// within gives n for one send that the end of ctx ends, where n can be ended.
+func within(ctx context.Context, n Notifier) Notifier {
+	if ends, can := n.(ContextNotifier); can {
+		return ends.Within(ctx)
+	}
+	return n
+}
+
 type mailDoer struct{ n Notifier }
 
 func (d mailDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
 	form := m.Form
 	form.EmailTo = run.Target
-	n := d.n
-	if ends, can := n.(ContextNotifier); can {
-		n = ends.Within(ctx)
-	}
-	err := n.SendNotification(form, m.Submission)
+	err := within(ctx, d.n).SendNotification(form, m.Submission)
 	var left LeftOut
 	var until *HeldBackFor
 	switch {

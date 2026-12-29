@@ -266,7 +266,7 @@ func routes(d serverDeps) *chi.Mux {
 		Consents:         d.consents,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge,
+		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
 		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
@@ -487,6 +487,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
 		if hosted {
 			may(roles.Forms).Post("/admin/forms/{id}/send-link", adminHandler.SendLink)
+			may(roles.Forms).Post("/admin/forms/{id}/after/{step}/send-link", adminHandler.SendStepLink)
 		}
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)

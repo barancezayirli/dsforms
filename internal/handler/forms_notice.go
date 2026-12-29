@@ -117,6 +117,13 @@ func (h *AdminHandler) tellSaved(w http.ResponseWriter, r *http.Request, saved, 
 	h.tell(w, kind, saved)
 }
 
+// sendLinkTo asks for another link to an address, and says what came of it.
+func (h *AdminHandler) sendLinkTo(w http.ResponseWriter, r *http.Request, address string) {
+	if kind, words := linkNotice(h.ask(r, address, true)); words != "" {
+		h.tell(w, kind, words)
+	}
+}
+
 // SendLink is the button of the notice: it sends the link to the address that is saved.
 func (h *AdminHandler) SendLink(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -124,8 +131,6 @@ func (h *AdminHandler) SendLink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if kind, words := linkNotice(h.ask(r, form.EmailTo, true)); words != "" {
-		h.tell(w, kind, words)
-	}
+	h.sendLinkTo(w, r, form.EmailTo)
 	http.Redirect(w, r, h.Root+"/admin/forms/"+id+"/edit", http.StatusFound)
 }

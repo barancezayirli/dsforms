@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -214,17 +215,13 @@ func (h *AdminHandler) StepPageOf(w http.ResponseWriter, r *http.Request) {
 }
 
 // shows adds what goes with the address that is stored: the type of its field, and whether it has
-// said yes.
+// said yes, with the button that asks it again.
 func (h *AdminHandler) shows(data *stepFormData, stored string) {
 	if data.Kind.Kind != store.StepEmail {
 		return
 	}
 	data.Type = addressType(stored, !h.Hosted)
 	box, degraded := h.yesBox(data.Form.ID, stored)
-	if box != nil {
-		delete(box, "PostText") // its button sends a link to the address of Basics
-		delete(box, "Open")
-	}
 	data.AsksYes, data.Degraded = box, data.Degraded || degraded
 }
 
@@ -259,8 +256,8 @@ func (h *AdminHandler) SaveStepPage(w http.ResponseWriter, r *http.Request) {
 func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form store.Form, kind KindPage, stored store.Step) {
 	typed := r.PostFormValue("target")
 	own := r.PostFormValue("show") != "ours"
-	testing := r.PostFormValue("do") == "test" && kind.Tested
-	target, wrong := h.checkStep(kind.Kind, typed, own, testing, stored)
+	testing := r.PostFormValue("do") == "test" // never saves, also of a kind that offers none
+	target, wrong := h.checkStep(kind.Kind, typed, own, testing && kind.Tested, stored)
 	data := h.stepData(w, r, form, kind, stored.ID, typed, own)
 	h.shows(&data, stored.Target)
 	// What is on the page and not stored is asked about before it is lost.
@@ -271,7 +268,9 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 		return
 	}
 	if testing {
-		data.Notice = h.tryStep(form, kind.Kind, target)
+		if kind.Tested {
+			data.Notice = h.tryStep(r.Context(), form, kind.Kind, target)
+		}
 		if data.Differs {
 			data.NotYet = unsavedYet
 		}
@@ -360,7 +359,7 @@ func (h *AdminHandler) checkStep(kind store.StepKind, typed string, own, testing
 }
 
 // tryStep sends a made-up message to what is typed, and says how it went.
-func (h *AdminHandler) tryStep(form store.Form, kind store.StepKind, target string) map[string]any {
+func (h *AdminHandler) tryStep(ctx context.Context, form store.Form, kind store.StepKind, target string) map[string]any {
 	said := func(ok bool, words string) map[string]any {
 		if ok {
 			return map[string]any{"Kind": "info", "Icon": "check-circle", "Text": words, "Focus": true}
@@ -374,7 +373,7 @@ func (h *AdminHandler) tryStep(form store.Form, kind store.StepKind, target stri
 	}
 	sub := testMessage(form.ID)
 	if kind == store.StepEmail {
-		return said(h.tryMail(form, sub, target))
+		return said(h.tryMail(ctx, form, sub, target))
 	}
 	form.WebhookURL, form.WebhookFormat = target, string(kind)
 	if kind == store.StepWebhook {
@@ -384,7 +383,7 @@ func (h *AdminHandler) tryStep(form store.Form, kind store.StepKind, target stri
 	sentOn, err := h.tryWebhook(form, sub)
 	switch {
 	case err != nil:
-		return said(false, testNotThere+h.whyNot(err))
+		return said(false, testNotThere+h.testFailed(err))
 	case sentOn:
 		return said(true, testSentOn)
 	}
@@ -406,15 +405,20 @@ func testMessage(formID string) store.Submission {
 	}
 }
 
+// testMailTime is what a test email has, so that a mail server that says nothing holds nobody up.
+const testMailTime = 30 * time.Second
+
 // tryMail sends the test email, and says whether it went and how.
-func (h *AdminHandler) tryMail(form store.Form, sub store.Submission, to string) (ok bool, says string) {
+func (h *AdminHandler) tryMail(ctx context.Context, form store.Form, sub store.Submission, to string) (ok bool, says string) {
 	if h.Mailer == nil {
 		return false, mailNoServer
 	}
 	form.EmailTo = to
-	err := h.Mailer.SendNotification(form, sub)
+	ctx, done := context.WithTimeout(ctx, testMailTime)
+	defer done()
+	err := within(ctx, h.Mailer).SendNotification(form, sub)
 	if err != nil {
-		log.Printf("steps: a test email for form %s: %v", logline.ID(form.ID), err)
+		log.Printf("steps: a test email for form %s: %s", logline.ID(form.ID), h.Work.Cleaned(err))
 	}
 	var left LeftOut
 	var held *HeldBackFor
@@ -453,10 +457,10 @@ func (h *AdminHandler) tryWebhook(form store.Form, sub store.Submission) (sentOn
 	return false, h.Webhook.Send(form, sub)
 }
 
-// whyNot is what is said of a test that did not arrive. The hosted service names the number of an
+// testFailed is what is said of a test that did not arrive. The hosted service names the number of an
 // answer, and for all else says one sentence: whoever chose the address would learn from the
 // reason what stands there.
-func (h *AdminHandler) whyNot(err error) string {
+func (h *AdminHandler) testFailed(err error) string {
 	var answer interface{ Answered() int }
 	code := 0
 	if errors.As(err, &answer) {
@@ -476,6 +480,19 @@ func (h *AdminHandler) whyNot(err error) string {
 	reason := strings.TrimPrefix(err.Error(), "send webhook: ")
 	first, rest := reason[:1], reason[1:]
 	return strings.ToUpper(first) + rest + "." + checkAgain
+}
+
+// SendStepLink is the button of the notice on the page of a step: the address that is saved there is
+// sent the link again. Of another kind of step nobody is asked anything.
+func (h *AdminHandler) SendStepLink(w http.ResponseWriter, r *http.Request) {
+	form, step, ok := h.theStep(w, r)
+	if !ok {
+		return
+	}
+	if step.Kind == store.StepEmail {
+		h.sendLinkTo(w, r, step.Target)
+	}
+	http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+afterSection+"/"+step.ID, http.StatusFound)
 }
 
 // SwitchStep switches a step on or off, to what the page it was pressed on asked for.
@@ -523,7 +540,7 @@ func (h *AdminHandler) RemoveStep(w http.ResponseWriter, r *http.Request) {
 		h.Render(w, "ask.html", data)
 		return
 	}
-	h.changed(w, r, form.ID, step.ID, stepRemoved, h.Store.RemoveStep(step.ID))
+	h.changed(w, r, form.ID, step.ID, actionRemoved, h.Store.RemoveStep(step.ID))
 }
 
 // removeQuestion is what is asked before a step goes.

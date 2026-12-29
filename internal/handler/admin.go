@@ -8,6 +8,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // AdminStore is what the forms admin needs from storage.
@@ -44,6 +45,7 @@ type AdminStore interface {
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
 	SaveBasics(form, name, emailTo string) error
+	SaveBasicsSeen(form, name, emailTo, shown string) error
 	SaveStrictness(form string, threshold int) error
 	Steps(formID string) ([]store.Step, error)
 	Failing(formID string) (map[string]int, error)
@@ -78,6 +80,8 @@ type AdminHandler struct {
 	// Mailer sends the test email of a step, as it sends the email of a message. nil where no
 	// mail server is set up.
 	Mailer Notifier
+	// Work says whether a line of the log keeps the words of another server.
+	Work *underway.Work
 	// Judge says whether an address that was typed may be called, as of reach.Guard, with
 	// lookingUp also by where its name leads. nil on an install, which calls any.
 	Judge func(address string, lookingUp bool) error

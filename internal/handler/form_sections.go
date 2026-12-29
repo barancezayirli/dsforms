@@ -60,6 +60,8 @@ type formEditData struct {
 	// Saved is the form as it is stored, when the fields show something else:
 	// after a mistake, or a save that failed.
 	Saved *store.Form
+	// Shown is the address that the page of Basics was made with, which its save says again.
+	Shown string
 	// AddressType is that of the field of the notify address.
 	AddressType string
 	BaseURL     string
@@ -252,6 +254,7 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, section 
 // basics adds what the first section says of the address and of what goes with the form.
 func (h *AdminHandler) basics(r *http.Request, data *formEditData) {
 	data.AddressType = addressType(data.Kept().EmailTo, !h.Hosted)
+	data.Shown = data.Kept().EmailTo
 	box, degraded := h.noEmailOr(r, noNoticeEmails, noticesAdded)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	id := data.Form.ID

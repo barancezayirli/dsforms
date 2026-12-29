@@ -152,28 +152,10 @@
     <p class="card-body">From top to bottom. If one fails, the next ones still run.</p>
     <!-- Put in order by the handles (static/sorted.js), each drop saved at once, and by the
          buttons without a script. -->
-    <ol class="steps steps-flow" data-sorted-rows data-sorted-saves>
-      <li class="step start" data-sorted-fixed>
-        {{template "step" (dict "Icon" "shield-check" "Title" "A message passes the spam check" "Says" "Held ones wait. Their actions run if you press \"Not spam\".")}}
-      </li>
+    <ol class="steps" data-sorted-rows data-sorted-saves>
+      {{template "step" (dict "Start" true "Icon" "shield-check" "Title" "A message passes the spam check" "Says" "Held ones wait. Their actions run if you press \"Not spam\".")}}
       {{range .Rows}}
-      <li class="step{{if not .On}} off{{end}}">
-        {{template "step" (dict "Icon" .Icon "Title" .Title "Says" .Says "Href" (print $.Root "/admin/forms/" $.Form.ID "/after/" .ID))}}
-        <span class="step-acts">
-          {{if .Failing}}<span class="tag"><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>failing</span>{{end}}
-          {{if not .On}}<span class="tag">off</span>{{end}}
-          <form class="step-moves" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/after/{{.ID}}/move">
-            <input type="hidden" name="to" value="" data-sorted-place>
-            <button class="btn btn-quiet btn-icon" type="submit" name="do" value="up" aria-label="{{.Up}}" title="Move up"><svg class="i" aria-hidden="true"><use href="#ph-caret-up"/></svg></button>
-            <button class="btn btn-quiet btn-icon" type="submit" name="do" value="down" aria-label="{{.Down}}" title="Move down"><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></button>
-          </form>
-          <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/after/{{.ID}}/on">
-            <input type="hidden" name="on" value="{{if .On}}false{{else}}true{{end}}">
-            <button class="step-switch" type="submit" role="switch" aria-checked="{{.On}}" aria-label="{{.Switch}}"><span class="field-switch-track" aria-hidden="true"></span></button>
-          </form>
-        </span>
-        <div class="line-handle" data-sorted-handle data-js hidden aria-hidden="true"><svg class="i"><use href="#ph-dots-six-vertical"/></svg></div>
-      </li>
+      {{template "step" (dict "Icon" .Icon "Title" .Title "Says" .Says "Off" (not .On) "Row" . "Root" $.Root "Form" $.Form.ID "Href" (print $.Root "/admin/forms/" $.Form.ID "/after/" .ID))}}
       {{end}}
     </ol>
     {{if not .Rows}}<p class="muted">Nothing else yet. The message waits in the inbox.</p>{{end}}
@@ -189,6 +171,7 @@
 {{with .MailBox}}{{if .Above}}{{template "notice" .}}{{end}}{{end}}
 <div class="stack narrow">
   <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/edit" data-unsaved="{{if .Changed}}changed{{end}}">
+    <input type="hidden" name="shown" value="{{.Shown}}">
     <div class="card">
       {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
       {{template "field" (dict "Name" "email_to" "Label" "Send an email to" "Type" .AddressType "Inputmode" "email" "Value" .Form.EmailTo "Autofocus" (.First "email_to") "Placeholder" "you@example.com" "Hint" "Leave it empty to only keep messages here." "Error" (.At "email_to"))}}

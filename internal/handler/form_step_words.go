@@ -13,15 +13,17 @@ import (
 // one place. Those that no drawing has are marked "not drawn".
 
 const (
-	stepGone    = "This action is no longer there" // not drawn
-	stepRemoved = "Action removed."                // not drawn
-	stepsUnread = "The actions can't be read right now. Try again."
+	stepGone      = "This action is no longer there" // not drawn
+	actionRemoved = "Action removed."                // not drawn
+	stepsUnread   = "The actions can't be read right now. Try again."
 
 	inList     = "Already in the list"
 	stepsFull  = "This form has 10 actions, and can have no more. Remove one to add another." // not drawn
 	pageTwice  = "Already in the list. A form shows one page."                                // not drawn
 	basicsFull = "This form has 10 actions. Remove one to add an address."                    // not drawn
 	unsavedYet = "Not saved yet. Press Save action to keep it."                               // not drawn
+
+	addressChanged = "This address was changed in the meantime. Nothing was saved. Press Save changes again to keep what you typed." // not drawn
 
 	noAddressTyped = "Type the address."                                                            // not drawn
 	noEmailTyped   = "Type an email address."                                                       // not drawn
@@ -80,7 +82,7 @@ var stepLooks = map[store.StepKind]stepLook{
 // Twenty's, and the words of its link.
 func failingWords(kind store.StepKind, count int) (says, link string) {
 	subject := stepLooks[kind].subject
-	failed := "did not answer"
+	failed := "failed" // whether or not anything answered
 	if kind == store.StepEmail {
 		failed = "was not sent"
 	}

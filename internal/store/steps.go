@@ -94,6 +94,13 @@ func room(all []Step, kind StepKind) error {
 
 // appendStep puts a step at the end of the list of its form.
 func appendStep(tx *sql.Tx, one Step) (Step, error) {
+	var there bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM forms WHERE id = ?)", one.FormID).Scan(&there); err != nil {
+		return one, err
+	}
+	if !there {
+		return one, ErrNotFound
+	}
 	all, err := stepsOf(tx, one.FormID)
 	if err != nil {
 		return one, err
