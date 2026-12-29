@@ -89,9 +89,11 @@ type Doer interface {
 }
 
 // TimeUp is what came of a try that had ctx: one whose own time was up is one that failed,
-// however its send says that it ended, and not one that a stop cut off.
+// however its send says that it ended, and not one that a stop cut off. What may have arrived is
+// given back as it is, so that it is not sent again.
 func TimeUp(ctx context.Context, err error) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.Canceled) {
+	var unsure interface{ Unconfirmed() string }
+	if !errors.As(err, &unsure) && errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.Canceled) {
 		return fmt.Errorf("its time was up: %v", err)
 	}
 	return err

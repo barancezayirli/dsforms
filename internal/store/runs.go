@@ -352,10 +352,11 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 		if err != nil || !waits {
 			return err
 		}
-		// Nothing was asked, so a row of pauses ends here (RunFailed keeps its first time).
-		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), not_before = ?, claimed_until = '', "+
-			"why = CASE why WHEN ? THEN '' ELSE why END, ended_at = CASE why WHEN ? THEN '' ELSE ended_at END WHERE id = ?",
-			stamp(notBefore), WhyPutOff, WhyPutOff, id); err != nil {
+		// One that was put off keeps its time and its row of pauses, which ClaimRun alone ends:
+		// being put back says nothing of whether the other program still asks for one.
+		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), claimed_until = '', "+
+			"not_before = CASE why WHEN ? THEN not_before ELSE ? END WHERE id = ?",
+			WhyPutOff, stamp(notBefore), id); err != nil {
 			return err
 		}
 		if spam {

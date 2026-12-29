@@ -72,8 +72,6 @@ func (d WaitlistDoer) Do(ctx context.Context, run store.Run, m runs.Message) run
 		return leftTheList()
 	case joined.TakenOff:
 		return runs.Outcome{Is: runs.LeftOut, Why: store.WhyTakenOff, Said: "Removed from the list"}
-	case joined.Waits:
-		return runs.Outcome{Is: runs.Done, Said: alreadyOnList, Nothing: true}
 	}
 	entry, err := d.Store.EntryOf(list.ID, email)
 	if errors.Is(err, store.ErrNotFound) {

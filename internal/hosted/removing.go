@@ -154,6 +154,7 @@ func (b *Background) forget(organization string) {
 	delete(b.notes, organization)
 	delete(b.stepNotes, organization)
 	delete(b.turnedAway, organization)
+	delete(b.till.failedAt, organization)
 }
 
 // endAtStripe ends every subscription of an organization that is being deleted: the one that is
