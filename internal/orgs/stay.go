@@ -36,7 +36,8 @@ func (a *Orgs) comesToStay(id string, h *held, by who) {
 		h.runs++
 	}
 	if !h.behind {
-		return // a usual place, where nobody needs a turn
+		a.takeBack(by.kind(), id) // a usual place, where nobody needs a turn
+		return
 	}
 	if a.grant(id, h); h.stays {
 		a.takeBack(by.kind(), id)
@@ -52,7 +53,7 @@ func (a *Orgs) callIsOver(id string, by who, err *error) {
 	switch {
 	case by == aStaying:
 		a.mu.Lock()
-		defer a.mu.Unlock()
+		defer a.unlock()
 		if h := a.held[id]; h == nil || h.runs == 0 {
 			a.takeBack(aRun, id)
 		}
@@ -79,15 +80,29 @@ func (a *Orgs) unlock() {
 	}
 }
 
-// takeBack takes the wish of one out of the line, and has whoever waits look again. mu is held.
+// takeBack takes the wish of one out of the line, and has whoever waits look again: whose turn
+// it is may be another's now. mu is held.
 func (a *Orgs) takeBack(of kind, id string) {
 	if a.line.takeBack(wisher{of, id}) {
 		a.free()
+		a.turnIsNew()
 	}
 }
 
-// needsNone takes back every wish of an organization that needs no turn any more: it has a
-// usual place, or is being removed. mu is held.
+// turnIsNew notes that whoever was turned away may have the place now. mu is held.
+func (a *Orgs) turnIsNew() {
+	if a.staying == 0 && len(a.line.wishes) > 0 && a.stayFree != nil {
+		a.after = append(a.after, a.stayFree)
+	}
+}
+
+// usual says whether an organization is in a usual place, and stays there. mu is held.
+func (a *Orgs) usual(id string) bool {
+	h := a.held[id]
+	return h != nil && !h.behind && h.closing == nil
+}
+
+// needsNone takes back every wish of an organization that is being removed. mu is held.
 func (a *Orgs) needsNone(id string) {
 	a.takeBack(aList, id)
 	a.takeBack(aRun, id)
@@ -95,7 +110,7 @@ func (a *Orgs) needsNone(id string) {
 
 // grant gives h the place where it is its turn and the place is free. mu is held.
 func (a *Orgs) grant(id string, h *held) {
-	if !h.stays && a.staying == 0 && a.line.turnOf(id) {
+	if !h.stays && a.staying == 0 && a.line.turnOf(id, a.usual) {
 		h.stays = true
 		a.staying++
 	}
@@ -123,7 +138,7 @@ func (o *Org) WaitToStay(ctx context.Context) bool {
 func (o *Org) askToStay(ctx context.Context) (may, over bool, changed <-chan struct{}) {
 	a, h := o.of, o.in
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	defer a.unlock()
 	if a.closed || a.removing[o.ID] != nil || ctx.Err() != nil || o.Work.Stopped() {
 		return false, true, nil
 	}
@@ -141,7 +156,7 @@ func (o *Org) askToStay(ctx context.Context) (may, over bool, changed <-chan str
 // LeaveLine takes back the wish of an organization's list: it will not ask for the place.
 func (a *Orgs) LeaveLine(id string) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	defer a.unlock()
 	a.takeBack(aList, id)
 }
 
@@ -160,13 +175,13 @@ func (a *Orgs) WhenPlaceToStayIsFree(do func()) {
 func (o *Org) Piece() (one, aside bool) {
 	a, h := o.of, o.in
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	defer a.unlock()
 	switch {
 	case !h.behind || !h.stays:
 		return false, false
 	case h.leaving:
 		return false, true
-	case !h.had || !a.line.othersThan(o.ID):
+	case !h.had || !a.line.othersThan(o.ID, a.usual):
 		h.had = true
 		return true, false
 	}
@@ -192,6 +207,11 @@ func (a *Orgs) leave(id string, h *held) {
 		return
 	}
 	h.leaving = true
+	a.closeWhenIdle(id, h)
+}
+
+// closeWhenIdle watches h until it can be closed. mu is held.
+func (a *Orgs) closeWhenIdle(id string, h *held) {
 	a.own.Go("", func() {
 		end := time.After(closeWithin)
 		for {

@@ -371,9 +371,6 @@ func (a *Orgs) joins(id string, h *held, by who) {
 			a.comesToStay(id, h, by)
 		}
 	}
-	if !h.behind {
-		a.needsNone(id)
-	}
 }
 
 // leavesBehind gives back the place of the work behind that h is in, if it is. mu is held.
@@ -391,6 +388,8 @@ func (a *Orgs) leavesBehind(h *held) {
 		if a.stayFree != nil {
 			a.after = append(a.after, a.stayFree)
 		}
+	} else {
+		a.turnIsNew() // one that waited is stepped over from now on
 	}
 	if h.usual != nil {
 		a.after = append(a.after, h.usual)
@@ -407,7 +406,7 @@ func (a *Orgs) place(id string, by who) (room, ofWork bool, shut string) {
 		return true, false, ""
 	}
 	if by != aVisitor && a.behind < a.o.Limits.Behind && len(a.held) < a.o.Limits.Most+a.o.Limits.Behind &&
-		(by == aWork || a.staying == 0 && a.line.turnOf(id)) {
+		(by == aWork || a.staying == 0 && a.line.turnOf(id, a.usual)) {
 		return true, true, ""
 	}
 	for id, h := range a.held {
@@ -452,7 +451,6 @@ func (a *Orgs) letGo(id string, h *held, by who) {
 		over = !a.closed && (h.behind || len(a.held)-a.behind > a.o.Limits.Open)
 	case h.behind && h.works == 0: // visitors stay in it
 		a.leavesBehind(h)
-		a.needsNone(id)
 		a.free()
 	}
 	a.unlock()
@@ -476,6 +474,10 @@ func (a *Orgs) open(id, path string, h *held) {
 		if err == nil {
 			h.org, h.used = org, now
 			a.opened++
+			// Whoever asked for it may have gone: it must not keep a place for nobody.
+			if h.users == 0 && h.behind {
+				a.closeWhenIdle(id, h)
+			}
 		} else {
 			h.err = err
 			a.drop(id, h) // the next to ask tries again

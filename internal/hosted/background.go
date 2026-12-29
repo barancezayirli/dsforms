@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
@@ -130,6 +131,9 @@ type Background struct {
 	// turnedAway are the organizations whose list was left for a later look, under mu: it is
 	// their turn that is looked for as soon as the place for what goes on long is free.
 	turnedAway map[string]bool
+	// freedSoFar counts how often the place came free, or its turn became another's: a list
+	// that was turned away while it was being tried missed that, and is tried again.
+	freedSoFar atomic.Int64
 
 	// limitMail has one sending of the emails of limits wait for its turn for each
 	// organization.
@@ -231,6 +235,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
 	// A list that stands aside is come to as soon as the place is free.
 	o.Orgs.WhenPlaceToStayIsFree(func() {
+		b.freedSoFar.Add(1)
 		o.Work.Go("", func() { b.sendTurnedAway(context.Background()) })
 	})
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
@@ -1450,35 +1455,48 @@ func (b *Background) sendDue(ctx context.Context, of func(string) bool) {
 			b.o.Orgs.LeaveLine(id) // it will not ask for the place
 			continue
 		}
-		b.mu.Lock()
-		has, full := b.sending[id], len(b.sending) >= b.mostSending()
-		if !has && !full {
-			b.sending[id] = true
-			delete(b.turnedAway, id)
-		}
-		b.mu.Unlock()
-		if full {
-			return // the next is opened when one of these has sent all it has
-		}
-		if has {
-			continue
-		}
-		// Without waiting for a place: the round has everybody's due steps to come back to, and a
-		// list that finds none has its turn kept for a later look.
-		err = b.o.Orgs.TryToStay(ctx, id, func(o *orgs.Org) error {
-			b.haveLook(o)
-			return nil
-		})
-		if errors.Is(err, orgs.ErrNoPlace) {
-			b.later(id)
-			continue
-		}
-		b.say("emails that are due", id, err)
-		if err != nil {
+		// A place that came free while the list was being tried was not said to it: then it
+		// is tried once more.
+		for again := true; again; {
+			freed := b.freedSoFar.Load()
 			b.mu.Lock()
-			delete(b.sending, id)
+			has, full := b.sending[id], len(b.sending) >= b.mostSending()
+			if !has && !full {
+				b.sending[id] = true
+				delete(b.turnedAway, id)
+			}
+			b.mu.Unlock()
+			if full {
+				return // the next is opened when one of these has sent all it has
+			}
+			if has {
+				break
+			}
+			b.try(ctx, id)
+			b.mu.Lock()
+			again = b.turnedAway[id] && b.freedSoFar.Load() != freed
 			b.mu.Unlock()
 		}
+	}
+}
+
+// try has the sender of an organization look. It waits for no place: the round has
+// everybody's due steps to come back to, and a list that finds none has its turn kept for a
+// later look.
+func (b *Background) try(ctx context.Context, id string) {
+	err := b.o.Orgs.TryToStay(ctx, id, func(o *orgs.Org) error {
+		b.haveLook(o)
+		return nil
+	})
+	if errors.Is(err, orgs.ErrNoPlace) {
+		b.later(id)
+		return
+	}
+	b.say("emails that are due", id, err)
+	if err != nil {
+		b.mu.Lock()
+		delete(b.sending, id)
+		b.mu.Unlock()
 	}
 }
 

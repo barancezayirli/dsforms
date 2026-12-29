@@ -59,13 +59,18 @@ func (l *line) takeBack(by wisher) bool {
 	return len(l.wishes) < before
 }
 
-// turnOf says whether nobody of another organization is before this one.
-func (l *line) turnOf(id string) bool {
-	all := l.waiting()
-	return len(all) == 0 || all[0].by.id == id
+// turnOf says whether nobody of another organization is before this one. usual says who needs
+// no turn just now: it keeps where it stands, and is stepped over.
+func (l *line) turnOf(id string, usual func(string) bool) bool {
+	for _, w := range l.waiting() {
+		if w.by.id == id || !usual(w.by.id) {
+			return w.by.id == id
+		}
+	}
+	return true
 }
 
-// othersThan says whether somebody of another organization waits.
-func (l *line) othersThan(id string) bool {
-	return slices.ContainsFunc(l.waiting(), func(w wish) bool { return w.by.id != id })
+// othersThan says whether somebody of another organization waits who needs a turn.
+func (l *line) othersThan(id string, usual func(string) bool) bool {
+	return slices.ContainsFunc(l.waiting(), func(w wish) bool { return w.by.id != id && !usual(w.by.id) })
 }

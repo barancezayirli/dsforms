@@ -50,7 +50,7 @@ func (a *Orgs) Remove(id string) error {
 	// It asks for no place any more, and whoever waits for one in it stops.
 	a.needsNone(id)
 	a.free()
-	a.mu.Unlock()
+	a.unlock()
 	defer func() {
 		a.mu.Lock()
 		delete(a.removing, id)
