@@ -15,6 +15,8 @@ var Pages = []Page{
 	{File: "dashboard.html"},
 	{File: "form_new.html"},
 	{File: "form_edit.html"},
+	{File: "form_step.html"},
+	{File: "form_step_new.html"},
 	{File: "form_detail.html"},
 	{File: "submission_detail.html"},
 	{File: "search.html"},

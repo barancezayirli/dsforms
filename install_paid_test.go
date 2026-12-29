@@ -22,9 +22,10 @@ import (
 // also where its two settings are set (PAY-AC42). What an install says is searched for its words
 // in install_words_test.go, and its pages in e2e/pages.spec.ts.
 
-// ofEachAnswer is what no two answers have the same: a value made for one form, and the time at
+// ofEachAnswer is what no two answers have the same: a value made for one form, the id of a step
+// that the update made of an old setting, and the time at
 // which the start sent an email.
-var ofEachAnswer = regexp.MustCompile(`name="(?:csrf|token)" value="[^"]*"|\d\d:\d\d(?::\d\d)?|\d+ (?:second|minute)s? ago|just now`)
+var ofEachAnswer = regexp.MustCompile(`name="(?:csrf|token)" value="[^"]*"|\d\d:\d\d(?::\d\d)?|\d+ (?:second|minute)s? ago|just now|/after/[0-9a-f-]{36}`)
 
 // inAnyList is what tells apart two addresses of one kind: an id and what is asked for.
 var inAnyList = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f-]{27}|\?.*$`)
@@ -64,6 +65,7 @@ func TestAnInstallIsTheSameWithTheSettingsOfStripe(t *testing.T) { // PAY-AC42, 
 			return first
 		}
 		eachPageOf(t, v, one, func(path, _ string, a answer) {
+			path = ofEachAnswer.ReplaceAllString(path, "/after/<step>")
 			pages[path] = fmt.Sprint(a.status, " ", a.to)
 			if a.elements != nil { // a file that is downloaded has the time in it
 				pages[path] += ofEachAnswer.ReplaceAllString(withoutAges(a.body), "")

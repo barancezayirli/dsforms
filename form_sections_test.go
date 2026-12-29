@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 // The settings of a form are in sections, each a page with an address and a save of its own (T38
@@ -32,7 +33,7 @@ var theSections = []aSection{
 	{"Connect", "/connect", nil, nil},
 	{"Fields", "/fields", typedFields(acceptsList, "zz-new", aRow{"address", "email", false}, aRow{"size", "number", true}), []string{"chosen_fields", "form_fields", "trap"}},
 	{"Spam", "/spam", url.Values{"spam_threshold": {"4"}}, []string{"spam_threshold"}},
-	{"After a submit", "/after", url.Values{"redirect": {"https://new.example/thanks"}, "webhook_url": {"https://new.example/hook"}, "webhook_format": {"discord"}}, []string{"redirect", "webhook_format", "webhook_url"}},
+	{"After a submit", "/after", nil, nil}, // a list, each step of which has a page (form_steps_test.go)
 	{"Ready-made form", "/ready", readyWords("zz-title", "zz-button", "zz-thanks", colourDark), []string{"ready_button", "ready_colours", "ready_thanks", "ready_title"}},
 }
 
@@ -82,7 +83,7 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 		"Connect":         {"Address", "Put it in the action of any HTML form.", "https://example.com/f/f1", "Or start from this form", "It works", "Last message", "In all"},
 		"Fields":          {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has."},
 		"Spam":            {"How strict", "Messages at or over this score wait in quarantine for 30 days. Nothing is thrown away.", "As for every form", "Lenient · 9", "Balanced · 6", "Strict · 4", "One suspicious link gets through.", "One suspicious link is held. One spam word is not.", "One spam word is enough to be held."},
-		"After a submit":  {},
+		"After a submit":  {"What happens after a submit", "From top to bottom. If one fails, the next ones still run.", "A message passes the spam check", "Send me an email", "old@example.com", "Post to Slack", "Show a page", "https://old.example/thanks", "Add an action"},
 		"Ready-made form": {"Your form", "Put it on your site", "Paste this where the form should be.", "Preview"}, // more in ready_settings_test.go
 	}
 	for _, one := range theSections {
@@ -177,7 +178,8 @@ func TestSavingASectionChangesNothingOfAnother(t *testing.T) { // ACT-AC52, ACT-
 		id := fmt.Sprint("f", i)
 		settled(t, s, id)
 		at := "/admin/forms/" + id + one.path
-		sent := url.Values{}
+		// and those that one page had for what is a list of steps now
+		sent := url.Values{"redirect": {"https://new.example/thanks"}, "webhook_url": {"https://new.example/hook"}, "webhook_format": {"discord"}}
 		for _, other := range theSections {
 			maps.Copy(sent, other.saves)
 		}
@@ -226,15 +228,7 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 			t.Fatal(err)
 		}
 	}
-	colleague, err := store.Open(value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { colleague.Close() })
-	colleague.DB().SetMaxOpenConns(1) // open before the queries are watched, so theirs are not among them
-	if _, err := colleague.GetForm("f1"); err != nil {
-		t.Fatal(err)
-	}
+	colleague := colleagueOf(t, s)
 	theirsAre := map[string]string{"name": "zz-theirs", "email_to": "theirs@example.com", "trap": "zz-theirs", "chosen_fields": "0", "form_fields": "1 theirs number 0",
 		"spam_threshold": "6", "redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic",
 		"ready_title": "zz-theirs", "ready_button": "zz-theirs", "ready_thanks": "zz-theirs", "ready_colours": colourLight}
@@ -243,8 +237,10 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 		"Fields": func() error {
 			return colleague.SaveFields("f1", fields.Rules{Any: true, List: []fields.Field{aField("theirs", fields.Number)}}, "zz-theirs")
 		},
-		"Spam":           func() error { return colleague.SaveStrictness("f1", 6) },
-		"After a submit": func() error { return colleague.SaveAfterSubmit("f1", "/theirs", "https://theirs.example/x", "generic") },
+		"Spam": func() error { return colleague.SaveStrictness("f1", 6) },
+		"After a submit": func() error {
+			return savedform.After(colleague, store.Form{ID: "f1", Redirect: "/theirs", WebhookURL: "https://theirs.example/x", WebhookFormat: "generic"})
+		},
 		"Ready-made form": func() error {
 			_, err := colleague.DB().Exec("UPDATE forms SET ready_title = 'zz-theirs', ready_button = 'zz-theirs', ready_thanks = 'zz-theirs', ready_colours = ? WHERE id = 'f1'", colourLight)
 			return err
@@ -284,6 +280,7 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 			var steps store.Form
 			q.Unwatched(func() {
 				got = ofTheForm(t, s.DB(), "f1")
+				var err error
 				if steps, err = s.GetForm("f1"); err != nil {
 					t.Fatal(err)
 				}
@@ -427,8 +424,10 @@ func TestASectionThatThereIsNot(t *testing.T) { // ACT-AC52
 			t.Errorf("ACT-AC52 %s is sent something: %d, want 404", at, a.status)
 		}
 	}
-	if a := v.post("/admin/forms/f1/connect", all); a.status != http.StatusNotFound && a.status != http.StatusMethodNotAllowed {
-		t.Errorf("ACT-AC52 the page of the code is sent something: %d", a.status)
+	for _, path := range []string{"/connect", "/after"} {
+		if a := v.post("/admin/forms/f1"+path, all); a.status != http.StatusNotFound && a.status != http.StatusMethodNotAllowed {
+			t.Errorf("ACT-AC52 %s, which saves nothing, is sent something: %d", path, a.status)
+		}
 	}
 	for _, one := range theSections { // whoever is not signed in is told nothing of the form
 		at := "/admin/forms/f1" + one.path

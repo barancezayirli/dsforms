@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -364,8 +365,8 @@ func TestSubmitPerFormThresholdOverride(t *testing.T) {
 		h, s, _ := quarantineHandler(t)
 		f, _ := s.GetForm("f1")
 		f.SpamThreshold = 4 // Strict: a lone keyword (+5) now holds.
-		if err := updateForm(s, f); err != nil {
-			t.Fatalf("updateForm: %v", err)
+		if err := savedform.Save(s, f); err != nil {
+			t.Fatalf("saving the form: %v", err)
 		}
 
 		submitTo(t, h, "f1", map[string]string{"message": "buy backlinks now"}, "203.0.113.11")
@@ -384,8 +385,8 @@ func TestSubmitPerFormThresholdOverride(t *testing.T) {
 		h, s, _ := quarantineHandler(t)
 		f, _ := s.GetForm("f1")
 		f.SpamThreshold = 9 // Lenient: a lone markup link (+6) no longer holds.
-		if err := updateForm(s, f); err != nil {
-			t.Fatalf("updateForm: %v", err)
+		if err := savedform.Save(s, f); err != nil {
+			t.Fatalf("saving the form: %v", err)
 		}
 
 		submitTo(t, h, "f1", map[string]string{"message": "[url=http://x.example]hi[/url]"}, "203.0.113.12")
@@ -491,11 +492,11 @@ func TestAcceptedSubmissionsStoreTheirVerdict(t *testing.T) {
 			t.Parallel()
 			h, s, _ := quarantineHandler(t)
 			if tc.formThreshold > 0 {
-				if err := updateForm(s, store.Form{
+				if err := savedform.Save(s, store.Form{
 					ID: "f1", Name: "Contact", EmailTo: "me@example.com",
 					SpamThreshold: tc.formThreshold,
 				}); err != nil {
-					t.Fatalf("updateForm: %v", err)
+					t.Fatalf("saving the form: %v", err)
 				}
 			}
 

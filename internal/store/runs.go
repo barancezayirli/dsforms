@@ -188,6 +188,10 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		if err != nil {
 			return err
 		}
+		// Its step was off while somebody was at it, and may be on again since.
+		if r.Why == WhyOff {
+			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
+		}
 		// A claim that ended is that of a worker that did not live to say what came of it.
 		if !r.ClaimedUntil.IsZero() && r.Tries >= RunTries {
 			return endRun(tx, id, RunFails, WhyTries, CutOff, now)
@@ -270,9 +274,20 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 			}
 			return endRun(tx, id, RunFails, why, said, now)
 		}
+		if off, err := markedOff(tx, id); err != nil || off {
+			if err != nil {
+				return err
+			}
+			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
+		}
 		_, err = tx.Exec("UPDATE runs SET said = ?, not_before = ?, claimed_until = '' WHERE id = ?", said, dbconn.Timestamp(again), id)
 		return err
 	})
+}
+
+// markedOff says whether the step of a run was switched off while somebody was at it.
+func markedOff(q dbconn.ExecQuerier, id string) (off bool, err error) {
+	return off, q.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND why = ?)", id, WhyOff).Scan(&off)
 }
 
 // RunLeftOut notes that a claimed run is not done, for good.
@@ -299,6 +314,12 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 		}
 		if spam {
 			return endRun(tx, id, RunIsOut, WhySpam, "", time.Now())
+		}
+		if off, err := markedOff(tx, id); err != nil || off {
+			if err != nil {
+				return err
+			}
+			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", time.Now())
 		}
 		return nil
 	})

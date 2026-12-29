@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 // Two organizations that have the same of everything: whatever is looked up by a name, an
@@ -214,7 +215,7 @@ func inTwoTabs(t *testing.T, part, parts int) {
 			f, err := s.GetForm("zz-box-f")
 			if err == nil {
 				f.EmailTo = "zz-box-notify@people.example"
-				err = updateForm(s, f)
+				err = savedform.Save(s, f)
 			}
 			if err != nil {
 				w.t.Error(err)

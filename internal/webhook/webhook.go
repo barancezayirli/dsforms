@@ -85,7 +85,13 @@ func (s *Sender) Send(form store.Form, sub store.Submission) error {
 func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err error) {
 	sentOn, err = s.tryOnce(context.Background(), form, sub, "")
 	if err != nil && s.guarded {
-		return false, s.log(form, sub, err)
+		// The number of an answer is told all the same: the guard let the address through.
+		var answered *statusError
+		told := s.log(form, sub, err)
+		if errors.As(err, &answered) {
+			told = untoldAnswer{told, answered.code}
+		}
+		return false, told
 	}
 	return sentOn, err
 }
@@ -154,6 +160,20 @@ type statusError struct {
 }
 
 func (e *statusError) Error() string { return e.text }
+
+// Answered is the number of the answer.
+func (e *statusError) Answered() int { return e.code }
+
+// untoldAnswer says what errUntold says, and still the number of the answer.
+type untoldAnswer struct {
+	error
+	code int
+}
+
+// Answered is the number of the answer.
+func (e untoldAnswer) Answered() int { return e.code }
+
+func (e untoldAnswer) Unwrap() error { return e.error }
 
 // --- Generic payload ---
 

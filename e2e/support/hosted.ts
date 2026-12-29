@@ -265,7 +265,7 @@ export const ofBilling: OnlyThere = {
   posts: ['/admin/plan/card', '/admin/plan/receipts', '/admin/plan/cancel', '/admin/plan/keep'],
   templates: ['plan_billing.html'],
   partsOf: { 'plan.html': { says: ['Payment and invoices'] } },
-  sentences: (file) => /\/billing\w*\.go$/.test(file),
+  sentences: (file) => /\/(billing\w*|features)\.go$/.test(file), // the question about cancelling names each feature that stops
 };
 
 /** Of a payment that failed: failed.spec.ts comes to each. Its notice is on every page of the organization, in the words of the code. */
@@ -295,8 +295,11 @@ export const ofExtras: OnlyThere = {
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 
-/** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
-const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
+/**
+ * Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each, and
+ * steps.spec.ts sends the link of an action again, with a script and without one.
+ */
+const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link', '/admin/forms/{id}/after/{step}/send-link'] };
 
 /** Of deleting one's account: account-delete.spec.ts goes the ways, and the states of every-service-page.spec.ts come to each. */
 export const ofDeleting = {

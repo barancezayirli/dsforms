@@ -2,11 +2,11 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
-import { aHook, beside, fiveSteps, pressesAgain, steps } from './happened.ts';
+import { aHook, beside, fiveSteps, pressesAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
-import { newForm, write } from './made.ts';
+import { addStep, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
-import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, standInOrder } from './parts.ts';
+import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, standInOrder, steps } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
@@ -109,13 +109,54 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Saved.');
       await expect(main(page).getByRole('radio', { name: 'Strict · 4' })).toBeChecked();
     } },
-    { name: 'say where a form leads', post: '/admin/forms/{id}/after', run: async ({ page, d }) => {
+    { name: 'add what happens after a submit', post: '/admin/forms/{id}/after/new/{kind}', run: async ({ page, d }) => {
       await page.goto(`${inbox(d)}/after`);
-      await field(page, 'Webhook URL').fill('https://chat.example/hook'); // without one no format is kept
-      await field(page, 'Webhook format').selectOption('discord');
-      await button(page, 'Save changes').click();
+      await main(page).getByRole('link', { name: 'Add an action' }).click();
+      await main(page).getByRole('link', { name: /^Post to Discord/ }).click();
+      await field(page, 'Webhook address').fill('https://chat.example/hooks/zz9f');
+      await button(page, 'Save action').click();
       await says(page, 'Saved.');
-      await expect(field(page, 'Webhook format')).toHaveValue('discord');
+      await expect(steps(page)).toHaveCount(1);
+      await expect(steps(page)).toContainText('chat.example');
+    } },
+    { name: 'change what happens after a submit', post: '/admin/forms/{id}/after/{step}', run: async ({ page, d }) => {
+      await addStep(page, d.form.id, 'page', '/thanks');
+      await page.goto(`${inbox(d)}/after`);
+      await steps(page).getByRole('link').click();
+      await expect(field(page, 'Address')).toHaveValue('/thanks');
+      await field(page, 'Address').fill('https://shop.example/thanks');
+      await button(page, 'Save action').click();
+      await says(page, 'Saved.');
+      await expect(steps(page)).toContainText('https://shop.example/thanks');
+    } },
+    { name: 'switch an action off and on', post: '/admin/forms/{id}/after/{step}/on', run: async ({ page, d }) => {
+      await addStep(page, d.form.id, 'webhook', 'https://crm.example/hook');
+      await page.goto(`${inbox(d)}/after`);
+      for (const on of ['false', 'true']) {
+        await steps(page).getByRole('switch').click();
+        await expect(steps(page).getByRole('switch')).toHaveAttribute('aria-checked', on);
+        await page.goto(`${inbox(d)}/after`); // it is saved, and not only drawn
+        await expect(steps(page).getByRole('switch')).toHaveAttribute('aria-checked', on);
+      }
+    } },
+    { name: 'put the actions in another order', post: '/admin/forms/{id}/after/{step}/move', run: async ({ page, d }) => {
+      for (const name of ['one', 'two', 'three']) await addStep(page, d.form.id, 'email', `${name}@example.com`);
+      await page.goto(`${inbox(d)}/after`);
+      await steps(page).nth(2).getByRole('button', { name: /^Move up/ }).click();
+      await expect(steps(page)).toContainText(['one@example.com', 'three@example.com', 'two@example.com']);
+      await steps(page).nth(0).getByRole('button', { name: /^Move down/ }).click();
+      await expect(steps(page)).toContainText(['three@example.com', 'one@example.com', 'two@example.com']);
+      await page.goto(`${inbox(d)}/after`);
+      await expect(steps(page)).toContainText(['three@example.com', 'one@example.com', 'two@example.com']);
+    } },
+    { name: 'remove an action', post: '/admin/forms/{id}/after/{step}/remove', run: async ({ page, d, sure, scripts }) => {
+      await addStep(page, d.form.id, 'webhook', 'https://crm.example/hook');
+      await page.goto(`${inbox(d)}/after`);
+      await steps(page).getByRole('link').click();
+      await sure(button(page, 'Remove'));
+      if (!scripts) await main(page).getByRole('button').click(); // yes, on the page that asks
+      await says(page, 'Nothing else yet. The message waits in the inbox.');
+      await expect(steps(page)).toHaveCount(0);
     } },
     { name: 'choose the fields of a form', post: '/admin/forms/{id}/fields', run: async ({ page, d }) => {
       await page.goto(`${inbox(d)}/fields`);
@@ -139,11 +180,12 @@ export const actions: Record<string, Action[]> = {
       await expect(main(page).getByRole('checkbox', { name: 'Required' }).nth(0)).toBeChecked();
       await expect(main(page).getByRole('checkbox', { name: 'Required' }).nth(1)).not.toBeChecked();
     } },
-    { name: 'try the chat address of a form', post: '/admin/forms/{id}/test-webhook', run: async ({ page }) => {
-      const id = await newForm(page, { name: 'With a chat', webhook_url: 'http://127.0.0.1:9/hook', webhook_format: 'slack' });
-      await page.goto(`/admin/forms/${id}/after`);
-      await button(page, 'Test webhook').click();
-      await says(page, /^Failed: /); // nothing listens there; one that answers is in forms.spec.ts
+    { name: 'try the address of an action', run: async ({ page, d }) => { // sent where it is saved
+      await page.goto(`${inbox(d)}/after/new/slack`);
+      await field(page, 'Webhook address').fill('http://127.0.0.1:9/hook');
+      await button(page, 'Send a test').click();
+      await says(page, /The test did not arrive\./); // nothing listens there; one that answers is in steps.spec.ts
+      await expect(field(page, 'Webhook address')).toHaveValue('http://127.0.0.1:9/hook');
     } },
     { name: 'copy the address of a form', run: async ({ page, app, d, scripts }) => {
       await page.goto(`${inbox(d)}/connect`);
@@ -189,7 +231,7 @@ export const actions: Record<string, Action[]> = {
         await pressesAgain(page, 1);
         await expect.poll(async () => {
           await page.goto(path);
-          return steps(page).nth(1).getByLabel('Done', { exact: true }).count();
+          return whatHappened(page).nth(1).getByLabel('Done', { exact: true }).count();
         }, 'opened again it says that it was done').toBe(1);
         expect(hook.times(), 'it was tried once').toBe(1);
       } finally {
@@ -456,7 +498,10 @@ export const notFromAPage: Record<string, string> = {
  * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
  */
 export const hooks: Record<string, string> = {
-  'sorted-rows': 'choose the fields of a form', 'sorted-handle': 'choose the fields of a form',
+  'sorted-rows': 'choose the fields of a form, and put the actions in another order', 'sorted-handle': 'the buttons "Move up" and "Move down" of the same row: choose the fields of a form, and put the actions in another order',
+  'sorted-saves': 'put the actions in another order: a drop is sent at once, as a press of "Move up" or "Move down" is',
+  'sorted-place': 'put the actions in another order: the place of a drop, which a script fills in; the two buttons say up or down in its place',
+  'sorted-fixed': 'the row that everything starts from has no buttons, so nothing moves it without a script either',
   unsaved: 'the browser asks before what was typed is lost; without a script nothing can ask (fields.spec.ts)',
   autosubmit: 'choose 50 rows a page',
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
@@ -464,6 +509,7 @@ export const hooks: Record<string, string> = {
   ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-yes', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once, but for Remove and Leave, which ask on a page'])),
   ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
   'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
+  'question-more': 'what stops, in the question about a plan; the page that asks without a script says it too (billing.spec.ts)', 'question-rows': 'as the one before',
   copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
   drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
@@ -474,7 +520,6 @@ export const hooks: Record<string, string> = {
   search: 'a key that goes to the search, which can be pressed',
   strength: 'advice; what a password needs is written under it', 'strength-min': 'advice; what a password needs is written under it',
   typed: 'waits for the name of what is deleted; without a script the server refuses any other (organization-delete.spec.ts)',
-  'test-webhook': 'try the chat address of a form', 'test-result': 'try the chat address of a form',
   again: 'a page that waits is loaded anew by hand (pay.spec.ts, without a script)',
   once: 'tells the script which words are no news of a page that waits; without it nothing is compared, and whoever waits loads the page anew',
   js: 'shows what only a script does', 'no-js': 'hides what a script does by itself',

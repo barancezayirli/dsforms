@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS runs (
     UNIQUE(submission_id, step_id)
 );
 CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
+CREATE INDEX IF NOT EXISTS idx_runs_step ON runs(step_id, state, ended_at);
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_read ON submissions(read);

@@ -9,6 +9,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // AdminStore is what the forms admin needs from storage.
@@ -48,9 +49,18 @@ type AdminStore interface {
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
 	SaveBasics(form, name, emailTo string) error
+	SaveBasicsSeen(form, name, emailTo, shown string) error
 	SaveStrictness(form string, threshold int) error
+	Steps(formID string) ([]store.Step, error)
+	Failing(formID string) (map[string]int, error)
+	AddStep(one store.Step) (store.Step, error)
+	RetargetStep(id, target string) error
+	SwitchOnStep(id string) error
+	SwitchOffStep(id string) error
+	ShiftStep(id string, by int) error
+	MoveStep(id string, place int) error
+	RemoveStep(id string) error
 	SaveReady(form, title, button, thanks, colours string) error
-	SaveAfterSubmit(form, redirect, webhookURL, webhookFormat string) error
 	FieldRules(form string) (fields.Rules, error)
 	SaveFields(form string, rules fields.Rules, trap string) error
 }
@@ -72,6 +82,14 @@ type AdminHandler struct {
 	// Consents is asked, where an address outside of the organization has to say yes before
 	// messages go there. nil on an install, which writes to whomever it is told.
 	Consents Consents
+	// Mailer sends the test email of a step, as it sends the email of a message. nil where no
+	// mail server is set up.
+	Mailer Notifier
+	// Work says whether a line of the log keeps the words of another server.
+	Work *underway.Work
+	// Judge says whether an address that was typed may be called, as of reach.Guard, with
+	// lookingUp also by where its name leads. nil on an install, which calls any.
+	Judge func(address string, lookingUp bool) error
 	// Runner does the steps of a message that somebody asks to be tried again.
 	Runner *runs.Runner
 }

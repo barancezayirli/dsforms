@@ -229,16 +229,34 @@ type ContextNotifier interface {
 	Within(ctx context.Context) Notifier
 }
 
+// SendEnder is how the mail server's sender ends a send: an install's Notifier.
+type SendEnder interface {
+	Sending(ctx context.Context) func(store.Form, store.Submission) error
+}
+
+// ending is one send of a SendEnder.
+type ending func(store.Form, store.Submission) error
+
+func (e ending) SendNotification(form store.Form, sub store.Submission) error { return e(form, sub) }
+
+// within gives n for one send that the end of ctx ends. Every sender of the program can be
+// ended in one of these two ways: the service's as a ContextNotifier, an install's as a SendEnder.
+func within(ctx context.Context, n Notifier) Notifier {
+	switch ends := n.(type) {
+	case ContextNotifier:
+		return ends.Within(ctx)
+	case SendEnder:
+		return ending(ends.Sending(ctx))
+	}
+	return n
+}
+
 type mailDoer struct{ n Notifier }
 
 func (d mailDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
 	form := m.Form
 	form.EmailTo = run.Target
-	n := d.n
-	if ends, can := n.(ContextNotifier); can {
-		n = ends.Within(ctx)
-	}
-	err := n.SendNotification(form, m.Submission)
+	err := within(ctx, d.n).SendNotification(form, m.Submission)
 	var left LeftOut
 	var until *HeldBackFor
 	switch {

@@ -51,11 +51,11 @@ export const says = (page: Page, words: string | RegExp) =>
 /** What stands beside a word in a list of facts: "Every month", "Card". */
 export const beside = (page: Page, word: string) => main(page).locator('.field-key', { hasText: new RegExp(`^\\s*${word}\\s*$`) }).locator('xpath=following-sibling::*[1]').innerText();
 
-/** Goes on by the keyboard alone until what says this, or whose label does, has the focus. */
+/** Goes on by the keyboard alone until what says this, or whose label does, has the focus. A picture alone has a label of its own. */
 export async function tabsTo(page: Page, name: string | RegExp) {
   for (let n = 0; n < 60; n++) {
     await page.keyboard.press('Tab');
-    const words = await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.labels?.[0]?.textContent ?? document.activeElement?.textContent ?? '');
+    const words = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? (document.activeElement as HTMLInputElement | null)?.labels?.[0]?.textContent ?? document.activeElement?.textContent ?? '');
     if (typeof name === 'string' ? words.trim() === name : name.test(words.trim())) return;
   }
   throw new Error(`Tab never comes to ${name}`);
@@ -77,3 +77,6 @@ export async function standInOrder(page: Page, names: string[]): Promise<void> {
   await expect(fieldNames(page)).toHaveCount(names.length);
   for (const [i, name] of names.entries()) await expect(fieldNames(page).nth(i), `field ${i + 1} of ${names.join(', ')}`).toHaveValue(name);
 }
+
+/** The steps in the list of what happens after a submit, from top to bottom. The spam check, which stands first, is none. */
+export const steps = (page: Page) => main(page).locator('li.step:not(.start)');

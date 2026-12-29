@@ -2,10 +2,13 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -23,15 +26,33 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	typed := store.Form{ID: id, Name: r.FormValue("name"), EmailTo: r.FormValue("email_to")}
 	lay := func(f *store.Form) { f.Name, f.EmailTo = typed.Name, typed.EmailTo }
+	// The page says which address it showed, and keeps saying it until that is told to be old.
+	shown, saw := r.PostForm.Get("shown"), r.PostForm.Has("shown")
+	keep := func(data *formEditData) {
+		if saw {
+			data.Shown = shown
+		}
+	}
 	refuse := func(wrong mistakes, failed string) {
-		h.refuse(w, r, basicsSection, id, lay, wrong, failed, nil)
+		h.refuse(w, r, basicsSection, id, lay, wrong, failed, keep)
 	}
 	// FormValue above has read the post.
 	if r.PostForm.Has("redirect") || r.PostForm.Has("webhook_url") || r.PostForm.Has("spam_threshold") {
-		h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { data.NotSaved = oldPage })
+		h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) {
+			keep(data)
+			data.NotSaved = oldPage
+			// Such a page does not say which address it showed: one that differs is pointed out,
+			// before another press saves it over the one that is stored.
+			if !data.Unread && data.Kept().EmailTo != sender.WithoutDot(strings.TrimSpace(typed.EmailTo)) {
+				data.mistakes = addressIs(data, "")
+			}
+		})
 		return
 	}
 	f, wrong, err := checkBasics(typed, !h.Hosted, func() (string, error) {
+		if saw {
+			return shown, nil // unchanged, it changes no step
+		}
 		saved, err := h.Store.GetForm(id)
 		return saved.EmailTo, err
 	})
@@ -45,9 +66,46 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		log.Printf("edit form: the address of %s: %v", logline.ID(id), err)
 		refuse(nil, notSaved)
 	default:
-		err := h.Store.SaveBasics(id, f.Name, f.EmailTo)
-		h.told(w, r, basicsSection, id, f.EmailTo, err, func(failed string) { refuse(nil, failed) })
+		var err error
+		if saw {
+			err = h.Store.SaveBasicsSeen(id, f.Name, f.EmailTo, shown)
+		} else {
+			err = h.Store.SaveBasics(id, f.Name, f.EmailTo)
+		}
+		switch {
+		case errors.Is(err, store.ErrStepsFull):
+			refuse(mistakes{{"email_to", basicsFull}}, "")
+			return
+		case errors.Is(err, store.ErrAddressChanged):
+			// Now the page shows the address as it is, so that another press saves knowingly.
+			h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { data.mistakes = addressIs(data, addressChanged) })
+			return
+		}
+		// A link is asked for only where the address was really saved: a save of the name alone
+		// leaves the steps as they are, whatever they have by now.
+		address := f.EmailTo
+		if err == nil && saw && address != "" {
+			stored, readErr := h.Store.GetForm(id)
+			if logged("edit form: the address of "+logline.ID(id), readErr) || stored.EmailTo != sender.WithoutDot(address) {
+				address = ""
+			}
+		}
+		h.told(w, r, basicsSection, id, address, err, func(failed string) { refuse(nil, failed) })
 	}
+}
+
+// addressIs says which address is stored, where that can be read, and that nothing was saved.
+// since goes before it: that the address was changed, where the page said what it showed.
+func addressIs(data *formEditData, since string) mistakes {
+	now := ""
+	switch stored := data.Kept().EmailTo; {
+	case data.Unread:
+	case stored == "":
+		now = addressGone
+	default:
+		now = fmt.Sprintf(addressNow, isolate(stored))
+	}
+	return mistakes{{"email_to", since + now + addressAgain}}
 }
 
 // SaveSpam saves how strict a form is.
@@ -58,23 +116,4 @@ func (h *AdminHandler) SaveSpam(w http.ResponseWriter, r *http.Request) {
 	h.told(w, r, spamSection, id, "", err, func(failed string) {
 		h.refuse(w, r, spamSection, id, func(f *store.Form) { f.SpamThreshold = threshold }, nil, failed, nil)
 	})
-}
-
-// SaveAfter saves where a visitor is led, and which chat is told.
-func (h *AdminHandler) SaveAfter(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	typed := store.Form{Redirect: r.FormValue("redirect"), WebhookURL: r.FormValue("webhook_url"), WebhookFormat: r.FormValue("webhook_format")}
-	lay := func(f *store.Form) {
-		f.Redirect, f.WebhookURL, f.WebhookFormat = typed.Redirect, typed.WebhookURL, typed.WebhookFormat
-	}
-	refuse := func(wrong mistakes, failed string) {
-		h.refuse(w, r, afterSection, id, lay, wrong, failed, nil)
-	}
-	f, wrong := checkAfter(typed)
-	if len(wrong) > 0 {
-		refuse(wrong, "")
-		return
-	}
-	err := h.Store.SaveAfterSubmit(id, f.Redirect, f.WebhookURL, f.WebhookFormat)
-	h.told(w, r, afterSection, id, "", err, func(failed string) { refuse(nil, failed) })
 }

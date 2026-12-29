@@ -979,7 +979,7 @@ func (o *Organization) added(extras []service.Extra) (string, error) {
 // is counted, whoever let it in. The way to the payment page is over.
 func (o *Organization) confirmed(r *http.Request, way notedWay, extras ...service.Extra) (said string, err error) {
 	limits := NewLimits(o.Main, o.ID, o.Store, o.Behind.o.Work, o.Behind.o.Now)
-	if _, err := o.Behind.letIn(context.WithoutCancel(r.Context()), limits, limits.copyTally); err != nil {
+	if _, err := o.Behind.letIn(context.WithoutCancel(r.Context()), limits, limits.copyTally, nil); err != nil {
 		log.Printf("organization %s: let in what waits: %v", o.ID, err)
 	}
 	o.Behind.forgetWay(o.ID, way.key)

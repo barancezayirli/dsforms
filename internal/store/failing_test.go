@@ -194,6 +194,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Steps":                    func(w *world) (any, error) { return w.Steps("f1") },
 		"Runs":                     func(w *world) (any, error) { return w.Runs("s1") },
 		"RunsOf":                   func(w *world) (any, error) { return w.RunsOf("s1") },
+		"Failing":                  func(w *world) (any, error) { return w.Failing("f1") },
 		"DueRuns":                  func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
 		"NextRun":                  func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
 		"OwedEntries":              func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
@@ -224,12 +225,10 @@ func methods() map[string]dbfail.Method[*world] {
 		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
 		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
 		"SaveBasics":       func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
+		"SaveBasicsSeen":   func(w *world) error { return w.SaveBasicsSeen("f1", "Renamed", "bea@example.com", "ada@example.com") },
 		"SaveStrictness":   func(w *world) error { return w.SaveStrictness("f1", 4) },
 		"SaveReady": func(w *world) error {
 			return w.SaveReady("f1", "Ask us", "Ask", "Thank you", "dark")
-		},
-		"SaveAfterSubmit": func(w *world) error {
-			return w.SaveAfterSubmit("f1", "https://new.example/thanks", "https://new.example/hook", "discord")
 		},
 		"StopTelling":        func(w *world) error { return second(w.StopTelling("ada@example.com")) },
 		"DeleteForm":         func(w *world) error { return w.DeleteForm("f1") },
@@ -282,10 +281,14 @@ func methods() map[string]dbfail.Method[*world] {
 		"SaveStep": func(w *world) error {
 			return w.SaveStep(Step{ID: "zz-one", Kind: StepEmail, Target: "other@example.com"})
 		},
-		"MoveStep":   func(w *world) error { return w.MoveStep("zz-two", 1) },
-		"RemoveStep": func(w *world) error { return w.RemoveStep("zz-one") },
-		"ClaimRun":   func(w *world) error { _, _, _, err := w.ClaimRun("zz-waits", time.Now()); return err },
-		"RunDone":    func(w *world) error { return w.RunDone("zz-begun", "Sent", time.Now()) },
+		"RetargetStep":  func(w *world) error { return w.RetargetStep("zz-one", "other@example.com") },
+		"SwitchOnStep":  func(w *world) error { return w.SwitchOnStep("zz-one") },
+		"SwitchOffStep": func(w *world) error { return w.SwitchOffStep("zz-one") },
+		"ShiftStep":     func(w *world) error { return w.ShiftStep("zz-two", -1) },
+		"MoveStep":      func(w *world) error { return w.MoveStep("zz-two", 1) },
+		"RemoveStep":    func(w *world) error { return w.RemoveStep("zz-one") },
+		"ClaimRun":      func(w *world) error { _, _, _, err := w.ClaimRun("zz-waits", time.Now()); return err },
+		"RunDone":       func(w *world) error { return w.RunDone("zz-begun", "Sent", time.Now()) },
 		"RunFailed": func(w *world) error {
 			return w.RunFailed("zz-begun", "", "No answer", time.Now(), time.Now().Add(time.Minute))
 		},

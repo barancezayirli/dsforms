@@ -69,6 +69,8 @@ type serverDeps struct {
 	limits handler.Limits
 	// mayTest is handler.AdminHandler.MayTest.
 	mayTest func() string
+	// judge is handler.AdminHandler.Judge.
+	judge func(address string, lookingUp bool) error
 	// consents is handler.AdminHandler.Consents.
 	consents handler.Consents
 	// member says of an organization of the hosted service what its pages and its agents
@@ -271,7 +273,7 @@ func routes(d serverDeps) *chi.Mux {
 		Consents:         d.consents,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents,
+		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
 		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
@@ -507,16 +509,23 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Get("/admin/forms/{id}/spam", adminHandler.SpamPage)
 		may(roles.Forms).Post("/admin/forms/{id}/spam", adminHandler.SaveSpam)
 		may(roles.Forms).Get("/admin/forms/{id}/after", adminHandler.AfterPage)
-		may(roles.Forms).Post("/admin/forms/{id}/after", adminHandler.SaveAfter)
+		may(roles.Forms).Get("/admin/forms/{id}/after/new", adminHandler.NewStepKinds)
+		may(roles.Forms).Get("/admin/forms/{id}/after/new/{kind}", adminHandler.NewStep)
+		may(roles.Forms).Post("/admin/forms/{id}/after/new/{kind}", adminHandler.CreateStep)
+		may(roles.Forms).Get("/admin/forms/{id}/after/{step}", adminHandler.StepPageOf)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}", adminHandler.SaveStepPage)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/on", adminHandler.SwitchStep)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/move", adminHandler.MoveStep)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/remove", adminHandler.RemoveStep)
 		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
 		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
 		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
-		may(roles.Forms).Post("/admin/forms/{id}/test-webhook", adminHandler.TestWebhook)
 		if hosted {
 			may(roles.Forms).Post("/admin/forms/{id}/send-link", adminHandler.SendLink)
+			may(roles.Forms).Post("/admin/forms/{id}/after/{step}/send-link", adminHandler.SendStepLink)
 		}
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)

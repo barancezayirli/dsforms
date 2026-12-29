@@ -22,6 +22,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
 )
@@ -47,8 +48,10 @@ var theTable = []struct {
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
 	{"forms", false, []string{"GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit",
 		"GET /admin/forms/{id}/connect", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam",
-		"GET /admin/forms/{id}/after", "POST /admin/forms/{id}/after", "GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready",
-		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/test-webhook", "POST /admin/forms/{id}/send-link"}},
+		"GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}",
+		"GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/on",
+		"POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link",
+		"GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
 	{"sending to a waitlist", false, []string{"GET /admin/waitlists/{id}/broadcast", "POST /admin/waitlists/{id}/broadcast", "GET /admin/waitlists/{id}/broadcasts/{bid}"}},
@@ -145,7 +148,7 @@ func withForms(t *testing.T, more ...func(*hostedDeps)) *hosted {
 		f, err := s.GetForm("zz-acme-f")
 		if err == nil {
 			f.EmailTo, f.WebhookURL, f.WebhookFormat = notifies, chatAddress, "slack"
-			err = updateForm(s, f)
+			err = savedform.Save(s, f)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -279,7 +282,7 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 				if fields.Has("name") {
 					fields.Set("name", "") // settings that are sent as they stand change nothing
 				}
-				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "webhook_url": "https://zz-new.example/x"} {
+				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4"} {
 					if fields.Has(name) {
 						fields.Set(name, other) // so do the other sections of a form
 					}
@@ -456,6 +459,24 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 					offers["POST "+name] = o
 				}
 			}
+			h.in(h.acme, func(s *store.Store) { // what is typed on the page of a step, and a step that can go down
+				all, err := s.Steps("zz-acme-f")
+				if err != nil || len(all) < 2 {
+					t.Fatalf("the form has the steps %+v, %v; want two", all, err)
+				}
+				at := mia.root + "/admin/forms/zz-acme-f/after/"
+				for name, o := range map[string]offer{
+					"new/{kind}":  {path: at + "new/webhook", fields: url.Values{"target": {"https://zz-new.example/x"}}},
+					"{step}":      {path: at + all[0].ID, fields: url.Values{"target": {"zz-new@people.example"}}},
+					"{step}/move": {path: at + all[0].ID + "/move", fields: url.Values{"do": {"down"}}},
+				} {
+					name = "POST /admin/forms/{id}/after/" + name
+					if was, ok := offers[name]; ok {
+						was.path, was.fields = o.path, o.fields
+						offers[name] = was
+					}
+				}
+			})
 			h.becomes(h.mia, h.acme, role)
 			h.settled()
 			var work *dbfail.Kept
@@ -511,14 +532,11 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 				work.Back()
 				people.Back()
 			}
-			// These say something and write nothing: a report goes to the log, a test to the chat, and
+			// These say something and write nothing: a report goes to the log, and
 			// an organization is not deleted without its name typed (TestAWrongNameDeletesNothing).
-			want := []string{"POST /admin/forms/{id}/test-webhook", "POST /admin/quarantine/{id}/report"}
-			switch role {
-			case roles.Member:
-				want = want[1:]
-			case roles.Owner:
-				want = slices.Insert(want, 1, "POST /admin/organization/delete")
+			want := []string{"POST /admin/quarantine/{id}/report"}
+			if role == roles.Owner {
+				want = slices.Insert(want, 0, "POST /admin/organization/delete")
 			}
 			if !slices.Equal(idle, want) {
 				t.Errorf("as %s these did nothing, so that they are not refused is not known: %q, want only %q", role, idle, want)

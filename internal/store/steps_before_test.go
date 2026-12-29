@@ -448,8 +448,8 @@ func TestNothingThatWaitedInACopyGoesOutByItself(t *testing.T) { // ACT-R4, ACT-
 	}
 }
 
-// TestAFormIsSavedAsAnOldPageDoes: its settings page still has one address, one webhook and one
-// page. A step that was not changed there keeps its id, and so its runs.
+// TestAFormIsSavedAsAnOldPageDoes: Basics has one address, that of the first email step that is on.
+// The other steps, and one that was not changed there, keep their ids, and so their runs.
 func TestAFormIsSavedAsAnOldPageDoes(t *testing.T) { // ACT-R4, E8
 	t.Parallel()
 	b := inMemoryBox(t)
@@ -475,13 +475,11 @@ func TestAFormIsSavedAsAnOldPageDoes(t *testing.T) { // ACT-R4, E8
 	}{
 		{"nothing changed", func(*Form) {}, "email ada@example.com, slack https://hooks.example/a, page /thanks" + others, true},
 		{"another address", func(f *Form) { f.EmailTo = "new@example.com" }, "email new@example.com, slack https://hooks.example/a, page /thanks" + others, true},
-		{"Slack made Discord", func(f *Form) { f.WebhookURL, f.WebhookFormat = "https://discord.example/a", "discord" }, "email new@example.com, discord https://discord.example/a, page /thanks" + others, true},
-		{"no page", func(f *Form) { f.Redirect = "" }, "email new@example.com, discord https://discord.example/a" + others, false},
+		{"no address", func(f *Form) { f.EmailTo = "" }, "slack https://hooks.example/a, page /thanks" + others, false},
 	} {
 		tc.change(&is)
 		b.must(b.SaveBasics(is.ID, is.Name, is.EmailTo))
 		b.must(b.SaveStrictness(is.ID, is.SpamThreshold))
-		b.must(b.SaveAfterSubmit(is.ID, is.Redirect, is.WebhookURL, is.WebhookFormat))
 		b.want("ACT-R4 "+tc.what+", the steps", b.listed("f3"), tc.steps)
 		if tc.same {
 			b.want("ACT-R4 "+tc.what+", their ids", idsNow(), ids)

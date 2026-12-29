@@ -58,15 +58,12 @@ test('ORG-AC12: a member marks what is held as not spam, one and several, and is
 test('ORG-AC12: the button that tries a chat address says to who became a member that it is not theirs', async ({ browserOf, hosted, allowStatus }) => {
   allowStatus(403);
   const page = await (await browserOf(mia)).newPage();
-  await page.goto(hosted.at('Acme', '/admin/forms/acme-form/after'));
-  await main(page).getByLabel('Webhook URL').fill('https://hooks.example.com/services/of-acme');
-  await main(page).getByRole('button', { name: 'Save changes' }).click();
-  await expect(notices(page)).toHaveText([/Saved\./]);
-  await page.goto(hosted.at('Acme', '/admin/forms/acme-form/after'));
+  await page.goto(hosted.at('Acme', '/admin/forms/acme-form/after/new/slack'));
+  await main(page).getByLabel('Webhook address').fill('https://hooks.example.com/services/of-acme');
   hosted.becomes(mia, 'Acme', 'member');
-  await page.getByRole('button', { name: 'Test webhook' }).click();
+  await main(page).getByRole('button', { name: 'Send a test' }).click();
   await expect(main(page)).toContainText(/This page is for owners and admins|only owners and admins/);
-  await expect(page.locator('body')).not.toContainText('Failed');
+  await expect(page.locator('body')).not.toContainText('did not arrive');
   await expect(page.locator('body')).not.toContainText('of-acme');
 });
 

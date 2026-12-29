@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 // What of an organization is in its file, and what is not. A new table or column has to be put
@@ -198,7 +199,7 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	o.form(o.own, "zz-form", "Contact")
 	o.must(o.own.SaveFields("zz-form", fields.Rules{List: []fields.Field{{Name: "x", Kind: fields.Text}}}, store.UsualTrap))
 	o.must(o.own.SaveBasics("zz-form", "Contact", "zz@notify.example"))
-	o.must(o.own.SaveAfterSubmit("zz-form", "https://zz.example", "https://zz-left-out.example", "discord"))
+	o.must(savedform.After(o.own, store.Form{ID: "zz-form", Redirect: "https://zz.example", WebhookURL: "https://zz-left-out.example", WebhookFormat: "discord"}))
 	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")

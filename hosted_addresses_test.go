@@ -112,6 +112,19 @@ func logNoAddress(t *testing.T, all []unsent) {
 	}
 }
 
+const triedForm = "0a0a0a0a-0a0a-4a0a-8a0a-0000000000aa" // as the program makes them, or no line names it
+
+// triesAnEmail has Ada send a test of the email of a form, which is to the desk.
+func triesAnEmail(b *breaking, begin func()) {
+	b.addsForm(b.acme, store.Form{ID: triedForm, Name: "Quotes", EmailTo: desk})
+	v := b.as(b.ada, b.acme)
+	page := v.opensStep(triedForm, 1)
+	begin()
+	if a := v.press(page, sendATest, nil); a.status == http.StatusNotFound || strings.Contains(notices(plainly(a)), "was sent") {
+		b.t.Errorf("a test email that does not go is answered %d: %.300s", a.status, a.reads())
+	}
+}
+
 // TestTheServiceLogsNoAddress of whom an email about a message, a sign-up or a waitlist is to, or
 // of who wrote, when it breaks and when it is just not sent.
 func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
@@ -149,6 +162,12 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 			begin()
 			writes(t, b, 1, "/f/form-hers", chrome, "message=Hello")
 		}, idsInAcme("SELECT id FROM submissions WHERE form_id = 'form-hers'")},
+		{"a test email of a step", []string{desk}, []string{refused, noAnswer}, func(t *testing.T, b *breaking, begin func()) { // ACT-AC10
+			triesAnEmail(b, begin)
+		}, idsInAcme("SELECT '" + triedForm + "'")},
+		{"a test email of a step that breaks", []string{desk}, []string{itBreaks}, func(t *testing.T, b *breaking, begin func()) {
+			triesAnEmail(b, begin)
+		}, nil},
 		// One that is refused is on the page of the email, and in no line.
 		{"an email to a waitlist", []string{"p1@example.com", "p2@example.com"}, []string{itBreaks, noAnswer}, func(t *testing.T, b *breaking, begin func()) {
 			v := b.as(b.ada, b.acme)
@@ -448,6 +467,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/owed.go Do":                          held,
 		"internal/handler/confirm_owed.go Send":                "the panic alone and its type, by the id of the sign-up",
 		"internal/handler/confirm_owed.go All":                 install + ", by the id of the sign-up and with what its mail server answered",
+		"internal/handler/form_step_edit.go tryMail":           "by the id of the form; the service takes the addresses out of the answer, TestTheServiceLogsNoAddress",
 		"internal/webhook/steps.go Do":                         held,
 		"internal/mail/steps.go Do":                            held,
 		"internal/steps/steps.go write":                        held,
@@ -482,7 +502,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/background.go tellLook":        beside,
 		"internal/hosted/background.go tellWaiting":     beside,
 		"internal/hosted/plan_mail.go tellLater":        beside,
-		"internal/hosted/background.go lookAtChange":    "by the id of the organization, and of a panic its type (failures)",
+		"internal/hosted/background.go looked":          "by the id of the organization, and of a panic its type (failures)",
 		"internal/hosted/put_off.go dropPutOff":         "by the id of the organization, and of a panic its type (failures)",
 		"internal/hosted/export.go make":                "by the id of the organization, and of a panic its type",
 		"internal/hosted/plan_mail.go SendNotification": "what the data could not do, by the id of the organization; why it was not sent is given back, and goes to deliveries",
@@ -512,7 +532,6 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/pressed.go provesInvited":        data,
 		"internal/hosted/reset.go reset":                  data,
 		"internal/hosted/reset.go usedAgain":              data,
-		"internal/handler/forms.go TestWebhook":           "that the browser has gone, or the id of the form",
 		"internal/handler/waitlist_people.go ExportCSV":   "that the download could not be written, by the id of the waitlist",
 		"internal/handler/submissions.go ExportCSV":       "that the download could not be written, by the id of the form",
 		"internal/handler/submit.go Handle":               "what could not be read of a request or written to the data, by the id of the form",

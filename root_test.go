@@ -342,6 +342,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 	front, plain, s := organizations(t, nil)
 	rule, token, grant, person := fillWell(t, plain, s)
 	v := adminAt(t, front, acme)
+	steps := ofSteps(t, s, "f1", "webhook https://hooks.example/zz1", "email last@example.com")
 	hasFailed(t, s, "f1-33", "r1")
 
 	type action struct {
@@ -354,9 +355,12 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/edit", "/admin/forms/f1/edit", url.Values{"name": {"Contact"}}, "/admin/forms/f1/edit"},
 		{"/admin/forms/{id}/fields", "/admin/forms/f1/fields", typedFields(acceptsAny, "website"), "/admin/forms/f1/fields"},
 		{"/admin/forms/{id}/spam", "/admin/forms/f1/spam", url.Values{"spam_threshold": {"4"}}, "/admin/forms/f1/spam"},
-		{"/admin/forms/{id}/after", "/admin/forms/f1/after", url.Values{"webhook_url": {"https://hooks.example/a"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/new/{kind}", "/admin/forms/f1/after/new/webhook", url.Values{"target": {"https://hooks.example/a"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}", "/admin/forms/f1/after/" + steps[0], url.Values{"target": {"https://hooks.example/b"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}/move", "/admin/forms/f1/after/" + steps[0] + "/move", url.Values{"do": {"down"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}/on", "/admin/forms/f1/after/" + steps[0] + "/on", url.Values{"on": {"false"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}/remove", "/admin/forms/f1/after/" + steps[0] + "/remove", nil, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/ready", "/admin/forms/f1/ready", readyWords("Ask us", "Ask", "Thank you", asVisitor), "/admin/forms/f1/ready"},
-		{"/admin/forms/{id}/test-webhook", "/admin/forms/f1/test-webhook", nil, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},
 		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
@@ -498,7 +502,9 @@ func TestWhatGoesWrongIsSaidInTheOrganization(t *testing.T) { // ORG-AC10
 			return v.sends(acme+"/admin/forms/new", "", "application/x-www-form-urlencoded", "name=%zz")
 		}, 400, "/admin"},
 		"a name that is missing": {func() answer { return v.post(acme+"/admin/forms/new", url.Values{"name": {""}}) }, 200, "/admin/forms/new"},
-		"a bug of the program":   {func() answer { return v.post(acme+"/admin/forms/f1/test-webhook", nil) }, 500, "/admin"},
+		"a bug of the program": {func() answer {
+			return v.post(acme+"/admin/forms/f1/after/new/webhook", url.Values{"target": {"https://hooks.example/x"}, "do": {"test"}})
+		}, 500, "/admin"},
 		"a page that breaks": {func() answer {
 			whole := maps.Clone(templates)
 			defer maps.Copy(templates, whole)
@@ -734,12 +740,19 @@ func TestWithoutAScriptEveryStepStaysInTheOrganization(t *testing.T) { // ORG-AC
 		}
 
 		// A chat address is tested.
-		before := len(service.sent)
-		tests := v.send(asBrowser("POST", root+"/admin/forms/f1/test-webhook"))
-		if tests.to != root+"/admin/forms/f1/after" || len(service.sent) != before+1 {
-			t.Errorf("ORG-AC10 a chat address tested: %d, to %q, and %d messages sent", tests.status, tests.to, len(service.sent)-before)
-		} else if a := v.get(tests.to); !strings.Contains(notices(a), "Delivered.") {
-			t.Errorf("ORG-AC10 after the test %s says %q", a.path, notices(a))
+		before := len(service.got())
+		list := must(t, v.get(root+"/admin/forms/f1/after"), http.StatusOK)
+		for _, one := range listOf(list) {
+			if !strings.HasPrefix(one.at, root+"/admin/forms/f1/after/") {
+				t.Errorf("ORG-AC10 in %s a step leads to %q", root, one.at)
+			} else if page := must(t, v.get(one.at), http.StatusOK); page.buttonOf(sendATest) != nil && one.title != "Send me an email" {
+				if a := v.lands(v.press(page, sendATest, nil)); !strings.HasPrefix(a.path, root+"/") || len(service.got()) != before+1 || !strings.Contains(notices(a), cameThrough) {
+					t.Errorf("ORG-AC10 a chat address tested: %s says %q, and %d messages were sent", a.path, notices(a), len(service.got())-before)
+				}
+			}
+		}
+		if len(service.got()) == before {
+			t.Errorf("ORG-AC10 in %s no step was tested", root)
 		}
 	}
 }

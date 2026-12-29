@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -311,6 +312,8 @@ type hosting struct {
 	made *handler.MadeTokens
 	// webhook is the one sender of every organization, behind the guard.
 	webhook handler.WebhookSender
+	// judge says of an address that was typed whether the service may call it.
+	judge func(address string, lookingUp bool) error
 	// behind is what the service does when nobody asks.
 	behind *ofservice.Background
 	// exports makes the files with everything of an organization.
@@ -373,6 +376,7 @@ func newDoor(d hostedDeps) *door {
 		senders:      screen.NewRepeats(sendersKnown, d.now),
 		made:         handler.NewMadeTokens(),
 		webhook:      webhook.NewGuardedSender(d.guard),
+		judge:        judgeBy(d.guard),
 	}
 	clock := d.now
 	if clock == nil {
@@ -474,6 +478,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete}
 		},
 		limits:  h.behind.Limits(o),
+		judge:   h.judge,
 		unknown: h.unknown,
 		from: func() (string, error) {
 			of, err := h.main.Organization(o.ID)
@@ -500,6 +505,18 @@ func (h *hosting) ready(o *orgs.Org) error {
 	d.sending = h.sending
 	o.Serves = routes(d)
 	return nil
+}
+
+// judgeBy is handler.AdminHandler.Judge for the guard of the service. Without looking up, a name
+// is one that nothing is found for, which is taken as it is.
+func judgeBy(g reach.Guard) func(string, bool) error {
+	return func(address string, lookingUp bool) error {
+		by := g
+		if !lookingUp {
+			by.Lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("not looked up") }
+		}
+		return by.Judge(address)
+	}
 }
 
 // inOrganization is what the main database says of one organization and its people, read

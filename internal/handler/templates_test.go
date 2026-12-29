@@ -187,6 +187,13 @@ func populatedPageDataAt(root string) map[string]any {
 		From: "Jane Doe", Age: "2d"}
 
 	return map[string]any{
+		// Whatever a page of a step can have, on one: no kind has all of it.
+		"form_step.html": stepFormData{PageData: shell, Form: form, StepID: "st1", Target: "https://customer.example/thanks", Type: "text", Own: true, Label: "Address", Hint: pageHint,
+			Kind: KindPage{store.StepPage, "Show a page", "where the visitor lands", true}, mistakes: mistakes{{"target", notAPage}}, unsaved: unsaved{NotSaved: notSaved},
+			Notice: map[string]any{"Kind": "warning", "Text": pageTwice}, AsksYes: map[string]any{"Kind": "info", "Text": "It gets none yet."}, Differs: true, NotYet: unsavedYet},
+		"form_step_new.html": stepNewData{PageData: shell, Form: form, Full: stepsFull, Kinds: []stepKindCard{
+			{KindPage: KindPage{store.StepSlack, "Post to Slack", "in a channel", true}, Icon: "slack-logo", Href: root + "/admin/forms/f1/after/new/slack"},
+			{KindPage: KindPage{store.StepPage, "Show a page", "where the visitor lands", false}, Icon: "arrow-right", Why: inList}}},
 		"organization.html":     OrganizationData{PageData: shell, Name: "Acme", You: "You are a member.", Owners: []string{"ben@example.com"}, Role: "r"},
 		"organization_new.html": NewOrganizationData{PageData: shell, Typed: "t"},
 		"members.html": MembersData{PageData: shell, Name: "Acme", Facts: []RoleFact{{Role: "Owner", Can: "c"}},
@@ -363,6 +370,8 @@ var pageMarkers = map[string][]string{
 	"search.html":            {"/admin/forms/f1/submissions/s1", "jane"},
 	"quarantine.html":        {"/admin/quarantine/s1/restore", "Link markup"},
 	"dashboard.html":         {"/admin/forms/f1"},
+	"form_step.html":         {`action="/admin/forms/f1/after/st1"`, `action="/admin/forms/f1/after/st1/remove"`, "Send a test", "See our page", notAPage, "It gets none yet.", unsavedYet},
+	"form_step_new.html":     {`href="/admin/forms/f1/after/new/slack"`, "Already in the list", stepsFull},
 	"role_no.html":           {"ben@example.com"},
 	"organization.html":      {"ben@example.com"},
 	"organization_new.html":  {"New organization"},

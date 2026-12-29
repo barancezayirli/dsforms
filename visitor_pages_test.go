@@ -570,6 +570,7 @@ var inAFrame = map[string]bool{
 	"success.html": true, "form_gone.html": true, "public_form.html": true,
 
 	"home.html": false, "dashboard.html": false, "form_new.html": false, "form_edit.html": false, "form_detail.html": false,
+	"form_step.html": false, "form_step_new.html": false,
 	"submission_detail.html": false, "search.html": false, "quarantine.html": false, "rules.html": false, "waitlists.html": false,
 	"waitlist_new.html": false, "waitlist_edit.html": false, "waitlist_detail.html": false, "broadcast_new.html": false,
 	"broadcast_detail.html": false, "users.html": false, "users_new.html": false, "account.html": false, "tokens.html": false,

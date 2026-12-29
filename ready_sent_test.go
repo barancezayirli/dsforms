@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 // One filled-in ready-made form is one message (T39 of phase 4, design E50): two quick clicks, or a
@@ -63,10 +63,7 @@ func TestOneFilledInFormIsOneMessage(t *testing.T) { // ACT-AC30, ACT-AC28, E50
 	t.Parallel()
 	told := make(noted, 100)
 	r, s, _ := public(t, func(d *serverDeps) { d.webhook = told })
-	if err := s.SaveAfterSubmit("f1", "", "https://chat.example/x", "generic"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", ""); err != nil {
+	if err := savedform.After(s, store.Form{ID: "f1", WebhookURL: "https://chat.example/x", WebhookFormat: "generic"}); err != nil {
 		t.Fatal(err)
 	}
 	v := newVisitor(t, r)
@@ -76,12 +73,12 @@ func TestOneFilledInFormIsOneMessage(t *testing.T) { // ACT-AC30, ACT-AC28, E50
 		tells               int
 	}{
 		{"zz-plain", "", "1 in, 0 held", 1},
-		{"zz-spam casino", "", "0 in, 1 held", 0},
+		{"zz-spam " + casino, "", "0 in, 1 held", 0},
 		{"zz-robot", "filled in", "0 in, 0 held", 0},
 	} {
 		form := filledInOnce(t, v, "f1", tc.message)
 		form.Set(usualTrap, tc.trap)
-		for i, accept := range []string{asJSON, asJSON, chrome, asJSON} { // the third of one computer would be held
+		for i, accept := range []string{asJSON, asJSON, chrome, asJSON} { // each try counts once, or the third would be held
 			a := v.sends("/f/f1", accept, urlencoded, form.Encode())
 			if accept == chrome {
 				thanked(t, fmt.Sprintf("ACT-AC30 %s, try %d", tc.message, i+1), a)

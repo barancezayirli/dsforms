@@ -30,6 +30,21 @@ export async function choose(page: Asking, form: string, fields: Row[], trap = '
   if (saved.status() !== 302) throw new Error(`the fields were not saved: ${saved.status()} ${await saved.text()}`);
 }
 
+/** Adds something that happens after a submit, as its page sends it: its id. */
+export async function addStep(page: Asking, form: string, kind: 'email' | 'slack' | 'discord' | 'webhook' | 'page', target: string): Promise<string> {
+  const had = await stepsOf(page, form);
+  const saved = await page.request.post(`/admin/forms/${form}/after/new/${kind}`, { form: { target, show: 'own' }, maxRedirects: 0 });
+  const added = (await stepsOf(page, form)).filter((id) => !had.includes(id));
+  if (added.length !== 1) throw new Error(`the step ${kind} was not added: ${saved.status()} ${(await saved.text()).slice(0, 500)}`);
+  return added[0]!;
+}
+
+/** The ids of the steps of a form, from top to bottom. */
+export async function stepsOf(page: Asking, form: string): Promise<string[]> {
+  const list = await (await page.request.get(`/admin/forms/${form}/after`)).text();
+  return [...list.matchAll(/<a[^>]*href="[^"]*\/after\/([0-9a-f-]{36})"/g)].map((m) => m[1]!);
+}
+
 /** Sends messages to a form as its visitors do, each from an address of their own. Which is the newest is not certain. */
 export async function write(page: Asking, form: string, messages: Record<string, string>[]): Promise<void> {
   await Promise.all(messages.map(async (fields) => {
