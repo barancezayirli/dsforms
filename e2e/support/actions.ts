@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
-import { aHook, beside, fiveSteps, pressesAgain, steps } from './happened.ts';
+import { aHook, beside, fiveSteps, pressesAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
 import { addStep, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
@@ -208,7 +208,7 @@ export const actions: Record<string, Action[]> = {
         await pressesAgain(page, 1);
         await expect.poll(async () => {
           await page.goto(path);
-          return steps(page).nth(1).getByLabel('Done', { exact: true }).count();
+          return whatHappened(page).nth(1).getByLabel('Done', { exact: true }).count();
         }, 'opened again it says that it was done').toBe(1);
         expect(hook.times(), 'it was tried once').toBe(1);
       } finally {
