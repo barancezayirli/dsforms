@@ -113,7 +113,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 
 	file, err := filePart(r)
 	switch {
-	case errors.Is(err, errNoRoom):
+	case noneLeft(err):
 		tooLarge(0)
 		return
 	case errors.Is(err, http.ErrMissingFile):
@@ -129,7 +129,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	_, err = io.Copy(tmp, file)
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		log.Printf("backup import: write temp file: %v", err)
-		if errors.Is(err, errNoRoom) {
+		if noneLeft(err) {
 			tooLarge(0)
 			return
 		}
@@ -141,6 +141,10 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		// Whose fault it was decides what is said: one message for all told an
 		// operator whose file was fine that it was corrupt.
 		log.Printf("backup import error: %v", err)
+		if noneLeft(err) {
+			tooLarge(0)
+			return
+		}
 		switch {
 		case errors.Is(err, backup.ErrNotAttempted):
 			// Before ErrRejected, which this also is. The obstacle is on this side —
@@ -243,6 +247,13 @@ func noRoom(short int64) string {
 }
 
 var errNoRoom = errors.New("there is no room for more of it")
+
+// noneLeft says that err is for want of room: more was sent than there is room for, or the disk
+// filled while the copy was put aside or put back.
+func noneLeft(err error) bool {
+	_, full := backup.OutOfRoom(err)
+	return full || errors.Is(err, errNoRoom)
+}
 
 // atMost is a body of which no more than left bytes are read.
 type atMost struct {
