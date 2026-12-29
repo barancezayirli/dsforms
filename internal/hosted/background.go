@@ -883,10 +883,10 @@ func (b *Background) slowSteps(ctx context.Context, id string, failed bool) erro
 	}()
 	var broken error
 	// They go on long, so of the places of the work behind they have one between them, with
-	// whatever else stays (orgs.UseToStay): where it is another's, they wait for a later round.
+	// whatever else stays (orgs.UseToStay): where it is another's, they wait in the line for their turn.
 	open := func(ctx context.Context, id string, do func(*orgs.Org) error) error {
 		return b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
-			if !o.Stays() {
+			if !o.WaitToStay(ctx) {
 				return nil
 			}
 			return do(o)
@@ -1407,12 +1407,34 @@ func (b *Background) later(organization string) {
 	delete(b.sending, organization)
 }
 
+// noLongerDue takes out of the line for a place those that were turned away and have no
+// email to send by now.
+func (b *Background) noLongerDue(due []service.DueMail) {
+	is := map[string]bool{}
+	for _, note := range due {
+		is[note.Organization] = true
+	}
+	b.mu.Lock()
+	var gone []string
+	for id := range b.turnedAway {
+		if !is[id] {
+			gone = append(gone, id)
+			delete(b.turnedAway, id)
+		}
+	}
+	b.mu.Unlock()
+	for _, id := range gone {
+		b.o.Orgs.LeaveLine(id)
+	}
+}
+
 func (b *Background) sendDue(ctx context.Context, of func(string) bool) {
 	due, err := b.o.Main.MailToSend()
 	if err != nil {
 		log.Printf("emails that are due: %v", err)
 		return
 	}
+	b.noLongerDue(due)
 	for _, note := range due {
 		id := note.Organization
 		if ctx.Err() != nil {
@@ -1425,6 +1447,7 @@ func (b *Background) sendDue(ctx context.Context, of func(string) bool) {
 		room, err := roomOf(b.o.Main, id, plan.Emails)
 		b.say("may an email go out", id, err)
 		if err != nil || room.Full() {
+			b.o.Orgs.LeaveLine(id) // it will not ask for the place
 			continue
 		}
 		b.mu.Lock()
@@ -1627,7 +1650,9 @@ func (b *Background) release(organization string) {
 	b.mu.Lock()
 	had := b.sending[organization]
 	delete(b.sending, organization)
+	delete(b.turnedAway, organization)
 	b.mu.Unlock()
+	b.o.Orgs.LeaveLine(organization)
 	if had {
 		select {
 		case b.freed <- struct{}{}:

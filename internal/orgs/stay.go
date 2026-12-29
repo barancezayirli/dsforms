@@ -22,6 +22,9 @@ const (
 	// did has ended. After that the closing from time to time does it.
 	closeWithin = time.Minute
 	closeLook   = 10 * time.Millisecond
+	// wishAgain is how often whoever waits in the line says so anew: less than wishStands.
+	// It is woken when anything changes, and this is for one that went without a word.
+	wishAgain = 30 * time.Second
 )
 
 // wish is one organization in the line.
@@ -34,6 +37,47 @@ type wish struct {
 // is ErrNoPlace at once, and the organization has its turn kept.
 func (a *Orgs) TryToStay(ctx context.Context, id string, do func(*Org) error) error {
 	return a.use(ctx, id, aTrying, do)
+}
+
+// WaitToStay waits in the line until what goes on long may be begun in it: until it is its
+// turn, or it is in a usual place. It is false where ctx has ended or a stop has begun first,
+// and then it has left the line.
+func (o *Org) WaitToStay(ctx context.Context) bool {
+	a, h := o.of, o.in
+	for {
+		a.mu.Lock()
+		if a.closed || a.removing[o.ID] != nil || ctx.Err() != nil || o.Work.Stopped() {
+			a.wishesNoMore(o.ID)
+			a.mu.Unlock()
+			return false
+		}
+		if h.behind && !h.stays && a.mayStay(o.ID) {
+			h.stays = true
+			a.staying++
+		}
+		if !h.behind || h.stays {
+			a.wishesNoMore(o.ID)
+			a.mu.Unlock()
+			return true
+		}
+		a.wishesToStay(o.ID)
+		changed := a.changed
+		a.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+		case <-o.Work.Stopping():
+		case <-time.After(wishAgain):
+		}
+	}
+}
+
+// LeaveLine takes an organization out of the line for the place: it will not ask for it, and
+// whoever stands behind it need not wait for that.
+func (a *Orgs) LeaveLine(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.wishesNoMore(id)
 }
 
 // WhenPlaceToStayIsFree has do called each time the place is given back. do is called with
@@ -63,9 +107,13 @@ func (a *Orgs) wishesToStay(id string) {
 	a.wishes = append(a.wishes, wish{id, now})
 }
 
-// wishesNoMore takes id out of the line. mu is held.
+// wishesNoMore takes id out of the line, and has whoever waits look again. mu is held.
 func (a *Orgs) wishesNoMore(id string) {
+	before := len(a.wishes)
 	a.wishes = slices.DeleteFunc(a.wishes, func(w wish) bool { return w.id == id })
+	if len(a.wishes) < before {
+		a.free()
+	}
 }
 
 // mayStay says whether id may take the place now: it is free, and nobody is before it. mu is
@@ -93,8 +141,12 @@ func (o *Org) Piece() (one, aside bool) {
 		h.had = true
 		return true, false
 	}
-	a.wishesToStay(o.ID)
-	a.leave(o.ID, h)
+	// The wish is made once, as it stands aside: one that is leaving already has nothing more
+	// to ask for, or has its wish.
+	if !h.leaving {
+		a.wishesToStay(o.ID)
+		a.leave(o.ID, h)
+	}
 	return false, true
 }
 

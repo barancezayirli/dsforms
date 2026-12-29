@@ -47,6 +47,9 @@ func (a *Orgs) Remove(id string) error {
 	}
 	r := &removal{done: make(chan struct{}), err: errors.New("the organization could not be removed")}
 	a.removing[id] = r
+	// It asks for no place any more, and whoever waits for one in it stops.
+	a.wishesNoMore(id)
+	a.free()
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()

@@ -262,10 +262,24 @@ func (a *Orgs) use(ctx context.Context, id string, by who, do func(*Org) error) 
 		return err
 	}
 	h, err := a.take(ctx, id, path, by)
+	// Whoever gives up leaves the line, or those behind would wait for one that never comes.
+	// TryToStay is different where the place is another's: there its turn is kept.
+	if err != nil && (by == aStaying || by == aTrying && !errors.Is(err, ErrNoPlace)) {
+		a.LeaveLine(id)
+	}
 	if err != nil {
 		return fmt.Errorf("organization %s: %w", id, err)
 	}
 	defer a.letGo(h, by)
+	if by == aStaying {
+		defer func() {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if h.err != nil || h.org == nil || h.behind && !h.stays {
+				a.wishesNoMore(id)
+			}
+		}()
+	}
 	select {
 	case <-h.ready:
 	default:
@@ -348,11 +362,6 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 			return nil, ErrBusy
 		}
 		if err := ctx.Err(); err != nil {
-			if by == aStaying {
-				a.mu.Lock()
-				a.wishesNoMore(id)
-				a.mu.Unlock()
-			}
 			return nil, err
 		}
 	}
@@ -369,12 +378,10 @@ func (a *Orgs) joins(id string, h *held, by who) {
 		}
 	default:
 		h.works++
-		if by != aStaying && by != aTrying {
-			return
+		if by != aStaying && by != aTrying || !h.behind {
+			break
 		}
 		switch {
-		case !h.behind: // it has a usual place, and needs no turn
-			a.wishesNoMore(id)
 		case h.stays:
 		case a.mayStay(id):
 			h.stays = true
@@ -383,6 +390,10 @@ func (a *Orgs) joins(id string, h *held, by who) {
 		default:
 			a.wishesToStay(id)
 		}
+	}
+	// One in a usual place needs no turn.
+	if !h.behind {
+		a.wishesNoMore(id)
 	}
 }
 
@@ -397,6 +408,7 @@ func (a *Orgs) leavesBehind(h *held) {
 	if h.stays {
 		h.stays = false
 		a.staying--
+		a.free()
 		if a.stayFree != nil {
 			a.stayFree()
 		}
@@ -458,6 +470,7 @@ func (a *Orgs) letGo(h *held, by who) {
 		over = !a.closed && (h.behind || len(a.held)-a.behind > a.o.Limits.Open)
 	case h.behind && h.works == 0: // visitors stay in it
 		a.leavesBehind(h)
+		a.wishesNoMore(h.org.ID)
 		a.free()
 	}
 	a.mu.Unlock()
