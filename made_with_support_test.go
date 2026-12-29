@@ -159,8 +159,8 @@ func writesItOnce(t *testing.T, item string, e postbox.Email, on bool, own ...st
 		for _, one := range own {
 			head = strings.ReplaceAll(head, one, "")
 		}
-		if name == "Subject" {
-			continue // read below, without its coding
+		if name == "Subject" || name == "From" {
+			continue // the subject is read below, and whose name the sender has in TestAnEmailToAVisitorComesFromItsOrganization
 		}
 		if anyName.MatchString(head) {
 			t.Errorf("%s the head %s has the name: %q", item, name, head)
