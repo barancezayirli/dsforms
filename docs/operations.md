@@ -147,6 +147,11 @@ times its size and 100 MB more have to be free beside the database, so that
 messages still find room. It must be a SQLite database rather than an archive —
 there is no decompression on that path.
 
+**Making a backup needs room too**, on the page and with the command: three times
+the size of the database, in the temporary folder of the server (`TMPDIR`, or
+`/tmp`). Files that you give away as [freebies](freebies.md) are in the database,
+so they count. The room is free again once the backup is made.
+
 One thing to know about where such a file came from: **`cp` is not a way to copy
 a running SQLite database.** It takes the main file without the `-wal` beside
 it, so what you get is whatever the last checkpoint left: internally consistent,
