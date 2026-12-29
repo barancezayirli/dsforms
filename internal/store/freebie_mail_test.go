@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -154,4 +155,139 @@ func TestSendAgainSendsNothingToABoxThatHasItSince(t *testing.T) { // ACT-AC36, 
 	if lines := b.lines(); len(lines) != 1 || lines[0].Run.SubmissionID != "m2" || lines[0].Again {
 		t.Errorf("ACT-AC38 the lines are %+v, want one, of the email that went", lines)
 	}
+}
+
+// fails has the email of a message tried, and given up.
+func (b *box) fails(id string) {
+	b.t.Helper()
+	_, _, mine, err := b.ClaimRun(b.emailRun(id), b.now)
+	b.must(err)
+	if !mine {
+		b.t.Fatalf("the email of %s is not to be tried", id)
+	}
+	b.must(b.RunFailed(b.emailRun(id), WhyTries, "", b.now, time.Time{}))
+}
+
+// again is "Send again" for a message.
+func (b *box) again(id string) bool {
+	b.t.Helper()
+	_, ok, err := b.SendFreebieAgain("f1", id, b.now)
+	b.must(err)
+	return ok
+}
+
+// button is the message that the button of the one line of "Who got it" sends to again, "" for none.
+func (b *box) button() string {
+	b.t.Helper()
+	lines := b.lines()
+	if len(lines) != 1 {
+		b.t.Fatalf("ACT-AC38 one person has the lines %+v, want one", lines)
+	}
+	if !lines[0].Again {
+		return ""
+	}
+	return lines[0].Run.SubmissionID
+}
+
+func TestOneMailboxAtGmailGetsAFreebieOnce(t *testing.T) { // ACT-AC36
+	t.Parallel()
+	b, _ := inFile(t)
+	b.gives("f1", "list.pdf", []byte("a list"))
+	var got []string
+	for i, address := range []string{"elifdemir@gmail.com", "elif.demir@gmail.com", "e.lifdemir@googlemail.com", "elif.demir+x@gmail.com", "elif.demir@example.com", "elifdemir@example.com"} {
+		id := string(rune('a' + i))
+		b.asked(id, address)
+		if g, err := b.GiftOf(id); err != nil || g.Email != address {
+			t.Errorf("ACT-AC34 %q is kept as %q, %v, want it as typed", address, g.Email, err)
+		}
+		if b.claimsGift(id) {
+			got = append(got, address)
+		}
+	}
+	if want := []string{"elifdemir@gmail.com", "elif.demir@example.com", "elifdemir@example.com"}; !slices.Equal(got, want) {
+		t.Errorf("ACT-AC36 the freebie goes to %q, want one email to each person: %q", got, want)
+	}
+	if lines := b.lines(); len(lines) != 3 {
+		t.Errorf("ACT-AC38 three people have the lines %+v", lines)
+	}
+}
+
+// TestWhoHasItNoMoreCanBeSentItAgain: the email of a second message is left out, since the first has it.
+// Whether that still is so is asked as "Send again" is pressed, and as the line is made.
+func TestWhoHasItNoMoreCanBeSentItAgain(t *testing.T) { // ACT-AC36, ACT-AC38
+	t.Parallel()
+	leftOut := func(t *testing.T) *box {
+		b, _ := inFile(t)
+		b.gives("f1", "list.pdf", []byte("a list"))
+		b.asked("first", "elif@example.com")
+		b.asked("second", "elif@example.com")
+		if b.claimsGift("second") {
+			t.Fatal("the second is sent, so this tests nothing")
+		}
+		return b
+	}
+	deleted := func(b *box) { b.must(second(b.DB().Exec("DELETE FROM submissions WHERE id = 'first'"))) }
+	spam := func(b *box) { b.must(second(b.HoldByHand("first", "ada", b.limits(9, 9)))) }
+	sent := func(b *box) {
+		if !b.claimsGift("first") {
+			b.t.Fatal("the first is not sent")
+		}
+	}
+	for name, tc := range map[string]struct {
+		first func(b *box)
+		again bool
+	}{
+		"the first waits":                    {func(*box) {}, false},
+		"the first was sent":                 {sent, false},
+		"the first failed for good":          {func(b *box) { b.fails("first") }, true},
+		"the first failed and was deleted":   {func(b *box) { b.fails("first"); deleted(b) }, true},
+		"the first failed and is spam":       {func(b *box) { b.fails("first"); spam(b) }, true},
+		"the first was deleted as it waited": {deleted, true},
+		"the first was spam as it waited": {func(b *box) {
+			spam(b)
+			if b.claimsGift("first") {
+				b.t.Fatal("spam is sent")
+			}
+		}, true},
+		"the first was sent and then deleted": {func(b *box) { sent(b); deleted(b) }, true},
+	} {
+		for _, at := range []string{"its message", "its line"} {
+			t.Run(name+", at "+at, func(t *testing.T) {
+				t.Parallel()
+				b := leftOut(t)
+				tc.first(b)
+				on := b.button()
+				if (on != "") != tc.again {
+					t.Errorf("ACT-AC38 the line's button is for the message %q, want one: %v", on, tc.again)
+				}
+				if at == "its message" || on == "" {
+					on = "second"
+				}
+				if got := b.again(on); got != tc.again {
+					t.Fatalf("ACT-AC38 \"Send again\" sends: %v, want %v", got, tc.again)
+				}
+				if !tc.again {
+					return
+				}
+				if more := b.button(); more != "" || b.again(on) {
+					t.Errorf("ACT-AC38 while that email waits there is a button for %q, or it is sent twice", more)
+				}
+				if !b.claimsGift(on) {
+					t.Fatal("ACT-AC38 the email that was asked for again does not go")
+				}
+				if more := b.button(); more != "" || b.again("second") {
+					t.Errorf("ACT-AC38 once it was sent there is a button for %q, or it is sent twice", more)
+				}
+			})
+		}
+	}
+	t.Run("the key of the first is over", func(t *testing.T) {
+		t.Parallel()
+		b := leftOut(t)
+		sent(b)
+		b.now = b.now.Add(GiftFor + time.Hour)
+		if !b.again("second") || !b.claimsGift("second") {
+			t.Error("ACT-AC38 \"Send again\" sends nothing")
+		}
+	})
 }

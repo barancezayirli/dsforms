@@ -26,3 +26,25 @@ func TestWhatNamesOneBoxAndWhatIsCountedAsOne(t *testing.T) { // ACT-AC36, ACT-R
 		t.Error("nothing typed is a box")
 	}
 }
+
+// TestOneMailboxAtGmailIsOne: Gmail reads no dots before the "@", and googlemail.com is gmail.com. At any
+// other domain a dot can make another person.
+func TestOneMailboxAtGmailIsOne(t *testing.T) { // ACT-AC36, ACT-R17
+	t.Parallel()
+	of := map[string]func(string) string{"box": sender.Mailbox, "count": sender.CountedBox}
+	for what, box := range of {
+		one := box("elifdemir@gmail.com")
+		for _, typed := range []string{"elif.demir@gmail.com", "e.l.i.f.d.e.m.i.r@gmail.com", "Elif.Demir@GMail.com", "elifdemir@googlemail.com", "elif.demir@GoogleMail.com.",
+			"elif.demir+list@gmail.com", "elifdemir+a.b@googlemail.com", "Elif <elif.demir@gmail.com>", `"elif.demir"@gmail.com`} {
+			if got := box(typed); got != one {
+				t.Errorf("ACT-AC36 the %s of %q is %q, want that of elifdemir@gmail.com, %q", what, typed, got, one)
+			}
+		}
+		for _, two := range [][2]string{{"elif.demir@example.com", "elifdemir@example.com"}, {"elif.demir@mail.gmail.com", "elifdemir@mail.gmail.com"},
+			{"elif.demir@notgmail.com", "elifdemir@notgmail.com"}, {"elifdemir@gmail.com", "elifdemir@example.com"}, {"elifdemir@gmail.com", "elif@gmail.com"}} {
+			if box(two[0]) == box(two[1]) {
+				t.Errorf("ACT-AC36 the %s of %q and of %q is one, want two", what, two[0], two[1])
+			}
+		}
+	}
+}
