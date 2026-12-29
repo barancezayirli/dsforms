@@ -36,6 +36,16 @@ func spelled(domain string) (all []string) {
 	return all
 }
 
+// aDomain are two domains, each in its plain spellings and in the others.
+func aDomain() map[string]struct{ plain, others []string } {
+	return map[string]struct{ plain, others []string }{
+		"example.com": {[]string{"example.com", "EXAMPLE.com", "example.com.", "Example.Com", "example.com"}, spelled("example.com")},
+		// Its plain spelling is the one that the internet asks for.
+		"bücher.example": {[]string{"xn--bcher-kva.example", "XN--BCHER-KVA.example", "xn--bcher-kva.example.", "Xn--Bcher-Kva.Example", "xn--bcher-kva.example"},
+			append([]string{"bücher.example", "BÜCHER.example", "bu\u0308cher.example", "bücher.example.", "Bücher.Example"}, spelled("bücher.example")...)},
+	}
+}
+
 // TestAnotherSpellingOfADomainIsNoNewDay: all spellings together have at most one day's emails more
 // than the plain one, of one organization and of all.
 func TestAnotherSpellingOfADomainIsNoNewDay(t *testing.T) { // ACT-R17, E30
@@ -59,14 +69,8 @@ func TestAnotherSpellingOfADomainIsNoNewDay(t *testing.T) { // ACT-R17, E30
 			g.settled()
 		},
 	}
-	domains := map[string]struct{ plain, others []string }{
-		"example.com": {[]string{"example.com", "EXAMPLE.com", "example.com.", "Example.Com", "example.com"}, spelled("example.com")},
-		// Its plain spelling is the one that the internet asks for.
-		"bücher.example": {[]string{"xn--bcher-kva.example", "XN--BCHER-KVA.example", "xn--bcher-kva.example.", "Xn--Bcher-Kva.Example", "xn--bcher-kva.example"},
-			append([]string{"bücher.example", "BÜCHER.example", "bu\u0308cher.example", "bücher.example.", "Bücher.Example"}, spelled("bücher.example")...)},
-	}
 	for what, ask := range asks {
-		for name, domain := range domains {
+		for name, domain := range aDomain() {
 			t.Run(what+" to "+name, func(t *testing.T) {
 				t.Parallel()
 				g := givesByEmail(t)
