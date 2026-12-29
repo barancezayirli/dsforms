@@ -42,6 +42,7 @@ var namesNoWay = map[string]string{
 	"internal/hosted/invites.go joined":                   "to somebody who isn't in the organization, and learns of none who owns it: they are sent to who invited them",
 	"internal/plan/plan.go Error":                         "for whoever wrote the code: a page says it in the box",
 	"internal/config/hosted.go loadHosted":                "to whoever starts the service",
+	"internal/steps/told.go leftOut":                      "what became of the step of one message then, whatever the plan is now: for an email the settings of its form have the box (\"the settings of a form\" of limitPlaces), and a step that comes later brings its own",
 	"internal/takeout/takeout.go about":                   "in the file that is taken along, which is read without the service",
 	"internal/store/schema.go schema":                     "a note in the source of the database",
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",

@@ -481,22 +481,22 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	// Why something is wrong in Stripe has the same name, and is written into its sentence there.
 	// Of an exception internal/pay knows nothing: TestOnePackageKnowsStripe says what it imports.
 	const ofAMistake = "internal/pay/catalogue.go"
-	// And why a field of a form is refused, which its visitor is told. That file reads nothing of the service.
-	const ofAField = "internal/handler/submit_chosen.go"
+	// And why a field of a form is refused, which its visitor is told.
+	ofAField := []string{"internal/handler/submit_chosen.go", "internal/handler/submit_refused.go"}
 	// Why a run of a step was left out, or failed, has the same name too.
 	ofARun := []string{"internal/handler/happened.go", "internal/handler/owed.go", "internal/steps/steps.go", "internal/steps/told.go", "internal/store/runs.go"}
 	met := false
 	found := whereFound(t, reads)
 	for _, file := range found {
 		met = met || file == ofAMistake
-		if file != ofAMistake && file != ofAField && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+		if file != ofAMistake && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
 	if !met {
 		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAMistake)
 	}
-	for _, file := range append(ofARun, ofAField) {
+	for _, file := range slices.Concat(ofARun, ofAField) {
 		if !slices.Contains(found, file) {
 			t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", file)
 		}
