@@ -27,6 +27,13 @@ func writeVisitorPage(w http.ResponseWriter, templates map[string]*template.Temp
 // mayBeFramed lets an answer for a visitor stand in a frame of their website.
 func mayBeFramed(w http.ResponseWriter) { w.Header().Del("X-Frame-Options") }
 
+// unmade answers a visitor whose page can't be made, on the page that say sends. Never with
+// 500.html: its tab has our name, whatever the switch says.
+func unmade(w http.ResponseWriter, err error, say func(w http.ResponseWriter, status int, title, text string)) {
+	log.Printf("visitor page: %v", err)
+	say(w, http.StatusInternalServerError, cantBeShown, tryAgain)
+}
+
 // VisitorPages is what makes the page such a visitor gets.
 type VisitorPages struct {
 	Templates map[string]*template.Template
