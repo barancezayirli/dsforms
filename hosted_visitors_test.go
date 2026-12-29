@@ -183,7 +183,8 @@ func TestThePublicPagesAreThoseOfAnInstall(t *testing.T) { // ORG-AC29
 	h := theService(t, nil)
 	install, _ := testRouter(t)
 	for _, path := range []string{"/success", "/success?position=3", "/success?already=1", "/static/app.css", "/static/app.js", "/static/", "/static/nothing.css",
-		"/healthz", "/nothing", "/robots.txt", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o"} {
+		"/healthz", "/nothing", "/robots.txt", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o",
+		"/f/nothing/thanks", "/f/nothing/thanks/zz", "/f/nothing/thanks/zz/file"} {
 		for _, method := range []string{"GET", "HEAD", "POST"} {
 			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), inTheServicesWords(newVisitor(t, install).send(asBrowser(method, path)))); is != "" {
 				t.Errorf("ORG-AC29 %s %s: on the service and on an install: %s", method, path, is)

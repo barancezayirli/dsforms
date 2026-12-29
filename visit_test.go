@@ -688,6 +688,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
+		"thanks.html":            {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/thanks")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
 		"signup.html":            {page(service + "/signup")},
 		"forgot.html":            {page(service + "/forgot")},

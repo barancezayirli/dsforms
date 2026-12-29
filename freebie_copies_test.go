@@ -165,6 +165,23 @@ func TestACopyOfMoreThanAHundredMegabytesIsPutBack(t *testing.T) { // ACT-AC39, 
 	}
 }
 
+// TestNothingSaysThatACopyMayHaveAHundredMegabytes, now that it may have any size.
+func TestNothingSaysThatACopyMayHaveAHundredMegabytes(t *testing.T) { // ACT-AC39, design §2
+	t.Parallel()
+	r, _ := testRouter(t)
+	says := map[string]string{"the page of the backups": must(t, admin(t, r).get("/admin/backups"), http.StatusOK).words}
+	for _, page := range []string{"README.md", "docs/operations.md"} {
+		says[page] = contentOf(t, page)
+	}
+	for where, words := range says {
+		for _, m := range regexp.MustCompile(`(?i)[^.]*\b100 ?MB\b[^.]*`).FindAllString(words, -1) {
+			if !regexp.MustCompile(`(?i)\bfree\b|\broom\b`).MatchString(m) {
+				t.Errorf("ACT-AC39 %s says %q", where, strings.TrimSpace(m))
+			}
+		}
+	}
+}
+
 // TestACopyWithoutRoomIsRefusedBeforeItIsRead: three times its size and 100 MB more have to be
 // free, so that messages still find room while it is put back.
 func TestACopyWithoutRoomIsRefusedBeforeItIsRead(t *testing.T) { // ACT-AC39, design §2

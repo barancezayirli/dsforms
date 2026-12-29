@@ -47,6 +47,7 @@ var theTable = []struct {
 	{"forms", false, []string{"GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit",
 		"GET /admin/forms/{id}/connect", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam",
 		"GET /admin/forms/{id}/after", "POST /admin/forms/{id}/after",
+		"GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie/remove",
 		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/test-webhook", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
@@ -278,7 +279,7 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 				if fields.Has("name") {
 					fields.Set("name", "") // settings that are sent as they stand change nothing
 				}
-				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "webhook_url": "https://zz-new.example/x"} {
+				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "webhook_url": "https://zz-new.example/x", "text": "zz-new"} {
 					if fields.Has(name) {
 						fields.Set(name, other) // so do the other sections of a form
 					}
@@ -433,6 +434,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 		t.Run(string(role), func(t *testing.T) {
 			t.Parallel()
 			h := withForms(t)
+			h.in(h.acme, func(s *store.Store) { alreadyGives(t, s, "zz-acme-f") })
 			table := h.table(h.acme)
 			all := asksOf(t, table, rootOf(h.acme))
 			mia := h.as(h.mia, h.acme)

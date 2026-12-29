@@ -567,7 +567,7 @@ func framed(t *testing.T, where string, a answer, may bool) {
 // ones for its visitors alone, which hold no session and nothing to press. A new page
 // has to be put here.
 var inAFrame = map[string]bool{
-	"success.html": true, "form_gone.html": true,
+	"success.html": true, "form_gone.html": true, "thanks.html": true,
 
 	"home.html": false, "dashboard.html": false, "form_new.html": false, "form_edit.html": false, "form_detail.html": false,
 	"submission_detail.html": false, "search.html": false, "quarantine.html": false, "rules.html": false, "waitlists.html": false,
@@ -587,7 +587,8 @@ func TestOnlyThePagesForVisitorsMayBeFramed(t *testing.T) { // T14-6
 	t.Parallel()
 	r, _ := oauthRouter(t, site, true)
 	owner := admin(t, r)
-	forVisitors := map[string]bool{"GET /success": true, "GET /f/{formID}": true, "GET /w/{waitlistID}": true, "POST /f/{formID}": true, "POST /w/{waitlistID}": true}
+	forVisitors := map[string]bool{"GET /success": true, "GET /f/{formID}": true, "GET /w/{waitlistID}": true, "POST /f/{formID}": true, "POST /w/{waitlistID}": true,
+		"GET /f/{formID}/thanks": true, "GET /f/{formID}/thanks/{key}": true, "GET /f/{formID}/thanks/{key}/file": true}
 	var routes []string
 	if err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		routes = append(routes, method+" "+route)

@@ -83,22 +83,25 @@ var callsOf = map[string][]call{
 	"GET /admin/account/delete":    {{no: noID}},
 	"POST /admin/account/delete":   {{no: noID}},
 
-	"GET /admin/forms":                {{no: noID}},
-	"GET /admin/forms/new":            {{no: noID}},
-	"POST /admin/forms/new":           {{fields: fieldsWith("name", "zz-new"), no: noID}},
-	"GET /admin/forms/{id}":           {{path: "/admin/forms/<form>?page=1"}},
-	"GET /admin/forms/{id}/edit":      {{path: "/admin/forms/<form>/edit"}},
-	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new")}},
-	"GET /admin/forms/{id}/connect":   {{path: "/admin/forms/<form>/connect"}},
-	"GET /admin/forms/{id}/fields":    {{path: "/admin/forms/<form>/fields"}},
-	"POST /admin/forms/{id}/fields":   {{path: "/admin/forms/<form>/fields", fields: fieldsWith("accept", "list", "row", "1", "name-1", "zz-field", "kind-1", "text", "trap", "zz-trap")}},
-	"GET /admin/forms/{id}/spam":      {{path: "/admin/forms/<form>/spam"}},
-	"POST /admin/forms/{id}/spam":     {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
-	"GET /admin/forms/{id}/after":     {{path: "/admin/forms/<form>/after"}},
-	"POST /admin/forms/{id}/after":    {{path: "/admin/forms/<form>/after", fields: fieldsWith("redirect", "https://zz-new.example")}},
-	"GET /admin/forms/{id}/export":    {{path: "/admin/forms/<form>/export"}},
-	"POST /admin/forms/{id}/delete":   {{path: "/admin/forms/<form>/delete"}},
-	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms":                      {{no: noID}},
+	"GET /admin/forms/new":                  {{no: noID}},
+	"POST /admin/forms/new":                 {{fields: fieldsWith("name", "zz-new"), no: noID}},
+	"GET /admin/forms/{id}":                 {{path: "/admin/forms/<form>?page=1"}},
+	"GET /admin/forms/{id}/edit":            {{path: "/admin/forms/<form>/edit"}},
+	"POST /admin/forms/{id}/edit":           {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new")}},
+	"GET /admin/forms/{id}/connect":         {{path: "/admin/forms/<form>/connect"}},
+	"GET /admin/forms/{id}/fields":          {{path: "/admin/forms/<form>/fields"}},
+	"POST /admin/forms/{id}/fields":         {{path: "/admin/forms/<form>/fields", fields: fieldsWith("accept", "list", "row", "1", "name-1", "zz-field", "kind-1", "text", "trap", "zz-trap")}},
+	"GET /admin/forms/{id}/spam":            {{path: "/admin/forms/<form>/spam"}},
+	"POST /admin/forms/{id}/spam":           {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
+	"GET /admin/forms/{id}/after":           {{path: "/admin/forms/<form>/after"}},
+	"POST /admin/forms/{id}/after":          {{path: "/admin/forms/<form>/after", fields: fieldsWith("redirect", "https://zz-new.example")}},
+	"GET /admin/forms/{id}/freebie":         {{path: "/admin/forms/<form2>/freebie"}},
+	"POST /admin/forms/{id}/freebie":        {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example")}},
+	"POST /admin/forms/{id}/freebie/remove": {{path: "/admin/forms/<form2>/freebie/remove"}},
+	"GET /admin/forms/{id}/export":          {{path: "/admin/forms/<form>/export"}},
+	"POST /admin/forms/{id}/delete":         {{path: "/admin/forms/<form>/delete"}},
+	"POST /admin/forms/{id}/read-all":       {{path: "/admin/forms/<form>/read-all"}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
 	"POST /admin/forms/{id}/test-webhook": {{path: "/admin/forms/<form>/test-webhook", still: "it sends one, and keeps nothing"}},
@@ -167,12 +170,15 @@ var callsOf = map[string][]call{
 	"POST /admin/organization/delete":        {{fields: fieldsWith("name", "zz-new"), no: noID}}, // which is not its name
 	"GET /organization/deleted":              {{no: ofTheDoor}},
 
-	"* /f/{formID}":     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
-	"* /w/{waitlistID}": {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
-	"* /static/*":       {{path: "/static/app.css", no: "a file that everybody may have"}},
-	"GET /success":      {{no: ofVisitors}},
-	"GET /healthz":      {{no: noID}},
-	"* /mcp":            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
+	"* /f/{formID}":                     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
+	"* /w/{waitlistID}":                 {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
+	"* /static/*":                       {{path: "/static/app.css", no: "a file that everybody may have"}},
+	"GET /success":                      {{no: ofVisitors}},
+	"GET /f/{formID}/thanks":            {{path: "/f/<own form>/thanks", no: ofVisitors}},
+	"GET /f/{formID}/thanks/{key}":      {{path: "/f/<own form>/thanks/zz", no: oneIsSecret}},
+	"GET /f/{formID}/thanks/{key}/file": {{path: "/f/<own form>/thanks/zz/file", no: oneIsSecret}},
+	"GET /healthz":                      {{no: noID}},
+	"* /mcp":                            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
 
 	"GET /signup":            {{no: ofTheDoor}},
 	"POST /signup":           {{no: ofTheDoor}},
@@ -230,7 +236,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after|/delete|/export|/test-webhook|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after|/freebie(/remove)?|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -847,7 +853,11 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 		for who, both := range map[string]bool{"of one": false, "of both": true} {
 			t.Run(share.name+" by an owner "+who, func(t *testing.T) {
 				t.Parallel()
-				w := twoApart(t, both)
+				w := twoApart(t, both, func(w *twins) { // the forms without messages give something
+					for whose, id := range map[string]string{"own": w.acme, "other's": w.box} {
+						w.in(id, func(s *store.Store) { alreadyGives(t, s, w.ids[whose]["form2"]) })
+					}
+				})
 				for _, name := range w.everyRoute() {
 					for _, c := range callsOfRoute(name) {
 						if shareOf(name, c) == share.name && !strings.HasPrefix(name, "CONNECT ") {

@@ -198,6 +198,13 @@ func TestABodyThatCannotBeReadGetsThePageForIt(t *testing.T) { // GRD-AC42
 				}
 				continue
 			}
+			if route == "/admin/forms/{id}/freebie" { // which reads it itself, and says what became of the file
+				if a.to != "" || a.status >= 500 || !regexp.MustCompile(keptNothing).MatchString(a.words) {
+					t.Errorf("%s answers %d, to %q %q; want the page that says that nothing was kept", where, a.status, a.to, mainOf(a).words)
+					break
+				}
+				continue
+			}
 			if a.status < 400 || a.status > 499 {
 				t.Errorf("%s answers %d, to %q; want that it can't be read", where, a.status, a.to)
 				break
@@ -263,6 +270,8 @@ func TestAFormSentInPartsIsReadLikeAnyOther(t *testing.T) { // GRD-AC42
 			"SELECT trap || ', ' || a.name || ', ' || kind || ', ' || required FROM forms JOIN form_fields a ON form_id = id", "Straße, Größe, number, 1"},
 		{"where a form leads", "/admin/forms/f1/after", url.Values{"redirect": {"https://example.com/thanks"}, "webhook_url": {"https://chat.example.com/x"}, "webhook_format": {"slack"}},
 			"SELECT redirect || ', ' || webhook_url || ', ' || webhook_format FROM forms WHERE id = 'f1'", "https://example.com/thanks, https://chat.example.com/x, slack"},
+		{"what a form gives", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://example.com/guide"}, "link_name": {"Größe"}, "subject": {"Yours"}, "text": {"Line 1\r\nLine 2"}},
+			"SELECT link || ', ' || name || ', ' || subject || ', ' || replace(body, char(13), '') FROM freebies WHERE form_id = 'f1'", "https://example.com/guide, Größe, Yours, Line 1\nLine 2"},
 		{"a new waitlist", "/admin/waitlists/new", url.Values{"name": {"Beta"}, "redirect": {"https://example.com/beta"}},
 			"SELECT name || ', ' || redirect FROM waitlists WHERE id <> 'w1'", "Beta, https://example.com/beta"},
 		{"a waitlist's settings", "/admin/waitlists/w1/edit", url.Values{"name": {"Spring"}, "confirm_subject": {"You are in"}, "confirm_body": {"Line 1\r\nLine 2"}},

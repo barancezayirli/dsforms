@@ -55,6 +55,15 @@ func givesLink(t *testing.T, s *store.Store, form, link, name string) {
 	}
 }
 
+// alreadyGives writes a link into the database for a form that is only looked at: what stands
+// there is no save of the test's.
+func alreadyGives(t *testing.T, s *store.Store, form string) {
+	t.Helper()
+	if _, err := s.DB().Exec("INSERT INTO freebies (form_id, id, link, name, subject, body, since) VALUES (?, ? || '-gift', 'https://boxworks.example/' || ?, 'The guide', 'Yours', 'Here', '2026-12-02 09:00:00')", form, form, form); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // fillsIn sends a form as the nth visitor, each from a computer of their own, and keeps to the
 // same browser.
 func fillsIn(t *testing.T, r http.Handler, n int, form, accept, typed string) (*visitor, answer) {

@@ -354,6 +354,8 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/fields", "/admin/forms/f1/fields", typedFields(acceptsAny, "website"), "/admin/forms/f1/fields"},
 		{"/admin/forms/{id}/spam", "/admin/forms/f1/spam", url.Values{"spam_threshold": {"4"}}, "/admin/forms/f1/spam"},
 		{"/admin/forms/{id}/after", "/admin/forms/f1/after", url.Values{"webhook_url": {"https://hooks.example/a"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/freebie", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://boxworks.example/guide"}}, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/freebie/remove", "/admin/forms/f1/freebie/remove", nil, "/admin/forms/f1/freebie"},
 		{"/admin/forms/{id}/test-webhook", "/admin/forms/f1/test-webhook", nil, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},

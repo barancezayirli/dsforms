@@ -454,7 +454,8 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 			if err := s.CreateForm(f); err != nil {
 				t.Fatal(err)
 			}
-			before := onlyForm(t, s)
+			givesLink(t, s, "f1", "https://boxworks.example/guide?a=1&b=%22", odd)
+			before, gives := onlyForm(t, s), givenBy(t, s, "f1")
 			v := admin(t, r)
 			for _, one := range theSections {
 				if one.saves == nil {
@@ -467,6 +468,9 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 				}
 				if after := onlyForm(t, s); after != before {
 					t.Errorf("GRD-AC26 %s opened and saved, the form is\n%+v\nwas\n%+v", one.name, after, before)
+				}
+				if after := givenBy(t, s, "f1"); after != gives {
+					t.Errorf("GRD-AC26 %s opened and saved, the form gives %q, and gave %q", one.name, after, gives)
 				}
 			}
 		})
