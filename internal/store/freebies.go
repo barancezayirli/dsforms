@@ -186,11 +186,12 @@ func putAside(folder string, file io.Reader) (put *os.File, size int64, err erro
 	if err != nil {
 		return nil, 0, err
 	}
-	// Taken away here unless it is given on, also where reading is a bug.
-	kept := false
+	// Taken away here unless it is given on, also where reading is a bug. Not by the name of
+	// the result, which a return with an error has already emptied.
+	made, kept := put, false
 	defer func() {
 		if !kept {
-			drop(put)
+			drop(made)
 		}
 	}()
 	size, err = io.Copy(put, io.LimitReader(file, freebie.Most+1))
@@ -301,13 +302,16 @@ func GiftOfSent(s *Store, form, sentKey string, data map[string]string, now time
 	if err != nil {
 		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
 	}
-	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE submission_id IN "+
-		"(SELECT id FROM submissions INDEXED BY idx_submissions_created_at WHERE created_at >= ? AND form_id = ? AND sent_key = ? AND data = ?)",
-		dbconn.Timestamp(now.Add(-triedAgainWithin)), form, sentKey, string(raw)))
+	// An id and no message. The "+" has SQLite look through the messages of that time, as
+	// tookBefore does, and not through all of the form.
+	var id string
+	var row int64
+	err = s.conn().QueryRow("SELECT id, rowid FROM submissions WHERE created_at >= ? AND +form_id = ? AND sent_key = ? AND data = ? "+
+		"ORDER BY created_at, rowid LIMIT 1", dbconn.Timestamp(now.Add(-triedAgainWithin)), form, sentKey, string(raw)).Scan(&id, &row)
 	if err != nil {
 		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
 	}
-	return g, nil
+	return s.GiftOf(id)
 }
 
 // Folder is where the database of s lies, and what is put aside for it.

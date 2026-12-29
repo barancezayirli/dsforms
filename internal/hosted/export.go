@@ -76,9 +76,6 @@ type Exports struct {
 	// rows is had while rows are read and it is asked whose hand has each, and while one comes
 	// into a hand or leaves it: none that is being made is seen in nobody's by chance.
 	rows sync.Mutex
-
-	// room is the count of what is being written on the disk, which uploads share.
-	room *sqlfile.Rooms
 }
 
 // NewExports begins nothing yet.
@@ -457,7 +454,7 @@ func (e *Exports) write(ctx context.Context, x service.Export) (size int64, err 
 // takeRoom says that the file of id takes needs bytes, where the disk has room for them beside
 // what the others that are being written still take. release is for when it is written.
 func (e *Exports) takeRoom(id string, needs int64) (release func(), err error) {
-	release, short, err := e.room.Take(e.o.Room, e.path(id, part), needs)
+	release, short, err := e.o.Rooms.Take(e.o.Room, e.path(id, part), needs)
 	if err == nil && short > 0 {
 		err = errors.New("there is too little room on the disk")
 	}

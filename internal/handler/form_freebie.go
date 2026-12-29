@@ -342,8 +342,10 @@ func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, post 
 				h.takeFile(post, part.FileName(), from)
 			}
 		} else if part.FileName() == "" && part.FormName() != "file" {
-			value, _ := io.ReadAll(io.LimitReader(from, mostOfAWord))
-			post.word(part.FormName(), string(value))
+			// One that broke off counts as not arrived: what is kept stands for it.
+			if value, err := io.ReadAll(io.LimitReader(from, mostOfAWord)); err == nil {
+				post.word(part.FormName(), string(value))
+			}
 		}
 		// What is left of the part is read, and counted: the next one stands behind it.
 		if _, err := io.Copy(io.Discard, from); err != nil {

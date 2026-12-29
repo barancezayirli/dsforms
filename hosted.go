@@ -635,6 +635,12 @@ func (h *hosting) leaving(page *handler.LeaveHandler) http.HandlerFunc {
 
 // whose hands what a visitor asks on to the organization that the address in param is of.
 func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
+	return h.whoseWithin(nil, param, gone, unavailable, tooMany)
+}
+
+// whoseWithin is whose with so many at once of one organization, counted once it is known whose
+// the address is; nil counts none.
+func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
 		switch {
@@ -648,6 +654,14 @@ func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFun
 			log.Printf("front door: %v", err)
 			unavailable(w, r)
 		default:
+			if ofOne != nil {
+				over, ok := ofOne.Take(id)
+				if !ok {
+					tooMany(w, r)
+					return
+				}
+				defer over()
+			}
 			// What sends nothing takes no place of the posts, however long its answer takes.
 			if !hasBody(r) {
 				h.serve(w, r, id, nil, func() { gone(w, r) }, func() { unavailable(w, r) })
@@ -693,10 +707,13 @@ func (h *hosting) placeFor(id string) func() (func(), bool) {
 	}
 }
 
+// So that the forms of one organization don't take every place of a download.
+const downloadsOfOneOrganization = 16
+
 // thanks asks the organization of a form for its page of thanks.
 func (h *hosting) thanks() thanksRoutes {
 	whose := posted{do: h.whose("formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
-	file := whose
+	file := posted{do: h.whoseWithin(&ratelimit.AtOnce{Most: downloadsOfOneOrganization}, "formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
 	file.through = fewAtOnce(h.visitors.ThanksTooMany)
 	return thanksRoutes{whose, file}
 }

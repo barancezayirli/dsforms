@@ -176,7 +176,7 @@ func (r *restoring) takeRoom(in *os.File) (release func(), err error) {
 		return nil, fmt.Errorf("how large the copy is: %w", err)
 	}
 	var rooms sqlfile.Rooms
-	release, short, err := rooms.Take(nil, filepath.Join(r.dir, "orgs", "restore"), sqlfile.CopyTimes*of.Size())
+	release, short, err := rooms.Take(freeRoom, filepath.Join(r.dir, "orgs", "restore"), sqlfile.CopyTimes*of.Size())
 	switch {
 	case err != nil:
 		log.Printf("restore: %v", err)
