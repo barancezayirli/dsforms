@@ -184,9 +184,15 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			// Who comes back has the row they had, and that is the one it is owed to: where
 			// it could not be read, it is asked for once more.
 			if back && id == typed {
-				if one, err := h.Store.EntryOf(wl.ID, email); err == nil {
-					id = one.ID
+				one, err := h.Store.EntryOf(wl.ID, email)
+				if errors.Is(err, store.ErrNotFound) {
+					return // they left since
 				}
+				if err != nil {
+					log.Printf("waitlist submit: a confirmation of waitlist %s is owed to nobody, as whose it is can't be read: %v", wl.ID, err)
+					return
+				}
+				id = one.ID
 			}
 			if err := HeldBack(err, Waiting{Entry: true, ID: id, Came: came}, func() error { return h.Store.OweConfirmation(id) }); err != nil {
 				log.Printf("waitlist submit: %v", err)

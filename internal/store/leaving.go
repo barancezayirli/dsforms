@@ -214,6 +214,8 @@ func carryLeaving(tx *sql.Tx) error {
 		"UPDATE other.waitlist_entries SET leave_key = m.leave_key" + of + " AND m.leave_key <> ''",
 		// Where the copy writes them otherwise, and has no link of its own.
 		"UPDATE other.waitlist_entries SET leave_key = m.leave_key" + of + " COLLATE NOCASE AND m.leave_key <> '' AND other.waitlist_entries.leave_key = ''",
+		// Written the same, a row is here as it is in the copy, whoever else is on the list.
+		"UPDATE other.waitlist_entries SET left_at = m.left_at" + of + " AND m.left_at <> ''",
 		"UPDATE other.waitlist_entries SET left_at = m.left_at" + of + " COLLATE NOCASE AND m.left_at <> '' AND other.waitlist_entries.left_at = '' AND " + on,
 		"INSERT OR IGNORE INTO other.waitlist_left (waitlist_id, person, left_at) " +
 			"SELECT waitlist_id, person, left_at FROM main.waitlist_left WHERE waitlist_id IN (SELECT id FROM other.waitlists)",

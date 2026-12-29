@@ -1020,8 +1020,8 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
-	owed := handler.Confirmations{Store: o.Store, Mail: mail, Work: o.Work, Site: b.o.Site}
-	return owed.Send(id, b.now(), tried, count)
+	owed := handler.Confirmations{Store: o.Store, Mail: mail, Work: o.Work, Site: b.o.Site, Until: b.o.Until}
+	return owed.Send(id, b.now, tried, count)
 }
 
 // LookAtChanges lets in what waits in the organizations that may do more, or less, since
