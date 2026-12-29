@@ -2,11 +2,13 @@
      static/form.js shows is written here. */}}
 {{- $title := "This form is closed"}}{{if eq .State "unshown"}}{{$title = "This form can't be shown right now"}}{{else if eq .State "form"}}{{$title = or .Title "Form"}}{{end}}
 {{- template "bare-start" (dict "Title" $title "AssetVer" .AssetVer "NoIcon" true "Look" .Look "ReadyForm" true)}}
-<div class="ready" data-ready="{{.ID}}">
+<div class="ready" data-ready>
 {{if eq .State "form"}}
   <div data-ready-asks>
     {{with .Title}}<h1 dir="auto">{{.}}</h1>{{end}}
     <div data-ready-failed hidden
+         data-needed="This is needed."
+         data-address="This is not an email address."
          data-offline="It was not sent. Check your connection and try again. What you wrote is still here."
          data-many="It was not sent. There were too many tries. Wait a minute and try again. What you wrote is still here."
          data-busy="It was not sent. We are busy right now. Try again in a moment. What you wrote is still here."

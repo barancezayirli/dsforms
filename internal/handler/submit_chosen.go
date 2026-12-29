@@ -49,10 +49,6 @@ func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form stor
 		}
 	}
 	data, wrong := rules.Judge(posted)
-	if rules.Any && fromReadyForm(r) {
-		// It asks for three fields there, and only it: every other post is taken as ever.
-		_, wrong = fields.Rules{List: anyFields}.Judge(posted)
-	}
 	if len(wrong) > 0 {
 		// How many, and no name: an owner may name a field by an address.
 		log.Printf("submit: refused submission for form %s from %s (fields not right: %d)", formID, logline.Address(ExtractIP(r)), len(wrong))

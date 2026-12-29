@@ -8,13 +8,10 @@
   'use strict';
   var box = document.querySelector('[data-ready]');
   if (!box) return;
-  var id = box.getAttribute('data-ready') || undefined;
   var framed = window.parent !== window;
 
-  function tell(message) {
-    message.form = id;
-    window.parent.postMessage(message, '*'); // a height and an address, never what was typed
-  }
+  // A height and an address, never what was typed, nor which form: who hears it knows the frame.
+  function tell(message) { window.parent.postMessage(message, '*'); }
   var main = document.querySelector('main');
   if (framed && window.ResizeObserver) {
     new ResizeObserver(function () {
@@ -62,6 +59,30 @@
     button.textContent = button.getAttribute('data-again');
   }
 
+  // What the browser can tell by itself, a needed field that is empty and an address that is
+  // none, is said at once and nothing is sent. What the server refuses is said the same way,
+  // and it is the server that decides.
+  function lacks() {
+    var why = {};
+    var none = true;
+    inputs.forEach(function (input) {
+      var which = input.required && input.value.trim() === '' ? 'data-needed'
+        : input.type === 'email' && !input.validity.valid ? 'data-address' : null;
+      if (!which) return;
+      Object.defineProperty(why, input.name, { value: failed.getAttribute(which), enumerable: true });
+      none = false;
+    });
+    return none ? null : why;
+  }
+
+  function noAddress() {
+    var why = {};
+    inputs.forEach(function (input) {
+      if (input.type === 'email') Object.defineProperty(why, input.name, { value: failed.getAttribute('data-address'), enumerable: true });
+    });
+    refused({ fields: why });
+  }
+
   function refused(answer) {
     var has = function (name) { return Object.prototype.hasOwnProperty.call(answer.fields, name); };
     var placed = {};
@@ -101,6 +122,7 @@
     if (status === 422 && read.fields) return refused(read);
     if (why === 'too-long') return fail('long');
     if (why === 'empty') return fail('empty');
+    if (why === 'address') return noAddress();
     if (status === 429) return fail('many');
     if (status === 503) return fail('busy');
     if (status === 404 && read.error) return fail('closed');
@@ -110,6 +132,12 @@
   box.addEventListener('submit', function (event) {
     event.preventDefault();
     if (sending) return;
+    var lacking = lacks();
+    if (lacking) {
+      clear();
+      refused({ fields: lacking });
+      return;
+    }
     var words = new URLSearchParams(new FormData(form));
     var mine = sending = new AbortController();
     var waited = setTimeout(function () { mine.abort(); }, 30000);

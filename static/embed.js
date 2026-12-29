@@ -35,10 +35,10 @@
   window.addEventListener('message', function (event) {
     if (event.origin !== home || event.source !== frame.contentWindow) return;
     var said = event.data;
-    if (!said || typeof said !== 'object' || (said.form !== undefined && said.form !== id)) return;
+    if (!said || typeof said !== 'object') return;
     if (said.formward === 'height' && typeof said.height === 'number' && said.height >= 1 && said.height <= 20000) {
       set('height', Math.ceil(said.height) + 'px');
-    } else if (said.formward === 'next' && said.form === id && typeof said.to === 'string' && /^https?:\/\//i.test(said.to)) {
+    } else if (said.formward === 'next' && typeof said.to === 'string' && /^https?:\/\//i.test(said.to)) {
       window.location.assign(said.to);
     }
   });

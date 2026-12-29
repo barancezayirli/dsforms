@@ -90,7 +90,7 @@ var (
 	noFields = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "Nothing could be read",
 		advice: "Please tell the owner of the website.", bare: "no form data", why: "empty"}
 	badAddress = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "Check the email address",
-		advice: goBack + "correct the email address and send it again." + tellOwner, bare: "invalid email"}
+		advice: goBack + "correct the email address and send it again." + tellOwner, bare: "invalid email", why: "address"}
 	noAddress = turnedAway{status: http.StatusBadRequest, icon: "warning", title: "An email address is needed",
 		advice: goBack + "fill in your email address and send it again." + tellOwner, bare: "email is required"}
 )
