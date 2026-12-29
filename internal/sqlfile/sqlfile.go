@@ -253,11 +253,15 @@ func FreeRoom(dir string) (uint64, error) {
 	return uint64(s.Bavail) * uint64(s.Bsize), nil
 }
 
+// Volume is what holds a folder, as the system tells of it: the number of its device, how large it
+// is in all, and how much of it is free.
+type Volume struct{ Device, Size, Free uint64 }
+
 // Rooms is what the files that are being written still take, so that two on one disk don't both
 // count the same free bytes. The zero Rooms is ready.
 type Rooms struct {
-	// Disk is which disk a folder is on; nil asks the system.
-	Disk func(dir string) (disk uint64, err error)
+	// Disk is what holds a folder; nil asks the system.
+	Disk func(dir string) (Volume, error)
 
 	mu    sync.Mutex
 	needs map[string]int64 // what each takes in all, by the file that is being written
@@ -319,16 +323,16 @@ func (r *Rooms) sharesDisk(a, b string) bool {
 	}
 	of, errOf := disk(filepath.Dir(a))
 	other, errOther := disk(filepath.Dir(b))
-	return errOf != nil || errOther != nil || of == other
+	return errOf != nil || errOther != nil || of.Device == other.Device
 }
 
 // diskOf is the number of the disk that holds dir.
-func diskOf(dir string) (uint64, error) {
+func diskOf(dir string) (Volume, error) {
 	var s syscall.Stat_t
 	if err := syscall.Stat(dir, &s); err != nil {
-		return 0, err
+		return Volume{}, err
 	}
-	return uint64(s.Dev), nil
+	return Volume{Device: uint64(s.Dev)}, nil
 }
 
 // TakeRest takes for file all that Left has, by one reading of the free room: for what does not

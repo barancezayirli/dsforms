@@ -283,16 +283,43 @@ func TestWhatIsWrittenOnOneDiskTakesNoRoomOnAnother(t *testing.T) { // P4-end N6
 		}
 		return RoomToSpare + 100*giga, nil
 	}
-	of := map[string]uint64{data: 7, uploads: 7, temp: 8}
+	const tera = 1 << 40
+	mine := Volume{Device: 7, Size: 2 * tera, Free: 100 * giga}
+	// on has the first two folders on mine, and the temporary one on this.
+	on := func(theirs Volume) func(string) (Volume, error) {
+		return func(dir string) (Volume, error) {
+			if dir == temp {
+				return theirs, nil
+			}
+			return mine, nil
+		}
+	}
+	// Two folders are on two disks where everything says so, and on one otherwise: what is counted for nothing refuses
+	// a copy that can be tried again, and what is missed fills the disk that the messages come to.
 	for name, tc := range map[string]struct {
-		disk  func(dir string) (uint64, error)
+		disk  func(dir string) (Volume, error)
 		apart bool // the temporary folder has its room to itself
 	}{
-		"two disks": {func(dir string) (uint64, error) { return of[dir], nil }, true},
-		"one disk":  {func(string) (uint64, error) { return 7, nil }, false},
-		"the disk of the system, which has all three": {nil, false},
-		// Then it is as if there were one: what is counted for nothing refuses, and what is missed fills it.
-		"nobody can say which": {func(string) (uint64, error) { return 0, errors.New("zz-not-known") }, false},
+		"the device, the size and the free room differ": {on(Volume{8, tera, 5 * giga}), true},
+		"one device": {on(mine), false},
+		"another device of the same size, as an overlay on a volume":                 {on(Volume{8, 2 * tera, 5 * giga}), false},
+		"another device of the same size and free room":                              {on(Volume{8, 2 * tera, 100 * giga}), false},
+		"another device and size with the same free room, as two datasets of a pool": {on(Volume{8, tera, 100 * giga}), false},
+		"one device, of which two sizes are told":                                    {on(Volume{7, tera, 5 * giga}), false},
+		"the disk of the system, which has all three":                                {nil, false},
+		"nobody can say which":                                                       {func(string) (Volume, error) { return Volume{}, errors.New("zz-not-known") }, false},
+		"nobody can say it of the temporary folder": {func(dir string) (Volume, error) {
+			if dir == temp {
+				return Volume{8, tera, 5 * giga}, errors.New("zz-not-known")
+			}
+			return mine, nil
+		}, false},
+		"nobody can say it of the other one": {func(dir string) (Volume, error) {
+			if dir == temp {
+				return mine, nil
+			}
+			return Volume{8, tera, 5 * giga}, errors.New("zz-not-known")
+		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rooms := Rooms{Disk: tc.disk}
