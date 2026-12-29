@@ -223,7 +223,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `handler` → access, auth, backup, dbconn, fields, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `takeout` (the file with everything of an organization) → fields, screen, sender, service, sheet, store
+- `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
 - `sheet` (the one writer of CSV, for a download and for that file) → sender
 - `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
