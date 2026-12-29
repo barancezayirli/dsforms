@@ -104,9 +104,16 @@ func isGiven(t *testing.T, r http.Handler, n int, form, typed string) (v *visito
 	return v, a.to, v.get(a.to)
 }
 
-// isPlain fails unless a page of thanks gives nothing, and says nothing of what it could have given.
-func isPlain(t *testing.T, where string, a answer) {
+// isPlain fails unless a page of thanks gives nothing, and says nothing of what it could have given. on is
+// whether it has our name (ACT-R19), as the switch and the plan say: once in our one line, beside which the
+// page holds what it holds without it.
+func isPlain(t *testing.T, where string, a answer, on bool) {
 	t.Helper()
+	saysItOnce(t, where, a, on)
+	if on {
+		a.body = ourLine.ReplaceAllString(a.body, "") // which is there once
+		a.elements, a.words = readHTML(a.body)
+	}
 	ownPage(t, where, a, http.StatusOK, regexp.QuoteMeta(came), regexp.QuoteMeta(closeIt))
 	publicHeaders(t, where, a)
 	for _, never := range []string{"freebie", "Download", "Open", "email", "@", "no longer", "again", "/file"} {
