@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
-import { aHook, beside, fiveSteps, pressesAgain, steps } from './happened.ts';
+import { aHook, beside, fiveSteps, pressesAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
 import { addStep, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
@@ -95,6 +95,15 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Saved.');
       await expect(steps(page)).toHaveCount(1);
       await expect(steps(page)).toContainText('chat.example');
+    } },
+    { name: 'put whoever writes on a waitlist', post: '/admin/forms/{id}/after/new/{kind}', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/after/new`);
+      await main(page).getByRole('link', { name: /^Add to a waitlist/ }).click();
+      await field(page, 'Waitlist').selectOption({ label: d.emptyWaitlist.name });
+      await button(page, 'Save action').click();
+      await says(page, 'Saved.');
+      await expect(steps(page)).toHaveCount(1);
+      await expect(steps(page)).toContainText(d.emptyWaitlist.name);
     } },
     { name: 'change what happens after a submit', post: '/admin/forms/{id}/after/{step}', run: async ({ page, d }) => {
       await addStep(page, d.form.id, 'page', '/thanks');
@@ -208,7 +217,7 @@ export const actions: Record<string, Action[]> = {
         await pressesAgain(page, 1);
         await expect.poll(async () => {
           await page.goto(path);
-          return steps(page).nth(1).getByLabel('Done', { exact: true }).count();
+          return whatHappened(page).nth(1).getByLabel('Done', { exact: true }).count();
         }, 'opened again it says that it was done').toBe(1);
         expect(hook.times(), 'it was tried once').toBe(1);
       } finally {

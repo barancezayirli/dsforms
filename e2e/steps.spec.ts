@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Dialog, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { test as onTheService } from './support/hosted.ts';
-import { addStep, newForm, stepsOf } from './support/made.ts';
+import { addStep, newForm, newWaitlist, stepsOf, write } from './support/made.ts';
 import { button, field, main, notices, says, steps, tabsTo } from './support/parts.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -104,6 +104,33 @@ for (const javaScriptEnabled of [true, false]) {
         await button(page, 'Save action').click();
         await says(page, 'Saved.');
         await expect(main(page)).not.toContainText('shop.example');
+      });
+
+      test('ACT-AC21, ACT-R11, form.action.waitlist: a waitlist is chosen by its name, and whoever writes is on it', async ({ page }) => {
+        await signIn(page);
+        const id = await newForm(page, { name: 'Quote request' });
+        await page.goto(`/admin/forms/${id}/after/new`);
+        await main(page).getByRole('link', { name: /^Add to a waitlist/ }).click();
+        await main(page).locator('a[href="/admin/waitlists/new"]').click(); // there is none yet
+        await expect.poll(() => path(page), 'the page leads to making one').toBe('/admin/waitlists/new');
+        const first = await newWaitlist(page, { name: 'Workshop places' });
+        const second = await newWaitlist(page, { name: 'Spring open day' });
+
+        await page.goto(`/admin/forms/${id}/after/new/waitlist`);
+        await says(page, "The person gets a position, and that list's confirmation email.");
+        await expect(button(page, 'Send a test'), 'a waitlist has no test').toHaveCount(0);
+        await field(page, 'Waitlist').selectOption({ label: 'Spring open day' });
+        await button(page, 'Save action').click();
+        await says(page, 'Saved.');
+        await inOrder(page, ['Spring open day']);
+        await steps(page).getByRole('link').click();
+        await expect(field(page, 'Waitlist')).toHaveValue(second);
+
+        await write(page, id, [{ name: 'Lena Marsh', email: 'lena@example.com', message: 'Is there a place left?' }]);
+        await page.goto(`/admin/waitlists/${second}`);
+        await says(page, 'lena@example.com');
+        await page.goto(`/admin/waitlists/${first}`);
+        await expect(main(page)).not.toContainText('lena@example.com');
       });
 
       test('ACT-R3: a step is moved, switched off and on, and removed, and the page keeps its width', async ({ page }) => {
@@ -261,6 +288,24 @@ test.describe('with a script', () => {
       await expect.poll(() => path(page), 'saved, and it leads on').toBe(`/admin/forms/${id}/connect`);
       expect(asked).toHaveLength(2);
     });
+  });
+
+  test('ACT-AC3, ACT-R11: a waitlist that is chosen and not saved is asked about before it is lost', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Quote request' });
+    const first = await newWaitlist(page, { name: 'Workshop places' });
+    const second = await newWaitlist(page, { name: 'Spring open day' });
+    const step = await addStep(page, id, 'waitlist', first);
+    const asked: string[] = [];
+    page.on('dialog', (dialog: Dialog) => { asked.push(dialog.type()); return dialog.dismiss(); });
+    await page.goto(`/admin/forms/${id}/after/${step}`);
+    await field(page, 'Waitlist').selectOption(second);
+    await page.getByRole('link', { name: 'All actions' }).click({ noWaitAfter: true });
+    await expect.poll(() => asked, 'asked before it is lost').toEqual(['beforeunload']);
+    await expect(field(page, 'Waitlist'), 'and it stays').toHaveValue(second);
+    await button(page, 'Save action').click();
+    await says(page, 'Saved.');
+    expect(asked, 'saving asks nothing').toHaveLength(1);
   });
 
   test('GRD-AC26: tried after the sign-in has ended, it goes to the sign-in page and says nothing of the test', async ({ page, context }) => {
