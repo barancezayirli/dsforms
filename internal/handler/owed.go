@@ -369,12 +369,7 @@ func sent(err error) runs.Outcome {
 type chatDoer struct{ wh WebhookSender }
 
 func (d chatDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.Outcome {
-	form := m.Form
-	form.WebhookURL, form.WebhookFormat = run.Target, string(run.Kind)
-	if run.Kind == store.StepWebhook {
-		form.WebhookFormat = "generic"
-	}
-	return runs.Result(d.wh.Send(form, m.Submission))
+	return runs.Result(d.wh.Send(m.Form.SendingTo(run.Kind, run.Target), m.Submission))
 }
 
 // The email that gives what a form gives (design/phase-4-after-a-submit.md E29 to E33). Its run is
