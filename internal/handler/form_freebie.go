@@ -47,6 +47,8 @@ const (
 	uploadBrokeOff = "The upload broke off, so it was not saved. Send it again."
 	// tooLargeToPass is of a file that was chosen before a link, and is too much to read past.
 	tooLargeToPass = "The file you had chosen is too large to be sent along, so it was not saved. Take it away, then give the link."
+	// didNotArrive is said where the words behind a file were not read, followed by what to do.
+	didNotArrive   = "The file was too large to be sent along, so nothing was saved, and what you typed did not arrive."
 	uploadTooLong  = "The upload took too long, so it was not saved. Send it again."
 	freebieNotKept = "It was not saved, and nothing is wrong with the file. Try again."
 	notALink       = "That isn't a full web address. Start it with https:// or http://."
@@ -357,13 +359,21 @@ func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, post 
 }
 
 // cut notes a body that was not read to its end. A file that is past what is read is too large,
-// and as long as its request says. Of one that was passed over nothing says that it broke off.
+// and as long as its request says. Of one that was passed over nothing says that it broke off,
+// and one that was put off is said why. The words are said not to have arrived only where the
+// ones behind the file have not.
 func (p *freebiePost) cut(r *http.Request, err error) {
-	over := errors.Is(err, errNoRoom)
+	over := errors.Is(err, errNoRoom) && (p.skipped || p.sent != "")
+	behind := !p.came["subject"] || !p.came["text"]
 	switch {
-	case over && p.skipped && p.putOff == "":
+	case over && p.putOff != "": // why it was put off is what the page says
+	case over && behind && p.give == "link":
+		p.broke = didNotArrive + " Give the link again."
+	case over && behind:
+		p.broke = didNotArrive + " Choose a file up to " + freebie.Size(freebie.Most) + "."
+	case over && p.skipped:
 		p.broke = tooLargeToPass
-	case over && !p.skipped && p.sent != "":
+	case over:
 		p.large, p.size = true, max(r.ContentLength, p.size)
 	default:
 		p.broke = why(err)
