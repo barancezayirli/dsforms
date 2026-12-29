@@ -558,37 +558,121 @@ func TestANoteThatBreaksKeepsNobodyWaiting(t *testing.T) { // T32, ACT-AC14, E11
 			if !ownprocess.Is(t) { // a panic that nobody catches ends the process
 				return
 			}
-			w, ids := ofMany(t, 5)
-			c := w.counted()
-			w.refusesNotesOf(ids[at], "zz_breaks()")
-			var asks []func() error
-			for _, id := range ids {
-				asks = append(asks, func() error { return w.StepsDue(id, noon) })
-			}
-			callers, letGo := w.behind(c, asks...)
-			letGo()
-			var told []string
-			for i, one := range callers {
-				if one.answer(t) == nil {
-					told = append(told, ids[i])
-				}
-			}
-			if slices.Contains(told, ids[at]) {
-				t.Error("T32 the one whose note breaks is told that it is there")
-			}
-			same(t, "T32 noted are those who were told so,", w.notedAre(ids), told)
-			for i, id := range ids {
-				if i != at {
-					is(t, "T32 the next note", calls(func() error { return w.StepsDue(id, noon) }).answer(t), nil)
-				}
-			}
-			ctx, over := context.WithTimeout(t.Context(), support.Hangs)
-			defer over()
-			if left := w.Work.Wait(ctx); len(left) != 0 {
-				t.Errorf("T32 a stop finds %v under way", left)
-			}
+			oneOfFive(t, at, "zz_breaks()")
 		})
 	}
+}
+
+// TestANoteThatUndoesTheWholeWriteLeavesWhatWasTold: SQLite answers some failures, such as a full disk, by
+// undoing all that was written before, and is in no transaction after it.
+func TestANoteThatUndoesTheWholeWriteLeavesWhatWasTold(t *testing.T) { // T32, ACT-AC14, E15
+	t.Parallel()
+	for _, at := range []int{0, 2, 4} {
+		t.Run(fmt.Sprint(at), func(t *testing.T) {
+			t.Parallel()
+			oneOfFive(t, at, "RAISE(ROLLBACK, 'no room')")
+		})
+	}
+}
+
+// oneOfFive has five notes come together, of which SQLite answers the one at a place so. Kept are exactly
+// those of whom it was told, and the next notes of the others are written.
+func oneOfFive(t *testing.T, at int, with string) {
+	t.Helper()
+	w, ids := ofMany(t, 5)
+	c := w.counted()
+	w.refusesNotesOf(ids[at], with)
+	var asks []func() error
+	for _, id := range ids {
+		asks = append(asks, func() error { return w.StepsDue(id, noon) })
+	}
+	callers, letGo := w.behind(c, asks...)
+	letGo()
+	var told []string
+	for i, one := range callers {
+		if one.answer(t) == nil {
+			told = append(told, ids[i])
+		}
+	}
+	if slices.Contains(told, ids[at]) {
+		t.Error("T32 the one whose note can't be made is told that it is there")
+	}
+	same(t, "T32 noted are those who were told so,", w.notedAre(ids), told)
+	for i, id := range ids {
+		if i != at {
+			is(t, "T32 the next note", calls(func() error { return w.StepsDue(id, noon) }).answer(t), nil)
+		}
+	}
+	same(t, "T32 after the next notes, noted are", w.notedAre(ids), slices.Delete(slices.Clone(ids), at, at+1))
+	ctx, over := context.WithTimeout(t.Context(), support.Hangs)
+	defer over()
+	if left := w.Work.Wait(ctx); len(left) != 0 {
+		t.Errorf("T32 a stop finds %v under way", left)
+	}
+}
+
+// TestANoteThatComesDuringTheSecondTryIsNotRefusedWithIt: it waited for no turn yet, so it is left to the
+// next write, and is there once the turn is free. The clock is one that only the waits move.
+func TestANoteThatComesDuringTheSecondTryIsNotRefusedWithIt(t *testing.T) { // T32, ACT-AC14, E11
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const limit = 10 * time.Second // of a turn
+		w, ids := ofMany(t, 3)
+		dbfail.WatchFile(t, mainFile(w.dir)).Wait(int(limit.Milliseconds()))
+		c := w.counted()
+		letGo := c.HoldWith(func() { calls(func() error { return w.RoundDone(noon) }) })
+		first := calls(func() error { return w.StepsDue(ids[0], noon) })
+		time.Sleep(limit + limit/2) // its first try is over, and the second goes on
+		late := []*caller{
+			calls(func() error { return w.StepsDue(ids[1], noon) }),
+			calls(func() error { return w.MailDue(ids[2], noon) }),
+		}
+		time.Sleep(limit) // the second is over too, and what is left to others has begun
+		synctest.Wait()
+		select {
+		case <-first.over:
+			if first.err == nil {
+				t.Error("T32 the first is told that its note is there, and no turn was given")
+			}
+		default:
+			t.Error("T32 the first has no answer after its second try")
+		}
+		letGo()
+		for _, one := range late {
+			is(t, "T32 a note that came during the second try of another", one.answer(t), nil)
+		}
+		same(t, "T32 noted are", w.notedAre(ids), ids[1:2])
+		same(t, "T32 the note of an email is due", w.noteAt(w.MailNote, ids[2]), moment(noon))
+	})
+}
+
+// TestWhoeverWritesNotesIsNotKeptForThoseWhoCameLater: a visitor who came first would wait as long as the
+// rush goes on.
+func TestWhoeverWritesNotesIsNotKeptForThoseWhoCameLater(t *testing.T) { // T32, ACT-AC14, E11
+	t.Parallel()
+	w, ids := ofMany(t, 4)
+	c := w.counted()
+	var first *caller
+	goOn := c.HoldWith(func() { first = calls(func() error { return w.StepsDue(ids[0], noon) }) })
+	var later []*caller
+	for _, id := range ids[1:] {
+		later = append(later, calls(func() error { return w.StepsDue(id, noon) }))
+	}
+	allWait(t, later)
+	letGo := c.HoldWith(goOn) // the write of those who came later, all of it done but the last
+	support.Comes(t, "the first to have its answer while the notes of the others are written", func() (any, bool) {
+		select {
+		case <-first.over:
+			return first.err, true
+		default:
+			return "it waits", false
+		}
+	})
+	letGo()
+	for _, one := range append(later, first) {
+		is(t, "T32 a note", one.answer(t), nil)
+	}
+	same(t, "T32 noted are", w.notedAre(ids), ids)
 }
 
 // playsOf is the seeds of a play. FORMWARD_PLAY=<seed> plays that one alone.
