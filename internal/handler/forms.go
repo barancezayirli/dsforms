@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -9,14 +8,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -353,6 +350,10 @@ func checkAfter(f store.Form) (store.Form, mistakes) {
 func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	typed := typedForm(r)
 	f, wrong, _ := checkForm(typed, !h.Hosted, nil) // nothing is read for a new one
+	// The service calls no address inside a network, so it keeps none.
+	if h.Judge != nil && f.WebhookURL != "" && wrong.At("webhook_url") == "" && errors.Is(h.Judge(f.WebhookURL), reach.ErrRefused) {
+		wrong = append(wrong, mistake{"webhook_url", insideAddress})
+	}
 	if len(wrong) > 0 {
 		h.newForm(w, r, typed, wrong)
 		return
@@ -388,116 +389,4 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 		h.tell(w, "success", "Form deleted.")
 		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
 	}
-}
-
-// TestWebhook handles POST to try a form's chat address. A browser, which asks
-// for a page, is sent back to the settings with how it went; a script gets JSON.
-func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	page := strings.Contains(r.Header.Get("Accept"), "text/html")
-	answer := func(status int, ok bool, message string) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		body := map[string]any{"success": ok, "message": message}
-		if !ok {
-			body = map[string]any{"success": false, "error": message}
-		}
-		if err := json.NewEncoder(w).Encode(body); err != nil {
-			log.Printf("test webhook: answer: %v", err) // the browser has gone
-		}
-	}
-
-	form, err := h.Store.GetForm(id)
-	switch {
-	case errors.Is(err, store.ErrNotFound) && page:
-		h.NotFound(w, r)
-		return
-	case errors.Is(err, store.ErrNotFound):
-		answer(http.StatusNotFound, false, "form not found")
-		return
-	case err != nil && page:
-		h.Broke(w, fmt.Errorf("test webhook: %w", err))
-		return
-	case err != nil:
-		log.Printf("test webhook: get form %s: %v", logline.ID(id), err)
-		if dbconn.Busy(err) {
-			w.Header().Set("Retry-After", auth.RetryAfter)
-			answer(http.StatusServiceUnavailable, false, "busy, try again")
-			return
-		}
-		answer(http.StatusInternalServerError, false, "internal error")
-		return
-	}
-
-	if h.MayTest != nil {
-		if refusal := h.MayTest(); refusal != "" {
-			if page {
-				h.tell(w, "error", refusal)
-				http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+afterSection, http.StatusSeeOther)
-				return
-			}
-			answer(http.StatusTooManyRequests, false, refusal)
-			return
-		}
-	}
-
-	reason, sentOn := h.tryWebhook(form)
-	ok := reason == ""
-	message := "Failed: " + reason
-	switch {
-	case ok && sentOn:
-		message = "Delivered. The address answered by sending us on, so check that the message arrived."
-	case ok:
-		message = "Delivered."
-	}
-	if !page {
-		if !ok {
-			message = reason
-		}
-		answer(http.StatusOK, ok, message)
-		return
-	}
-	kind := "success"
-	if !ok {
-		kind = "error"
-	}
-	h.tell(w, kind, message)
-	http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+afterSection, http.StatusSeeOther)
-}
-
-// trier is a sender that also says when a delivery is uncertain.
-type trier interface {
-	Try(form store.Form, sub store.Submission) (sentOn bool, err error)
-}
-
-// tryWebhook sends a test message to a form's chat address. It says why it did
-// not arrive, or nothing when it did, and whether the address sent us on.
-func (h *AdminHandler) tryWebhook(form store.Form) (reason string, sentOn bool) {
-	if form.WebhookURL == "" {
-		return "No webhook configured", false
-	}
-	if h.Webhook == nil {
-		return "webhook sender not configured", false
-	}
-	sub := store.Submission{
-		ID:        "test",
-		FormID:    form.ID,
-		CreatedAt: time.Now().UTC(),
-		Data: map[string]string{
-			"name":    "Test User",
-			"email":   "test@example.com",
-			"message": "This is a test from Formward",
-		},
-		IP: "127.0.0.1",
-	}
-	var err error
-	if t, ok := h.Webhook.(trier); ok {
-		sentOn, err = t.Try(form, sub)
-	} else {
-		err = h.Webhook.Send(form, sub)
-	}
-	if err != nil {
-		return err.Error(), false
-	}
-	return "", sentOn
 }

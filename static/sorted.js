@@ -6,14 +6,22 @@
   /* — a list that is put in order ——————————————————————————————————————
      The rows of [data-sorted-rows] are moved by their handle. Their order on the
      page is the order in which the form sends them, so nothing else is told. The
-     buttons of a row do the same without this. */
+     buttons of a row do the same without this. In a list marked data-sorted-saves
+     a drop is sent at once, by the form of the row that has [data-sorted-place];
+     a row marked data-sorted-fixed stays where it is. */
   var moving = null; // the row in the hand
+  var from = 0; // where it was taken
+
+  function rows(list) {
+    return Array.prototype.filter.call(list.children, function (row) { return !row.hasAttribute('data-sorted-fixed'); });
+  }
 
   document.addEventListener('pointerdown', function (e) {
     var handle = closest(e.target, '[data-sorted-handle]');
     if (!handle || e.button !== 0) return;
     e.preventDefault(); // no text is picked up on the way
     moving = handle.parentNode;
+    from = rows(moving.parentNode).indexOf(moving);
     moving.classList.add('line-moving');
   });
 
@@ -21,7 +29,7 @@
     if (!moving) return;
     var list = moving.parentNode;
     var before = null; // the first of the others whose middle is under the pointer
-    Array.prototype.some.call(list.children, function (row) {
+    rows(list).some(function (row) {
       if (row === moving) return false;
       var box = row.getBoundingClientRect();
       if (e.clientY >= box.top + box.height / 2) return false;
@@ -36,11 +44,23 @@
   });
 
   function putDown() {
-    if (moving) moving.classList.remove('line-moving');
+    var row = moving;
     moving = null;
+    if (!row) return;
+    row.classList.remove('line-moving');
+    var list = row.parentNode;
+    var to = rows(list).indexOf(row);
+    if (!list.hasAttribute('data-sorted-saves') || to === from) return;
+    var place = $('[data-sorted-place]', row);
+    place.value = to + 1;
+    place.form.requestSubmit();
   }
   document.addEventListener('pointerup', putDown);
-  document.addEventListener('pointercancel', putDown);
+  // A drag that the browser took away sends nothing.
+  document.addEventListener('pointercancel', function () {
+    if (moving) moving.classList.remove('line-moving');
+    moving = null;
+  });
 
   /* — what was typed and not saved ——————————————————————————————————————
      The browser asks before it is lost. A form marked data-unsaved says "changed"

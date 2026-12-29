@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -77,6 +78,11 @@ type formEditData struct {
 	// AsksYes says that the address gets none yet, nil where nothing is to be said.
 	AsksYes map[string]any
 
+	// Steps is the list of what happens after a submit, and SetPage where a page of one's own is
+	// set, on the page of the code.
+	Steps   *stepsData
+	SetPage string
+
 	// Fields is the page of the fields, nil where they can't be read.
 	Fields *fieldsData
 
@@ -135,10 +141,6 @@ func (d formEditData) Kept() store.Form {
 
 // Address is where the form posts to.
 func (d formEditData) Address() string { return d.BaseURL + "/f/" + d.Kept().ID }
-
-// CanTest says whether "Test webhook" is offered: it tries the saved address, so
-// only while the page shows that one.
-func (d formEditData) CanTest() bool { return d.Saved == nil && d.Form.WebhookURL != "" }
 
 // DeleteTitle heads the question before the form is deleted.
 func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "form") }
@@ -242,7 +244,7 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, section 
 			data.Strictness[0].Label = "Default · " + itoa(screen.ClampThreshold(h.DefaultThreshold))
 		}
 	case afterSection:
-		data.Formats = formats(typed.WebhookFormat)
+		h.stepList(&data)
 	}
 	return data
 }
@@ -296,10 +298,33 @@ func (h *AdminHandler) connect(data *formEditData) {
 	case len(stats) == 1:
 		data.Received = stats[0].Received
 	}
+	h.wayToAPage(data)
 	if last, ok := h.lastMessage(data, id); ok {
 		data.Last = &last.CreatedAt
 	}
 }
+
+// wayToAPage leads, while visitors land on our page, to where one of their own is set: the step
+// that there is, or a new one.
+func (h *AdminHandler) wayToAPage(data *formEditData) {
+	if data.Form.Redirect != "" {
+		return
+	}
+	at := h.Root + "/admin/forms/" + data.Form.ID + afterSection
+	all, err := h.Store.Steps(data.Form.ID)
+	if err != nil {
+		log.Printf("form settings: steps of %s: %v", data.Form.ID, err)
+		data.Degraded = true
+		return
+	}
+	data.SetPage = at + "/new/" + string(store.StepPage)
+	if i := slices.IndexFunc(all, func(o store.Step) bool { return o.Kind == store.StepPage }); i >= 0 {
+		data.SetPage = at + "/" + all[i].ID
+	}
+}
+
+// VisitorsLand is what the page of the code says while they land on our page.
+func (d formEditData) VisitorsLand() string { return visitorsLand }
 
 // lastMessage is the newest message that a form took, if there is one that can be read.
 func (h *AdminHandler) lastMessage(data *formEditData, id string) (store.Submission, bool) {

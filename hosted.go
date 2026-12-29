@@ -311,6 +311,8 @@ type hosting struct {
 	made *handler.MadeTokens
 	// webhook is the one sender of every organization, behind the guard.
 	webhook handler.WebhookSender
+	// judge says of an address that was typed whether the service may call it.
+	judge func(address string) error
 	// behind is what the service does when nobody asks.
 	behind *ofservice.Background
 	// exports makes the files with everything of an organization.
@@ -373,6 +375,7 @@ func newDoor(d hostedDeps) *door {
 		senders:      screen.NewRepeats(sendersKnown, d.now),
 		made:         handler.NewMadeTokens(),
 		webhook:      webhook.NewGuardedSender(d.guard),
+		judge:        d.guard.Judge,
 	}
 	clock := d.now
 	if clock == nil {
@@ -472,6 +475,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete}
 		},
 		limits:   h.behind.Limits(o),
+		judge:    h.judge,
 		consents: h.accounts.Consents(h.behind, o.ID),
 		mayTest: func() string {
 			if h.tests.Allow(o.ID) {

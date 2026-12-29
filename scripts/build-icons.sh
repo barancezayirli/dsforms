@@ -37,12 +37,12 @@ OUT="${ROOT}/templates/icons.html"
 # `user-minus`, which also pairs with the `user-check` on the adjacent
 # "Allowlist sender" button.
 ICONS="
-arrow-bend-up-left arrow-u-up-left arrow-u-up-right arrow-up-right
+arrow-bend-up-left arrow-right arrow-u-up-left arrow-u-up-right arrow-up-right
 book-open brackets-curly bug
 caret-double-left caret-double-right caret-down caret-left caret-right caret-up
 chart-line-up chat-circle-dots check check-circle clipboard-text cloud-arrow-up copy
 database discord-logo dots-six-vertical dots-three download-simple
-envelope envelope-open envelope-simple
+envelope envelope-open envelope-simple eye
 file-csv file-html fingerprint flag funnel
 gauge gear-six github-logo hard-drives
 link list list-numbers lock-key

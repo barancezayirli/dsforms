@@ -1,0 +1,102 @@
+package store
+
+import (
+	"database/sql"
+	"slices"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+)
+
+// What the pages of a list of steps press, each a change of its own to the list as it is now,
+// and which of its steps fail. ErrNotFound says that there is no step with the id.
+
+// changeStep writes one change of the step with this id.
+func (s *Store) changeStep(what, id string, change func(tx *sql.Tx, form string) error) error {
+	return s.write(what, func(tx *sql.Tx) error {
+		form, err := formOfStep(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := change(tx, form); err != nil {
+			return err
+		}
+		return noteForBefore(tx, form)
+	})
+}
+
+// SwitchStep switches a step on or off. What waited of one that is off is left out for good.
+func (s *Store) SwitchStep(id string, on bool) error {
+	return s.changeStep("switch step", id, func(tx *sql.Tx, _ string) error {
+		if _, err := tx.Exec("UPDATE steps SET is_on = ? WHERE id = ?", on, id); err != nil || on {
+			return err
+		}
+		return leaveOutOfStep(tx, id, time.Now())
+	})
+}
+
+// RetargetStep changes where a step goes, and nothing else of it.
+func (s *Store) RetargetStep(id, target string) error {
+	return s.changeStep("save step", id, func(tx *sql.Tx, _ string) error {
+		var kind StepKind
+		if err := tx.QueryRow("SELECT kind FROM steps WHERE id = ?", id).Scan((*text)(&kind)); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE steps SET target = ? WHERE id = ?", kept(kind, target), id)
+		return err
+	})
+}
+
+// ShiftStep moves a step by places within its list, down where by is above 0, and leaves it at
+// the end that it has reached.
+func (s *Store) ShiftStep(id string, by int) error {
+	return s.changeStep("move step", id, func(tx *sql.Tx, form string) error {
+		all, err := stepsOf(tx, form)
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(all, func(o Step) bool { return o.ID == id })
+		to := max(0, min(at+by, len(all)-1))
+		moved := all[at]
+		return number(tx, slices.Insert(slices.Delete(all, at, at+1), to, moved))
+	})
+}
+
+// leaveOutOfStep has what waits of a step left out. A run that somebody is at says what came of
+// it, and is marked so that it is not tried once more.
+func leaveOutOfStep(tx *sql.Tx, step string, now time.Time) error {
+	at, far := moment(now)
+	ids, err := dbconn.All(tx, func(row dbconn.RowScanner) (id string, err error) { return id, row.Scan(&id) },
+		"SELECT id FROM runs WHERE step_id = ? AND state = 'waits' AND "+unclaimed, step, at, far)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits'", WhyOff, step)
+	return err
+}
+
+// Failing says of each step of a form whose newest run that ended has failed how many have
+// failed since the last one that worked.
+func (s *Store) Failing(formID string) (map[string]int, error) {
+	type failed struct {
+		step  string
+		count int
+	}
+	all, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (f failed, err error) { return f, row.Scan(&f.step, &f.count) },
+		"SELECT step_id, COUNT(*) FROM runs r WHERE state = 'failed' AND step_id IN (SELECT id FROM steps WHERE form_id = ?) "+
+			"AND ended_at > COALESCE((SELECT MAX(ended_at) FROM runs d WHERE d.step_id = r.step_id AND d.state = 'done'), '') "+
+			"GROUP BY step_id", formID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(all))
+	for _, f := range all {
+		out[f.step] = f.count
+	}
+	return out, nil
+}

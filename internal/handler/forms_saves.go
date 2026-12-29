@@ -46,6 +46,10 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		refuse(nil, notSaved)
 	default:
 		err := h.Store.SaveBasics(id, f.Name, f.EmailTo)
+		if errors.Is(err, store.ErrStepsFull) {
+			refuse(mistakes{{"email_to", basicsFull}}, "")
+			return
+		}
 		h.told(w, r, basicsSection, id, f.EmailTo, err, func(failed string) { refuse(nil, failed) })
 	}
 }
@@ -58,23 +62,4 @@ func (h *AdminHandler) SaveSpam(w http.ResponseWriter, r *http.Request) {
 	h.told(w, r, spamSection, id, "", err, func(failed string) {
 		h.refuse(w, r, spamSection, id, func(f *store.Form) { f.SpamThreshold = threshold }, nil, failed, nil)
 	})
-}
-
-// SaveAfter saves where a visitor is led, and which chat is told.
-func (h *AdminHandler) SaveAfter(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	typed := store.Form{Redirect: r.FormValue("redirect"), WebhookURL: r.FormValue("webhook_url"), WebhookFormat: r.FormValue("webhook_format")}
-	lay := func(f *store.Form) {
-		f.Redirect, f.WebhookURL, f.WebhookFormat = typed.Redirect, typed.WebhookURL, typed.WebhookFormat
-	}
-	refuse := func(wrong mistakes, failed string) {
-		h.refuse(w, r, afterSection, id, lay, wrong, failed, nil)
-	}
-	f, wrong := checkAfter(typed)
-	if len(wrong) > 0 {
-		refuse(wrong, "")
-		return
-	}
-	err := h.Store.SaveAfterSubmit(id, f.Redirect, f.WebhookURL, f.WebhookFormat)
-	h.told(w, r, afterSection, id, "", err, func(failed string) { refuse(nil, failed) })
 }

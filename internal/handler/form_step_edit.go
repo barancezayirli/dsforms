@@ -1,0 +1,532 @@
+package handler
+
+import (
+	"errors"
+	"fmt"
+	"html/template"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/reach"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+	"github.com/go-chi/chi/v5"
+)
+
+// The pages of one step: a new one and one that is there, and what a row of the list presses.
+
+// stepKindCard is a kind as the page that offers them shows it.
+type stepKindCard struct {
+	KindPage
+	Icon, Href string
+	Why        string // why it is not offered
+}
+
+// stepNewData is form_step_new.html.
+type stepNewData struct {
+	PageData
+	Form  store.Form
+	Kinds []stepKindCard
+	Full  string // why none can be added
+}
+
+// stepFormData is form_step.html.
+type stepFormData struct {
+	PageData
+	mistakes
+	unsaved
+	Form   store.Form
+	Kind   KindPage
+	StepID string // "" for a new one
+	// Target is what stands in the field, and Show whether a page of one's own is picked.
+	Target, Type       string
+	Own                bool
+	Label, Placeholder string
+	Hint               template.HTML
+	Notice             map[string]any // how a test went, or why nothing was added
+	AsksYes            map[string]any
+	Differs            bool // what is typed is not what is stored
+	NotYet             string
+}
+
+// Action is where the page posts to.
+func (d stepFormData) Action() string {
+	at := d.Root + "/admin/forms/" + d.Form.ID + afterSection
+	if d.StepID == "" {
+		return at + "/new/" + string(d.Kind.Kind)
+	}
+	return at + "/" + d.StepID
+}
+
+// RemoveText is what is asked, as on the page that asks.
+func (d stepFormData) RemoveText() string {
+	return removeQuestion(store.Step{Kind: d.Kind.Kind}).Text
+}
+
+// ListAddress is the list.
+func (d stepFormData) ListAddress() string {
+	return d.Root + "/admin/forms/" + d.Form.ID + afterSection
+}
+
+// stepsForm reads the form and its steps, and answers where it can't.
+func (h *AdminHandler) stepsForm(w http.ResponseWriter, r *http.Request) (store.Form, []store.Step, bool) {
+	form, ok := h.readForm(w, r, chi.URLParam(r, "id"))
+	if !ok {
+		return store.Form{}, nil, false
+	}
+	all, err := h.Store.Steps(form.ID)
+	if err != nil {
+		h.Broke(w, fmt.Errorf("steps of %s: %w", logline.ID(form.ID), err))
+		return store.Form{}, nil, false
+	}
+	return form, all, true
+}
+
+// theStep is the step that the address names, among those of the form. One that is none of them
+// is gone, or somebody else's: that is all that is said.
+func (h *AdminHandler) theStep(w http.ResponseWriter, r *http.Request) (store.Form, store.Step, bool) {
+	form, all, ok := h.stepsForm(w, r)
+	if !ok {
+		return store.Form{}, store.Step{}, false
+	}
+	at := slices.IndexFunc(all, func(o store.Step) bool { return o.ID == chi.URLParam(r, "step") })
+	if at < 0 {
+		h.gone(w, r, form.ID)
+		return store.Form{}, store.Step{}, false
+	}
+	return form, all[at], true
+}
+
+// gone says that a step is no longer there, on the list.
+func (h *AdminHandler) gone(w http.ResponseWriter, r *http.Request, form string) {
+	h.tell(w, refusedNotice, stepGone)
+	h.toList(w, r, form)
+}
+
+func (h *AdminHandler) toList(w http.ResponseWriter, r *http.Request, form string) {
+	http.Redirect(w, r, h.Root+"/admin/forms/"+form+afterSection, http.StatusFound)
+}
+
+// hasPage says whether a list has its page.
+func hasPage(all []store.Step) bool {
+	return slices.ContainsFunc(all, func(o store.Step) bool { return o.Kind == store.StepPage })
+}
+
+// NewStepKinds offers the kinds of which the form can have another.
+func (h *AdminHandler) NewStepKinds(w http.ResponseWriter, r *http.Request) {
+	form, all, ok := h.stepsForm(w, r)
+	if !ok {
+		return
+	}
+	data := stepNewData{PageData: h.Shell(w, r, "Add an action", "forms"), Form: form}
+	data.Bar = form.Name
+	full := len(all) >= store.MaxSteps
+	if full {
+		data.Full = stepsFull
+	}
+	for _, kind := range stepPages {
+		card := stepKindCard{KindPage: kind, Icon: stepLooks[kind.Kind].icon,
+			Href: h.Root + "/admin/forms/" + form.ID + afterSection + "/new/" + string(kind.Kind)}
+		if kind.Kind == store.StepPage && hasPage(all) {
+			card.Href, card.Why = "", inList
+		}
+		if full {
+			card.Href = ""
+		}
+		data.Kinds = append(data.Kinds, card)
+	}
+	h.Render(w, "form_step_new.html", data)
+}
+
+// kindOf is the kind that the address names, and answers where there is none.
+func (h *AdminHandler) kindOf(w http.ResponseWriter, r *http.Request) (KindPage, bool) {
+	kind, ok := StepPage(store.StepKind(chi.URLParam(r, "kind")))
+	if !ok {
+		h.NotFound(w, r)
+	}
+	return kind, ok
+}
+
+// stepData is the page of a step with what stands in its field.
+func (h *AdminHandler) stepData(w http.ResponseWriter, r *http.Request, form store.Form, kind KindPage, id, target string, own bool) stepFormData {
+	look := stepLooks[kind.Kind]
+	data := stepFormData{PageData: h.Shell(w, r, kind.Title, "forms"), Form: form, Kind: kind, StepID: id,
+		Target: target, Own: own, Label: look.label, Placeholder: look.placeholder, Hint: look.hint, Type: "text"}
+	data.Bar = form.Name
+	return data
+}
+
+// NewStep is the empty page of a kind.
+func (h *AdminHandler) NewStep(w http.ResponseWriter, r *http.Request) {
+	kind, ok := h.kindOf(w, r)
+	if !ok {
+		return
+	}
+	form, all, ok := h.stepsForm(w, r)
+	if !ok {
+		return
+	}
+	// Where none can be added the page that offers them says why.
+	if len(all) >= store.MaxSteps || kind.Kind == store.StepPage && hasPage(all) {
+		http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+afterSection+"/new", http.StatusFound)
+		return
+	}
+	data := h.stepData(w, r, form, kind, "", "", true)
+	if kind.Kind == store.StepEmail {
+		data.Type = addressType("", !h.Hosted)
+	}
+	h.Render(w, "form_step.html", data)
+}
+
+// StepPageOf shows a step that is there.
+func (h *AdminHandler) StepPageOf(w http.ResponseWriter, r *http.Request) {
+	form, step, ok := h.theStep(w, r)
+	if !ok {
+		return
+	}
+	kind, ok := StepPage(step.Kind)
+	if !ok {
+		h.NotFound(w, r)
+		return
+	}
+	data := h.stepData(w, r, form, kind, step.ID, step.Target, step.Target != "")
+	h.shows(&data, step.Target)
+	h.Render(w, "form_step.html", data)
+}
+
+// shows adds what goes with the address that is stored: the type of its field, and whether it has
+// said yes.
+func (h *AdminHandler) shows(data *stepFormData, stored string) {
+	if data.Kind.Kind != store.StepEmail {
+		return
+	}
+	data.Type = addressType(stored, !h.Hosted)
+	box, degraded := h.yesBox(data.Form.ID, stored)
+	if box != nil {
+		delete(box, "PostText") // its button sends a link to the address of Basics
+		delete(box, "Open")
+	}
+	data.AsksYes, data.Degraded = box, data.Degraded || degraded
+}
+
+// CreateStep saves what is typed on the page of a new step, or tries it.
+func (h *AdminHandler) CreateStep(w http.ResponseWriter, r *http.Request) {
+	kind, ok := h.kindOf(w, r)
+	if !ok {
+		return
+	}
+	form, _, ok := h.stepsForm(w, r)
+	if !ok {
+		return
+	}
+	h.stepSent(w, r, form, kind, store.Step{FormID: form.ID, Kind: kind.Kind})
+}
+
+// SaveStepPage saves what is typed on the page of a step, or tries it.
+func (h *AdminHandler) SaveStepPage(w http.ResponseWriter, r *http.Request) {
+	form, step, ok := h.theStep(w, r)
+	if !ok {
+		return
+	}
+	kind, ok := StepPage(step.Kind)
+	if !ok {
+		h.NotFound(w, r)
+		return
+	}
+	h.stepSent(w, r, form, kind, step)
+}
+
+// stepSent answers the form of a step. stored has no id for a new one.
+func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form store.Form, kind KindPage, stored store.Step) {
+	typed := r.PostFormValue("target")
+	own := r.PostFormValue("show") != "ours"
+	target, wrong := h.checkStep(kind.Kind, typed, own, stored)
+	data := h.stepData(w, r, form, kind, stored.ID, typed, own)
+	h.shows(&data, stored.Target)
+	// What is on the page and not stored is asked about before it is lost.
+	data.Differs = typed != "" && target != stored.Target || kind.Kind == store.StepPage && !own && stored.Target != ""
+	if wrong != "" {
+		data.mistakes = mistakes{{"target", wrong}}
+		h.Render(w, "form_step.html", data)
+		return
+	}
+	if r.PostFormValue("do") == "test" && kind.Tested {
+		data.Notice = h.tryStep(form, kind.Kind, target)
+		if data.Differs {
+			data.NotYet = unsavedYet
+		}
+		h.Render(w, "form_step.html", data)
+		return
+	}
+	var err error
+	if stored.ID == "" {
+		_, err = h.Store.AddStep(store.Step{FormID: form.ID, Kind: kind.Kind, On: true, Target: target})
+	} else {
+		err = h.Store.RetargetStep(stored.ID, target)
+	}
+	switch {
+	case errors.Is(err, store.ErrStepsFull):
+		data.Notice = map[string]any{"Kind": "warning", "Text": stepsFull}
+	case errors.Is(err, store.ErrStepTwice):
+		data.Notice = map[string]any{"Kind": "warning", "Text": pageTwice}
+	case errors.Is(err, store.ErrNotFound) && stored.ID != "":
+		h.gone(w, r, form.ID)
+		return
+	case errors.Is(err, store.ErrNotFound):
+		h.NotFound(w, r)
+		return
+	case err != nil:
+		log.Printf("steps: save for form %s: %v", logline.ID(form.ID), err)
+		data.NotSaved = notSaved
+		h.send(w, "form_step.html", "base", http.StatusInternalServerError, data)
+		return
+	default:
+		address := ""
+		if kind.Kind == store.StepEmail {
+			address = target
+		}
+		h.tellSaved(w, r, "Saved.", address)
+		h.toList(w, r, form.ID)
+		return
+	}
+	h.Render(w, "form_step.html", data)
+}
+
+// checkStep gives the target of a step as it is stored, or what is wrong with what was typed. An
+// address of a chat or a webhook is judged as every call to it is.
+func (h *AdminHandler) checkStep(kind store.StepKind, typed string, own bool, stored store.Step) (target, wrong string) {
+	trimmed := strings.TrimSpace(typed)
+	switch kind {
+	case store.StepEmail:
+		if sender.Blank(typed) {
+			return "", noEmailTyped
+		}
+		var old func() (string, error)
+		if stored.ID != "" {
+			old = func() (string, error) { return stored.Target, nil }
+		}
+		f, bad, _ := checkBasics(store.Form{Name: "-", EmailTo: typed}, !h.Hosted, old)
+		for _, m := range bad {
+			return "", m.Text
+		}
+		return f.EmailTo, ""
+	case store.StepPage:
+		switch {
+		case !own:
+			return "", ""
+		case trimmed == "":
+			return "", noPageTyped
+		case !urlsafe.ConfiguredRedirect(trimmed):
+			return "", notAPage
+		}
+		return trimmed, ""
+	}
+	switch {
+	case trimmed == "":
+		return "", noAddressTyped
+	case !strings.Contains(trimmed, "://") && !strings.HasPrefix(trimmed, "/"):
+		return "", noHTTPS
+	}
+	judge := h.Judge
+	if judge == nil {
+		judge = reach.Guard{Open: true}.Judge
+	}
+	switch err := judge(trimmed); {
+	case errors.Is(err, reach.ErrNotWeb):
+		return "", notWebAddress
+	case err != nil:
+		return "", insideAddress
+	}
+	return trimmed, ""
+}
+
+// tryStep sends a made-up message to what is typed, and says how it went.
+func (h *AdminHandler) tryStep(form store.Form, kind store.StepKind, target string) map[string]any {
+	said := func(ok bool, words string) map[string]any {
+		if ok {
+			return map[string]any{"Kind": "info", "Icon": "check", "Text": words, "Focus": true}
+		}
+		return map[string]any{"Kind": "warning", "Icon": "warning", "Text": words, "Focus": true}
+	}
+	if h.MayTest != nil {
+		if refusal := h.MayTest(); refusal != "" {
+			return said(false, refusal)
+		}
+	}
+	sub := testMessage(form.ID)
+	if kind == store.StepEmail {
+		return said(h.tryMail(form, sub, target))
+	}
+	form.WebhookURL, form.WebhookFormat = target, string(kind)
+	if kind == store.StepWebhook {
+		form.WebhookFormat = "generic"
+	}
+	start := time.Now()
+	sentOn, err := h.tryWebhook(form, sub)
+	switch {
+	case err != nil:
+		return said(false, testNotThere+h.whyNot(err))
+	case sentOn:
+		return said(true, testSentOn)
+	}
+	return said(true, fmt.Sprintf(testArrived, time.Since(start).Seconds()))
+}
+
+// testMessage is the made-up one.
+func testMessage(formID string) store.Submission {
+	return store.Submission{
+		ID:        "test",
+		FormID:    formID,
+		CreatedAt: time.Now().UTC(),
+		Data: map[string]string{
+			"name":    "Test User",
+			"email":   "test@example.com",
+			"message": "This is a test from Formward",
+		},
+		IP: "127.0.0.1",
+	}
+}
+
+// tryMail sends the test email, and says whether it went and how.
+func (h *AdminHandler) tryMail(form store.Form, sub store.Submission, to string) (ok bool, says string) {
+	if h.Mailer == nil {
+		return false, mailNoServer
+	}
+	form.EmailTo = to
+	err := h.Mailer.SendNotification(form, sub)
+	var left LeftOut
+	var held *HeldBackFor
+	switch {
+	case err == nil:
+		return true, fmt.Sprintf(mailTested, to)
+	case errors.As(err, &left) && left.Reason == store.WhyNotAgreed:
+		return false, mailNotAgreed
+	case errors.As(err, &left) && left.Reason == store.WhyUsedUp:
+		return false, mailUsedUp
+	case errors.Is(err, ErrLeftOut):
+		return false, mailNoPlan
+	case errors.As(err, &held) || errors.Is(err, ErrHeldBack):
+		return false, mailHeld
+	case Unsure(err):
+		return false, mailUnsure
+	}
+	log.Printf("steps: a test email for form %s: %v", logline.ID(form.ID), err)
+	if h.Hosted {
+		return false, testNotThere + mailRefused
+	}
+	return false, testNotThere + mailRefused + " It said: " + err.Error()
+}
+
+// trier is a sender that also says when a delivery is uncertain.
+type trier interface {
+	Try(form store.Form, sub store.Submission) (sentOn bool, err error)
+}
+
+func (h *AdminHandler) tryWebhook(form store.Form, sub store.Submission) (sentOn bool, err error) {
+	if h.Webhook == nil {
+		return false, errors.New("webhook sender not configured")
+	}
+	if t, ok := h.Webhook.(trier); ok {
+		return t.Try(form, sub)
+	}
+	return false, h.Webhook.Send(form, sub)
+}
+
+// whyNot is what is said of a test that did not arrive. The hosted service names the number of an
+// answer, and for all else says one sentence: whoever chose the address would learn from the
+// reason what stands there.
+func (h *AdminHandler) whyNot(err error) string {
+	var answer interface{ Answered() int }
+	code := 0
+	if errors.As(err, &answer) {
+		code = answer.Answered()
+	}
+	moved := code == http.StatusMovedPermanently || code == http.StatusFound || code == http.StatusSeeOther
+	switch {
+	case moved && h.Hosted:
+		return fmt.Sprintf(hostedMoved, code) + checkAgain
+	case moved:
+		return movedSays
+	case code != 0:
+		return statusWords(code) + checkAgain
+	case h.Hosted:
+		return unreachable + checkAgain
+	}
+	reason := strings.TrimPrefix(err.Error(), "send webhook: ")
+	first, rest := reason[:1], reason[1:]
+	return strings.ToUpper(first) + rest + "." + checkAgain
+}
+
+// SwitchStep switches a step on or off, to what the page it was pressed on asked for.
+func (h *AdminHandler) SwitchStep(w http.ResponseWriter, r *http.Request) {
+	form, step, ok := h.theStep(w, r)
+	if !ok {
+		return
+	}
+	h.changed(w, r, form.ID, "", h.Store.SwitchStep(step.ID, r.PostFormValue("on") == "true"))
+}
+
+// MoveStep moves a step one place up or down in the list as it is now, or to a place "to" where a
+// drag laid it down.
+func (h *AdminHandler) MoveStep(w http.ResponseWriter, r *http.Request) {
+	form, step, ok := h.theStep(w, r)
+	if !ok {
+		return
+	}
+	var err error
+	if to, bad := strconv.Atoi(r.PostFormValue("to")); bad == nil {
+		err = h.Store.MoveStep(step.ID, to)
+	} else {
+		by := 1
+		if r.PostFormValue("do") == "up" {
+			by = -1
+		}
+		err = h.Store.ShiftStep(step.ID, by)
+	}
+	h.changed(w, r, form.ID, "", err)
+}
+
+// RemoveStep takes a step out, once it is asked about.
+func (h *AdminHandler) RemoveStep(w http.ResponseWriter, r *http.Request) {
+	form, step, ok := h.theStep(w, r)
+	if !ok {
+		return
+	}
+	if Unasked(r) {
+		at := "forms/" + form.ID + afterSection + "/" + step.ID
+		data := AskData{PageData: h.Shell(w, r, removeTitle, "forms"), Question: removeQuestion(step), Below: at + "/remove", Back: at}
+		h.Render(w, "ask.html", data)
+		return
+	}
+	h.changed(w, r, form.ID, stepRemoved, h.Store.RemoveStep(step.ID))
+}
+
+// removeQuestion is what is asked before a step goes.
+func removeQuestion(step store.Step) Question {
+	text := removeAsks
+	if step.Kind == store.StepPage {
+		text = removePage
+	}
+	return Question{Title: removeTitle, Text: text, Yes: "Remove"}
+}
+
+// changed ends a press on a step: it says what there is to say and leads back to the list.
+func (h *AdminHandler) changed(w http.ResponseWriter, r *http.Request, form, done string, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		h.gone(w, r, form)
+		return
+	case err != nil:
+		log.Printf("steps: change in form %s: %v", logline.ID(form), err)
+		h.tell(w, "error", notSaved)
+	case done != "":
+		h.tell(w, "success", done)
+	}
+	h.toList(w, r, form)
+}

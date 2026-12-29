@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -30,6 +31,9 @@ const (
 // StepKinds is every kind there is. One that nobody does fails
 // TestEveryKindOfAStepHasSomebodyWhoDoesIt.
 var StepKinds = []StepKind{StepEmail, StepSlack, StepDiscord, StepWebhook, StepPage}
+
+// MaxSteps is how many steps a form has at most, those that are off among them.
+const MaxSteps = 10
 
 // What a list of steps refuses.
 var (
@@ -77,10 +81,28 @@ func kept(kind StepKind, target string) string {
 	return target
 }
 
+// room says whether a list has room for a step of a kind: a form has so many, and one page.
+func room(all []Step, kind StepKind) error {
+	if kind == StepPage && slices.ContainsFunc(all, func(o Step) bool { return o.Kind == StepPage }) {
+		return ErrStepTwice
+	}
+	if len(all) >= MaxSteps {
+		return ErrStepsFull
+	}
+	return nil
+}
+
 // appendStep puts a step at the end of the list of its form.
 func appendStep(tx *sql.Tx, one Step) (Step, error) {
+	all, err := stepsOf(tx, one.FormID)
+	if err != nil {
+		return one, err
+	}
+	if err := room(all, one.Kind); err != nil {
+		return one, err
+	}
 	one.ID, one.Target = uuid.NewString(), kept(one.Kind, one.Target)
-	err := tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, target) "+
+	err = tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, target) "+
 		"VALUES (?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM steps WHERE form_id = ?), ?, ?, ?) RETURNING place",
 		one.ID, one.FormID, one.FormID, one.Kind, one.On, one.Target).Scan(&one.Place)
 	return one, err
@@ -104,10 +126,27 @@ func (s *Store) AddStep(one Step) (made Step, err error) {
 // other. ErrNotFound says that there is none.
 func (s *Store) SaveStep(one Step) error {
 	return s.write("save step", func(tx *sql.Tx) error {
-		var form string
-		if err := tx.QueryRow("UPDATE steps SET kind = ?, is_on = ?, target = ? WHERE id = ? RETURNING form_id",
-			one.Kind, one.On, kept(one.Kind, one.Target), one.ID).Scan(&form); err != nil {
+		form, err := formOfStep(tx, one.ID)
+		if err != nil {
 			return err
+		}
+		if one.Kind == StepPage {
+			all, err := stepsOf(tx, form)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(all, func(o Step) bool { return o.Kind == StepPage && o.ID != one.ID }) {
+				return ErrStepTwice
+			}
+		}
+		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, target = ? WHERE id = ?",
+			one.Kind, one.On, kept(one.Kind, one.Target), one.ID); err != nil {
+			return err
+		}
+		if !one.On {
+			if err := leaveOutOfStep(tx, one.ID, time.Now()); err != nil {
+				return err
+			}
 		}
 		return noteForBefore(tx, form)
 	})
@@ -220,7 +259,11 @@ func saveSetting(tx *sql.Tx, want Step, kinds []StepKind) error {
 	switch {
 	case at < 0 && want.Target == "":
 	case at < 0:
-		_, err = appendStep(tx, want)
+		var made Step
+		// The address of Basics is that of the first email step, which is so the first of the list.
+		if made, err = appendStep(tx, want); err == nil && want.Kind == StepEmail {
+			err = number(tx, append([]Step{made}, all...))
+		}
 	case want.Target == "":
 		err = removeStep(tx, want.FormID, all[at].ID)
 	case all[at].Kind != want.Kind || all[at].Target != want.Target:

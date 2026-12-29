@@ -1,0 +1,48 @@
+{{template "base" .}}
+
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="{{.ListAddress}}">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>All actions
+</a>
+{{end}}
+
+{{define "content"}}
+{{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+{{with .Notice}}{{template "notice" .}}{{end}}
+{{template "page-head" (dict "Title" .Kind.Title)}}
+
+<div class="stack narrow">
+  <form class="stack" method="POST" action="{{.Action}}" data-unsaved="{{if .Differs}}changed{{end}}">
+    <div class="card">
+      {{if eq (print .Kind.Kind) "page"}}
+      <span class="card-title">After the submit, show</span>
+      <div role="radiogroup" aria-label="After the submit, show">
+        <label class="field-pick">
+          <input type="radio" name="show" value="ours" {{if not .Own}}checked{{end}}>
+          <span><strong>Our thank-you page</strong><small>Simple, and it fits your visitor's light or dark setting.</small></span>
+        </label>
+        <label class="field-pick">
+          <input type="radio" name="show" value="own" {{if .Own}}checked{{end}}>
+          <span><strong>A page of your own</strong></span>
+        </label>
+      </div>
+      {{end}}
+      {{template "field" (dict "Name" "target" "Label" .Label "Type" .Type "Value" .Target "Placeholder" .Placeholder "Hint" .Hint "Autofocus" (.First "target") "Error" (.At "target"))}}
+      {{with .AsksYes}}{{template "notice" .}}{{end}}
+    </div>
+    {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save action</button>
+      {{if .Kind.Tested}}<button class="btn btn-secondary" type="submit" name="do" value="test"><svg class="i" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg>Send a test</button>{{end}}
+      {{if eq (print .Kind.Kind) "page"}}<a class="btn btn-secondary" href="/success" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See our page</a>{{end}}
+      {{if .StepID}}<button class="btn btn-quiet" type="submit" form="remove-step">Remove</button>{{end}}
+    </div>
+  </form>
+  {{if .StepID}}
+  <form id="remove-step" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/after/{{.StepID}}/remove"
+        data-confirm-title="Remove this action?" data-confirm="{{.RemoveText}}" data-confirm-yes="Remove">
+    <input type="hidden" name="ask" value="yes" data-ask>
+  </form>
+  {{end}}
+</div>
+{{end}}

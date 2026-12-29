@@ -299,6 +299,21 @@
 </dialog>{{end}}
 {{end}}
 
+{{/* step: one line of what happens after a submit. Icon of the sprite, Title and Says; with Href
+     the words lead to its page. */}}
+{{define "step"}}<span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+{{if .Href}}<a class="step-t" href="{{.Href}}"><strong>{{.Title}}</strong>{{with .Says}}<small dir="auto">{{breakable .}}</small>{{end}}</a>
+{{- else}}<span class="step-t"><strong>{{.Title}}</strong>{{with .Says}}<small>{{.}}</small>{{end}}</span>{{end}}{{end}}
+
+{{/* step-kind: one kind of step as it is picked. Icon, Title and Hint; Href, or with none it is
+     not offered, and Why says why. */}}
+{{define "step-kind"}}
+{{if .Href}}<a class="step-kind" href="{{.Href}}">{{else}}<div class="step-kind step-kind-off">{{end}}
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  <span><strong>{{.Title}}</strong><small>{{.Hint}}</small>{{with .Why}}<small class="step-why">{{.}}</small>{{end}}</span>
+{{if .Href}}</a>{{else}}</div>{{end}}
+{{end}}
+
 {{/* extra-rows: the extras of an organization, each with what can be done with it. */}}
 {{define "extra-rows"}}
 <ul class="has extra-rows">
