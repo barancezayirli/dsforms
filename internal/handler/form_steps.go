@@ -172,7 +172,8 @@ func (h *AdminHandler) endedAmong(data *formEditData, all []store.Step) map[stri
 		return nil
 	}
 	ended, err := h.EndedAmong(addresses)
-	if logged("form settings: the addresses of the steps of "+data.Form.ID, err) {
+	if err != nil {
+		log.Printf("form settings: the addresses of the steps of %s can't be read", logline.ID(data.Form.ID)) // err can hold one of them
 		data.Degraded = true
 	}
 	return ended
