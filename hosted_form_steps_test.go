@@ -40,6 +40,7 @@ func stepWays(root, form, step string) map[string]func(v *visitor) answer {
 		"moved down":   sends("/move", url.Values{"do": {"down"}}),
 		"moved up":     sends("/move", url.Values{"do": {"up"}}),
 		"removed":      sends("/remove", nil),
+		"asked again":  sends("/send-link", nil),
 	}
 }
 
@@ -350,5 +351,70 @@ func TestTheExportedFileSaysSet(t *testing.T) { // ACT-AC10
 		if !strings.Contains(line, ",set,") {
 			t.Errorf("ACT-AC10 the line of a form with a chat is %q, want that it says set", line)
 		}
+	}
+}
+
+// TestTheLinkOfASecondAddressIsSentAgain from the page of its step: to the address that is saved
+// there, and within the limits of the button in Basics.
+func TestTheLinkOfASecondAddressIsSentAgain(t *testing.T) { // ACT-R3, ORG-AC36, ORG-R20, E16
+	t.Parallel()
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	form, basics := w.form(w.acme, "quotes"), w.form(w.acme, "basics")
+	var ids []string
+	w.in(w.acme, func(s *store.Store) {
+		ids = ofSteps(t, s, form, "email "+w.ada.Username, "webhook http://hook.example/zz")
+	})
+	w.honest(func() answer {
+		return ada.press(ada.adds(form, kindNamed(store.StepEmail)), saveAction, typing{"To": stranger})
+	}, ada)
+	if n := w.to(stranger); n != 1 {
+		t.Fatalf("ORG-AC36 a step with the address of a stranger is saved, and %d links go there", n)
+	}
+	for n, own := range []int{1, 3} { // hers needs none
+		if page := ada.opensStep(form, own); (page.buttonOf(sendAgain) != nil) != (n == 1) {
+			t.Fatalf("ORG-AC36 the page of the email %d has the button %q: %v", n+1, sendAgain, n == 0)
+		}
+	}
+	after := w.honest(func() answer { return ada.press(ada.opensStep(form, 3), sendAgain, nil) }, ada)
+	if n := w.to(stranger); n != 2 || !strings.Contains(notices(after), claims+stranger) {
+		t.Errorf("ORG-AC36 the link is sent again: %d went, and the page says %q", n-1, notices(after))
+	}
+	if got, _ := stands(t, after, "To"); got != stranger { // it is still the page of the step
+		t.Errorf("ORG-AC36 the page after shows the address %q", got)
+	}
+
+	// Whatever is typed, only the saved address is asked; and none by the step of another kind, or form.
+	path, sent := ada.fills(ada.opensStep(form, 3), sendAgain, nil)
+	sent.Set("target", "zz-typed@lind.example")
+	w.honest(func() answer { return ada.post(path, sent) }, ada)
+	if typed, saved := w.to("zz-typed@lind.example"), w.to(stranger); typed != 0 || saved != 3 {
+		t.Errorf("ORG-R20 with another address typed %d links go there, and %d to the saved one; want none, and one", typed, saved-2)
+	}
+	links := w.links()
+	for what, at := range map[string]string{"of a webhook": form + "/after/" + ids[1], "by another form": basics + "/after/" + strings.TrimSuffix(path[strings.Index(path, "/after/")+7:], "/send-link")} {
+		if a := ada.lands(ada.post(ada.root+"/admin/forms/"+at+"/send-link", nil)); a.status >= 500 || w.links() != links {
+			t.Errorf("ACT-R5 the link of a step %s is asked for: %d, and %d go", what, a.status, w.links()-links)
+		}
+	}
+
+	// The limit is that of the address, whichever page asks.
+	says := ""
+	for range 30 {
+		if says = notices(w.honest(func() answer { return ada.press(ada.opensStep(form, 3), sendAgain, nil) }, ada)); !strings.Contains(says, claims) {
+			break
+		}
+	}
+	if !strings.Contains(says, noneNow) && !strings.Contains(says, tooMany) {
+		t.Fatalf("ORG-R20 thirty links are asked for, and the page says %q", says)
+	}
+	w.namesOn(basics, stranger)
+	if told := notices(w.asksAgain(ada, basics, sendAgain)); !strings.Contains(told, says) {
+		t.Errorf("ORG-R20 once the step may ask no more, Basics says %q, want %q", told, says)
+	}
+
+	w.saysYes(w.link(stranger, w.to(stranger)))
+	if page := ada.opensStep(form, 3); page.buttonOf(sendAgain) != nil || strings.Contains(page.reads(), getsNone) {
+		t.Errorf("ORG-AC36 after the yes the page still asks: %.500s", page.reads())
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 // The settings of a form are in sections, each a page with an address and a save of its own (T38
@@ -232,8 +233,10 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 		"Fields": func() error {
 			return colleague.SaveFields("f1", fields.Rules{Any: true, List: []fields.Field{aField("theirs", fields.Number)}}, "zz-theirs")
 		},
-		"Spam":           func() error { return colleague.SaveStrictness("f1", 6) },
-		"After a submit": func() error { return colleague.SaveAfterSubmit("f1", "/theirs", "https://theirs.example/x", "generic") },
+		"Spam": func() error { return colleague.SaveStrictness("f1", 6) },
+		"After a submit": func() error {
+			return savedform.After(colleague, store.Form{ID: "f1", Redirect: "/theirs", WebhookURL: "https://theirs.example/x", WebhookFormat: "generic"})
+		},
 	}
 	var again []string
 	for _, table := range []string{"forms", "form_fields", "steps"} {

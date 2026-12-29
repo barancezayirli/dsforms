@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -25,6 +26,14 @@ func (s *Store) SaveBasics(form, name, emailTo string) error {
 		return noteForBefore(tx, form)
 	})
 }
+
+// ErrAddressChanged says that the first email step has another address by now than was shown.
+var ErrAddressChanged = errors.New("the address was changed in the meantime")
+
+// SaveBasicsSeen is SaveBasics by somebody who was shown an address. The steps are changed only where
+// emailTo is another than shown, and only while the first email step that is on still has the one shown
+// ("" where there was none): else it is ErrAddressChanged, and nothing is saved.
+func (s *Store) SaveBasicsSeen(form, name, emailTo, shown string) error { panic("todo") }
 
 // SaveStrictness sets the score at which a form holds a message, or 0 for the instance's.
 func (s *Store) SaveStrictness(form string, threshold int) error {

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -178,6 +179,22 @@ func TestAnAnswerThatIsNoSuccessNamesItsNumber(t *testing.T) { // ACT-AC3, form.
 		a := plainly(v.lands(v.press(v.adds("f1", kindNamed(store.StepWebhook)), sendATest, typing{"Address": at + "/zz"})))
 		if got := notices(a); !strings.Contains(got, notArrived) || !strings.Contains(got, says) || strings.Contains(got, cameThrough) {
 			t.Errorf("ACT-AC3 an answer of %d: the page says %q, want %q", status, got, notArrived+" "+says)
+		}
+	}
+}
+
+// TestATestThatNoPageOffersSavesNothing: a page to land on has no test, and somebody sends one.
+func TestATestThatNoPageOffersSavesNothing(t *testing.T) { // ACT-R3, E64
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	aForm(t, s, "new", "Quote request")
+	aForm(t, s, "there", "Quote request")
+	id := ofSteps(t, s, "there", "page /thanks")[0]
+	for _, at := range []string{"/admin/forms/new/after/new/page", "/admin/forms/there/after/" + id} {
+		a := v.lands(v.post(at, url.Values{"target": {"https://typed.example/zz"}, "show": {"own"}, "do": {"test"}}))
+		if got := flow(t, s, "new") + "; " + flow(t, s, "there"); got != "; page /thanks" || strings.Contains(notices(a), "Saved.") {
+			t.Errorf("ACT-R3 a test sent to %s saves %q, and the page says %q", at, got, notices(a))
 		}
 	}
 }

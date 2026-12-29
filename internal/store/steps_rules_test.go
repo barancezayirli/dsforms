@@ -180,3 +180,83 @@ func TestTheFirstAddressIsTheFirstStep(t *testing.T) { // ACT-AC1, E68
 	b.must(err)
 	b.want("E68 what Basics shows then", f.EmailTo, "second@example.com")
 }
+
+// TestWhatEndedInOneSecondIsInTheOrderOfTheMessages: a time has no parts of a second, and a busy
+// form has two in one.
+func TestWhatEndedInOneSecondIsInTheOrderOfTheMessages(t *testing.T) { // ACT-AC1, E65
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		ends  string // of a message each, from the oldest: "+" one that worked, "-" one that failed
+		fails int
+	}{
+		"the newest failed": {"+-", 1}, "two failed since": {"-+--", 2}, "the newest worked": {"-+", 0}, "all failed": {"--", 2},
+	} {
+		for how, last := range map[string]bool{"in their order": false, "the newest first": true} {
+			b := inMemoryBox(t)
+			step := b.has("f1", chatTo)[0]
+			for n := range tc.ends {
+				b.comes(fmt.Sprint("m", n), 100)
+			}
+			for n := range tc.ends {
+				if last {
+					n = len(tc.ends) - 1 - n
+				}
+				id := b.claims(fmt.Sprint("m", n), StepSlack).ID
+				if tc.ends[n] == '+' {
+					b.must(b.RunDone(id, "Sent", b.now))
+				} else {
+					b.must(b.RunFailed(id, "", "No answer", b.now, time.Time{}))
+				}
+			}
+			got, err := b.Failing("f1")
+			b.must(err)
+			b.want(fmt.Sprintf("E65 %s, ended in one second, %s: failed since the last that worked", name, how), got[step], tc.fails)
+		}
+	}
+}
+
+// TestBasicsIsSavedOverWhatWasShown, and over nothing else.
+func TestBasicsIsSavedOverWhatWasShown(t *testing.T) { // ACT-AC4, E68
+	t.Parallel()
+	const two = "slack https://hooks.example/a, -email off@example.com, email ada@example.com, email bea@example.com"
+	for what, tc := range map[string]struct {
+		shown, typed string
+		steps        string // after it, "" where it is refused
+	}{
+		"another address, over the one shown":       {"ada@example.com", "new@example.com", strings.Replace(two, "ada@", "new@", 1)},
+		"none, over the one shown":                  {"ada@example.com", "", strings.Replace(two, "email ada@example.com, ", "", 1)},
+		"the one shown, which is the first":         {"ada@example.com", "ada@example.com", two},
+		"the one shown, which is the first no more": {"bea@example.com", "bea@example.com", two},
+		"the one shown, which is off":               {"off@example.com", "off@example.com", two},
+		"none, where none was shown":                {"", "", two},
+		"another address, over one that is off":     {"off@example.com", "new@example.com", ""},
+		"another address, over the second":          {"bea@example.com", "new@example.com", ""},
+		"another address, over none":                {"", "new@example.com", ""},
+		"none, over one that is gone":               {"gone@example.com", "", ""},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.must(b.CreateForm(Form{ID: "f9", Name: "Quotes"}))
+			b.has("f9", strings.Split(two, ", ")...)
+			err := b.SaveBasicsSeen("f9", "zz-new", tc.typed, tc.shown)
+			name, steps := "zz-new", tc.steps
+			if tc.steps == "" {
+				name, steps = "Quotes", two
+				if !errors.Is(err, ErrAddressChanged) {
+					t.Errorf("ACT-AC4 it is answered %v, want ErrAddressChanged", err)
+				}
+			} else {
+				b.must(err)
+			}
+			f, err := b.GetForm("f9")
+			b.must(err)
+			b.want("ACT-AC4 the name", f.Name, name)
+			b.want("ACT-AC4 the steps", b.listed("f9"), steps)
+		})
+	}
+	b := inMemoryBox(t)
+	if err := b.SaveBasicsSeen("gone", "n", "", ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ACT-AC52 Basics of a form that is not there: %v, want ErrNotFound", err)
+	}
+}

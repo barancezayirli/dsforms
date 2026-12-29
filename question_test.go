@@ -32,6 +32,7 @@ var needNoQuestion = map[string]string{
 	"/admin/forms/*/after/*":              "saves what was typed, which can be typed again; a new step can be removed",
 	"/admin/forms/*/after/* do=test":      "sends a test message to what is typed, and changes nothing here",
 	"/admin/forms/*/after/*/on":           "switches a step, which can be switched back",
+	"/admin/forms/*/after/*/send-link":    "sends an email again, with a new link",
 	"/admin/forms/*/after/*/move do=up":   "moves a step, which can be moved back",
 	"/admin/forms/*/after/*/move do=down": "moves a step, which can be moved back",
 	"/admin/forms/*/read-all":             "marks messages as read, and loses none",

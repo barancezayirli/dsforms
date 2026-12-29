@@ -102,12 +102,13 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>"}},
 	"POST /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", "https://zz-new.example/x")},
 		{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", chatAddress, "do", "test"), still: "it sends one, and keeps nothing"}},
-	"POST /admin/forms/{id}/after/{step}/on":     {{path: "/admin/forms/<form2>/after/<step>/on", fields: fieldsWith("on", "false")}},
-	"POST /admin/forms/{id}/after/{step}/move":   {{path: "/admin/forms/<form2>/after/<step>/move", fields: fieldsWith("do", "down")}},
-	"POST /admin/forms/{id}/after/{step}/remove": {{path: "/admin/forms/<form2>/after/<step>/remove"}},
-	"GET /admin/forms/{id}/export":               {{path: "/admin/forms/<form>/export"}},
-	"POST /admin/forms/{id}/delete":              {{path: "/admin/forms/<form>/delete"}},
-	"POST /admin/forms/{id}/read-all":            {{path: "/admin/forms/<form>/read-all"}},
+	"POST /admin/forms/{id}/after/{step}/on":        {{path: "/admin/forms/<form2>/after/<step>/on", fields: fieldsWith("on", "false")}},
+	"POST /admin/forms/{id}/after/{step}/move":      {{path: "/admin/forms/<form2>/after/<step>/move", fields: fieldsWith("do", "down")}},
+	"POST /admin/forms/{id}/after/{step}/remove":    {{path: "/admin/forms/<form2>/after/<step>/remove"}},
+	"POST /admin/forms/{id}/after/{step}/send-link": {{path: "/admin/forms/<form2>/after/<step>/send-link", idle: "it is a webhook, which nobody is asked about"}},
+	"GET /admin/forms/{id}/export":                  {{path: "/admin/forms/<form>/export"}},
+	"POST /admin/forms/{id}/delete":                 {{path: "/admin/forms/<form>/delete"}},
+	"POST /admin/forms/{id}/read-all":               {{path: "/admin/forms/<form>/read-all"}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
 	"POST /admin/forms/{id}/send-link": {{path: "/admin/forms/<form>/send-link"}},
@@ -362,9 +363,9 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 		}
 		h.addsForm(id, store.Form{ID: mark + "-g", Name: "Contact", WebhookURL: chatAddress, WebhookFormat: "slack"})
 		step := ""
-		h.in(id, func(s *store.Store) { // the first of two, so that it can go down
+		h.in(id, func(s *store.Store) { // the first of two, so that it can go down; the other is off, and leads no visitor
 			step = value(t, s.DB(), "SELECT id FROM steps WHERE form_id = ?", mark+"-g")
-			ofSteps(t, s, mark+"-g", "page /thanks")
+			ofSteps(t, s, mark+"-g", "-page /thanks")
 		})
 		_, invite, err := h.main.CreateInvite(service.Invite{Organization: id, Email: mark + "@people.example", Role: service.Member, By: h.mia.ID, Until: h.now().Add(time.Hour)})
 		if err != nil {

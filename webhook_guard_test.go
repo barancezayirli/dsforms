@@ -90,6 +90,18 @@ func TestAHostedTestSaysOneSentenceForAllButANumber(t *testing.T) { // ORG-AC28,
 	if len(says) != 1 {
 		t.Errorf("ORG-AC28 these can be told apart by what the page says: %q", says)
 	}
+	// Saved, what leads inside is refused at its field, before anything calls it.
+	for _, inside := range []string{"http://inside.example/", "http://forms.example/f/f1"} {
+		a := plainly(v.lands(v.press(page, saveAction, typing{"Address": inside})))
+		if got, wrong := stands(t, a, "Address"); got != inside || !wrong || reasonAt(a) == "" {
+			t.Errorf("ACT-AC49 %q is saved: in the field stands %q, marked as wrong: %v, with the reason %q", inside, got, wrong, reasonAt(a))
+		}
+	}
+	h.in(h.acme, func(s *store.Store) {
+		if got := flow(t, s, "f1"); got != "" {
+			t.Errorf("ACT-AC49 what leads inside is kept: %q", got)
+		}
+	})
 	if told := tries("http://hook.example/404"); !strings.Contains(told, notArrived) || !strings.Contains(told, "404") || strings.Contains(told, "could not be reached") {
 		t.Errorf("ACT-AC3 an answer of 404: the page says %q, want its number", told)
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -622,4 +623,221 @@ func TestBasicsAndTheFirstEmailAreOne(t *testing.T) { // ACT-AC1, E68, form.sett
 	both("emptied", "second@example.com", others+", email second@example.com")
 	saves("")
 	both("emptied again", "", others)
+}
+
+// tabOfBasics is the page of Basics that somebody has open while others change the list of the form.
+type tabOfBasics struct {
+	t    *testing.T
+	v    *visitor
+	in   func(do func(s *store.Store))
+	form string
+	ids  []string
+	page answer
+}
+
+// eachTab has one open on an install and one on the service, of a form with these steps.
+func eachTab(t *testing.T, list []string, do func(t *testing.T, b *tabOfBasics)) {
+	t.Helper()
+	opens := func(t *testing.T, v *visitor, in func(func(*store.Store))) {
+		b := &tabOfBasics{t: t, v: v, in: in, form: "zz-old"}
+		in(func(s *store.Store) { b.ids = ofSteps(t, s, b.form, list...) })
+		b.page = v.at("/forms/" + b.form + "/edit")
+		do(t, b)
+	}
+	t.Run("an install", func(t *testing.T) {
+		t.Parallel()
+		r, s := testRouter(t)
+		aForm(t, s, "zz-old", "Quote request")
+		opens(t, admin(t, r), func(do func(*store.Store)) { do(s) })
+	})
+	t.Run("the service", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := goesOut(t, 100)
+		h.addsForm(h.acme, store.Form{ID: "zz-old", Name: "Quote request"})
+		opens(t, h.as(h.ada, h.acme), func(do func(*store.Store)) { h.in(h.acme, do) })
+	})
+}
+
+// is the name of the form and its steps, as they are stored.
+func (b *tabOfBasics) is() (name, steps string) {
+	b.t.Helper()
+	b.in(func(s *store.Store) {
+		f, err := s.GetForm(b.form)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		name, steps = f.Name, flow(b.t, s, b.form)
+	})
+	return name, steps
+}
+
+// saves presses "Save changes" on a page of Basics.
+func (b *tabOfBasics) saves(page answer, what typing) answer {
+	b.t.Helper()
+	return plainly(b.v.lands(b.v.press(page, "Save changes", what)))
+}
+
+const (
+	basicsName, basicsTo = "Name", "Send an email to"
+	oneAt, twoAt, mineAt = "email one@people.example", "email two@people.example", "mine@people.example"
+	aSlack               = "slack http://hook.example/zz1"
+)
+
+// meanwhileChanged is how a page says that somebody else has changed the address, in whichever words.
+var meanwhileChanged = regexp.MustCompile(`(?i)\b(changed|meantime|meanwhile)\b`)
+
+// TestAnOldBasicsOverwritesNoOtherAddress: the list was changed since the page was opened, so that
+// the first address is no longer the one that it shows. A save of the name alone leaves the steps as
+// they are; one of another address saves nothing, keeps what was typed and says why.
+func TestAnOldBasicsOverwritesNoOtherAddress(t *testing.T) { // ACT-AC4, ACT-AC1, E68
+	t.Parallel()
+	for since, tc := range map[string]struct {
+		list   []string
+		change func(s *store.Store, form string, ids []string) error
+	}{
+		"moved behind another": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.MoveStep(ids[0], 3) }},
+		"switched off":         {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.SwitchOffStep(ids[0]) }},
+		"removed":              {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) }},
+		"changed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error {
+			return s.RetargetStep(ids[0], "theirs@people.example")
+		}},
+		"the only one, removed": {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) }},
+		"the only one, off":     {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.SwitchOffStep(ids[0]) }},
+		"added, where none was": {[]string{aSlack}, func(s *store.Store, form string, _ []string) error {
+			_, err := s.AddStep(store.Step{FormID: form, Kind: store.StepEmail, On: true, Target: "theirs@people.example"})
+			return err
+		}},
+	} {
+		t.Run(since, func(t *testing.T) {
+			t.Parallel()
+			eachTab(t, tc.list, func(t *testing.T, b *tabOfBasics) {
+				b.in(func(s *store.Store) {
+					if err := tc.change(s, b.form, b.ids); err != nil {
+						t.Fatal(err)
+					}
+				})
+				_, others := b.is()
+				shown := filled(t, b.page, b.v.root+"/admin/forms/"+b.form+"/edit").Get("email_to")
+
+				typed := []string{mineAt}
+				if shown != "" {
+					typed = append(typed, "") // emptied, which would remove the step
+				}
+				for _, address := range typed {
+					a := b.saves(b.page, typing{basicsName: "zz-new", basicsTo: address})
+					if name, steps := b.is(); name != "Quote request" || steps != others {
+						t.Errorf("ACT-AC4 with the address %q typed too, the form is %q and the steps are %q; want nothing saved, %q", address, name, steps, others)
+					}
+					if says := notices(a) + reasonAt(a); !meanwhileChanged.MatchString(says) || strings.Contains(says, "Saved.") {
+						t.Errorf("ACT-AC4 with the address %q typed too, the page says %q; want that the address was changed in the meantime", address, says)
+					}
+					if a.buttonOf("Save changes") == nil {
+						t.Fatalf("ACT-AC4 what was typed can't be saved again: %d %.300s", a.status, a.reads())
+					}
+					if left := filled(t, a, b.v.root+"/admin/forms/"+b.form+"/edit"); left.Get("name") != "zz-new" || left.Get("email_to") != address {
+						t.Errorf("ACT-AC4 in the fields stand %q and %q, want all that was typed", left.Get("name"), left.Get("email_to"))
+					}
+				}
+
+				// A mistake first: the page that says so still shows the address of before.
+				wrong := b.saves(b.page, typing{basicsName: ""})
+				if name, steps := b.is(); name != "Quote request" || steps != others || wrong.buttonOf("Save changes") == nil {
+					t.Fatalf("ACT-AC4 without a name the form is %q, and the steps are %q", name, steps)
+				}
+				for what, page := range map[string]answer{"the old page": b.page, "the page after a mistake": wrong} {
+					a := b.saves(page, typing{basicsName: "zz-" + what})
+					if name, steps := b.is(); name != "zz-"+what || steps != others || !strings.Contains(notices(a), "Saved.") {
+						t.Errorf("ACT-AC4 %s saves the name alone: it is %q, the steps are %q, and the page says %q; want the name, and %q", what, name, steps, notices(a), others)
+					}
+				}
+			})
+		})
+	}
+}
+
+// TestAnOldBasicsStillSavesItsAddress where the step that it shows is the first address all the same.
+// A save that does not say what was shown is taken as before.
+func TestAnOldBasicsStillSavesItsAddress(t *testing.T) { // ACT-AC1, ACT-AC4, E68
+	t.Parallel()
+	eachTab(t, []string{oneAt, aSlack, twoAt}, func(t *testing.T, b *tabOfBasics) {
+		b.in(func(s *store.Store) {
+			if err := s.MoveStep(b.ids[0], 2); err != nil { // it is still the first email
+				t.Fatal(err)
+			}
+		})
+		a := b.saves(b.page, typing{basicsName: "zz-new", basicsTo: mineAt})
+		if name, steps := b.is(); name != "zz-new" || steps != aSlack+", email "+mineAt+", "+twoAt || !strings.Contains(notices(a), "Saved.") {
+			t.Errorf("ACT-AC4 a new address is typed: the form is %q, the steps are %q, and the page says %q", name, steps, notices(a))
+		}
+		b.v.lands(b.v.post(b.v.root+"/admin/forms/"+b.form+"/edit", url.Values{"name": {"zz-more"}, "email_to": {"more@people.example"}}))
+		if name, steps := b.is(); name != "zz-more" || steps != aSlack+", email more@people.example, "+twoAt {
+			t.Errorf("E68 sent without what was shown: the form is %q, and the steps are %q", name, steps)
+		}
+	})
+}
+
+// TestBasicsIsSavedWhileItsAddressIsChanged elsewhere, whichever query the other comes before: what
+// they typed is never lost without a word.
+func TestBasicsIsSavedWhileItsAddressIsChanged(t *testing.T) { // ACT-AC4, E68
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	aForm(t, s, "f1", "Quote request")
+	id := ofSteps(t, s, "f1", oneAt)[0]
+	page := v.at("/forms/f1/edit")
+	theirs := colleagueOf(t, s)
+	q := watchQueries(t, s)
+	for what, typed := range map[string]typing{"the name alone": {basicsName: "zz-new"}, "a new address too": {basicsName: "zz-new", basicsTo: mineAt}} {
+		q.eachTime(t, func(int) answer {
+			q.Unwatched(func() {
+				v.theList("f1") // which takes what an earlier save had to say
+				if _, err := s.DB().Exec("UPDATE forms SET name = 'Quote request' WHERE id = 'f1'"); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.RetargetStep(id, "one@people.example"); err != nil {
+					t.Fatal(err)
+				}
+			})
+			return v.press(page, "Save changes", typed)
+		}, func(int) {
+			if err := theirs.RetargetStep(id, "theirs@people.example"); err != nil {
+				t.Error(err)
+			}
+		}, func(where string, _ int, a answer) {
+			q.Unwatched(func() {
+				f, err := s.GetForm("f1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				a = plainly(v.lands(a))
+				saved := strings.Contains(notices(a), "Saved.")
+				if got := flow(t, s, "f1"); got != "email theirs@people.example" || saved != (f.Name == "zz-new") || !saved && what == "the name alone" {
+					t.Errorf("ACT-AC4 %s, %s: the form is %q, the steps are %q, and the page says %q", what, where, f.Name, got, notices(a)+reasonAt(a))
+				}
+			})
+		})
+	}
+}
+
+// TestTheNoticeHoldsForEachWayOfFailing: an address that answers with an error did answer.
+func TestTheNoticeHoldsForEachWayOfFailing(t *testing.T) { // ACT-AC1, E65, form.actions.failing
+	t.Parallel()
+	r, s := testRouterWith(t, func(d *serverDeps) { d.work = noRounds() })
+	v := admin(t, r)
+	now := time.Now().UTC().Truncate(time.Second)
+	for n, kind := range theKinds[:4] {
+		form := "f" + string(kind.kind)
+		aForm(t, s, form, "Quote request")
+		id := ofSteps(t, s, form, string(kind.kind)+" "+kind.good)[0]
+		for i := range 2 {
+			ranAs(t, s, form, fmt.Sprint("m", n, i), id, "fails", now.Add(time.Duration(i-5)*time.Minute))
+			says := notices(v.theList(form))
+			if says == "" || regexp.MustCompile(`(?i)\banswer|\breach`).MatchString(says) {
+				t.Errorf("ACT-AC1 of %s, which failed %d times, the notice is %q; want what holds however it failed", kind.kind, i+1, says)
+			}
+			if kind.kind == store.StepEmail && !strings.Contains(says, "was not sent") {
+				t.Errorf("ACT-AC1 of an email the notice is %q, want that it was not sent", says)
+			}
+		}
+	}
 }

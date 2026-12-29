@@ -295,6 +295,14 @@ export const states: State[] = [
     await main(page).getByRole('button', { name: /^Move up/ }).first().click();
     await says(page, 'This action is no longer there');
   } },
+  { name: 'form after a submit, the list can\'t be read', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/after`, data: 'own', act: async (at) => {
+    await addStep(at.page, at.d.form.id, 'webhook', 'https://crm.example/hook');
+    const db = new DatabaseSync(join(at.app.folder, 'app.db'), { timeout: 5_000 });
+    db.exec("UPDATE steps SET place = 'zz'"); // without the table the form itself can't be read
+    db.close();
+    await at.page.reload();
+    await says(at.page, "The actions can't be read right now. Try again.");
+  } },
   { name: 'a new action, with a page in the list', template: 'form_step_new.html', path: (d) => `${inbox(d)}/after/new`, data: 'full', act: ({ page }) => says(page, 'Already in the list') },
   { name: 'a new action, ten in the list', template: 'form_step_new.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await at.page.goto(`/admin/forms/${await tenActions(at)}/after/new`);

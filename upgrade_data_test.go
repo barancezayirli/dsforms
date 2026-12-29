@@ -339,6 +339,28 @@ func TestTheSettingsAreShownAsTheyWere(t *testing.T) { // GRD-AC3
 		for _, has := range sections {
 			placed += len(has)
 		}
+		for _, field := range []string{"redirect", "webhook_url", "webhook_format"} { // steps since T34 of phase 4
+			placed += len(was[field])
+		}
+		var want, got []string
+		add := func(title, target string) {
+			if target != "" {
+				want = append(want, title+" "+target)
+			}
+		}
+		add("Send me an email", was.Get("email_to"))
+		add(map[string]string{"slack": "Post to Slack", "discord": "Post to Discord", "generic": "Send to a webhook"}[was.Get("webhook_format")], was.Get("webhook_url"))
+		add("Show a page", was.Get("redirect"))
+		form := strings.TrimSuffix(id, "/edit")
+		for _, one := range listOf(owner.theList(form)) {
+			got = append(got, one.title+" "+filled(t, must(t, owner.get(one.at), http.StatusOK), one.at).Get("target"))
+			if !one.on {
+				t.Errorf("GRD-AC3 the step %q of %s is off", one.title, form)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("GRD-AC3 after a submit the form %s has %q, want %q", form, got, want)
+		}
 		if placed != len(was) {
 			t.Errorf("GRD-AC3 %s: %d of its %d settings have a section", path, placed, len(was))
 		}

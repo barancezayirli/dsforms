@@ -340,6 +340,9 @@ CREATE TRIGGER submissions_fts_au AFTER UPDATE ON submissions BEGIN
     INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
 END
 
+index idx_runs_step ON runs
+CREATE INDEX idx_runs_step ON runs(step_id, state, ended_at)
+
 index idx_runs_waiting ON runs
 CREATE INDEX idx_runs_waiting ON runs(not_before) WHERE state = 'waits'
 
