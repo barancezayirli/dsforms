@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // rename is a variable only for the tests, which make it refuse to cross from one
@@ -32,9 +33,9 @@ func (c command) backup(args []string) int {
 	}
 	defer s.Close()
 
-	exportPath, err := backup.Export(s.DB())
+	exportPath, err := backup.Export(s.DB(), backup.Disk{Free: freeRoom})
 	if err != nil {
-		return c.fail("Error creating backup: %v", err)
+		return c.notCopied("the temporary folder", err)
 	}
 	defer backup.Discard(exportPath)
 
@@ -52,6 +53,9 @@ func (c command) backup(args []string) int {
 	if err := rename(exportPath, destPath); err != nil {
 		// If rename fails (cross-device), copy
 		if err := copyWhole(exportPath, destPath); err != nil {
+			if _, out := backup.OutOfRoom(err); out {
+				return c.notCopied(backupDir, err)
+			}
 			return c.fail("Error writing backup to %s: %v", destPath, err)
 		}
 	}
@@ -94,4 +98,13 @@ func copyWhole(from, to string) (err error) {
 		return err
 	}
 	return rename(unfinished, to)
+}
+
+// notCopied says why a copy was not made. where is the folder it was written in.
+func (c command) notCopied(where string, err error) int {
+	said := oneLine(err)
+	if short, out := backup.OutOfRoom(err); out {
+		said = store.NoRoomToCopy(where, short)
+	}
+	return c.fail("Error creating backup: %s", said)
 }

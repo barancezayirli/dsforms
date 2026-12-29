@@ -628,7 +628,7 @@ func (w *write) keep() (err error) {
 			}
 		}
 	}()
-	if err := backup.CopyTo(w.store.DB(), unfinishedCopy); err != nil {
+	if err := backup.CopyTo(w.store.DB(), unfinishedCopy, backup.Disk{Free: freeRoom}); err != nil {
 		return err
 	}
 	if err := store.SetLabel(unfinishedCopy, store.Label{Organization: w.organization, Made: now()}); err != nil {

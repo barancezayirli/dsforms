@@ -74,11 +74,14 @@ var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = 
 
 // CopyTo is a copy of the database of an organization in the file path, which is not there
 // yet, stripped like a snapshot, and one that the account which runs the program reads,
-// and no other. The database may be in use.
-func CopyTo(db *sql.DB, path string) error { return copyTo(db, path) }
+// and no other. The database may be in use. on is the disk, where it is not as the system has
+// it; a copy that it has no room for is not begun (OutOfRoom).
+func CopyTo(db *sql.DB, path string, on ...Disk) error { return copyTo(db, path, on) }
 
 // CopyServiceTo is CopyTo for the main database of the hosted service.
-func CopyServiceTo(db *sql.DB, path string) error { return copyTo(db, path, serviceTables...) }
+func CopyServiceTo(db *sql.DB, path string, on ...Disk) error {
+	return copyTo(db, path, on, serviceTables...)
+}
 
 // MarkCopied notes in a copy that CopyServiceTo made at a moment that what was chosen of a plan
 // comes from a copy, so that it isn't taken blindly where the copy is put back.
@@ -91,16 +94,21 @@ func MarkCopied(path string, at time.Time) error {
 	})
 }
 
-func copyTo(db *sql.DB, path string, also ...string) error {
+func copyTo(db *sql.DB, path string, on []Disk, also ...string) error {
 	// VACUUM INTO takes an empty file, which keeps its rights.
 	if err := dbconn.CreatePrivate(path); err != nil {
 		return err
 	}
-	return snapshot(db, path, also...)
+	return snapshot(db, path, on, also...)
 }
 
 // snapshot writes the content of db into path, without what lets somebody in.
-func snapshot(db *sql.DB, path string, also ...string) error {
+func snapshot(db *sql.DB, path string, on []Disk, also ...string) error {
+	release, err := room(db, path, on)
+	if err != nil {
+		return fmt.Errorf("export: %w", err)
+	}
+	defer release()
 	if _, err := db.Exec("VACUUM INTO ?", path); err != nil {
 		return fmt.Errorf("export: vacuum into: %w", err)
 	}
@@ -113,8 +121,9 @@ func snapshot(db *sql.DB, path string, also ...string) error {
 
 // Export creates a snapshot of the DB using VACUUM INTO, with the credential
 // tables emptied.
-// Returns the path to the temp file. Caller must Discard it.
-func Export(db *sql.DB) (string, error) {
+// Returns the path to the temp file. Caller must Discard it. on is as for CopyTo, of the
+// temporary folder.
+func Export(db *sql.DB, on ...Disk) (string, error) {
 	removeOldSnapshots()
 	// In a folder that is its owner's alone: until the credentials are out, and
 	// while every message is in it, nobody else may read it.
@@ -124,7 +133,7 @@ func Export(db *sql.DB) (string, error) {
 	}
 	tmpPath := filepath.Join(dir, "snapshot.db")
 
-	if err := snapshot(db, tmpPath); err != nil {
+	if err := snapshot(db, tmpPath, on); err != nil {
 		Discard(tmpPath)
 		return "", err
 	}

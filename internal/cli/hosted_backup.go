@@ -119,12 +119,12 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 
 	unread, err := copyOrganizations(m, dir, folder)
 	if err != nil {
-		return c.fail("Error creating backup: %s", oneLine(err))
+		return c.notCopied(backups, err)
 	}
 	// The main database comes last, so that every form of a copy has its address in it.
 	missing, err := copyMain(m, folder)
 	if err != nil {
-		return c.fail("Error creating backup: %s", oneLine(err))
+		return c.notCopied(backups, err)
 	}
 	// One that was deleted while this went on is in no copy, whole or not: the main database,
 	// which is copied last, says which those are.
@@ -213,7 +213,7 @@ func copyOrganizations(m *service.Main, dir, folder string) (unread map[string]e
 		to, copying := organizationFile(folder, one.ID), false
 		err := open.UseBehind(context.Background(), one.ID, func(o *orgs.Org) error {
 			copying = true
-			if err := backup.CopyTo(o.Store.DB(), to); err != nil {
+			if err := backup.CopyTo(o.Store.DB(), to, backup.Disk{Free: freeRoom}); err != nil {
 				return err
 			}
 			if err := backup.ValidateWork(to); err != nil {
@@ -281,7 +281,7 @@ func copyMain(m *service.Main, folder string) (missing []string, err error) {
 		return nil, err
 	}
 	to := filepath.Join(folder, "service.db")
-	if err := backup.CopyServiceTo(m.DB(), to); err != nil {
+	if err := backup.CopyServiceTo(m.DB(), to, backup.Disk{Free: freeRoom}); err != nil {
 		return nil, err
 	}
 	if err := backup.MarkCopied(to, now()); err != nil {

@@ -238,7 +238,7 @@ func (w *Whole) Recipients(do func(SentTo) error) error {
 
 // Size is how many bytes the database takes, with what its log still holds.
 func Size(s *Store) (size int64, err error) {
-	if err := s.db.QueryRow("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()").Scan(&size); err != nil {
+	if size, err = dbconn.Size(s.db); err != nil {
 		return 0, fmt.Errorf("size of the database: %w", err)
 	}
 	return size, nil

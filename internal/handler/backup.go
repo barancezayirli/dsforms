@@ -43,7 +43,13 @@ type BackupHandler struct {
 
 // Export streams the database as a downloadable backup file.
 func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
-	tmpPath, err := backup.Export(h.Store.DB())
+	tmpPath, err := backup.Export(h.Store.DB(), backup.Disk{Free: h.Room, Rooms: h.Rooms})
+	if short, out := backup.OutOfRoom(err); out {
+		log.Printf("backup export: %v", err)
+		h.tell(w, "error", store.NoRoomToCopy("the temporary folder", short))
+		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
+		return
+	}
 	if err != nil {
 		h.Broke(w, fmt.Errorf("backup export: %w", err))
 		return
