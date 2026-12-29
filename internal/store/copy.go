@@ -21,6 +21,10 @@ func (s *Store) CopyFrom(path string) error {
 	if err := endWaitingRuns(path); err != nil {
 		return fmt.Errorf("%w: ending the steps that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
+	// Who left since the copy was made stays out (leaving.go).
+	if err := s.conn().Attached(sqlfile.Address(path, "mode=rw"), carryLeaving); err != nil {
+		return fmt.Errorf("%w: carrying over who left: %w", sqlfile.ErrNotMadeReady, err)
+	}
 	if err := s.conn().CopyOver(path); err != nil {
 		return fmt.Errorf("copy into the database: %w", err)
 	}

@@ -46,6 +46,7 @@ const behind = "10.0.0.5:8080"
 var fromAnywhere = map[string]string{
 	"/f/{formID}":     "the forms of other websites",
 	"/w/{waitlistID}": "the waitlists of other websites",
+	leaveAddress:      "the button of a mail program, which has the key of its person and no cookie",
 	"/mcp":            "agents, which have a token and no cookie",
 	"/oauth/register": "apps, before anybody has let them in",
 	"/oauth/token":    "apps, which show a code or a token and no cookie",

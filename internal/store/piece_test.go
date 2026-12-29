@@ -238,7 +238,7 @@ func TestHowManyWaitIsReadByAnIndex(t *testing.T) { // ORG-AC20, ORG-AC29, ORG-A
 	b.want("ORG-AC29 the indexes of the two tables", value(t, b.Store, `SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_master
 		WHERE type = 'index' AND tbl_name IN ('submissions', 'waitlist_entries') AND name NOT LIKE 'sqlite_%' ORDER BY name)`),
 		"idx_submissions_created_at idx_submissions_form_held idx_submissions_form_id idx_submissions_held idx_submissions_read idx_submissions_waiting "+
-			"idx_waitlist_entries_email idx_waitlist_entries_owed idx_waitlist_entries_waiting idx_waitlist_entries_waitlist_id")
+			"idx_waitlist_entries_email idx_waitlist_entries_leave_key idx_waitlist_entries_owed idx_waitlist_entries_waiting idx_waitlist_entries_waitlist_id")
 }
 
 // TestWhatIsOwedToSignUpsIsReadByAnIndex: when the next is due is asked again and again, so that costs

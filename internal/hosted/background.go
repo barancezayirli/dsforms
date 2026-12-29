@@ -16,7 +16,6 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/safe"
-	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
@@ -57,6 +56,7 @@ type BackgroundOptions struct {
 	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
+	Site     string // the service's own address, for the link to leave a waitlist
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
@@ -142,7 +142,7 @@ type Background struct {
 	awaited map[string]chan struct{}
 	// welcomes counts the confirmations that each address has got, and welcomesOfOne those
 	// that it has got from one organization.
-	welcomes, welcomesOfOne *ratelimit.Limiter
+	welcomes, welcomesOfOne *ratelimit.Daily
 	// notes is what is known of the note of each organization's emails to waitlists, and
 	// stepNotes of that of its steps.
 	notes, stepNotes map[string]*dueNote
@@ -206,8 +206,8 @@ func NewBackground(o BackgroundOptions) *Background {
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, stepping: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*dueNote{}, stepNotes: map[string]*dueNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
-		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
-		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
+		welcomes:      ratelimit.NewDaily(welcomesToOne, o.Now, o.Work),
+		welcomesOfOne: ratelimit.NewDaily(welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	b.till.nobody = make(chan struct{}, 1)
@@ -1020,32 +1020,9 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
-	entry, mine, err := o.Store.ClaimEntry(id, b.now(), tried)
-	if err != nil || !mine {
-		return err
-	}
-	list, err := o.Store.GetWaitlist(entry.WaitlistID)
-	if err != nil {
-		return err
-	}
-	if mail == nil || list.ConfirmSubject == "" {
-		return o.Store.EntrySent(entry.ID)
-	}
-	done := o.Work.Begin("email")
-	defer done()
-	err = safe.Error(func() error {
-		return handler.Confirm(mail, list, entry.Email, sender.NameTyped(entry.Data), entry.Position)
-	})
-	var broke *safe.Panic
-	if errors.As(err, &broke) {
-		log.Printf("panic in the confirmation of sign-up %s: %s\n%s", entry.ID, broke.Words(true), broke.Stack)
-	}
-	return handler.Answered(o.Work, "email", count, err,
-		func() error {
-			return handler.HeldBack(err, handler.Waiting{Entry: true, ID: entry.ID, Tried: tried, Came: entry.CreatedAt}, func() error { return o.Store.UnclaimEntry(entry.ID) })
-		},
-		func() error { return o.Store.EntrySent(entry.ID) },
-		func() (int, error) { return o.Store.EntryFailed(entry.ID) })
+	owed := handler.Confirmations{Store: o.Store, Mail: mail, Work: o.Work, Site: b.o.Site, Until: b.o.Until,
+		Halted: func() bool { return b.o.Orgs.Removing(o.ID) }}
+	return owed.Send(id, b.now, tried, count)
 }
 
 // LookAtChanges lets in what waits in the organizations that may do more, or less, since

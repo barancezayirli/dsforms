@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,6 +23,7 @@ type Waitlist struct {
 type WaitlistSummary struct {
 	Waitlist
 	EntryCount int
+	LeftCount  int // those of them who left
 }
 
 // WaitlistEntry represents one person on a waitlist. Email is the identity;
@@ -35,6 +37,8 @@ type WaitlistEntry struct {
 	IP         string
 	Position   int // computed signup rank; set only by ListEntries/ListEntriesPaged. TakeEntry returns position separately, not via this field.
 	CreatedAt  time.Time
+	LeftAt     time.Time // when they left, zero for who gets the emails
+	By         JoinedBy  // who signs them up; asked by TakeEntry alone, and not stored
 }
 
 // CreateWaitlist creates a new waitlist.
@@ -65,10 +69,11 @@ func (s *Store) GetWaitlist(id string) (Waitlist, error) {
 // ListWaitlists returns all waitlists with entry counts.
 func (s *Store) ListWaitlists() ([]WaitlistSummary, error) {
 	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (ws WaitlistSummary, err error) {
-		return ws, row.Scan(&ws.ID, &ws.Name, &ws.Redirect, &ws.ConfirmSubject, &ws.ConfirmBody, &ws.CreatedAt, &ws.EntryCount)
+		return ws, row.Scan(&ws.ID, &ws.Name, &ws.Redirect, &ws.ConfirmSubject, &ws.ConfirmBody, &ws.CreatedAt, &ws.EntryCount, &ws.LeftCount)
 	}, `
 		SELECT w.id, w.name, w.redirect, w.confirm_subject, w.confirm_body, w.created_at,
-		       COUNT(e.id) AS entry_count
+		       COUNT(e.id) AS entry_count,
+		       COUNT(CASE WHEN e.left_at <> '' THEN 1 END) AS left_count
 		FROM waitlists w
 		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.`+onList+`
 		GROUP BY w.id
@@ -113,12 +118,24 @@ func (s *Store) CountEntries(waitlistID string) (int, error) {
 	return n, nil
 }
 
+// CountSubscribed is how many of them an email to everyone goes to: those who have not left.
+func (s *Store) CountSubscribed(waitlistID string) (int, error) {
+	var n int
+	err := s.conn().QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND left_at = '' AND "+onList, waitlistID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count who gets the emails: %w", err)
+	}
+	return n, nil
+}
+
 // scanEntry reads one entry row (with a trailing position column).
 func scanEntry(row dbconn.RowScanner) (e WaitlistEntry, err error) {
 	var rawData string
-	if err := row.Scan(&e.ID, &e.WaitlistID, &e.Email, &rawData, &e.IP, &e.CreatedAt, &e.Position); err != nil {
+	var left string
+	if err := row.Scan(&e.ID, &e.WaitlistID, &e.Email, &rawData, &e.IP, &e.CreatedAt, &left, &e.Position); err != nil {
 		return e, err
 	}
+	e.LeftAt = dbconn.TimeValue(left)
 	e.RawData = rawData
 	e.Data = decodeData("entry", e.ID, rawData)
 	return e, nil
@@ -134,7 +151,7 @@ func scanEntries(q dbconn.Querier, query string, args ...any) ([]WaitlistEntry, 
 }
 
 const entrySelectWithPosition = `
-	SELECT e.id, e.waitlist_id, e.email, e.data, e.ip, e.created_at,
+	SELECT e.id, e.waitlist_id, e.email, e.data, e.ip, e.created_at, CAST(e.left_at AS TEXT),
 	       (SELECT COUNT(*) FROM waitlist_entries e2
 	        WHERE e2.waitlist_id = e.waitlist_id AND e2.rowid <= e.rowid) AS position
 	FROM waitlist_entries e
@@ -165,7 +182,23 @@ func (s *Store) ListEntries(waitlistID string) ([]WaitlistEntry, error) {
 // Returns ErrNotFound if no matching entry exists.
 func (s *Store) DeleteEntry(waitlistID, id string) error {
 	return s.write("delete entry", func(tx *sql.Tx) error {
-		_, err := tx.Exec(`
+		// Of who left, a hash stays.
+		var email, left string
+		err := tx.QueryRow("SELECT email, CAST(left_at AS TEXT) FROM waitlist_entries WHERE id = ? AND waitlist_id = ? AND "+onList,
+			id, waitlistID).Scan(&email, &left)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("the sign-up: %w", err)
+		}
+		if left != "" {
+			if _, err := tx.Exec("INSERT OR IGNORE INTO waitlist_left (waitlist_id, person, left_at) VALUES (?, ?, ?)",
+				waitlistID, person(waitlistID, email), left); err != nil {
+				return fmt.Errorf("that they left: %w", err)
+			}
+		}
+		_, err = tx.Exec(`
 		DELETE FROM deliveries
 		WHERE (status = '`+DeliveryStatusPending+`' OR `+underWay+`)
 		  AND broadcast_id IN (SELECT id FROM broadcasts WHERE waitlist_id = ?)

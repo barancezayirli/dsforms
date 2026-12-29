@@ -80,8 +80,8 @@ func TestTheWaitlistExportWritesEachNameAndValueAsTextOnce(t *testing.T) {
 	h.ExportCSV(w, req)
 
 	want := [][]string{
-		{"position", "email", "joined_at", "'=quoted", "'=sum", "name"},
-		{"1", "'+ada@example.com", entries[0].CreatedAt.Format("2006-01-02T15:04:05Z"), "'=two", "'-one", "Ada"},
+		{"position", "email", "joined_at", "left_at", "'=quoted", "'=sum", "name"},
+		{"1", "'+ada@example.com", entries[0].CreatedAt.Format("2006-01-02T15:04:05Z"), "", "'=two", "'-one", "Ada"},
 	}
 	if got := readCSV(t, w.Body); !reflect.DeepEqual(got, want) {
 		t.Errorf("F1-R1 the export is\n%q\nwant\n%q", got, want)

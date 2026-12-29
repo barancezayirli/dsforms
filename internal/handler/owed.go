@@ -121,9 +121,13 @@ func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (
 }
 
 // Confirm sends the confirmation of a sign-up, in the words of its waitlist.
-func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, position int) error {
+// leave is the whole address at which they leave the list again, where there is one.
+func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, position int, leave ...string) error {
 	subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
 		letter.Person{Name: name, Email: email, Position: position})
+	if len(leave) > 0 {
+		l.Leave = leave[0]
+	}
 	return m.SendLetter(email, subject, l)
 }
 

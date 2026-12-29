@@ -174,12 +174,24 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
     confirm_owed  INTEGER NOT NULL DEFAULT 0,
     send_tries    INTEGER NOT NULL DEFAULT 0,
     sending_until DATETIME NOT NULL DEFAULT '',
+    -- When they left by their link, empty for who gets the emails, and the key of that
+    -- link, empty until the first email to them (leaving.go).
+    left_at   DATETIME NOT NULL DEFAULT '',
+    leave_key TEXT NOT NULL DEFAULT '',
     UNIQUE(waitlist_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waitlist_id ON waitlist_entries(waitlist_id);
 -- Who is there already, in other capitals too. Not unique: a list can hold both
 -- spellings.
 CREATE INDEX IF NOT EXISTS idx_waitlist_entries_email ON waitlist_entries(waitlist_id, email COLLATE NOCASE);
+
+-- Who left and was removed since: a hash of the address, and nothing else of them.
+CREATE TABLE IF NOT EXISTS waitlist_left (
+    waitlist_id TEXT NOT NULL REFERENCES waitlists(id) ON DELETE CASCADE,
+    person      TEXT NOT NULL,
+    left_at     DATETIME NOT NULL DEFAULT '',
+    PRIMARY KEY (waitlist_id, person)
+);
 
 CREATE TABLE IF NOT EXISTS broadcasts (
     id          TEXT PRIMARY KEY,
@@ -253,6 +265,8 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE waitlist_entries ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE waitlists ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE waitlist_entries ADD COLUMN left_at DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE waitlist_entries ADD COLUMN leave_key TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN steps_made INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE forms ADD COLUMN chosen_fields INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE forms ADD COLUMN trap TEXT NOT NULL DEFAULT '_honeypot'",
@@ -267,6 +281,8 @@ func runAlterMigrations(db *sql.DB) error {
 		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_owed ON waitlist_entries(confirm_owed) WHERE confirm_owed = 1",
+		// A look at a link reads its row alone, whatever the list holds.
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_leave_key ON waitlist_entries(waitlist_id, leave_key) WHERE leave_key <> ''",
 	}
 	return dbconn.Alter(db, alters, indexes)
 }

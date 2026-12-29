@@ -58,6 +58,8 @@ func standalonePageDataAt(root string) map[string][]any {
 		},
 		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
+		"leave.html": {LeavePage{AssetVer: "a", State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", State: LeaveDone, List: "Launch", Email: "a@x.example"},
+			LeavePage{AssetVer: "a", State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", State: LeaveNoOne}},
 	}
 }
 

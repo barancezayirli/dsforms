@@ -76,7 +76,7 @@ func exports() []anExport {
 				return w.Body.Bytes()
 			}
 		}},
-		{"sign-ups", []string{"position", "email", "joined_at"}, func(t *testing.T, records []map[string]string) func() []byte {
+		{"sign-ups", []string{"position", "email", "joined_at", "left_at"}, func(t *testing.T, records []map[string]string) func() []byte {
 			s, h := setupWaitlistAdmin(t)
 			took(t, s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Launch"}))
 			for i, record := range records {

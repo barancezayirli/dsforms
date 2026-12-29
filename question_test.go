@@ -75,6 +75,8 @@ var needNoQuestion = map[string]string{
 	"/admin/members/*/role":                     "changes a role, which can be changed back",
 	"/admin/members/invites/*/again":            "sends an email again, with a new link",
 	"/admin/members/invites/*/back":             "takes an invite back, which can be sent again",
+	" do=leave":                                 "the page is the question: leave the waitlist, or close it",
+	" do=join":                                  "takes back the leaving, and the same link leaves again",
 }
 
 // unasked says which forms that change something could be sent without a
