@@ -16,6 +16,8 @@ import (
 // button that sends it.
 var needNoQuestion = map[string]string{
 	"ask.html /admin/*":                   "the page is the question, and its one button the yes",
+	" do=leave":                           "the page is the question: leave the waitlist, or close it",
+	" do=join":                            "takes back the leaving, and the same link leaves again",
 	"/admin/login":                        "signing in changes nothing",
 	"/admin/logout":                       "signing in again undoes it",
 	"/oauth/authorize action=approve":     "the page is the question: allow or deny",

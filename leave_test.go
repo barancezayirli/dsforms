@@ -176,8 +176,8 @@ func TestLookingAtALinkChangesNothing(t *testing.T) { // ACT-AC43, E37
 	for range 10 {
 		a := must(t, newVisitor(t, r).get(link), http.StatusOK)
 		a.saysAll(t, "ACT-AC43", leaveAsks, "You get no more emails about Workshop places.")
-		if strings.Contains(a.body, who) || a.buttonOf(leaveIt) == nil {
-			t.Errorf("ACT-AC43 the question names the person: %v, and has its button: %v", strings.Contains(a.body, who), a.buttonOf(leaveIt) != nil)
+		if got := buttonsOf(a); strings.Contains(a.body, who) || !slices.Equal(got, []string{leaveIt}) {
+			t.Errorf("ACT-AC43 the question names the person: %v, and has the buttons %q, want its own alone", strings.Contains(a.body, who), got)
 		}
 		if a := newVisitor(t, r).send(httptest.NewRequest("HEAD", site+link, nil)); a.status != http.StatusOK {
 			t.Errorf("ACT-AC43 its head is answered %d", a.status)
@@ -185,7 +185,7 @@ func TestLookingAtALinkChangesNothing(t *testing.T) { // ACT-AC43, E37
 	}
 	isOut(t, "ACT-AC43 after it is opened ten times", s, "w2", who, false)
 
-	large := "&more=" + strings.Repeat("a", 2<<20)
+	large := "&more=" + strings.Repeat("a", 5<<10)
 	parts, unknown := inParts(text("List-Unsubscribe", "Two-Clicks"))
 	_, largeParts := inParts(text("List-Unsubscribe", "One-Click"), text("more", large))
 	for what, sent := range map[string][2]string{
@@ -306,6 +306,9 @@ func TestALinkOfNobodySaysTheSameWhateverIsWrong(t *testing.T) { // ACT-AC43, E4
 		first := ask(links["never made"])
 		if first.status != http.StatusNotFound || first.to != "" {
 			t.Errorf("ACT-AC43 %s, a link of nobody is answered %d, to %q, want 404", how, first.status, first.to)
+		}
+		if got := buttonsOf(first); len(got) != 0 {
+			t.Errorf("ACT-AC43 %s, a link of nobody has the buttons %q", how, got)
 		}
 		first.saysAll(t, "ACT-AC43 "+how, noLink, "Open it again from the newest email. If it still fails, answer that email and ask to be taken off.")
 		for what, path := range links {

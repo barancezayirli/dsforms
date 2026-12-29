@@ -102,6 +102,10 @@ func TestWritingToEveryoneLeavesOutWhoLeft(t *testing.T) { // ACT-AC42, waitlist
 		t.Errorf("ACT-AC42 before it is sent it is asked %q", title)
 	}
 	must(t, v.get("/admin/waitlists/w2/broadcast"), 200).saysNone(t, "ACT-AC42", "unsubscribed")
+	aWaitlist(t, s, "w3", "Nobody yet", 0)
+	empty := must(t, v.get("/admin/waitlists/w3/broadcast"), 200)
+	empty.saysAll(t, "ACT-AC42", "This waitlist has no signups yet.")
+	empty.saysNone(t, "ACT-AC42", "unsubscribed")
 
 	sent := must(t, sendsLetter(t, v, page, theLetter()), http.StatusFound)
 	if got := readSent(t, must(t, v.get(sent.to), 200)); got["all"] != "51" {

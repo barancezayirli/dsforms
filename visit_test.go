@@ -620,6 +620,12 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
+	onList := strings.TrimPrefix(list, "/admin/waitlists/")
+	people, err := s.ListEntries(onList)
+	if err != nil || len(people) == 0 {
+		t.Fatalf("on the waitlist are %d people, %v", len(people), err)
+	}
+	leaves := leaveLink(t, s, onList, people[0].Email)
 
 	// The pages that only the hosted service has are asked of one, by somebody there.
 	// One of them has a Stripe, as the pages of paying need.
@@ -689,6 +695,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
+		"leave.html":             {page(leaves)},
 		"signup.html":            {page(service + "/signup")},
 		"forgot.html":            {page(service + "/forgot")},
 		"reset.html":             {page(service + reset)},
