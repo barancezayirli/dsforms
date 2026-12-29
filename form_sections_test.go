@@ -89,7 +89,8 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 		at := "/admin/forms/f1" + one.path
 		a := must(t, v.get(at), http.StatusOK)
 		for i, other := range theSections {
-			if !slices.Equal(hrefs(a, other.name), tabs[i:i+1]) {
+			// The ready-made form names Fields in its text too, as drawn.
+			if !slices.Equal(slices.Compact(hrefs(a, other.name)), tabs[i:i+1]) {
 				t.Errorf("ACT-AC52 %s leads to %s at %q, want %q", at, other.name, hrefs(a, other.name), tabs[i])
 			}
 		}

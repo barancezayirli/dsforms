@@ -228,7 +228,7 @@ export const states: State[] = [
     await submits(`/f/${at.d.form.id}`, { quantity: 'many' }, 422)(at);
   } },
   { name: 'a waitlist that does not take an address', template: 'form_gone.html', path: '/success', data: 'full', signedOut: true, act: async (at) => submits(`/w/${at.d.crowd.id}`, { email: 'nobody' }, 400)(at) },
-  { name: 'a ready-made form, as it is made', template: 'public_form.html', path: (d) => `/f/${d.form.id}/form`, data: 'seeded', signedOut: true, look: 'visitor' },
+  { name: 'a ready-made form, as it is made', template: 'public_form.html', path: (d) => `/f/${d.form.id}/form`, data: 'seeded', signedOut: true, look: 'light' },
   { name: 'a ready-made form, dark', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'dark', act: readyMade({ ...drawn, colours: 'dark' }) },
   { name: 'a ready-made form, with errors', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page, allowStatus }) => {
     allowStatus(422);
@@ -282,6 +282,14 @@ export const states: State[] = [
   } },
   { name: 'forms, a busy one', template: 'dashboard.html', path: '/admin/forms', data: 'full' },
   { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send(formMistakes, 'Create form', 'Type a name, so you can tell your forms apart.') },
+  { name: 'new form, sent from a page of before an update', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: async (at) => {
+    // That page had two fields more, and what stands in them is not dropped without a word.
+    await main(at.page).locator('form').evaluate((form) => {
+      for (const [name, value] of [['redirect', 'shop.example/thanks'], ['webhook_url', 'ftp://hooks.example/x']]) form.append(Object.assign(document.createElement('input'), { type: 'hidden', name, value }));
+    });
+    await send({ Name: 'Contact' }, 'Create form', 'Webhook URL must use http or https.')(at);
+    await says(at.page, 'Redirect must be a full http(s) URL');
+  } },
   { name: 'form settings, no messages', template: 'form_edit.html', path: (d) => `/admin/forms/${d.emptyForm.id}/edit`, data: 'seeded' },
   { name: 'form connect, with a landing page', template: 'form_edit.html', path: (d) => `${inbox(d)}/connect`, data: 'full' },
   { name: 'form settings, one message', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {

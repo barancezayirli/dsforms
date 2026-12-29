@@ -471,6 +471,10 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 			if err := s.CreateForm(f); err != nil {
 				t.Fatal(err)
 			}
+			// One whose colours nobody picked is light, and is kept as light with the first save of them.
+			if _, err := s.DB().Exec("UPDATE forms SET ready_colours = ?", colourLight); err != nil {
+				t.Errorf("ACT-R14 the colours of a ready-made form: %v", err)
+			}
 			before := onlyForm(t, s)
 			v := admin(t, r)
 			for _, one := range theSections {

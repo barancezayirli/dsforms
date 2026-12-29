@@ -41,8 +41,8 @@ func TestTheReadyMadeFormIsSetUpInASectionOfItsOwn(t *testing.T) { // ACT-AC27, 
 	first := must(t, v.get(at), http.StatusOK)
 	shown := filled(t, first, at)
 	sameFields(t, "ACT-R14 before anything is typed", shown, url.Values{"title": {""}, "thanks": {""}})
-	if !slices.Contains([]string{colourLight, colourDark, asVisitor}, shown.Get("colours")) {
-		t.Errorf("ACT-R14 before anything is picked the colours are %q, want one of the three", shown.Get("colours"))
+	if shown.Get("colours") != colourLight { // form.embed.light (default)
+		t.Errorf("ACT-R14 before anything is picked the colours are %q, want light", shown.Get("colours"))
 	}
 
 	saysReady(t, v, "f1", readyWords("Ask for a quote", "Send", "Thanks, we answer within a day.", colourDark))
@@ -59,12 +59,22 @@ func TestTheReadyMadeFormIsSetUpInASectionOfItsOwn(t *testing.T) { // ACT-AC27, 
 		t.Fatal(err)
 	}
 	var texts []string
-	for _, el := range page.All("label", "legend") {
-		texts = append(texts, strings.Join(strings.Fields(el.Text()), " "))
+	ids := map[string]string{}
+	for _, el := range page.All() {
+		if id := el.Attrs["id"]; id != "" {
+			ids[id] = el.Text()
+		}
+	}
+	for _, el := range page.All() {
+		says := el.Attrs["aria-label"] + ids[el.Attrs["aria-labelledby"]]
+		if el.Name == "label" || el.Name == "legend" {
+			says = el.Text()
+		}
+		texts = append(texts, strings.Join(strings.Fields(says), " "))
 	}
 	for _, label := range []string{"Title", "Button", "Thank-you text", "Colours", "Light", "Dark", "As the visitor"} {
 		if !slices.Contains(texts, label) {
-			t.Errorf("ACT-AC27 nothing on the page is labelled %q: %q", label, texts)
+			t.Errorf("ACT-AC27 nothing on the page is labelled %q", label)
 		}
 	}
 	if src, form := theLine(t, a); src != "https://example.com/embed.js" || form != "f1" {

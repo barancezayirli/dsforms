@@ -28,7 +28,7 @@ const formIn = (page: Page, n = 0) => page.frameLocator('iframe').nth(n);
 
 /** The frame with this form, once it is there and has said its height. */
 async function frameOf(page: Page, id: string, n = 0): Promise<Frame> {
-  const all = () => page.frames().filter((f) => new URL(f.url()).pathname === `/f/${id}/form`);
+  const all = () => page.frames().filter((f) => f.url().endsWith(`/f/${id}/form`));
   await expect.poll(() => all().length, `frames of ${id}`).toBeGreaterThan(n);
   await press(formIn(page, n)).waitFor();
   return all()[n]!;
@@ -60,7 +60,7 @@ async function fits(page: Page, when: string): Promise<number> {
 /** A style sheet that breaks whatever form stands in the page. */
 const breaking = `* { font-size: 3px !important; letter-spacing: 1em !important; color: yellow !important; box-sizing: content-box !important; text-transform: uppercase !important }
 form, input, textarea, button, label { display: none !important; position: fixed !important; left: -9999px !important }
-iframe { height: 20px; width: 40px; min-height: 0; max-height: 30px; border: 9px dotted red; opacity: .2; visibility: hidden }`;
+iframe { height: 20px !important; width: 40px !important; max-height: 30px !important; border: 9px dotted red !important; opacity: .2 !important; visibility: hidden !important }`;
 
 test('ACT-AC28: on a site with a style sheet that breaks forms, and a policy without inline styles, it looks the same and arrives', async ({ page, ownApp, siteOf }) => {
   await signIn(page);
@@ -99,13 +99,13 @@ test('ACT-AC28: on a site with a style sheet that breaks forms, and a policy wit
 test('ACT-AC28: one that is held, and one of a robot, get the same thank-you as one that is let in', async ({ page, ownApp, siteOf }) => {
   await signIn(page);
   const id = await readyForm(page);
-  await page.request.post('/admin/rules', { form: { kind: 'block', type: 'keyword', value: 'casino' }, maxRedirects: 0 });
+  expect((await page.request.post('/admin/rules', { form: { kind: 'block', type: 'domain', value: 'spam.example' }, maxRedirects: 0 })).status()).toBe(303);
   const site = await siteOf({ '/': line(ownApp, id) });
   const seen: string[] = [];
-  for (const [message, trap] of [['I need boxes.', ''], ['Come to the casino.', ''], ['I am a robot.', 'filled in']] as const) {
+  for (const [message, email, trap] of [['I need boxes.', 'kenji@example.com', ''], ['Buy from us.', 'sales@spam.example', ''], ['I am a robot.', 'robot@example.com', 'filled in']] as const) {
     await page.goto(site.url);
     const frame = await frameOf(page, id);
-    await fillIn(formIn(page), { ...typed, Message: message });
+    await fillIn(formIn(page), { ...typed, Email: email, Message: message });
     await frame.evaluate((trap) => ((document.querySelector('[name=_honeypot]') as HTMLInputElement).value = trap), trap);
     await press(formIn(page)).click();
     await thanked(formIn(page));
@@ -276,16 +276,19 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
     if (data && typeof data === 'object') return Object.fromEntries(Object.entries(data).map(([name, value]) => [name, like(value, change)]));
     return change(data);
   };
-  /** Sends messages to a window from a frame of the page, and returns when the last of them has been given out. */
-  const sends = (from: Frame, messages: unknown[], to: 'the site' | 'the form' = 'the site') => from.evaluate(async ({ messages, to }) => {
-    const target = to === 'the site' ? window.top! : [...document.querySelectorAll('iframe')].map((f) => f.contentWindow!);
-    for (const one of [target].flat()) for (const m of messages) one.postMessage(m, '*');
-    for (let n = 0; n < 3; n++) await new Promise<void>((next) => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => requestAnimationFrame(() => next());
-      port2.postMessage(0);
-    });
-  }, { messages, to });
+  /** Sends messages from a window to another, the site's or that of the first form, and returns when all have been given out there. */
+  const sends = async (page: Page, from: Frame, messages: unknown[], to: Frame = page.mainFrame()) => {
+    const end = `the end of ${messages.length} at ${Date.now()}`;
+    await to.evaluate((end) => {
+      (window as unknown as { ended: Promise<void> }).ended = new Promise((done) => window.addEventListener('message', (e) => e.data === end && done()));
+    }, end);
+    await from.evaluate(({ all, up }) => {
+      const target = up ? window.top! : document.querySelector('iframe')!.contentWindow!;
+      for (const one of all) target.postMessage(one, '*');
+    }, { all: [...messages, end], up: to === page.mainFrame() });
+    await to.evaluate(() => (window as unknown as { ended: Promise<void> }).ended);
+    await page.evaluate(() => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)))); // what they changed is drawn
+  };
 
   test('only its own frame is believed, and only a height and an address of http', async ({ page, ownApp, siteOf }) => {
     await listens(page);
@@ -317,21 +320,24 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
       expect(words.length, words).toBeLessThan(400);
     }
 
-    const other = page.frames().find((f) => new URL(f.url()).pathname === '/other')!;
+    const other = page.frames().find((f) => f.url().endsWith('/other'))!;
     const now = await heights();
     const forged = all.flatMap(({ data }) => [
       ...[999, 1_000_000_000, -5, 0.5, '777px', null].map((n) => like(data, (v) => (typeof v === 'number' ? n : v))),
       ...['javascript:document.title="taken"', `${site.url}/taken`, 'data:text/html,taken', '//localhost/taken'].map((to) => like(data, (v) => (typeof v === 'string' && /^https?:/.test(v) ? to : v))),
     ]);
     for (const [who, from] of [['the site itself', page.mainFrame()], ['another frame', other]] as const) {
-      await sends(from, forged);
+      await sends(page, from, forged);
       expect(await heights(), `heights after what ${who} sent`).toEqual(now);
       expect([page.url(), await page.title()], `where the site is after what ${who} sent`).toEqual([`${site.url}/`, 'shop']);
     }
     // And its own frame, as if somebody had got into it: of the other form, with a height that is none, or a script.
-    await sends(frameA, all.flatMap(({ data }) => [
+    const [told, led] = [all.filter(({ data }) => !JSON.stringify(data).includes('/stays')), all.filter(({ data }) => JSON.stringify(data).includes('/stays'))];
+    await sends(page, frameA, told.flatMap(({ data }) => [
       like(data, (v) => (v === a ? b : typeof v === 'number' ? 999 : v)),
       ...[1_000_000_000, -5, null, '1e9'].map((n) => like(data, (v) => (typeof v === 'number' ? n : v))),
+    ]));
+    await sends(page, frameA, led.flatMap(({ data }) => [
       ...['javascript:document.title="taken"', 'data:text/html,taken', 'vbscript:x', ' javascript:document.title="taken"', 'JaVaScRiPt:document.title="taken"', 'blob:x', 'file:///etc'].map((to) => like(data, (v) => (typeof v === 'string' && /^https?:/.test(v) ? to : v))),
     ]));
     expect(await height(page, 1), 'the height of the other form').toBe(now[1]);
@@ -353,10 +359,10 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
     const before = await is();
     const real = (await came(page, ownApp)).map((m) => m.data);
     const orders = ['submit', 'send', 'reset', 'clear', 'height', 'resize', 'next', 'redirect', 'theme', 'colours', 'title', 'fill', 'values'];
-    await sends(page.mainFrame(), [
+    await sends(page, page.mainFrame(), [
       ...real, ...real.map((data) => like(data, (v) => (typeof v === 'number' ? 5 : `${site.url}/taken`))),
       ...orders.flatMap((order) => [order, { type: order, value: `${site.url}/taken` }, { action: order }, { [order]: 'taken' }, JSON.stringify({ type: order })]),
-    ], 'the form');
+    ], frame);
     expect(await is()).toBe(before);
     await stillTyped(formIn(page));
     expect(kept(ownApp, id)).toEqual([]);

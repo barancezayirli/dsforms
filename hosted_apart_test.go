@@ -721,7 +721,12 @@ var madeNow = regexp.MustCompile(`made=[\w-]+|code=[\w-]+|fwd_\w+|\b\d{10}\.[0-9
 // The other organization stands in the menu of whoever owns it too, whatever they ask for.
 func (w *twins) without(o outcome, ids []string) (out outcome) {
 	take := takesOut(ids, "Boxworks zz-box", "NAME", w.box, "ORGANIZATION", w.ids["never"]["organization"], "ORGANIZATION")
+	path, _, _ := strings.Cut(o.path, "?")
+	filledInOnce := strings.HasPrefix(path, "/f/") && strings.HasSuffix(path, "/form")
 	out = o.with(func(text string) string {
+		if filledInOnce { // the key of a ready-made form is a new one each time, and the one value its page has
+			text = keyOfAForm.ReplaceAllString(text, "KEY")
+		}
 		return aTime.ReplaceAllStringFunc(madeNow.ReplaceAllString(take.Replace(text), "MADE"), func(at string) string {
 			if when, err := time.Parse(time.RFC3339, at); err == nil && time.Since(when).Abs() < 10*time.Minute {
 				return "NOW"
@@ -740,6 +745,8 @@ func (w *twins) without(o outcome, ids []string) (out outcome) {
 	out.rows = strings.Join(rows, "")
 	return out
 }
+
+var keyOfAForm = regexp.MustCompile(`value="[\w-]{16,}"`)
 
 var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 

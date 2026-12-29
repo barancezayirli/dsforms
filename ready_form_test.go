@@ -188,7 +188,16 @@ func TestTheWordsOfAReadyMadeFormStandAsTheyWereTyped(t *testing.T) { // ACT-R14
 		if err != nil {
 			t.Fatalf("ACT-R14 %s: %v", tc.what, err)
 		}
-		heading, headings := "", page.All("h1")
+		// What waits hidden for a script, as the thank-you may, is no heading yet.
+		hidden := map[*postbox.Page]bool{}
+		for _, el := range page.All() {
+			if _, is := el.Attrs["hidden"]; is {
+				for _, h := range el.All("h1") {
+					hidden[h] = true
+				}
+			}
+		}
+		heading, headings := "", slices.DeleteFunc(page.All("h1"), func(h *postbox.Page) bool { return hidden[h] })
 		for _, h := range headings {
 			heading += h.Text()
 			if h.Attrs["dir"] != "auto" {
