@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
@@ -35,6 +36,7 @@ type WaitlistSubmitStore interface {
 	NextPosition(waitlistID string) (int, error)
 	TakeEntry(e store.WaitlistEntry, a store.Allowance) (store.Joined, error)
 	OweConfirmation(id string) error
+	OwedStore
 	EntryOf(waitlistID, email string) (store.WaitlistEntry, error)
 	LeaveKey(waitlistID, email string) (string, error)
 }
@@ -50,6 +52,8 @@ type WaitlistSubmitHandler struct {
 	// Confirmed counts the confirmations each address got, so that nobody who signs it up
 	// again and again floods it. Nil where whoever sends counts them.
 	Confirmed *ratelimit.Daily
+	// Owed is what sends the owed confirmations of an install; nil where the service does.
+	Owed *Confirmations
 }
 
 // Handle processes a waitlist signup.
@@ -228,6 +232,16 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			later(err)
 		default:
 			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %s", whom, h.Work.Cleaned(err))
+			// What may be taken later is owed: not a clear no, nor what may have arrived.
+			if runs.Result(err).Is == runs.Failed {
+				owed := h.Owed
+				if owed == nil {
+					owed = &Confirmations{Store: h.Store, Work: h.Work}
+				}
+				if err := owed.NotTaken(id, func() error { return h.Store.OweConfirmation(id) }); err != nil {
+					log.Printf("waitlist submit: the confirmation of sign-up %s: %s", id, h.Work.Cleaned(err))
+				}
+			}
 		}
 	})
 }

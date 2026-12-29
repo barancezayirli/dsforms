@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
@@ -32,9 +33,15 @@ type Confirmations struct {
 	Work  *underway.Work
 	Site  string
 	Until context.Context // ends the writing of what was sent; nil ends none
+	// Halted says that nothing more is to be written of this data: it is being deleted. A
+	// stop is not that. nil is never.
+	Halted func() bool
+	// Rounds says that All is what tries again, and so has to wait between two tries.
+	Rounds bool
 
 	// left are those that All tries again later, by sign-up. A start forgets it, and tries
 	// them at once.
+	mu   sync.Mutex
 	left map[string]leftTill
 }
 
@@ -83,33 +90,73 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 		func() error {
 			return c.claim(claimed, now).Keep(true, func() error { return c.Store.EntrySent(entry.ID) })
 		},
-		func() (givenUp int, err error) {
-			err = c.claim(claimed, now).Keep(false, func() error {
-				givenUp, err = c.Store.EntryFailed(entry.ID)
-				return err
-			})
-			c.leave(entry.ID, givenUp, now())
-			return givenUp, err
+		func() (int, error) {
+			// No try will change a clear no.
+			if runs.Result(err).Is == runs.Refused {
+				return 1, c.claim(claimed, now).Keep(true, func() error { return c.Store.EntrySent(entry.ID) })
+			}
+			return c.failed(entry.ID, claimed, now)
 		})
 }
 
-// leave has All wait before the next try of one that failed, as long as a step does.
-func (c *Confirmations) leave(id string, givenUp int, at time.Time) {
-	if c.left == nil {
-		return
+// NotTaken has a sign-up whose first confirmation was not taken, though it may be later,
+// owed it with that try counted. owe notes that it is owed.
+func (c *Confirmations) NotTaken(id string, owe func() error) error {
+	c.hold(id, 0, time.Now()) // before it is owed, so that no round takes it first
+	if err := owe(); err != nil {
+		return err
 	}
-	one := c.left[id]
-	if one.failed++; givenUp > 0 || one.failed >= store.SendTries {
+	at := time.Now()
+	_, mine, err := c.Store.ClaimEntry(id, at, 0)
+	if err != nil || !mine {
+		return err
+	}
+	_, err = c.failed(id, at, time.Now)
+	return err
+}
+
+// failed counts a try of one that was claimed at a time, and says how many ways it gave up.
+func (c *Confirmations) failed(id string, claimed time.Time, now func() time.Time) (givenUp int, err error) {
+	err = c.claim(claimed, now).Keep(false, func() error {
+		givenUp, err = c.Store.EntryFailed(id)
+		return err
+	})
+	c.mu.Lock()
+	tried := c.left[id].failed + 1
+	c.mu.Unlock()
+	if givenUp > 0 || tried >= store.SendTries {
+		c.mu.Lock()
 		delete(c.left, id)
+		c.mu.Unlock()
+		return givenUp, err
+	}
+	c.hold(id, tried, now())
+	return givenUp, err
+}
+
+// hold has All leave one alone that failed so often, as long as a step would wait. With
+// none it is held as after the first.
+func (c *Confirmations) hold(id string, failed int, at time.Time) {
+	if !c.Rounds {
 		return
 	}
-	one.until = at.Add(runs.After(one.failed))
-	c.left[id] = one
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.left == nil {
+		c.left = map[string]leftTill{}
+	}
+	c.left[id] = leftTill{failed: failed, until: at.Add(runs.After(max(failed, 1)))}
+}
+
+func (c *Confirmations) held(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Now().Before(c.left[id].until)
 }
 
 // claim is what writing down what became of one that was claimed at a time is held to.
 func (c *Confirmations) claim(at time.Time, now func() time.Time) runs.Claim {
-	held := runs.Claim{Until: at.Add(store.SendingFor), Now: now, Halted: c.Work.Stopped}
+	held := runs.Claim{Until: at.Add(store.SendingFor), Now: now, Halted: c.Halted}
 	if c.Until != nil {
 		held.End = c.Until.Done()
 	}
@@ -119,9 +166,6 @@ func (c *Confirmations) claim(at time.Time, now func() time.Time) runs.Claim {
 // All sends all that are owed, a piece at a time, until stopped says so. It is how an install
 // sends them: it has one data file.
 func (c *Confirmations) All(stopped func() bool) {
-	if c.left == nil {
-		c.left = map[string]leftTill{}
-	}
 	for after := 0; ; {
 		ids, last, err := c.Store.OwedEntries(after)
 		if err != nil {
@@ -135,7 +179,7 @@ func (c *Confirmations) All(stopped func() bool) {
 			if stopped() {
 				return
 			}
-			if time.Now().Before(c.left[id].until) {
+			if c.held(id) {
 				continue
 			}
 			if err := c.Send(id, time.Now, store.SendTries, nil); err != nil {

@@ -328,7 +328,8 @@ func routes(d serverDeps) *chi.Mux {
 		// holds up neither. What was being handed over when the program ended may have
 		// arrived, and is not sent again.
 		// None goes until that is written.
-		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Until: d.sending}
+		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Until: d.sending, Rounds: true}
+		waitlistSubmitHandler.Owed = owed
 		settled := false
 		d.work.Whenever("", stepsEvery, nil, func() {
 			if !settled {

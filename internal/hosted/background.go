@@ -1020,7 +1020,8 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
-	owed := handler.Confirmations{Store: o.Store, Mail: mail, Work: o.Work, Site: b.o.Site, Until: b.o.Until}
+	owed := handler.Confirmations{Store: o.Store, Mail: mail, Work: o.Work, Site: b.o.Site, Until: b.o.Until,
+		Halted: func() bool { return b.o.Orgs.Removing(o.ID) }}
 	return owed.Send(id, b.now, tried, count)
 }
 
