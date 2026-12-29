@@ -179,7 +179,15 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 	}
 	h.Work.Do("waitlist submit: confirmation for "+whom, func() {
 		// One that can't go now stays owed, where something sends those later.
+		typed := id
 		later := func(err error) {
+			// Who comes back has the row they had, and that is the one it is owed to: where
+			// it could not be read, it is asked for once more.
+			if back && id == typed {
+				if one, err := h.Store.EntryOf(wl.ID, email); err == nil {
+					id = one.ID
+				}
+			}
 			if err := HeldBack(err, Waiting{Entry: true, ID: id, Came: came}, func() error { return h.Store.OweConfirmation(id) }); err != nil {
 				log.Printf("waitlist submit: %v", err)
 			}
