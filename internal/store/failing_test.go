@@ -86,7 +86,8 @@ func aWorld(t *testing.T) *world {
 	// The first form gives a file in two pieces, which the first message got.
 	_, err = s.DB().Exec(`INSERT INTO freebies (form_id, id, name, size, file, subject, body, since) VALUES ('f1', 'zz-given', 'list.pdf', 6, 'zz-file', 'Your list', 'Hello', '2027-01-02 03:04:05');
 		INSERT INTO freebie_files (freebie_id, file, piece, bytes) VALUES ('zz-given', 'zz-file', 1, x'010203'), ('zz-given', 'zz-file', 2, x'040506');
-		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05')`)
+		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05');
+		INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-gift', 's0', 'freebie', 'freebie', 10, 'failed', 'refused', 1)`)
 	must(err)
 	w.given, err = s.Freebie("f1")
 	must(err)
@@ -216,6 +217,14 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Freebie":                  func(w *world) (any, error) { return w.Freebie("f1") },
 		"Gift":                     func(w *world) (any, error) { return w.Gift("f1", "zz-key") },
 		"GiftOf":                   func(w *world) (any, error) { return w.GiftOf("s0") },
+		"GiftMail": func(w *world) (any, error) {
+			g, _, err := w.GiftMail("s0")
+			return g, err
+		},
+		"GiftLines": func(w *world) (any, error) {
+			lines, _, err := w.GiftLines("f1", 0, 10, time.Now())
+			return lines, err
+		},
 		"FreebieFile": func(w *world) (any, error) {
 			var out bytes.Buffer
 			err := w.FreebieFile(w.given, &out)
@@ -320,6 +329,11 @@ func methods() map[string]dbfail.Method[*world] {
 			return w.SaveFreebie(Freebie{FormID: "f1", Subject: "New", Since: time.Now()}, nil)
 		},
 		"RemoveFreebie": func(w *world) error { return w.RemoveFreebie("f1") },
+		"EmailKey":      func(w *world) error { return second(w.EmailKey("s0")) },
+		"SendFreebieAgain": func(w *world) error {
+			_, _, err := w.SendFreebieAgain("f1", "s0", time.Now())
+			return err
+		},
 	}
 	out := map[string]dbfail.Method[*world]{
 		// Asked again: there is nothing to do, or something was seen before.

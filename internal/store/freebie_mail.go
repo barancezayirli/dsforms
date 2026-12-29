@@ -1,0 +1,190 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+)
+
+// The email of a freebie (design/phase-4-after-a-submit.md E29 to E33): what it is made of, its
+// keys, whether an address has it already, "Send again", and who got it.
+
+// hasIt says whether the box of a message's gift already has this freebie of the form by another
+// message: an email of it went and its key still works, or one waits that was written before the
+// run mine, or at all where mine is "". Asked in the write that claims a run, so that of two
+// programs one finds what the other did.
+func hasIt(q dbconn.ExecQuerier, submissionID, mine string, now time.Time) (has bool, err error) {
+	err = q.QueryRow("SELECT EXISTS (SELECT 1 FROM gifts m JOIN gifts g ON g.form_id = m.form_id AND g.person = m.person "+
+		"AND g.freebie_id = m.freebie_id AND g.submission_id <> m.submission_id "+
+		"JOIN runs r ON r.submission_id = g.submission_id AND r.step_id = ? "+
+		"WHERE m.submission_id = ? AND m.person <> '' AND ("+
+		"r.state = 'waits' AND (? = '' OR r.rowid < (SELECT rowid FROM runs WHERE id = ?)) OR "+
+		"r.state = 'done' AND EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?)))",
+		StepFreebie, submissionID, mine, mine, dbconn.Timestamp(now)).Scan(&has)
+	return has, err
+}
+
+// GiftMail is what the email to a message is made of, as it is now: who got it, and what the form
+// gives. ErrNotFound if the form gives that freebie no more.
+func (s *Store) GiftMail(submissionID string) (Gift, Freebie, error) {
+	g, err := s.GiftOf(submissionID)
+	if err != nil {
+		return Gift{}, Freebie{}, err
+	}
+	f, err := s.Freebie(g.FormID)
+	if err == nil && f.ID != g.FreebieID {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return Gift{}, Freebie{}, fmt.Errorf("what the message was given: %w", err)
+	}
+	return g, f, nil
+}
+
+// EmailKey is the key of the email to a message: the newest it has, so that each try of one email
+// has the same link, or else a new one that works as long as its gift does.
+func (s *Store) EmailKey(submissionID string) (key string, err error) {
+	err = s.write("key of an email", func(tx *sql.Tx) error {
+		err := tx.QueryRow("SELECT key FROM gift_keys WHERE submission_id = ? ORDER BY until DESC, rowid DESC LIMIT 1", submissionID).Scan((*text)(&key))
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		var until time.Time
+		if err := tx.QueryRow("SELECT until FROM gifts WHERE submission_id = ?", submissionID).Scan((*when)(&until)); err != nil {
+			return err
+		}
+		key, err = newKey(tx, submissionID, until)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// newKey writes a key of an email that works until then.
+func newKey(tx *sql.Tx, submissionID string, until time.Time) (string, error) {
+	key, err := randomKey()
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec("INSERT INTO gift_keys (key, submission_id, until) VALUES (?, ?, ?)", key, submissionID, dbconn.Timestamp(until))
+	return key, err
+}
+
+// renewGift has a gift and its keys work from now on as long as one that is new: its message is
+// let in only now.
+func renewGift(tx *sql.Tx, submissionID string, now time.Time) error {
+	until := dbconn.Timestamp(now.Add(GiftFor))
+	if _, err := tx.Exec("UPDATE gifts SET until = ? WHERE submission_id = ?", until, submissionID); err != nil {
+		return err
+	}
+	_, err := tx.Exec("UPDATE gift_keys SET until = ? WHERE submission_id = ?", until, submissionID)
+	return err
+}
+
+// SendFreebieAgain has the email of a message that did not get it tried once more, and no more than
+// once, with a new key; the one before keeps working. run is the run to do. ok is false, and nothing
+// changes, where there is nothing to send: the message is not in the inbox of that form, it has no
+// address, its email waits or went, or its box has the freebie by another message.
+func (s *Store) SendFreebieAgain(formID, submissionID string, now time.Time) (run string, ok bool, err error) {
+	err = s.write("send a freebie again", func(tx *sql.Tx) error {
+		var inbox bool
+		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM submissions WHERE id = ? AND is_held = ?)", submissionID, stateInbox).Scan(&inbox); err != nil || !inbox {
+			return err
+		}
+		err := tx.QueryRow("SELECT r.id FROM runs r JOIN gifts g ON g.submission_id = r.submission_id "+
+			"WHERE r.submission_id = ? AND g.form_id = ? AND r.step_id = ? AND r.state IN ('failed', 'left_out') AND r.why <> ?",
+			submissionID, formID, StepFreebie, WhyHasIt).Scan((*text)(&run))
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		has, err := hasIt(tx, submissionID, "", now)
+		if err != nil || has {
+			return err
+		}
+		// With all the tries used one more is the last, whatever becomes of it.
+		if _, err := tx.Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
+			"claimed_until = '', tries = max(tries, ?) WHERE id = ?", RunTries, run); err != nil {
+			return err
+		}
+		_, err = newKey(tx, submissionID, now.Add(GiftFor))
+		ok = err == nil
+		return err
+	})
+	if err != nil || !ok {
+		return "", false, err
+	}
+	return run, true, nil
+}
+
+// GiftLine is one line of "Who got it": one box, however its address was typed, with what it was
+// called when it was let in last.
+type GiftLine struct {
+	Name, Email string
+	At          time.Time // when it was let in last
+	OnPage      bool      // the visitor was led to the page with it
+	// Run is the run that says what became of the email: that of one that went, or else the latest.
+	// It has no ID where there is none.
+	Run   Run
+	Again bool // "Send again" can be pressed for Run.SubmissionID
+}
+
+// GiftLines are the lines of "Who got it" of a form, the latest first, at most limit of them from
+// the offset on, and whether there are more. A message that is held or gone has no line.
+func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list []GiftLine, more bool, err error) {
+	const mine = "WITH mine AS (SELECT g.submission_id, g.name, g.email, g.on_page, g.until, g.person, " +
+		"coalesce(nullif(g.person, ''), g.submission_id) AS box, g.rowid AS n FROM gifts g " +
+		"JOIN submissions m ON m.id = g.submission_id AND m.is_held = ? WHERE g.form_id = ?), " +
+		"page AS (SELECT box, max(until) AS latest FROM mine GROUP BY box ORDER BY latest DESC, box LIMIT ? OFFSET ?) "
+	rows, err := s.conn().Query(mine+"SELECT p.box, i.name, i.email, i.on_page, i.until, i.submission_id, "+
+		"coalesce(r.id, ''), coalesce(r.state, ''), coalesce(r.why, ''), coalesce(r.said, ''), coalesce(r.tries, 0), "+
+		"coalesce(r.claimed_until, ''), coalesce(r.not_before, ''), "+
+		"EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = i.submission_id AND k.until > ?) "+
+		"FROM page p JOIN mine i ON i.box = p.box LEFT JOIN runs r ON r.submission_id = i.submission_id AND r.step_id = ? "+
+		"ORDER BY p.latest DESC, p.box, i.until DESC, i.n DESC",
+		stateInbox, formID, limit+1, offset, dbconn.Timestamp(now), StepFreebie)
+	if err != nil {
+		return nil, false, fmt.Errorf("who got the freebie of %s: %w", formID, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	box, taken := "", false // taken: the box waits for an email, or has one that works
+	for rows.Next() {
+		var next string
+		var one GiftLine
+		var until time.Time
+		var run Run
+		var works bool
+		if err := rows.Scan(&next, (*text)(&one.Name), (*text)(&one.Email), &one.OnPage, (*when)(&until), (*text)(&run.SubmissionID),
+			(*text)(&run.ID), (*text)(&run.State), (*text)(&run.Why), (*text)(&run.Said), &run.Tries,
+			(*when)(&run.ClaimedUntil), (*when)(&run.NotBefore), &works); err != nil {
+			return nil, false, fmt.Errorf("a line of who got it: %w", err)
+		}
+		if next != box {
+			box, taken = next, false
+			one.At = until.Add(-GiftFor)
+			list = append(list, one)
+		}
+		line := &list[len(list)-1]
+		line.OnPage = line.OnPage || one.OnPage
+		taken = taken || run.State == RunWaits || run.State == RunIsDone && works
+		// The first of the latest, unless an email went; one left out since the box has it says nothing.
+		if run.ID != "" && run.Why != WhyHasIt && (line.Run.ID == "" || run.State == RunIsDone && line.Run.State != RunIsDone) {
+			line.Run = run
+		}
+		line.Again = !taken && (line.Run.State == RunFails || line.Run.State == RunIsOut && line.Run.Why != WhyNoAddress)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("who got the freebie of %s: %w", formID, err)
+	}
+	if len(list) > limit {
+		list, more = list[:limit], true
+	}
+	return list, more, nil
+}

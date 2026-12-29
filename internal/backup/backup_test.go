@@ -441,8 +441,8 @@ func TestTheOperationsPageNamesAllThatIsNotInASnapshot(t *testing.T) { // GRD-AC
 var dataTables = []string{
 	"users", "forms", "form_fields", "submissions", "spam_signals", "filter_rules",
 	"waitlists", "waitlist_entries", "broadcasts", "deliveries", "submissions_fts",
-	"tally",                              // it goes with the messages it counts
-	"freebies", "freebie_files", "gifts", // a key opens one freebie, and goes on working (ACT-AC39)
+	"tally",                                           // it goes with the messages it counts
+	"freebies", "freebie_files", "gifts", "gift_keys", // a key opens one freebie, and goes on working (ACT-AC39)
 	"steps", "runs", // what waits in a copy is ended as it is restored (E44 of phase 4)
 	"waitlist_left", // who left a waitlist, or a restore would have them written to again (E54)
 }
