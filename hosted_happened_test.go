@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/ownprocess"
@@ -214,6 +215,56 @@ func TestTryAgainGoesByThePlan(t *testing.T) { // ACT-AC13, E12, E13
 			t.Errorf("E13 once the plan can be read %d emails went out, and the line reads %q; want one", len(lettersTo(f.mails, "one@people.example"))-before, one.words)
 		}
 	})
+}
+
+// TestAnEmailIsSaidToBeOnItsWayOnlyWhereOneGoesOut: of one that was not tried yet, as after a stop. Where
+// the plan has no email for it the line promises none, before it is left out and after.
+func TestAnEmailIsSaidToBeOnItsWayOnlyWhereOneGoesOut(t *testing.T) { // PAY-AC18, PAY-R18, ACT-AC11, E12, E13
+	t.Parallel()
+	const promise = "on its way"
+	for what, tc := range map[string]struct {
+		emails func(used int) int
+		goes   int
+	}{
+		"the plan has emails left":  {func(used int) int { return used + 5 }, 1},
+		"the plan has none":         {func(int) int { return 0 }, 0},
+		"those of a month are gone": {func(used int) int { return used }, 0},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			f := newTellsAcme(t, nil)
+			ada, id := f.as(f.ada, f.acme), f.writes()
+			before := len(lettersTo(f.mails, "one@people.example"))
+			uses, err := f.main.Usage(f.acme)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.allows(plan.Change{Emails: number(tc.emails(uses.Emails))})
+			f.in(f.acme, func(s *store.Store) {
+				if _, err := s.DB().Exec("UPDATE runs SET state = 'waits', why = '', said = '', tries = 0, ended_at = '', claimed_until = '', not_before = '' WHERE kind = 'email'"); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if one := f.opens(ada, id).lineOf(t, "PAY-AC18", 1, 2); strings.Contains(one.words, promise) != (tc.goes > 0) || one.done {
+				t.Errorf("PAY-AC18 before it is tried the line reads %q (done: %v), and %d go out", one.words, one.done, tc.goes)
+			}
+			if err := f.main.StepsDue(f.acme, time.Now().Add(-time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			f.behind.SendMail(context.Background()) // as every minute
+			support.Comes(t, "the email to be tried", func() (any, bool) {
+				is := f.ofAcme("SELECT state FROM runs WHERE kind = 'email'")
+				return is, is != "waits"
+			})
+			f.settled()
+			if n := len(lettersTo(f.mails, "one@people.example")) - before; n != tc.goes {
+				t.Errorf("PAY-AC18 %d went out, want %d", n, tc.goes)
+			}
+			if one := f.opens(ada, id).lineOf(t, "PAY-AC18", 1, 2); strings.Contains(one.words, promise) || one.done != (tc.goes > 0) {
+				t.Errorf("PAY-AC18 after it was tried the line reads %q (done: %v), and %d went out", one.words, one.done, tc.goes)
+			}
+		})
+	}
 }
 
 // TestWhoMayMarkMayTryAgain: a member may, and somebody of another organization finds nothing.
