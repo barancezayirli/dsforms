@@ -14,8 +14,8 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
-	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // restored is the kind of the message that the page to sign in reads.
@@ -36,8 +36,9 @@ type BackupHandler struct {
 	Counts ContentsCounter
 	// Room is how many bytes are free in a folder; nil asks the system.
 	Room func(dir string) (free uint64, err error)
-	// rooms is what the restores that are under way still take.
-	rooms sqlfile.Rooms
+	// Rooms is the count of what is being written on the disk, which the uploads of freebies
+	// share; nil is one of its own.
+	Rooms *sqlfile.Rooms
 }
 
 // Export streams the database as a downloadable backup file.
@@ -102,7 +103,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	r.Body = &atMost{ReadCloser: r.Body, left: most}
 
-	file, err := filePart(r, "file")
+	file, err := filePart(r)
 	switch {
 	case errors.Is(err, errNoRoom):
 		back(noRoom(0))
@@ -167,7 +168,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 }
 
 // copyTimes is how many times its own size a copy needs free while it is put back.
-const copyTimes = 3
+const copyTimes = sqlfile.CopyTimes
 
 // takeCopy takes the room for an upload that is put aside in file and says it is length bytes
 // long, or -1 for one that does not say, which takes all there is. most is how much of it may be
@@ -180,16 +181,15 @@ func (h *BackupHandler) takeCopy(file string, length int64) (release func(), mos
 		room = sqlfile.FreeRoom
 	}
 	needs := copyTimes * length
-	if length < 0 {
-		free, err := room(filepath.Dir(file))
-		if err != nil {
-			log.Printf("backup import: how much room there is: %v", err)
-			return none, math.MaxInt64, 0
-		}
-		// One byte at least is asked for, so that a disk with nothing to give is refused.
-		needs = max(h.rooms.Left(free), 1)
+	var err error
+	if h.Rooms == nil {
+		h.Rooms = &sqlfile.Rooms{}
 	}
-	release, short, err := h.rooms.Take(room, file, needs)
+	if length < 0 {
+		release, needs, short, err = h.Rooms.TakeRest(room, file)
+	} else {
+		release, short, err = h.Rooms.Take(room, file, needs)
+	}
 	switch {
 	case err != nil:
 		log.Printf("backup import: %v", err)
@@ -200,16 +200,9 @@ func (h *BackupHandler) takeCopy(file string, length int64) (release func(), mos
 	return release, needs / copyTimes, 0
 }
 
-// noRoom says that the disk can't take a copy. short is how much is missing, 0 where the upload
-// did not say how long it is.
+// noRoom says that the disk can't take a copy, on the page.
 func noRoom(short int64) string {
-	missing := "Free some disk space"
-	if short > 0 {
-		missing = "Free at least " + freebie.Over(short) + " of disk space"
-	}
-	return "There is not enough room on the disk to restore this copy: it takes three times its size, and " +
-		freebie.Size(sqlfile.RoomToSpare) + " more for the messages that come meanwhile. " + missing +
-		", then try again. Your database is unchanged."
+	return store.NoRoom(short) + " Your database is unchanged."
 }
 
 var errNoRoom = errors.New("there is no room for more of it")
@@ -229,9 +222,9 @@ func (a *atMost) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// filePart is the file that was sent under name, to be read as it comes in. Returns
-// http.ErrMissingFile if there is none.
-func filePart(r *http.Request, name string) (*multipart.Part, error) {
+// filePart is the file of the form, to be read as it comes in. Returns http.ErrMissingFile
+// if there is none.
+func filePart(r *http.Request) (*multipart.Part, error) {
 	parts, err := r.MultipartReader()
 	if err != nil {
 		return nil, err
@@ -245,7 +238,7 @@ func filePart(r *http.Request, name string) (*multipart.Part, error) {
 		if err != nil {
 			return nil, err
 		}
-		if part.FormName() == name && part.FileName() != "" {
+		if part.FormName() == "file" && part.FileName() != "" {
 			return part, nil
 		}
 	}

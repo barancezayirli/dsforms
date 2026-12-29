@@ -16,6 +16,12 @@ CREATE INDEX idx_deliveries_status ON deliveries(status)
 index idx_filter_rules_kind ON filter_rules
 CREATE INDEX idx_filter_rules_kind ON filter_rules(kind)
 
+index idx_gift_keys_gift ON gift_keys
+CREATE INDEX idx_gift_keys_gift ON gift_keys(submission_id)
+
+index idx_gifts_person ON gifts
+CREATE INDEX idx_gifts_person ON gifts(form_id, person)
+
 index idx_oauth_grants_user_id ON oauth_grants
 CREATE INDEX idx_oauth_grants_user_id ON oauth_grants(user_id)
 
@@ -82,6 +88,9 @@ index sqlite_autoindex_api_tokens_2 ON api_tokens
 index sqlite_autoindex_broadcasts_1 ON broadcasts
 (made by SQLite)
 
+index sqlite_autoindex_connections_1 ON connections
+(made by SQLite)
+
 index sqlite_autoindex_deliveries_1 ON deliveries
 (made by SQLite)
 
@@ -113,6 +122,9 @@ index sqlite_autoindex_runs_1 ON runs
 (made by SQLite)
 
 index sqlite_autoindex_runs_2 ON runs
+(made by SQLite)
+
+index sqlite_autoindex_runs_taken_off_1 ON runs_taken_off
 (made by SQLite)
 
 index sqlite_autoindex_sessions_1 ON sessions
@@ -172,6 +184,17 @@ CREATE TABLE broadcasts (
     created_at  DATETIME NOT NULL DEFAULT (datetime('now'))
 )
 
+table connections ON connections
+CREATE TABLE connections (
+    kind      TEXT PRIMARY KEY,
+    address   TEXT NOT NULL,
+    api_key   TEXT NOT NULL,
+    key_until DATETIME NOT NULL DEFAULT '',
+    since     DATETIME NOT NULL DEFAULT '',
+    lost_at   DATETIME NOT NULL DEFAULT '',
+    lost_why  TEXT NOT NULL DEFAULT ''
+)
+
 table deliveries ON deliveries
 CREATE TABLE deliveries (
     id           TEXT PRIMARY KEY,
@@ -214,7 +237,7 @@ CREATE TABLE forms (
     webhook_url    TEXT NOT NULL DEFAULT '',
     webhook_format TEXT NOT NULL DEFAULT '',
     created_at     DATETIME NOT NULL DEFAULT (datetime('now'))
-, spam_threshold INTEGER NOT NULL DEFAULT 0, came_in TEXT NOT NULL DEFAULT '', steps_made INTEGER NOT NULL DEFAULT 0, chosen_fields INTEGER NOT NULL DEFAULT 0, trap TEXT NOT NULL DEFAULT '_honeypot')
+, spam_threshold INTEGER NOT NULL DEFAULT 0, came_in TEXT NOT NULL DEFAULT '', steps_made INTEGER NOT NULL DEFAULT 0, chosen_fields INTEGER NOT NULL DEFAULT 0, trap TEXT NOT NULL DEFAULT '_honeypot', ready_title TEXT NOT NULL DEFAULT '', ready_button TEXT NOT NULL DEFAULT '', ready_thanks TEXT NOT NULL DEFAULT '', ready_colours TEXT NOT NULL DEFAULT '')
 
 table oauth_auth_codes ON oauth_auth_codes
 CREATE TABLE oauth_auth_codes (
@@ -278,6 +301,13 @@ CREATE TABLE runs (
     UNIQUE(submission_id, step_id)
 )
 
+table runs_taken_off ON runs_taken_off
+CREATE TABLE runs_taken_off (
+    run_id      TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    waitlist_id TEXT NOT NULL,
+    PRIMARY KEY (run_id, waitlist_id)
+)
+
 table sessions ON sessions
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,
@@ -318,7 +348,7 @@ CREATE TABLE submissions (
     ip          TEXT NOT NULL DEFAULT '',
     read        INTEGER NOT NULL DEFAULT 0,
     created_at  DATETIME NOT NULL DEFAULT (datetime('now'))
-, is_held INTEGER NOT NULL DEFAULT 0, spam_score INTEGER NOT NULL DEFAULT 0, held_threshold INTEGER NOT NULL DEFAULT 0, held_at DATETIME NOT NULL DEFAULT '', notified INTEGER NOT NULL DEFAULT 1, waits_until DATETIME NOT NULL DEFAULT '', held_until DATETIME NOT NULL DEFAULT '', unread_text INTEGER NOT NULL DEFAULT 0, chat_notice INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '', chat_tries INTEGER NOT NULL DEFAULT 0, chat_until DATETIME NOT NULL DEFAULT '')
+, is_held INTEGER NOT NULL DEFAULT 0, spam_score INTEGER NOT NULL DEFAULT 0, held_threshold INTEGER NOT NULL DEFAULT 0, held_at DATETIME NOT NULL DEFAULT '', notified INTEGER NOT NULL DEFAULT 1, waits_until DATETIME NOT NULL DEFAULT '', held_until DATETIME NOT NULL DEFAULT '', unread_text INTEGER NOT NULL DEFAULT 0, chat_notice INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '', chat_tries INTEGER NOT NULL DEFAULT 0, chat_until DATETIME NOT NULL DEFAULT '', sent_key TEXT NOT NULL DEFAULT '')
 
 table submissions_fts ON submissions_fts
 CREATE VIRTUAL TABLE submissions_fts USING fts5(
@@ -400,7 +430,6 @@ CREATE TRIGGER submissions_fts_au AFTER UPDATE ON submissions BEGIN
     INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
 END
 
-
 index sqlite_autoindex_freebie_files_1 ON freebie_files
 (made by SQLite)
 
@@ -408,6 +437,9 @@ index sqlite_autoindex_freebies_1 ON freebies
 (made by SQLite)
 
 index sqlite_autoindex_freebies_2 ON freebies
+(made by SQLite)
+
+index sqlite_autoindex_gift_keys_1 ON gift_keys
 (made by SQLite)
 
 index sqlite_autoindex_gifts_1 ON gifts
@@ -438,6 +470,13 @@ CREATE TABLE freebies (
     since   DATETIME NOT NULL DEFAULT ''
 )
 
+table gift_keys ON gift_keys
+CREATE TABLE gift_keys (
+    key           TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES gifts(submission_id) ON DELETE CASCADE,
+    until         DATETIME NOT NULL
+)
+
 table gifts ON gifts
 CREATE TABLE gifts (
     submission_id TEXT PRIMARY KEY REFERENCES submissions(id) ON DELETE CASCADE,
@@ -447,7 +486,8 @@ CREATE TABLE gifts (
     email         TEXT NOT NULL DEFAULT '',
     key           TEXT NOT NULL UNIQUE,
     on_page       INTEGER NOT NULL DEFAULT 0,
-    until         DATETIME NOT NULL
+    until         DATETIME NOT NULL,
+    person        TEXT NOT NULL DEFAULT '' -- everything that reaches email's box, in one spelling
 )
 
 index sqlite_autoindex_settings_1 ON settings

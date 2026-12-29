@@ -55,6 +55,15 @@ func (s *Store) RetargetStep(id, target string) error {
 	})
 }
 
+// RemapStep changes what goes where of a step, and nothing else of it: whether it is on holds
+// as it is by now.
+func (s *Store) RemapStep(id string, fields Mapping) error {
+	return s.changeStep("save step", id, func(tx *sql.Tx, _ string) error {
+		_, err := tx.Exec("UPDATE steps SET fields = ? WHERE id = ?", fields.column(), id)
+		return err
+	})
+}
+
 // ShiftStep moves a step by places within its list, down where by is above 0, and leaves it at
 // the end that it has reached.
 func (s *Store) ShiftStep(id string, by int) error {
@@ -98,6 +107,7 @@ func (s *Store) Failing(formID string) (map[string]int, error) {
 	all, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (f failed, err error) { return f, row.Scan(&f.step, &f.count) },
 		"SELECT r.step_id, COUNT(*) FROM runs r JOIN submissions m ON m.id = r.submission_id "+
 			"WHERE r.state = 'failed' AND r.step_id IN (SELECT id FROM steps WHERE form_id = ?) "+
+			"AND NOT "+runIsTakenOff+" "+
 			// A time has no parts of a second: of two that ended in one, the newer message is newer.
 			"AND NOT EXISTS (SELECT 1 FROM runs d JOIN submissions n ON n.id = d.submission_id "+
 			"WHERE d.step_id = r.step_id AND d.state = 'done' AND d.ended_at >= r.ended_at "+

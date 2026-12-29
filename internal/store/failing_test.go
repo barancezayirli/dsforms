@@ -70,6 +70,11 @@ func aWorld(t *testing.T) *world {
 	must(err)
 	w.rule = rule.ID
 
+	must(s.Connect(aConnection(1, seen)))
+	ended := aConnection(3, seen) // one that holds no more, of a kind that has none in the program
+	ended.Kind = StepWebhook
+	must(s.Connect(ended))
+	must(second(s.LoseConnection(StepWebhook, ended.Key, "zz-why", seen)))
 	must(s.CreateWaitlist(Waitlist{ID: "w1", Name: "Launch"}))
 	for _, name := range []string{"amir", "bea", "chen"} {
 		_, err := s.TakeEntry(WaitlistEntry{ID: name, WaitlistID: "w1", Email: name + "@example.com", RawData: `{"name":"` + name + `"}`}, NoLimit())
@@ -86,7 +91,8 @@ func aWorld(t *testing.T) *world {
 	// The first form gives a file in two pieces, which the first message got.
 	_, err = s.DB().Exec(`INSERT INTO freebies (form_id, id, name, size, file, subject, body, since) VALUES ('f1', 'zz-given', 'list.pdf', 6, 'zz-file', 'Your list', 'Hello', '2027-01-02 03:04:05');
 		INSERT INTO freebie_files (freebie_id, file, piece, bytes) VALUES ('zz-given', 'zz-file', 1, x'010203'), ('zz-given', 'zz-file', 2, x'040506');
-		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05')`)
+		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05');
+		INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-gift', 's0', 'freebie', 'freebie', 10, 'failed', 'refused', 1)`)
 	must(err)
 	w.given, err = s.Freebie("f1")
 	must(err)
@@ -131,6 +137,8 @@ func (w *world) someOwed(t *testing.T) {
 		"INSERT INTO steps (id, form_id, place, kind, target) VALUES ('zz-one', 'f1', 8, 'email', 'ada@example.com'), ('zz-two', 'f1', 9, 'slack', 'https://hooks.example/a')",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place) VALUES ('zz-waits', 's0', 'zz-one', 'email', 8)",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place, tries, claimed_until) VALUES ('zz-begun', 's1', 'zz-one', 'email', 8, 1, '9999-01-01 00:00:00')",
+		"INSERT INTO steps (id, form_id, place, kind) VALUES ('zz-crm', 'f1', 10, 'twenty')",
+		"INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-missed', 's1', 'zz-crm', 'twenty', 10, 'failed', 'tries', 5)",
 		"INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-failed', 's1', 'zz-two', 'slack', 9, 'failed', 'tries', 5)",
 	} {
 		if _, err := w.DB().Exec(one); err != nil {
@@ -205,6 +213,9 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Steps":                    func(w *world) (any, error) { return w.Steps("f1") },
 		"Runs":                     func(w *world) (any, error) { return w.Runs("s1") },
 		"RunsOf":                   func(w *world) (any, error) { return w.RunsOf("s1") },
+		"Missed":                   func(w *world) (any, error) { return w.Missed(StepTwenty) },
+		"FormsWithStep":            func(w *world) (any, error) { return w.FormsWithStep(StepTwenty) },
+		"Connection":               func(w *world) (any, error) { c, _, err := w.Connection(StepTwenty); return c, err },
 		"Failing":                  func(w *world) (any, error) { return w.Failing("f1") },
 		"DueRuns":                  func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
 		"NextRun":                  func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
@@ -213,10 +224,20 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Left":                     func(w *world) (any, error) { return w.Left("w1", "dana@example.com") },
 		"Linked":                   func(w *world) (any, error) { return w.Linked("w1", w.leftLink) },
 		"EntryOf":                  func(w *world) (any, error) { return w.EntryOf("w1", "amir@example.com") },
+		"FormsOfWaitlist":          func(w *world) (any, error) { return w.FormsOfWaitlist("w1") }, // T37
 		"LeaveKey, of who has one": func(w *world) (any, error) { return w.LeaveKey("w1", "amir@example.com") },
 		"Freebie":                  func(w *world) (any, error) { return w.Freebie("f1") },
 		"Gift":                     func(w *world) (any, error) { return w.Gift("f1", "zz-key") },
 		"GiftOf":                   func(w *world) (any, error) { return w.GiftOf("s0") },
+		"GiftMail": func(w *world) (any, error) {
+			g, _, err := w.GiftMail("s0")
+			return g, err
+		},
+		"GiftLines": func(w *world) (any, error) {
+			lines, _, err := w.GiftLines("f1", 0, 10, time.Now())
+			return lines, err
+		},
+		"HasByAnother": func(w *world) (any, error) { return w.HasByAnother("s0", time.Now()) },
 		"FreebieFile": func(w *world) (any, error) {
 			var out bytes.Buffer
 			err := w.FreebieFile(w.given, &out)
@@ -240,12 +261,20 @@ func methods() map[string]dbfail.Method[*world] {
 		"AddFilterRule": func(w *world) error {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))
 		},
-		"DeleteFilterRule":   func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
-		"CreateForm":         func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
-		"SaveFields":         func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
-		"SaveBasics":         func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
-		"SaveBasicsSeen":     func(w *world) error { return w.SaveBasicsSeen("f1", "Renamed", "bea@example.com", "ada@example.com") },
-		"SaveStrictness":     func(w *world) error { return w.SaveStrictness("f1", 4) },
+		"DeleteFilterRule": func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
+		"Connect":          func(w *world) error { return w.Connect(aConnection(2, time.Now())) },
+		"Disconnect":       func(w *world) error { return w.Disconnect(StepTwenty) },
+		"LoseConnection":   func(w *world) error { return second(w.LoseConnection(StepTwenty, "zz-key-1", "zz-why", time.Now())) },
+		"ConnectionHolds":  func(w *world) error { return w.ConnectionHolds(StepWebhook, "zz-key-3") },
+		"TryMissed":        func(w *world) error { return second(w.TryMissed(StepTwenty)) },
+		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
+		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
+		"SaveBasics":       func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
+		"SaveBasicsSeen":   func(w *world) error { return w.SaveBasicsSeen("f1", "Renamed", "bea@example.com", "ada@example.com") },
+		"SaveStrictness":   func(w *world) error { return w.SaveStrictness("f1", 4) },
+		"SaveReady": func(w *world) error {
+			return w.SaveReady("f1", "Ask us", "Ask", "Thank you", "dark")
+		},
 		"StopTelling":        func(w *world) error { return second(w.StopTelling("ada@example.com")) },
 		"DeleteForm":         func(w *world) error { return w.DeleteForm("f1") },
 		"ClearShownHeld":     func(w *world) error { return third(w.ClearShownHeld(w.mark)) },
@@ -298,6 +327,7 @@ func methods() map[string]dbfail.Method[*world] {
 			return w.SaveStep(Step{ID: "zz-one", Kind: StepEmail, Target: "other@example.com"})
 		},
 		"RetargetStep":  func(w *world) error { return w.RetargetStep("zz-one", "other@example.com") },
+		"RemapStep":     func(w *world) error { return w.RemapStep("zz-crm", MapTo([]Mapped{{From: "email", To: ToEmail}})) },
 		"SwitchOnStep":  func(w *world) error { return w.SwitchOnStep("zz-one") },
 		"SwitchOffStep": func(w *world) error { return w.SwitchOffStep("zz-one") },
 		"ShiftStep":     func(w *world) error { return w.ShiftStep("zz-two", -1) },
@@ -322,6 +352,11 @@ func methods() map[string]dbfail.Method[*world] {
 		},
 		"RemoveFreebie": func(w *world) error { return w.RemoveFreebie("f1") },
 		"ChooseName":    func(w *world) error { return w.ChooseName(true) },
+		"EmailKey":      func(w *world) error { return second(w.EmailKey("s0")) },
+		"SendFreebieAgain": func(w *world) error {
+			_, _, err := w.SendFreebieAgain("f1", "s0", time.Now())
+			return err
+		},
 	}
 	out := map[string]dbfail.Method[*world]{
 		// Asked again: there is nothing to do, or something was seen before.

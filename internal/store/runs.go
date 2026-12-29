@@ -30,12 +30,20 @@ const (
 	WhyPlan       Why = "plan"        // the plan has none of it
 	WhyUsedUp     Why = "used_up"     // the emails of the month are used up
 	WhyNotAgreed  Why = "not_agreed"  // the address has not said yes
+	WhySaidNo     Why = "said_no"     // the address ended these emails itself
 	WhyNoServer   Why = "no_server"   // an install without a mail server
 	WhyTries      Why = "tries"       // each try failed
+	WhyPutOff     Why = "put_off"     // the other program asked for a pause; see RunFailed
 	WhyRefused    Why = "refused"     // no try will change the answer
 	WhyOld        Why = "old"         // of a message from before the update, more than a day old
 	WhyCopy       Why = "copy"        // it waited in a copy that was put back
 	WhyNobodyDoes Why = "nobody_does" // nobody here does a step of this kind
+	WhyDay        Why = "day"         // the address has had its emails of the day
+	WhyHasIt      Why = "has_it"      // the address has the freebie by another message
+	WhyGone       Why = "gone"        // what was to be given is given no more
+	WhyNoAddress  Why = "no_address"  // there is no address that it can be sent to, or that a waitlist takes
+	WhyLeft       Why = "left"        // they left the waitlist
+	WhyTakenOff   Why = "taken_off"   // the owner removed them from the waitlist
 )
 
 // Run is one step of one message. Kind and Place are as they were when the message was let in.
@@ -52,6 +60,9 @@ type Run struct {
 	ClaimedUntil time.Time // zero while nobody is at it
 	Said         string    // what came of it, in one short sentence
 	At           time.Time // when it ended
+	// PutOff is when the other program first asked for a pause over it, zero where it has not,
+	// or a try has failed since.
+	PutOff time.Time
 	// Target is what the step says now. Only ClaimRun fills it, and Kind with what the step
 	// is now.
 	Target string
@@ -89,6 +100,10 @@ func scanRun(row dbconn.RowScanner, extra ...any) (Run, error) {
 	var r Run
 	err := row.Scan(append([]any{&r.ID, &r.SubmissionID, &r.StepID, (*text)(&r.Kind), &r.Place, (*text)(&r.State), (*text)(&r.Why),
 		&r.Tries, (*when)(&r.NotBefore), (*when)(&r.ClaimedUntil), (*text)(&r.Said), (*when)(&r.At)}, extra...)...)
+	// Of one that waits and was put off, that column holds since when (RunFailed).
+	if r.State == RunWaits && r.Why == WhyPutOff {
+		r.PutOff, r.At = r.At, time.Time{}
+	}
 	return r, err
 }
 
@@ -212,6 +227,15 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		case !on:
 			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
 		}
+		if r.StepID == string(StepFreebie) {
+			has, err := hasIt(tx, r.SubmissionID, id, false, now)
+			if err != nil {
+				return err
+			}
+			if has {
+				return endRun(tx, id, RunIsOut, WhyHasIt, "They have it already", now)
+			}
+		}
 		until := now.Add(ClaimedFor)
 		if _, err := tx.Exec("UPDATE runs SET claimed_until = ?, tries = tries + 1, kind = ? WHERE id = ?", dbconn.Timestamp(until), kind, id); err != nil {
 			return err
@@ -261,7 +285,9 @@ func (s *Store) RunDone(id, said string, now time.Time) error {
 }
 
 // RunFailed notes that a claimed run failed. again is when it is tried once more; zero is never.
-// Of a message that was marked as spam meanwhile it is left out.
+// Of a message that was marked as spam meanwhile it is left out. With WhyPutOff it has not
+// failed: it waits until again, as the other program asked, its claim was no try, and PutOff
+// keeps the first time that this was so. A run that waits has not ended, so ended_at holds it.
 func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time) error {
 	return s.write("run failed", func(tx *sql.Tx) error {
 		waits, spam, err := ofSpam(tx, id)
@@ -282,7 +308,15 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 			}
 			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
 		}
-		_, err = tx.Exec("UPDATE runs SET said = ?, not_before = ?, claimed_until = '' WHERE id = ?", said, dbconn.Timestamp(again), id)
+		if why == WhyPutOff {
+			// The try of its claim is given back, and the first time stays.
+			_, err = tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), not_before = ?, claimed_until = '', "+
+				"why = ?, ended_at = CASE why WHEN ? THEN ended_at ELSE ? END WHERE id = ?",
+				dbconn.Timestamp(again), why, why, dbconn.Timestamp(now), id)
+			return err
+		}
+		_, err = tx.Exec("UPDATE runs SET said = ?, not_before = ?, claimed_until = '', why = '', ended_at = '' WHERE id = ?",
+			said, dbconn.Timestamp(again), id)
 		return err
 	})
 }
@@ -327,15 +361,25 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 	})
 }
 
+// canBeAgain is which runs can be tried once more: one that failed, whose step is on, of a message
+// in the inbox, which is its one argument.
+const canBeAgain = "state = 'failed' " +
+	"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) " +
+	"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)"
+
+// again has the runs that which picks, and that failed, tried once more each, in one write:
+// those alone whose step is on and whose message is in the inbox.
+func (s *Store) again(which string, with any) (int, error) {
+	return dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
+		"claimed_until = '', tries = max(tries, ?) WHERE "+which+" AND "+canBeAgain, RunTries, with, stateInbox))
+}
+
 // AgainRun has a run that failed tried once more, and no other. mine is false, and nothing of
 // the run changes, where it did not fail, somebody else asked first, its step is off or gone,
 // or its message is not in the inbox. All of that is asked in the one write.
 func (s *Store) AgainRun(id string, now time.Time) (mine bool, err error) {
 	// With all the tries used one more is the last, whatever becomes of it.
-	n, err := dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
-		"claimed_until = '', tries = max(tries, ?) WHERE id = ? AND state = 'failed' "+
-		"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) "+
-		"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)", RunTries, id, stateInbox))
+	n, err := s.again("id = ?", id)
 	if err != nil {
 		return false, fmt.Errorf("try a run again: %w", err)
 	}
@@ -370,7 +414,18 @@ func leaveOutRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 
 // takeUpRuns has the runs that were left out because of the mark wait again, due at once, and
 // so those of a message that was too old to be sent at the update: somebody asks for it now.
-func takeUpRuns(tx *sql.Tx, submissionID string) error {
+// What it was given works from now on, where its email was one of those.
+func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
+	var freebie bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ? AND step_id = ? AND state = 'left_out' AND why = ?)",
+		submissionID, StepFreebie, WhySpam).Scan(&freebie); err != nil {
+		return err
+	}
+	if freebie {
+		if err := renewGift(tx, submissionID, now); err != nil {
+			return err
+		}
+	}
 	_, err := tx.Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '' "+
 		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)", submissionID, WhySpam, WhyOld)
 	return err

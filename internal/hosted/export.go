@@ -56,12 +56,17 @@ type ExportOptions struct {
 	// how many bytes are free in a folder; nil asks the system.
 	TakeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
 	Room    func(dir string) (free uint64, err error)
+	// Rooms is the count of what is being written on the disk; nil is one of its own.
+	Rooms *sqlfile.Rooms
 }
 
 // Exports makes and keeps those files.
 type Exports struct {
 	o     ExportOptions
-	turns *broadcaster.Turns
+	turns *broadcaster.Turns // for making them
+	// telling is for the emails of files that were made before, so that they wait behind no
+	// file that is being made.
+	telling *broadcaster.Turns
 
 	mu   sync.Mutex
 	hand map[string]bool   // those that are to be made or being made here, by id
@@ -71,8 +76,6 @@ type Exports struct {
 	// rows is had while rows are read and it is asked whose hand has each, and while one comes
 	// into a hand or leaves it: none that is being made is seen in nobody's by chance.
 	rows sync.Mutex
-
-	room sqlfile.Rooms // what those that are being written still take
 }
 
 // NewExports begins nothing yet.
@@ -83,7 +86,10 @@ func NewExports(o ExportOptions) *Exports {
 	if o.Room == nil {
 		o.Room = sqlfile.FreeRoom
 	}
-	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}, back: map[string]func(){}}
+	if o.Rooms == nil {
+		o.Rooms = &sqlfile.Rooms{}
+	}
+	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), telling: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}, back: map[string]func(){}}
 }
 
 // now is the moment as the main database is told it.
@@ -289,12 +295,17 @@ func (e *Exports) begin(x service.Export) {
 		if !e.turns.Take(e.o.Work.Stopping()) {
 			return
 		}
-		done := func() *service.Export {
+		// Whom the email goes to is read in the turn of the file, and it is sent after: a mail
+		// server that hangs holds up no export.
+		send := func() func() {
 			defer e.turns.Give()
-			return e.make(x)
+			if done := e.make(x); done != nil {
+				return e.toTell(*done)
+			}
+			return nil
 		}()
-		if done != nil {
-			e.tell(*done)
+		if send != nil {
+			send()
 		}
 	})
 }
@@ -443,7 +454,7 @@ func (e *Exports) write(ctx context.Context, x service.Export) (size int64, err 
 // takeRoom says that the file of id takes needs bytes, where the disk has room for them beside
 // what the others that are being written still take. release is for when it is written.
 func (e *Exports) takeRoom(id string, needs int64) (release func(), err error) {
-	release, short, err := e.room.Take(e.o.Room, e.path(id, part), needs)
+	release, short, err := e.o.Rooms.Take(e.o.Room, e.path(id, part), needs)
 	if err == nil && short > 0 {
 		err = errors.New("there is too little room on the disk")
 	}
@@ -474,15 +485,36 @@ func withoutPaths(err error) string {
 	return sender.WithoutAddresses(paths.ReplaceAllString(err.Error(), "(a file)"))
 }
 
-// tell emails whoever asked that the file is there, if they may still have it and it is still
-// there to have. That it is owed is noted with the file, so that a start sends it where the
-// program ended first.
+// tell is toTell for a file that was made before: it reads in a turn to tell, and sends
+// after. Every such email is asked for at a start, at once.
 func (e *Exports) tell(x service.Export) {
+	send := func() func() {
+		if !e.telling.Take(e.o.Work.Stopping()) {
+			return nil
+		}
+		defer e.telling.Give()
+		return e.toTell(x)
+	}()
+	if send != nil {
+		send()
+	}
+}
+
+// toTell reads whom to email that the file is there, if they may still have it and it is still
+// there to have, and gives the sending of it: nil where there is none. That it is owed is noted
+// with the file, so that a start sends it where the program ended first. It is called in a turn,
+// and what it gives outside of one.
+func (e *Exports) toTell(x service.Export) (send func()) {
 	a := e.o.Accounts
 	if a.Mailer == nil {
-		return
+		return nil
 	}
-	err := func() error {
+	failed := func(err error) {
+		if err != nil {
+			log.Printf("export: the email of organization %s: %s", x.Organization, withoutPaths(err))
+		}
+	}
+	failed(func() error {
 		// A restored backup has the row and not the file.
 		if _, err := os.Stat(e.path(x.ID, whole)); e.now().After(x.Until) || errors.Is(err, os.ErrNotExist) {
 			return e.o.Main.ExportMailSettled(x.ID)
@@ -508,16 +540,17 @@ func (e *Exports) tell(x service.Export) {
 		case err != nil:
 			return err
 		}
-		err = a.mail(user.Username, a.exportReady(organization.Name, x.Organization, x.Size, x.Until),
-			"organization "+x.Organization, "person "+x.User)
-		if err != nil && e.o.Work.Stopped() { // a stop cut it off: it stays owed
-			return err
+		send = func() {
+			err := a.mail(user.Username, a.exportReady(organization.Name, x.Organization, x.Size, x.Until),
+				"organization "+x.Organization, "person "+x.User)
+			if err == nil || !e.o.Work.Stopped() { // what a stop cut off stays owed
+				err = errors.Join(err, e.o.Main.ExportMailSettled(x.ID))
+			}
+			failed(err)
 		}
-		return errors.Join(err, e.o.Main.ExportMailSettled(x.ID))
-	}()
-	if err != nil {
-		log.Printf("export: the email of organization %s: %s", x.Organization, withoutPaths(err))
-	}
+		return nil
+	}())
+	return send
 }
 
 // Drop removes the files of an organization that is being deleted. Its rows go with it.

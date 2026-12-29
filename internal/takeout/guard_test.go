@@ -33,6 +33,10 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 
 	"forms.chosen_fields": {"forms.csv", "accepts", "1", "chosen fields"},
 	"forms.trap":          {"forms.csv", "trap", "zz_trap", "zz_trap"},
+	"forms.ready_title":   {"forms.csv", "ready_title", "zz title", "zz title"},
+	"forms.ready_button":  {"forms.csv", "ready_button", "zz button", "zz button"},
+	"forms.ready_thanks":  {"forms.csv", "ready_thanks", "zz thanks", "zz thanks"},
+	"forms.ready_colours": {"forms.csv", "ready_colours", "dark", "dark"},
 
 	"form_fields.form_id":  {"fields.csv", "form_id", "", "zz-form"},
 	"form_fields.place":    {"fields.csv", "place", "1", "1"},
@@ -52,6 +56,10 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"gifts.form_id":       {"gifts.csv", "form_id", "", "zz-form"},
 	"gifts.name":          {"gifts.csv", "name", "zz Ada", "zz Ada"},
 	"gifts.email":         {"gifts.csv", "email", "zz@got.example", "zz@got.example"},
+	"connections.kind":    {"connections.csv", "kind", "", "twenty"},
+	"connections.address": {"connections.csv", "address", "https://zz-crm.example", "set"}, // that there is one, and never which
+	"connections.api_key": {"connections.csv", "key", "zz-crm-key", "set"},
+	"connections.since":   {"connections.csv", "connected_at", "2031-01-11 03:04:05", "2031-01-11T03:04:05Z"},
 
 	"submissions.id":             {"messages", "id", "", "zz-message"},
 	"submissions.form_id":        {"messages", "form", "", "zz name"},
@@ -110,6 +118,7 @@ const (
 	onItsWay  = "how far the program is with a notice that is to be sent"
 	forWaits  = "of what waits the file has the number alone"
 	ofRemoved = "the owner removed them from the list, and what stays is a hash that names nobody"
+	ofTheKey  = "how it stands with a key that the file does not have"
 	ofAStep   = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
 	ofThePage = "how the service shows itself to visitors, a switch on the organization's page"
 	itsBytes  = "the file itself is in the folder freebies"
@@ -117,17 +126,22 @@ const (
 
 var notInTheFile = map[string]string{
 	"forms.came_in": onItsWay, "waitlists.came_in": onItsWay,
+	"connections.key_until": ofTheKey, "connections.lost_at": ofTheKey, "connections.lost_why": ofTheKey,
 	"forms.steps_made": "whether the program made steps of the settings",
 	"steps.id":         ofAStep, "steps.form_id": ofAStep, "steps.place": ofAStep, "steps.kind": ofAStep, "steps.is_on": ofAStep, "steps.target": ofAStep, "steps.fields": ofAStep,
 	"runs.id": onItsWay, "runs.submission_id": onItsWay, "runs.step_id": onItsWay, "runs.kind": onItsWay, "runs.place": onItsWay, "runs.state": onItsWay, "runs.why": onItsWay,
 	"runs.tries": onItsWay, "runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.said": onItsWay, "runs.ended_at": onItsWay,
 	"freebies.id": "nobody ever sees it", "freebies.file": itsBytes, "freebie_files.freebie_id": itsBytes, "freebie_files.file": itsBytes, "freebie_files.piece": itsBytes, "freebie_files.bytes": itsBytes,
-	"gifts.key": "it opens the page with the freebie", "gifts.until": "until when that opens it", "gifts.on_page": onItsWay, "gifts.freebie_id": "nobody ever sees it",
+	"gifts.key": "it opens the page with the freebie", "gifts.person": "the email address in one spelling, to compare by",
+	"gift_keys.key": "it opens the page with the freebie", "gift_keys.submission_id": "whose key it is, and a key is in no file", "gift_keys.until": "until when that opens it",
+	"gifts.until": "until when that opens it", "gifts.on_page": onItsWay, "gifts.freebie_id": "nobody ever sees it",
+	"runs_taken_off.run_id": onItsWay, "runs_taken_off.waitlist_id": onItsWay, // that a step is not to put them back (T37)
 	"submissions.is_held":     "which of the files a message stands in",
 	"submissions.unread_text": "of a held one over the plan the file has the number alone",
 	"submissions.waits_until": forWaits, "waitlist_entries.waits_until": forWaits,
 	"submissions.held_until": "until when a held one is kept follows from the plan",
 	"submissions.notified":   onItsWay, "submissions.chat_notice": onItsWay, "submissions.send_tries": onItsWay, "submissions.sending_until": onItsWay,
+	"submissions.sent_key":   "whether a message is a second try, and it says nothing of who sent it",
 	"submissions.chat_tries": onItsWay, "submissions.chat_until": onItsWay,
 	"waitlist_entries.confirm_owed": onItsWay, "waitlist_entries.send_tries": onItsWay, "waitlist_entries.sending_until": onItsWay,
 	"waitlist_entries.leave_key": "whoever has it takes that person off the list",
@@ -218,6 +232,7 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")
 	o.must(err)
+	o.must(o.own.Connect(store.Connection{Kind: store.StepTwenty, Address: "https://zz-crm.example", Key: "zz-crm-key", Since: time.Now()}))
 	o.must(o.own.CreateWaitlist(store.Waitlist{ID: "zz-list", Name: "Launch"}))
 	o.joins(o.own, "zz-list", "zz-entry", "one@visitors.example", time.Hour, nil)
 	_, err = o.own.BroadcastToWaitlist(store.Broadcast{ID: "zz-letter", WaitlistID: "zz-list", Subject: "x", Body: "x"}, nil)
@@ -249,4 +264,5 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 		}
 	}
 	f.hasNone("PAY-AC34", "zz-left-out")
+	f.hasNone("ACT-AC15", "zz-crm") // neither the address nor the key
 }

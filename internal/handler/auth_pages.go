@@ -10,6 +10,7 @@ type Piece struct {
 	Text   string
 	Strong bool
 	Href   string
+	Code   bool // something to type, as a name of a setting
 }
 
 // SignUpData is signup.html.
@@ -56,7 +57,8 @@ type StateData struct {
 	Words    []Piece
 
 	// A button, or a link. Do says where the button sends: "again" for the email, "verify"
-	// "address" or "notify" with the Secret of a link, "logout".
+	// "address" or "notify" with the Secret of a link, "end" with the key of the link that ends
+	// emails, "logout".
 	Do, Secret, Button string
 	To                 string // the address that "again" sends to, as the page names it
 	Disabled           bool

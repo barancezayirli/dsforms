@@ -50,7 +50,7 @@ func TestAnOrganizationSendsSoManyTestMessages(t *testing.T) { // ORG-AC30, ORG-
 		return n + strings.Count(said(), testWords)
 	}
 	// Each test is of another kind than the one before, and of a new step or of one that is there.
-	kinds, asked := theKinds[:4], 0
+	kinds, asked := goOut(), 0
 	tries := func(v *visitor, form string) (page answer, kind anAction, typed string) {
 		t.Helper()
 		kind = kinds[asked%len(kinds)]
@@ -392,7 +392,8 @@ func TestAConfirmationOfWhoIsLetInCountsToo(t *testing.T) { // ORG-AC30, ORG-AC2
 	}
 }
 
-// TestAnInstallSendsEachTestAndEachConfirmation, however many.
+// TestAnInstallSendsEachTestAndEachConfirmation, however many: each person is another, since one address
+// has its three a day (stranger_day_test.go).
 func TestAnInstallSendsEachTestAndEachConfirmation(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	const many = 2*testsInAMinute + 5
@@ -403,12 +404,13 @@ func TestAnInstallSendsEachTestAndEachConfirmation(t *testing.T) { // ORG-AC29
 		t.Fatal(err)
 	}
 	ada := admin(t, install)
+	person := func(n int) string { return fmt.Sprintf("zz-person-%d@example.org", n) }
 	for n := range many {
 		list := fmt.Sprint("list-", n)
 		if err := s.CreateWaitlist(store.Waitlist{ID: list, Name: "Launch", ConfirmSubject: "You are in", ConfirmBody: "Thank you."}); err != nil {
 			t.Fatal(err)
 		}
-		thanked(t, "a sign-up", writes(t, install, n, "/w/"+list, chrome, "email="+fern))
+		thanked(t, "a sign-up", writes(t, install, n, "/w/"+list, chrome, "email="+person(n)))
 		if words := ada.triesStep("f1", 1).words; strings.Contains(words, "Too many") {
 			t.Errorf("ORG-AC29 test message %d of an install is refused: %.200q", n+1, words)
 		}
@@ -418,7 +420,11 @@ func TestAnInstallSendsEachTestAndEachConfirmation(t *testing.T) { // ORG-AC29
 	if left := work.Wait(ctx); len(left) > 0 {
 		t.Fatalf("after %v these are under way: %v", support.Hangs, left)
 	}
-	if got := welcomes(box, fern); got != many || chat.sent.Load() != many {
+	got := 0
+	for n := range many {
+		got += welcomes(box, person(n))
+	}
+	if got != many || chat.sent.Load() != many {
 		t.Errorf("ORG-AC29 an install sent %d confirmations and %d test messages, want %d of each", got, chat.sent.Load(), many)
 	}
 }

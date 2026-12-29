@@ -34,7 +34,7 @@ const (
 // heldAsTyped are the columns that hold what a person typed, or an app or a browser sent.
 var heldAsTyped = map[string]string{
 	"users.username": typedWords, "organizations.name": quoteIn + "\x1b[2K", "api_tokens.name": typedWords, "oauth_clients.name": typedWords,
-	"forms.name": typedWords, "forms.email_to": typedWords, "forms.redirect": keptURL, "forms.webhook_url": keptURL, "forms.trap": typedWords, "form_fields.name": quoteIn,
+	"forms.name": typedWords, "forms.email_to": typedWords, "forms.redirect": keptURL, "forms.webhook_url": keptURL, "forms.trap": typedWords, "forms.ready_title": typedWords, "forms.ready_button": typedWords, "forms.ready_thanks": typedWords, "submissions.sent_key": quoteIn, "form_fields.name": quoteIn,
 	"freebies.name": quoteIn, "freebies.link": keptURL, "freebies.subject": typedWords, "freebies.body": typedWords, "gifts.name": typedWords, "gifts.email": typedWords,
 	"waitlists.name": typedWords, "waitlists.redirect": keptURL, "waitlists.confirm_subject": typedWords, "waitlists.confirm_body": typedWords,
 	"submissions.ip": typedWords, "waitlist_entries.ip": typedWords, "waitlist_entries.email": typedWords, "spam_signals.match_text": typedWords,

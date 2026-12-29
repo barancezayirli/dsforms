@@ -19,10 +19,12 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/webhook"
 )
@@ -44,6 +46,8 @@ var (
 	_ runs.Data                 = (*store.Store)(nil)
 	_ runs.Doer                 = (*mail.Mailer)(nil)
 	_ runs.Doer                 = (*webhook.Sender)(nil)
+	_ runs.Doer                 = (*twenty.Doer)(nil)
+	_ twenty.Connections        = (*store.Store)(nil)
 	_ handler.Limits            = handler.NoLimits{}
 	_ handler.BroadcastNotifier = (*broadcaster.Worker)(nil)
 	_ auth.SessionStore         = (*store.Store)(nil)
@@ -240,12 +244,14 @@ func main() {
 		mailer:     mailer,
 		sendMailer: sendMailer,
 		webhook:    webhookSender,
-		worker:     worker,
-		sending:    sending,
-		work:       work,
-		root:       root,
-		everyone:   roles.Everything(),
-		limits:     handler.NoLimits{},
+		// Twenty of an install may be on its own network (design E14).
+		guard:    reach.Guard{Open: true},
+		worker:   worker,
+		sending:  sending,
+		work:     work,
+		root:     root,
+		everyone: roles.Everything(),
+		limits:   handler.NoLimits{},
 	})
 
 	listenAndServe(cfg.ListenAddr, r, work, stopping, cutSending)

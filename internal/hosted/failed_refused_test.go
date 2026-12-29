@@ -168,7 +168,7 @@ func TestTheLogOfARefusedTry(t *testing.T) { // PAY-R16
 		t.Errorf("PAY-R16 the organization is named %d times, want one line of it: %q", n, said)
 	}
 	for _, word := range []string{"@", "zz-name", customer, subscription, "in_0", "0341", "as it was asked"} {
-		if strings.Contains(said, word) {
+		if ownprocess.Says(said, word) {
 			t.Errorf("PAY-R16 the log has %q in it: %s", word, said)
 		}
 	}

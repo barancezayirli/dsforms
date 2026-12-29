@@ -88,6 +88,9 @@ restore: a backup may have any size for which the disk has room, so its path has
 `client_max_body_size 0`, which switches nginx's check off. Without that, a
 backup over 100 MB is refused by nginx. `proxy_request_buffering off` has nginx
 pass it on as it arrives instead of keeping a copy of its own first.
+(nginx's own documentation:
+[client_max_body_size](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size),
+[proxy_request_buffering](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering).)
 
 **Caddy**
 

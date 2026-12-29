@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -94,6 +96,35 @@ func TestTheBlanksOfTheEmailAreFilledIn(t *testing.T) { // ACT-AC34
 		if len(e.Page.All("script", "i")) > 0 {
 			t.Errorf("%s what was typed is markup in the email:\n%s", item, e.HTML)
 		}
+	}
+}
+
+// TestTheAddressInTheEmailSaysNothingMore: what somebody types behind a "+" is theirs, and stands in no
+// email. It goes to the address as it was typed, and the owner's own words stay.
+func TestTheAddressInTheEmailSaysNothingMore(t *testing.T) { // ACT-AC34, ACT-AC37, E31
+	t.Parallel()
+	for typed, shown := range map[string]string{
+		"elif@example.com":                                 "elif@example.com",
+		"Elif.Demir+list@example.com":                      "Elif.Demir@example.com",
+		"elif+www.zz-prize.example/zz-now@example.com":     "elif@example.com",
+		"elif+zz-one+zz-two@example.com":                   "elif@example.com",
+		"elif.demir+zz-call.the.bank.now@mail.example.com": "elif.demir@mail.example.com",
+	} {
+		t.Run(typed, func(t *testing.T) {
+			t.Parallel()
+			g := newGiving(t)
+			g.gives(store.Freebie{Name: "list.pdf", Subject: "For {{email}}", Text: "It went to {{email}}, ({{email}}). Write to ada+help@boxworks.example."}, priceList)
+			g.asks("Elif", typed)
+			e := g.got("ACT-AC34 to "+typed, typed, 1)[0]
+			if got := g.box.Got()[0].To; !slices.Equal(got, []string{typed}) {
+				t.Errorf("ACT-AC34 it goes to %q, want the address as typed, %q", got, typed)
+			}
+			if want := "For " + shown; e.Subject != want {
+				t.Errorf("ACT-AC37 the subject is %q, want %q", e.Subject, want)
+			}
+			e.Says(t, "It went to "+shown+", ("+shown+"). Write to ada+help@boxworks.example.")
+			e.NeverSays(t, "zz-", "+list")
+		})
 	}
 }
 
@@ -260,7 +291,7 @@ func TestWhoeverIsLetInLaterGetsOneEmail(t *testing.T) { // ACT-AC35, E1, E29
 		t.Fatal(err)
 	}
 	_, a := fillsIn(t, g.r, 1, "f1", chrome, elif)
-	if key := keyOf(t, "ACT-AC35 a held message", a.to); key != "" {
+	if key := freebieKeyOf(t, "ACT-AC35 a held message", a.to); key != "" {
 		t.Fatal("E2 the page of a held message has a key")
 	}
 	id := value(t, g.s.DB(), "SELECT id FROM submissions")
@@ -316,22 +347,28 @@ func TestSpamTakesTheEmailAwayAndNotSpamSendsIt(t *testing.T) { // ACT-AC35, E10
 func TestAMessageWithoutAnAddressSaysSo(t *testing.T) { // ACT-AC35
 	t.Parallel()
 	g := newGiving(t)
-	for typed, fields := range map[string]url.Values{
-		"no field":        {"message": {"hello"}},
-		"an empty one":    {"message": {"hello"}, "name": {"Elif"}, "email": {""}},
-		"blanks alone":    {"message": {"hello"}, "name": {"Elif"}, "email": {"  \t"}},
-		"let in later on": nil,
+	for typed, of := range map[string]struct {
+		fields url.Values
+		later  map[string]string // those of one that is held, and let in then
+	}{
+		"no field":                      {fields: url.Values{"message": {"hello"}}},
+		"an empty one":                  {fields: url.Values{"message": {"hello"}, "name": {"Elif"}, "email": {""}}},
+		"blanks alone":                  {fields: url.Values{"message": {"hello"}, "name": {"Elif"}, "email": {"  \t"}}},
+		"no field, let in later on":     {later: map[string]string{"message": "hello"}},
+		"what is none, let in later on": {later: map[string]string{"message": "hello", "email": "elif at example"}},
+		"two of them, let in later on":  {later: map[string]string{"message": "hello", "email": "elif@example.com, eve@example.com"}},
 	} {
 		var id string
-		if fields == nil {
-			id = "later"
-			held(t, g.s, "f1", id, time.Hour, map[string]string{"message": "hello"})
+		if of.later != nil {
+			id = "later-" + strconv.Itoa(len(of.later["email"]))
+			held(t, g.s, "f1", id, time.Hour, of.later)
 			if a := g.v.post("/admin/quarantine/"+id+"/restore", nil); a.status != http.StatusSeeOther {
 				t.Fatalf("\"Not spam\" is answered %d", a.status)
 			}
 		} else {
-			id = g.sends(fields)
+			id = g.sends(of.fields)
 		}
+		g.settled()
 		if says := g.says(id); !regexp.MustCompile(`(?i)\bno address\b`).MatchString(says) {
 			t.Errorf("ACT-AC35 with %s the message says of the freebie %q, want that it has no address", typed, says)
 		}
@@ -349,7 +386,7 @@ func TestAnAddressThatAsksAgainGetsOneEmail(t *testing.T) { // ACT-AC36, E30
 	t.Parallel()
 	asks := func(g *giving, n int, address string) {
 		_, a := fillsIn(g.t, g.r, n, "f1", chrome, typedBy("Elif", address).Encode())
-		if keyOf(g.t, "ACT-AC36", a.to) == "" {
+		if freebieKeyOf(g.t, "ACT-AC36", a.to) == "" {
 			g.t.Errorf("ACT-AC36 asked with %q, time %d, the page has no key", address, n+1)
 			return
 		}

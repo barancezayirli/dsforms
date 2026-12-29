@@ -257,11 +257,13 @@ func must(t *testing.T, a answer, status int) answer {
 
 // fill puts something on every page, through the pages themselves: more
 // messages than fit on one page, held ones, a waitlist with an email sent to
-// it, a rule, a token, a second person and an app that is connected.
+// it, a rule, a token, a second person, an app that is connected, and a freebie
+// that everybody who wrote got, by an email that failed for one of them.
 func fill(t *testing.T, v *visitor, s *store.Store) {
 	t.Helper()
-	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/edit$`)
+	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/connect$`)
 	must(t, v.post("/admin/forms/new", url.Values{"name": {"Quiet"}}), 302)
+	givesFile(t, s, form, "list.pdf", priceList)
 	stranger := newVisitor(t, v.r)
 	write := func(n int, message string) {
 		req := httptest.NewRequest("POST", site+"/f/"+form, strings.NewReader(url.Values{
@@ -275,6 +277,10 @@ func fill(t *testing.T, v *visitor, s *store.Store) {
 	}
 	for n := range 2 {
 		write(100+n, `<a href="http://example.com/offer">look</a>`)
+	}
+	theEmailIs(t, s.DB(), "done", "")
+	if n := value(t, s.DB(), "UPDATE runs SET state = 'failed', why = 'tries' WHERE kind = 'freebie' AND submission_id = (SELECT submission_id FROM gifts WHERE email = 'jane13@example.com') RETURNING 1"); n != "1" {
+		t.Fatalf("%q emails failed, want one", n)
 	}
 	if _, err := s.AddStep(store.Step{FormID: form, Kind: store.StepWebhook, Target: "https://hooks.example/a"}); err != nil { // off: nothing is called
 		t.Fatal(err)
@@ -313,6 +319,10 @@ var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent sk
 // menuPlaces are the places of the menu, in its order (GRD-AC39).
 var menuPlaces = []string{"Home /admin", "Forms /admin/forms", "Waitlists /admin/waitlists", "Quarantine /admin/quarantine",
 	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Settings /admin/settings/branding", "Backups /admin/backups"}
+
+// asAVisitorGetsIt are the pages that show the owner what a visitor gets, and nothing beside it: the
+// page of thanks with a freebie, and its email.
+var asAVisitorGetsIt = regexp.MustCompile(`^/admin/forms/[^/]+/freebie(?:\?see=1|/email)$`)
 
 // menu returns the places in the first <nav> of a page as "name address", and
 // the number beside each that has one, by its name.
@@ -434,6 +444,7 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
 	fill(t, v, s)
+	missedTwenty(t, s, value(t, s.DB(), "SELECT form_id FROM submissions WHERE is_held = 0 LIMIT 1"))
 
 	opened := map[string]bool{} // the routes that were
 	pages := eachPage(t, v, func(path, from string, a answer) {
@@ -467,8 +478,12 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 			t.Errorf("GRD-R15 %s says %q, which is not built yet", path, word)
 		}
 		if strings.HasPrefix(path, "/admin") && !strings.HasPrefix(path, "/admin/login") {
-			if places, _ := menu(a); !slices.Equal(places, menuPlaces) {
-				t.Errorf("GRD-AC39 the menu of %s is %q\nwant %q", path, places, menuPlaces)
+			want := menuPlaces
+			if asAVisitorGetsIt.MatchString(path) {
+				want = nil
+			}
+			if places, _ := menu(a); !slices.Equal(places, want) {
+				t.Errorf("GRD-AC39 the menu of %s is %q\nwant %q", path, places, want)
 			}
 		}
 	})
@@ -622,6 +637,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	form, _, _ := strings.Cut(message, "/submissions/")
 	step := find(form+"/after", form+`/after/`+id)
 	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
+	missedTwenty(t, s, strings.TrimPrefix(form, "/admin/forms/"))
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
 	onList := strings.TrimPrefix(list, "/admin/waitlists/")
@@ -680,6 +696,9 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"form_detail.html":       {page(form)},
 		"form_step.html":         {page(step), sent(form+"/after/new/email", url.Values{"target": {""}})},
 		"form_step_new.html":     {page(form + "/after/new")},
+		"recipients.html":        {page(form + "/freebie/recipients")},
+		"form_step_twenty.html":  {page(value(t, s.DB(), "SELECT '/admin/forms/' || form_id || '/after/' || id FROM steps WHERE kind = 'twenty'"))},
+		"twenty.html":            {page("/admin/twenty")},
 		"submission_detail.html": {page(message), piece(message)},
 		"search.html":            {page("/admin/search?q=order")},
 		"quarantine.html":        {page("/admin/quarantine"), piece(held)},
@@ -701,6 +720,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
 		"thanks.html":            {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/thanks")},
+		"public_form.html":       {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/form"), page("/f/gone/form")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
 		"leave.html":             {page(leaves)},
 		"signup.html":            {page(service + "/signup")},
@@ -751,6 +771,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 				status, words = http.StatusNotFound, "Page not found"
 			case "form_gone.html": // the page for it names the product
 				status, words = http.StatusNotFound, "not sent"
+			case "public_form.html": // the same, in the frame of a website
+				words = notShownNow
 			case "500.html":
 				templates["home.html"], words = broken("home.html"), "internal error"
 			}
@@ -776,7 +798,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			maps.Copy(templates, whole)
 
 			where := fmt.Sprintf("GRD-AC25 %s broken, %s %s (a piece: %v)", p.File, method, one.path, one.piece)
-			framed(t, where, a, p.File == "form_gone.html") // the page for what went wrong is ours
+			framed(t, where, a, p.File == "form_gone.html" || p.File == "public_form.html") // the page for what went wrong is ours
 			if a.status != status {
 				t.Errorf("%s: status %d, want %d", where, a.status, status)
 			}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -16,9 +17,12 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
@@ -44,6 +48,10 @@ type serverDeps struct {
 	confirms handler.ConfirmationMailer
 	webhook  handler.WebhookSender
 	worker   handler.BroadcastNotifier
+	// guard says what Twenty's client may call: anything on an install (reach.Guard.Open).
+	guard reach.Guard
+	// turns is how all call Twenty, one object for the program: on the service the front door's.
+	turns *twenty.Turns
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
@@ -81,6 +89,13 @@ type serverDeps struct {
 	// room is how many bytes are free in a folder, which a restore asks before it reads a copy;
 	// nil asks the system.
 	room func(dir string) (free uint64, err error)
+	// rooms is the count of what is being written on the disk, and place counts one more
+	// upload of this organization: of the hosted service both, and nil on an install, which
+	// counts its own and has no number. whole is the program's work, whose stop ends the
+	// downloads; nil is work, which on the hosted service is one organization's.
+	rooms *sqlfile.Rooms
+	place func() (done func(), ok bool)
+	whole *underway.Work
 	// from is the name of the organization, on the hosted service, and unknown the limit of
 	// its front door on what asks for what nobody has.
 	from func() (string, error)
@@ -213,6 +228,7 @@ func routes(d serverDeps) *chi.Mux {
 
 	submitHandler := &handler.SubmitHandler{
 		Store:            d.store,
+		Sent:             firstGift(d.store),
 		Limits:           d.limits,
 		Notifier:         d.mailer,
 		Webhook:          d.webhook,
@@ -280,9 +296,28 @@ func routes(d serverDeps) *chi.Mux {
 		DefaultThreshold: d.cfg.SpamThreshold,
 		Consents:         d.consents,
 	}
-	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
+	// One object counts all calls to Twenty, those of the pages and those of the steps.
+	turns := d.turns
+	if turns == nil { // an install, whose routes are made once
+		turns = &twenty.Turns{Guard: d.guard}
+	}
+	adminHandler := &handler.AdminHandler{Turns: turns, Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
 		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
-		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
+		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
+		Unhurried:     uploadTime,
+		SetAside:      func(file io.Reader) (*store.Aside, error) { return store.PutAsideFreebie(d.store, file) }}
+	rooms, whole := d.rooms, d.whole
+	if rooms == nil {
+		rooms = &sqlfile.Rooms{}
+	}
+	if whole == nil {
+		whole = d.work
+	}
+	folder, err := store.Folder(d.store)
+	if err != nil {
+		log.Printf("routes: where the database lies: %v", err)
+	}
+	adminHandler.Uploads = handler.Uploads{Folder: folder, Rooms: rooms, Free: d.room, Place: d.place}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -306,12 +341,8 @@ func routes(d serverDeps) *chi.Mux {
 	if d.member != nil {
 		tokensHandler.Of = d.member
 	}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
+	backupHandler := &handler.BackupHandler{Room: d.room, Rooms: rooms, Base: base, Store: d.store, Counts: d.store}
 
-	// What follows a submit, for both ways a message comes into an inbox.
-	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
-	runner.Until = d.sending
-	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
@@ -320,9 +351,6 @@ func routes(d serverDeps) *chi.Mux {
 		BaseURL: d.cfg.BaseURL,
 		Pages:   visitors,
 		Work:    d.work,
-	}
-	if !hosted {
-		waitlistSubmitHandler.Confirmed = ratelimit.NewDaily(3, time.Now, d.work)
 	}
 	// What goes to whoever signed up names us as the switch stands when it is sent.
 	named := d.named
@@ -335,6 +363,20 @@ func routes(d serverDeps) *chi.Mux {
 	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = handler.Signed(d.sendMailer, named.Sign)
 	}
+	// On an install an address that somebody typed gets a few of these emails a day, whoever
+	// sends them by this mailer. The mailer of a plan counts its own. It is wrapped before anyone
+	// is given the mailer, so that a waitlist step counts too.
+	if !hosted {
+		waitlistSubmitHandler.Mailer = handler.FewADay(waitlistSubmitHandler.Mailer, ratelimit.NewDaily(3, time.Now, d.work))
+	}
+	// What follows a submit, for both ways a message comes into an inbox.
+	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL},
+		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
+	runner.Until = d.sending
+	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
+	handler.SendsFreebies(runner, waitlistSubmitHandler.Mailer, d.store, d.cfg.BaseURL, hosted)
+	adminHandler.Letters = waitlistSubmitHandler.Mailer
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {
@@ -401,9 +443,19 @@ func routes(d serverDeps) *chi.Mux {
 	if unknownLinks == nil {
 		unknownLinks = ratelimit.Running(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now, d.work)
 	}
+	// Looking at a ready-made form has a limit of its own, so that it takes nothing from sending.
+	looks := ratelimit.Running(lookBurst, looksPerMinute, time.Now, d.work)
+	ready := &handler.ReadyFormHandler{Store: d.store, Pages: visitors}
+	thanks := &handler.ThanksHandler{Store: d.store, Pages: visitors, Limits: d.limits, Plan: base.Plan, Mails: d.mailer != nil, Work: whole}
+	downloads := posted{do: thanks.File}
+	if !hosted { // there the front door counts them, of all organizations together
+		downloads.through = fewAtOnce(visitors.ThanksTooMany)
+	}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
 		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
+		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
+		thanksRoutes{posted{do: thanks.Page}, downloads},
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 
@@ -529,7 +581,19 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/on", adminHandler.SwitchStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/move", adminHandler.MoveStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/remove", adminHandler.RemoveStep)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie", adminHandler.FreebiePage)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/remove", adminHandler.RemoveFreebie)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/email", adminHandler.FreebieEmail)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/recipients", adminHandler.FreebiePeople)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/recipients/{message}/again", adminHandler.FreebieAgain)
+		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
+		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
+		may(roles.Forms).Get("/admin/twenty", adminHandler.TwentyPage)
+		may(roles.Forms).Post("/admin/twenty", adminHandler.ConnectTwenty)
+		may(roles.Forms).Post("/admin/twenty/again", adminHandler.TryAllAgain)
+		may(roles.Forms).Post("/admin/twenty/disconnect", adminHandler.DisconnectTwenty)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
 		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
@@ -642,4 +706,11 @@ func zoneInForce(local *time.Location) (zone, refused string) {
 		refused = tz
 	}
 	return zone, refused
+}
+
+// firstGift says what the first try of a filled-in form got.
+func firstGift(s *store.Store) func(string, string, map[string]string) (store.Gift, error) {
+	return func(form, key string, data map[string]string) (store.Gift, error) {
+		return store.GiftOfSent(s, form, key, data, time.Now())
+	}
 }

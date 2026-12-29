@@ -497,6 +497,7 @@ var namedInLines = map[string][]string{
 	"GET /admin/forms/{id}/freebie/recipients":                          {"form2"},
 	"POST /admin/forms/{id}/freebie/recipients/{message}/again":         {"gift"},
 	"POST /admin/forms/{id}/freebie/remove":                             {"form2"},
+	"POST /admin/forms/{id}/ready":                                      {"form"},
 }
 
 // TestALineOfTheLogNamesARealID, or nobody can tell from the log what a trouble was about.

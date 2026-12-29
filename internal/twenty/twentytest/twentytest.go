@@ -184,6 +184,13 @@ func (tw *Twenty) KeyWithout(rights ...string) string {
 	return name
 }
 
+// AddKey is a key that somebody made elsewhere, with the smallest role that is enough: a test that
+// goes by what stands in a key writes it itself.
+func (tw *Twenty) AddKey(name string) {
+	like := tw.KeyWithout()
+	tw.locked(func() { tw.keys[name] = tw.keys[like]; delete(tw.keys, like) })
+}
+
 // EndKey has the time of a key run out, and WithdrawKey is somebody taking it back.
 func (tw *Twenty) EndKey(name string)      { tw.locked(func() { tw.keys[name].ended = true }) }
 func (tw *Twenty) WithdrawKey(name string) { tw.locked(func() { tw.keys[name].withdrawn = true }) }
@@ -192,6 +199,23 @@ func (tw *Twenty) WithdrawKey(name string) { tw.locked(func() { tw.keys[name].wi
 func (tw *Twenty) AddField(f Field) {
 	f.own = true
 	tw.locked(func() { tw.fields = append(tw.fields, f) })
+}
+
+// RemoveField is somebody removing a field of people for good, and SwitchField somebody switching
+// one off or on again.
+func (tw *Twenty) RemoveField(name string) {
+	tw.locked(func() { tw.fields = slices.DeleteFunc(tw.fields, func(f Field) bool { return f.Name == name }) })
+}
+
+func (tw *Twenty) SwitchField(name string, on bool) {
+	tw.t.Helper()
+	tw.locked(func() {
+		i := slices.IndexFunc(tw.fields, func(f Field) bool { return f.Name == name })
+		if i < 0 {
+			tw.t.Fatalf("twentytest: people have no field %q", name)
+		}
+		tw.fields[i].Off = !on
+	})
 }
 
 // Refuse has Twenty refuse one phone number, as it does those that no country gives out.

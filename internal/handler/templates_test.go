@@ -194,6 +194,11 @@ func populatedPageDataAt(root string) map[string]any {
 		"form_step_new.html": stepNewData{PageData: shell, Form: form, Full: stepsFull, Kinds: []stepKindCard{
 			{KindPage: KindPage{store.StepSlack, "Post to Slack", "in a channel", true}, Icon: "slack-logo", Href: root + "/admin/forms/f1/after/new/slack"},
 			{KindPage: KindPage{store.StepPage, "Show a page", "where the visitor lands", false}, Icon: "arrow-right", Why: inList}}},
+		"form_step_twenty.html": twentyStepData{PageData: shell, Form: form, StepID: "st1", Says: "Connected", Change: root + "/admin/twenty?form=f1", Gone: []string{"budget is gone"}, NotYet: unsavedYet,
+			Rows: []mapRow{{N: 1, From: []Option{{Value: "name", Label: "name", Picked: true}}, To: []Option{{Value: "name", Label: "Name", Picked: true}}, Wrong: true}}},
+		"twenty.html": twentyData{PageData: shell, Connect: true, Again: true, Connected: true, Since: "May 1", UsedBy: "Contact", Missed: "m", Try: "Try 2 messages again", Asks: disconnectQuestion(nil), Lost: "l"},
+		"recipients.html": giftPeopleData{PageData: shell, Form: form, Given: "list.pdf", Pager: Pagination{Page: 2, HasPrev: true, PrevPage: 1},
+			Lines: []giftLine{{Name: "Elif", Under: "elif@example.com", When: "Dec 17, 16:28", Tags: []giftTag{{Text: "page"}, {Text: emailFailed, Warning: true}}, Why: "w", Again: "m1"}}},
 		"organization.html":     OrganizationData{PageData: shell, Name: "Acme", You: "You are a member.", Owners: []string{"ben@example.com"}, Role: "r"},
 		"organization_new.html": NewOrganizationData{PageData: shell, Typed: "t"},
 		"branding.html":         brandingData{PageData: shell, SettingsHead: SettingsHead{Name: "Acme", You: "You are an admin."}, Organization: true, On: true},
@@ -332,7 +337,7 @@ func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
 		}
 		text := page.String()
 		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
-		visitors := file == "success.html" || file == "form_gone.html" || file == "leave.html" || file == "oauth_consent.html" || file == "reset.html"
+		visitors := file == "success.html" || file == "form_gone.html" || file == "public_form.html" || file == "thanks.html" || file == "leave.html" || file == "oauth_consent.html" || file == "reset.html"
 		if file == "invite.html" && all == 0 { // the letter's page is below no organization, and may have none
 			visitors = true
 		}
@@ -373,6 +378,9 @@ var pageMarkers = map[string][]string{
 	"dashboard.html":         {"/admin/forms/f1"},
 	"form_step.html":         {`action="/admin/forms/f1/after/st1"`, `action="/admin/forms/f1/after/st1/remove"`, "Send a test", "See our page", notAPage, "It gets none yet.", unsavedYet},
 	"form_step_new.html":     {`href="/admin/forms/f1/after/new/slack"`, "Already in the list", stepsFull},
+	"form_step_twenty.html":  {`action="/admin/forms/f1/after/st1"`, `action="/admin/forms/f1/after/st1/remove"`, "Send a test", "Change", "budget is gone", unsavedYet},
+	"twenty.html":            {`action="/admin/twenty"`, `action="/admin/twenty/disconnect"`, `action="/admin/twenty/again"`, "Used by: Contact"},
+	"recipients.html":        {`action="/admin/forms/f1/freebie/recipients/m1/again"`, "elif@example.com", "Send again"},
 	"role_no.html":           {"ben@example.com"},
 	"organization.html":      {"ben@example.com"},
 	"branding.html":          {`action="/admin/settings/branding"`, `aria-checked="true"`},

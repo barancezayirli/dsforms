@@ -127,7 +127,7 @@ func TestWhoGetsNothingSeesOnePlainPage(t *testing.T) { // ACT-AC33, design E2, 
 		t.Fatal(err)
 	}
 	_, path, page := isGiven(t, r, 1, "f1", elif)
-	key := keyOf(t, "ACT-AC33", path)
+	key := freebieKeyOf(t, "ACT-AC33", path)
 	never := strings.Repeat("a", len(key))
 	pages := map[string]answer{}
 	files := map[string]string{
@@ -144,7 +144,7 @@ func TestWhoGetsNothingSeesOnePlainPage(t *testing.T) { // ACT-AC33, design E2, 
 		if a.status != http.StatusFound {
 			t.Fatalf("ACT-AC33 one that is %s is answered %d", what, a.status)
 		}
-		key := keyOf(t, "ACT-AC33 one that is "+what, a.to)
+		key := freebieKeyOf(t, "ACT-AC33 one that is "+what, a.to)
 		pages[what] = withoutKey(v.get(a.to), key)
 		files[what] = a.to
 	}
@@ -325,7 +325,7 @@ func TestWhoLandsElsewhereSeesNothingOfTheFreebie(t *testing.T) { // ACT-AC33, d
 	}
 	// A place that nobody vouched for is left out, and then the page is ours.
 	_, a := fillsIn(t, r, 9, "f2", chrome, elif+"&_redirect="+url.QueryEscape("https://evil.example/"))
-	if keyOf(t, "ACT-AC33 with a _redirect that is refused", a.to) == "" {
+	if freebieKeyOf(t, "ACT-AC33 with a _redirect that is refused", a.to) == "" {
 		t.Errorf("ACT-AC33 with a _redirect that is refused the visitor lands on %q", a.to)
 	}
 }
@@ -356,7 +356,7 @@ func TestAProgramIsToldThePageOfThanksForEveryMessageAlike(t *testing.T) { // AC
 				t.Errorf("%s is told %q, want an address of ours", where, a.body)
 				continue
 			}
-			key := keyOf(t, where, at)
+			key := freebieKeyOf(t, where, at)
 			page := v.get(at)
 			if what == "let in" {
 				if key == "" || !strings.Contains(page.words, "list.pdf") {
@@ -410,9 +410,52 @@ func TestThePageSpeaksOfAnEmailOnlyWhileOneIsOnItsWay(t *testing.T) { // ACT-AC3
 				t.Errorf("%s speaks of an email: %q", where, page.words)
 			}
 		}
-		if differs := sameAnswer(withoutKey(v.get(path), keyOf(t, "", path)), withoutKey(v.get(again), keyOf(t, "", again))); differs != "" {
+		if differs := sameAnswer(withoutKey(v.get(path), freebieKeyOf(t, "", path)), withoutKey(v.get(again), freebieKeyOf(t, "", again))); differs != "" {
 			t.Errorf("ACT-AC33 the email is %s, and whoever asked before can be told: %s", tc.state, differs)
 		}
+	}
+}
+
+// TestThePageOfWhoAsksAgainGoesByTheEmailThatTheyHave: their own was left out for an earlier one, and
+// what became of that one since is what their page says.
+func TestThePageOfWhoAsksAgainGoesByTheEmailThatTheyHave(t *testing.T) { // ACT-AC33, ACT-AC36, design E30, E69
+	t.Parallel()
+	const who = "elif@example.com"
+	for became, tc := range map[string]struct {
+		then func(g *giving, first string)
+		says bool
+	}{
+		"waits": {func(*giving, string) {}, true},
+		"went out": {func(g *giving, _ string) {
+			g.mailSays("")
+			g.startsAgain()
+			g.got("ACT-AC36", who, 1)
+		}, true},
+		"failed for good": {func(g *giving, first string) {
+			g.sql("UPDATE runs SET state = 'failed', why = 'tries', not_before = '' WHERE kind = 'freebie' AND submission_id = '" + first + "'")
+		}, false},
+		"went with its message, which is deleted": {func(g *giving, first string) {
+			g.sql("PRAGMA foreign_keys = ON", "DELETE FROM submissions WHERE id = '"+first+"'")
+		}, false},
+		"is held back, as its message is spam": {func(g *giving, first string) { g.isSpam(first) }, false},
+	} {
+		t.Run(became, func(t *testing.T) {
+			t.Parallel()
+			g := newGiving(t)
+			g.mailSays("451 try again later")
+			first, second := g.asks("Elif", who), g.asks("Elif", who)
+			if is := value(t, g.s.DB(), "SELECT state || ' ' || why FROM runs WHERE kind = 'freebie' AND submission_id = ?", second); is != "left_out has_it" {
+				t.Fatalf("E30 the second email is %q, want it left out for the first", is)
+			}
+			tc.then(g, first)
+			page := must(t, newVisitor(t, g.r).get("/f/f1/thanks/"+value(t, g.s.DB(), "SELECT key FROM gifts WHERE submission_id = ?", second)), http.StatusOK)
+			if !strings.Contains(page.words, "Price list 2027.pdf") {
+				t.Errorf("ACT-AC33 the page has no freebie: %q", page.words)
+			}
+			if speaks := strings.Contains(strings.ToLower(page.words), "email") || strings.Contains(page.words, "@") || strings.Contains(page.words, "send"); speaks != tc.says || tc.says && !strings.Contains(page.words, alsoSent+who) {
+				t.Errorf("E69 the one email %s, and the page says %q; want an email in it: %v", became, page.words, tc.says)
+			}
+		})
 	}
 }
 
@@ -461,7 +504,7 @@ func TestTheLogHasNoKey(t *testing.T) { // ACT-AC33, ORG-AC34
 	aForm(t, s, "f1", "Contact")
 	givesFile(t, s, "f1", "zz-list.pdf", []byte("zz-content"))
 	v, path, _ := isGiven(t, r, 1, "f1", "name=zz-elif&email=zz-elif@example.com")
-	key := keyOf(t, "", path)
+	key := freebieKeyOf(t, "", path)
 	fillsIn(t, r, 2, "f1", asJSON, elif)
 	theEmailIs(t, s.DB(), "failed", "tries")
 	look := func() {

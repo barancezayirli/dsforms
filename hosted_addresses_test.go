@@ -152,6 +152,13 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 			begin()
 			writes(t, b, 1, "/w/w1", chrome, url.Values{"email": {vi}}.Encode())
 		}, idsInAcme("SELECT id FROM waitlist_entries WHERE waitlist_id = 'w1'")},
+		{"the confirmation of whom a step puts on a waitlist", []string{vi}, anyOfThese, func(t *testing.T, b *breaking, begin func()) { // T37, ACT-R11
+			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+			b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact"})
+			b.hosted.in(b.acme, func(s *store.Store) { ofSteps(t, s, "f1", "waitlist w1") })
+			begin()
+			thanked(t, "a message", writes(t, b, 1, "/f/f1", chrome, url.Values{"email": {vi}, "message": {"Hello"}}.Encode()))
+		}, idsInAcme("SELECT id FROM submissions WHERE form_id = 'f1'")},
 		{"the confirmation of a sign-up in other letters", []string{"zoë.vàn@bücher.example"}, []string{refused}, func(t *testing.T, b *breaking, begin func()) {
 			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
 			begin()
@@ -457,6 +464,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		cleaned = "by ids; Accounts.mail takes the addresses out of the answer, which TestTheServiceLogsNoAddressOfAnAccount has"
 		data    = "what the data could not do: that names a table and a column, and nothing that is in them"
 		stripe  = "what Stripe did not do: of its answer the field and the code alone (stripepay/guard.go)"
+		twentys = "what Twenty did not do, in words of our own: of its answer the status and the code alone (twenty/answer.go), TestNothingOfARefusalIsSaidAnywhere"
 		toldOf  = "what the data could not do; why the email was not sent is said in warnings.go send"
 		beside  = "by ids, and of a panic its type; what a mail server answered is said where it was sent"
 	)
@@ -465,6 +473,9 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/broadcaster/broadcaster.go sendOne":          held,
 		"internal/handler/waitlist_submit.go sendConfirmation": held,
 		"internal/handler/owed.go Do":                          held,
+		"internal/handler/form_step_waitlist.go Do":            held,                                                                                  // T37
+		"internal/handler/form_step_waitlist.go handOver":      held,                                                                                  // T37
+		"internal/store/quarantine.go scanHeldExtra":           "by the id of the message, and what JSON says of its data; the step writes such data", // T37
 		"internal/handler/confirm_owed.go Send":                "the panic alone and its type, by the id of the sign-up",
 		"internal/handler/confirm_owed.go All":                 install + ", by the id of the sign-up and with what its mail server answered",
 		"internal/handler/form_step_edit.go tryMail":           "by the id of the form; the service takes the addresses out of the answer, TestTheServiceLogsNoAddress",
@@ -490,7 +501,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/notify.go Ask":                 "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
 		"internal/hosted/limit_mail.go tellOnce":        "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
 		"internal/hosted/limit_mail.go sendNoted":       "as tellOnce, which hands it what the data could not do",
-		"internal/hosted/export.go tell":                "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
+		"internal/hosted/export.go toTell":              "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
 		"internal/hosted/warnings.go send":              "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
 		"internal/hosted/seconds.go tellSecond":         toldOf,
 		"internal/hosted/nobody.go endForNobody":        toldOf,
@@ -514,6 +525,14 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/failed_pages.go FixCard": stripe,
 		"internal/hosted/failed_pages.go Press":   stripe,
 		"internal/hosted/pay.go toPaymentPage":    stripe,
+
+		"internal/handler/twenty_page.go checkTwenty":   twentys,
+		"internal/handler/twenty_step.go askTwenty":     twentys,
+		"internal/handler/twenty_step.go testTwenty":    twentys + "; or " + data,
+		"internal/handler/twenty_step.go stepView":      data + ", by the id of the form; what Twenty did not do is said in askTwenty",
+		"internal/handler/twenty_page.go TwentyPage":    data,
+		"internal/handler/twenty_page.go ConnectTwenty": data + "; what Twenty did not do is said in checkTwenty",
+		"internal/twenty/steps.go save":                 data + "; what Twenty answered stays with the run",
 
 		"internal/handler/auth.go LoginSubmit":            data + ", neither the name nor the password",
 		"internal/handler/users.go CreateUser":            data,

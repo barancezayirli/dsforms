@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"modernc.org/sqlite"
 
@@ -52,6 +53,9 @@ type Queries struct {
 
 	wait   int   // if set, how many milliseconds a new connection waits for a lock
 	waited []int // how many each connection was opened with
+
+	takes             time.Duration // how long each reading takes, see Slowly
+	reading, together int           // now, and the most at one moment
 }
 
 var watched sync.Map // the path of a data file → its *Queries
@@ -80,6 +84,7 @@ func init() {
 
 // comes counts a query as it is given its connection, or refuses it.
 func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
+	q.reads()
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.away {
@@ -103,6 +108,52 @@ func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
 		_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
 	}
 	return err
+}
+
+// Slowly has each reading of the database take this long from now on, by the clock of whoever reads,
+// so that those that are asked for at one moment are seen to be: most is how many there were. A
+// write is none, for one waits for the other anyway, and so is what is read within a transaction.
+func (q *Queries) Slowly(by time.Duration) (most func() int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.takes, q.together = by, 0
+	return func() int {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return q.together
+	}
+}
+
+// reads lets the time of a reading go by, for Slowly.
+func (q *Queries) reads() {
+	q.mu.Lock()
+	by := q.takes
+	if by == 0 || q.away || !isReading() {
+		q.mu.Unlock()
+		return
+	}
+	q.reading++
+	q.together = max(q.together, q.reading)
+	q.mu.Unlock()
+	time.Sleep(by)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.reading--
+}
+
+// isReading says whether the connection is opened for a question.
+func isReading() bool {
+	calls := make([]uintptr, 100)
+	frames := runtime.CallersFrames(calls[:runtime.Callers(2, calls)])
+	for {
+		frame, more := frames.Next()
+		if frame.Function == "database/sql.(*DB).QueryContext" {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
 }
 
 // waitOf is how many milliseconds a connection waits for a lock before it gives up.
@@ -366,11 +417,12 @@ func (q *Queries) OfTheRequestAlone() {
 // test of what becomes of that, or of a request that waits for some of it, such as for its
 // organization's database to be opened. Which query is the n-th is a matter of chance then, so
 // what the test asks has to hold for any, and it can't ask for a certain one to be refused. The
-// rounds that go by the clock are counted and refused then too, also by During.
+// rounds that go by the clock are counted and refused then too, also by During. It takes back
+// an OfTheRequestAlone.
 func (q *Queries) WithWhatIsLeft() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.left = true
+	q.left, q.alone = true, false
 }
 
 // sweeps leaves out what goes on beside the request until done is called, unless a test

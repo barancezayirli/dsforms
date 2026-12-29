@@ -119,11 +119,22 @@ func (n *Net) Serve(address string, h http.HandlerFunc) {
 // ServeTLS is Serve, with a certificate for example.com that nobody trusts. told is
 // called with the name that each caller asks for.
 func (n *Net) ServeTLS(address string, told func(name string), h http.HandlerFunc) {
+	n.t.Helper()
+	n.serveTLS(address, nil, told, h)
+}
+
+// ServeWith is ServeTLS with a certificate of the test's own, which it can trust.
+func (n *Net) ServeWith(cert tls.Certificate, address string, h http.HandlerFunc) {
+	n.t.Helper()
+	n.serveTLS(address, []tls.Certificate{cert}, func(string) {}, h)
+}
+
+func (n *Net) serveTLS(address string, certs []tls.Certificate, told func(name string), h http.HandlerFunc) {
 	srv, l := Server(n.t, netip.MustParseAddrPort(address).String(), h)
 	n.mu.Lock()
 	n.servers[l.address] = l
 	n.mu.Unlock()
-	srv.TLS = &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+	srv.TLS = &tls.Config{Certificates: certs, GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		told(hello.ServerName)
 		return nil, nil
 	}}

@@ -33,9 +33,10 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/after":                   8, // T34: the form, its steps, and how their runs ended
 	"/admin/forms/{id}/after/new":               7, // the steps, to know what can be added
 	"/admin/forms/{id}/after/new/{kind}":        7,
-	"/admin/forms/{id}/after/{step}":            7,
+	"/admin/forms/{id}/after/{step}":            9, // two more since for Twenty: the connection, and what the form's messages have (T36)
 	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
 	"/admin/forms/{id}/freebie?add":             7,
+	"/admin/forms/{id}/ready":                   6, // T39: as the others
 	"/admin/forms/{id}/freebie/email":           7, // T42: the form and what it gives
 	"/admin/forms/{id}/freebie/recipients":      7, // T42: the form, what it gives, and who got it
 	"/admin/forms/{id}/export":                  4,
@@ -48,13 +49,14 @@ var beforeLimits = map[string]int{
 	"/admin/settings/branding":                  4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
 	"/admin/tokens":                             6,
 	"/admin/tokens/new":                         4,
+	"/admin/twenty":                             8, // T36: the connection, the forms with a step to it, and what was missed
 	"/admin/users":                              4,
 	"/admin/users/new":                          3,
 	"/admin/waitlists":                          4,
 	"/admin/waitlists/new":                      3,
 	"/admin/waitlists/{id}":                     7,
 	"/admin/waitlists/{id}/broadcast":           7, // one more since: how many left the list (ACT-AC42)
-	"/admin/waitlists/{id}/edit":                6,
+	"/admin/waitlists/{id}/edit":                7, // T37: the forms that put people on it
 	"/admin/waitlists/{id}/export":              4,
 	"/admin?range":                              9,
 }
@@ -116,6 +118,7 @@ func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	r, s := testRouterWith(t, func(d *serverDeps) { d.cfg.MCPEnabled, d.cfg.MCPOAuth = true, true })
 	fillWell(t, r, s)
+	missedTwenty(t, s, "f1")
 	v := admin(t, r)
 	one := map[string]string{} // an address of each kind
 	eachPageOf(t, v, func(path string) bool {

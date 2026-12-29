@@ -43,7 +43,7 @@ func TestAMistakeIsStillSaidWhenTheDatabaseFails(t *testing.T) { // GRD-AC26, GR
 			t.Errorf("GRD-AC26 %s: %d, to %q: %.200q, want the page with what was typed", where, a.status, a.to, a.words)
 			return
 		}
-		saysWhy(t, "GRD-AC26 "+where, a, map[string]string{"name": "Form name is required."})
+		saysWhy(t, "GRD-AC26 "+where, a, map[string]string{"name": noNameOfAForm})
 		sameFields(t, "GRD-AC26 "+where, filled(t, a, at), kept(sent))
 		if !strings.Contains(a.words, notAll) {
 			t.Errorf("GRD-D22 %s: no warning", where)
@@ -117,7 +117,7 @@ func TestAfterAMistakeAWaitlistsSettingsShowWhatIsSaved(t *testing.T) { // T7, d
 func TestAllMistakesAreSaidAtOnce(t *testing.T) { // GRD-AC26
 	t.Parallel()
 	mistakes := []struct{ field, value, says string }{
-		{"name", "   ", "Form name is required."},
+		{"name", "   ", noNameOfAForm},
 		{"email_to", "a@x.example,b@x.example", oneAddress},
 		{"redirect", "shop.example/thanks", "Redirect must be a full http(s) URL or a path starting with /."},
 		{"webhook_url", "ftp://hooks.example/x", "Webhook URL must use http or https."},
@@ -129,7 +129,7 @@ func TestAllMistakesAreSaidAtOnce(t *testing.T) { // GRD-AC26
 	before := onlyForm(t, s)
 	v := admin(t, r)
 	pages := inSections("f1", typed())
-	pages["/admin/forms/new"] = typed()
+	pages["/admin/forms/new"] = typedNew()
 	for path, fields := range pages {
 		for which := 1; which < 1<<len(mistakes); which++ {
 			sent, wrong := maps.Clone(fields), map[string]string{}

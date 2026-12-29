@@ -28,7 +28,7 @@ type Letter struct {
 	After     string // the quiet lines under the button
 	Foot      string // below the card
 	FootLink  *Link  // after the foot
-	Leave     string // the whole address at which its reader leaves a waitlist, after all else; "" in any other email
+	Leave     string // the whole address at which its reader leaves a waitlist, or ends these emails, after all else; "" in any other email
 
 	// MadeWith has our name stand at the very end, in an email to a visitor who may see it.
 	MadeWith bool
@@ -37,6 +37,7 @@ type Letter struct {
 
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
+	Ends   bool // Leave is where an address outside ends the emails about messages, which are no list
 }
 
 // Fact is one field and what was filled in.
@@ -61,19 +62,57 @@ func LeaveAt(site, waitlistID, key string) string {
 	return strings.TrimRight(site, "/") + "/w/" + waitlistID + "/leave/" + key
 }
 
-// leaveIt is what the link is called, and madeWith what names us.
-const leaveIt, madeWith = "Leave the list", "Made with Formward"
+// What the link after all else is called: of a waitlist email, and of one about a message to an
+// address outside.
+const (
+	leaveIt = "Leave the list"
+	endThem = "End these emails"
+)
+
+// madeWith is what names us.
+const madeWith = "Made with Formward"
+
+// last is the link after all else, or nil.
+func (l Letter) last() *Link {
+	switch {
+	case l.Leave == "":
+		return nil
+	case l.Ends:
+		return &Link{Text: endThem, URL: l.Leave}
+	}
+	return &Link{Text: leaveIt, URL: l.Leave}
+}
+
+// GiftAt is the whole address at which the key of an email opens what a form gives, on the site
+// at site.
+func GiftAt(site, formID, key string) string {
+	return strings.TrimRight(site, "/") + "/f/" + formID + giftPath + key
+}
+
+// giftPath is what stands before the key in an address of GiftAt.
+const giftPath = "/thanks/"
+
+// Gift is the key in the button of an email of a freebie, "" in any other email. No log may tell it.
+func (l Letter) Gift() string {
+	if l.Button == nil {
+		return ""
+	}
+	_, key, _ := strings.Cut(l.Button.URL, giftPath)
+	return key
+}
 
 // Person is who a waitlist email goes to.
 type Person struct {
 	Name     string
 	Email    string
 	Position int
+
+	noList bool // of an email that is of no waitlist, where "{{position}}" is a word as any other
 }
 
 // fill puts a person's name, email and position where an owner's text has
-// "{{name}}", "{{email}}" and "{{position}}". What was filled in is not the
-// owner's own. A blank that stays empty still has a span, so that Render knows
+// "{{name}}", "{{email}}" and "{{position}}", the address without what stands
+// behind a "+" (sender.Untagged). What was filled in is not the owner's own. A blank that stays empty still has a span, so that Render knows
 // that one was there. A position of 0 is someone who is no longer on the list.
 //
 // A position inside a web address is left as the address takes it, with no
@@ -86,7 +125,10 @@ func fill(text string, p Person) []Span {
 	if p.Position > 0 {
 		position, bare = sender.Count(p.Position), strconv.Itoa(p.Position)
 	}
-	blanks := []struct{ mark, value string }{{"{{name}}", p.Name}, {"{{email}}", p.Email}, {"{{position}}", position}}
+	blanks := []struct{ mark, value string }{{"{{name}}", p.Name}, {"{{email}}", sender.Untagged(p.Email)}, {"{{position}}", position}}
+	if p.noList {
+		blanks = blanks[:2]
+	}
 	whole := text
 	var out []Span
 	own := func(s string) {
@@ -156,19 +198,31 @@ func endsAWord(text string) bool {
 	return text == "" || unicode.IsSpace(r) || strings.ContainsRune(".,;:!?)]", r)
 }
 
-// longestName is the most characters a waitlist email has of a person's name.
-const longestName = 100
-
-// emailName is a person's name as a waitlist email has it. A signup needs no
-// proof that the address is one's own, so what a stranger typed as a name is one
-// line of what can be seen, cut short, and left out when it holds an address.
-// What is judged is what is sent. The blanks behind dots don't count to the cut.
-func emailName(name string) string {
-	name = sender.Cut(visible(name), longestName)
-	if holdsAddress(name) {
-		return ""
+// ForFreebie is the email that gives what a form gives: brand at the top, the owner's subject and
+// text with the person filled in, one button, and why it came. The button's address is one of
+// GiftAt. It returns the subject too, which is the form's name when nothing is left of it.
+func ForFreebie(brand, form, subject, body string, button Link, p Person) (string, Letter) {
+	p.Name, p.noList = Name(p.Name), true
+	said := filled(subject, form, p)
+	return said, Letter{
+		Brand:  brand,
+		Title:  said,
+		Body:   fill(body, p),
+		Button: &button,
+		Foot:   "You get this because you filled in " + form,
 	}
-	return apartAtDots(name)
+}
+
+// filled is an owner's subject with the person filled in, or else when nothing is left of it.
+func filled(subject, or string, p Person) string {
+	var title strings.Builder
+	for _, s := range fill(subject, p) {
+		title.WriteString(s.Text)
+	}
+	if said := title.String(); !sender.Blank(said) {
+		return said
+	}
+	return or
 }
 
 // ForWaitlist is the email a waitlist sends to one person, the confirmation and
@@ -176,15 +230,8 @@ func emailName(name string) string {
 // subject and text with the person filled in. It returns the subject too, which
 // is the waitlist's name when nothing is left of it.
 func ForWaitlist(waitlist, subject, body string, p Person) (string, Letter) {
-	p.Name = emailName(p.Name)
-	var title strings.Builder
-	for _, s := range fill(subject, p) {
-		title.WriteString(s.Text)
-	}
-	said := title.String()
-	if sender.Blank(said) {
-		said = waitlist
-	}
+	p.Name = Name(p.Name)
+	said := filled(subject, waitlist, p)
 	return said, Letter{
 		Brand: waitlist,
 		Title: said,

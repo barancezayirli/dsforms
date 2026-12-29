@@ -274,6 +274,8 @@ func TestAFormSentInPartsIsReadLikeAnyOther(t *testing.T) { // GRD-AC42
 			"SELECT kind || ' ' || target FROM steps WHERE form_id = 'f1' AND kind = 'page'", "page https://example.com/thanks"},
 		{"which chat a form tells", "/admin/forms/f1/after/new/slack", url.Values{"target": {"https://chat.example.com/größe"}},
 			"SELECT kind || ' ' || target FROM steps WHERE form_id = 'f1' AND kind = 'slack'", "slack https://chat.example.com/größe"},
+		{"a ready-made form", "/admin/forms/f1/ready", readyWords("Größe?", "Senden", "Schön", asVisitor),
+			"SELECT ready_title || ', ' || ready_button || ', ' || ready_thanks || ', ' || ready_colours FROM forms WHERE id = 'f1'", "Größe?, Senden, Schön, visitor"},
 		{"a new waitlist", "/admin/waitlists/new", url.Values{"name": {"Beta"}, "redirect": {"https://example.com/beta"}},
 			"SELECT name || ', ' || redirect FROM waitlists WHERE id <> 'w1'", "Beta, https://example.com/beta"},
 		{"a waitlist's settings", "/admin/waitlists/w1/edit", url.Values{"name": {"Spring"}, "confirm_subject": {"You are in"}, "confirm_body": {"Line 1\r\nLine 2"}},

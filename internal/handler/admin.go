@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 )
 
@@ -26,6 +28,7 @@ type AdminStore interface {
 
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
 	OldestWaiting(formID string) (time.Time, error)
+	ListWaitlists() ([]store.WaitlistSummary, error)
 	Tally(month string) (store.Tally, error)
 	CountAllSubmissions(forms access.FormScope) (int, error)
 	CountSubmissions(formID string) (int, error)
@@ -38,6 +41,7 @@ type AdminStore interface {
 	GetSubmission(id string) (store.Submission, error)
 	// RunsOf and AgainRun are what "What happened next" reads and "Try again" notes.
 	RunsOf(submissionID string) ([]store.RunNow, error)
+	GiftOf(submissionID string) (store.Gift, error)
 	AgainRun(runID string, now time.Time) (mine bool, err error)
 	HeldCountForForm(formID string) (int, error)
 	ListSubmissions(formID string) ([]store.Submission, error)
@@ -60,8 +64,26 @@ type AdminStore interface {
 	ShiftStep(id string, by int) error
 	MoveStep(id string, place int) error
 	RemoveStep(id string) error
+	SaveReady(form, title, button, thanks, colours string) error
+	Freebie(form string) (store.Freebie, error)
+	SaveFreebie(f store.Freebie, file io.Reader) error
+	RemoveFreebie(form string) error
+	GiftLines(form string, offset, limit int, now time.Time) ([]store.GiftLine, bool, error)
+	SendFreebieAgain(form, submission string, now time.Time) (run string, sends bool, err error)
+	FreebieFile(f store.Freebie, into io.Writer) error
 	FieldRules(form string) (fields.Rules, error)
 	SaveFields(form string, rules fields.Rules, trap string) error
+	// What the pages of Twenty have beside these. Its key is read to call Twenty, and is shown by
+	// none of them.
+	Connection(kind store.StepKind) (store.Connection, bool, error)
+	Connect(c store.Connection) error
+	Disconnect(kind store.StepKind) error
+	LoseConnection(kind store.StepKind, key, why string, now time.Time) (lost bool, err error)
+	ConnectionHolds(kind store.StepKind, key string) error
+	Missed(kind store.StepKind) (int, error)
+	TryMissed(kind store.StepKind) (int, error)
+	FormsWithStep(kind store.StepKind) ([]string, error)
+	RemapStep(id string, fields store.Mapping) error
 }
 
 // AdminHandler handles admin dashboard and forms management pages.
@@ -91,6 +113,16 @@ type AdminHandler struct {
 	Judge func(address string, lookingUp bool) error
 	// Runner does the steps of a message that somebody asks to be tried again.
 	Runner *runs.Runner
+	// Letters sends the emails of freebies, and names whose they are where there is a plan.
+	Letters ConfirmationMailer
+	// Uploads is what files of freebies may take.
+	Uploads Uploads
+	// Unhurried gives the request the time that an upload may take.
+	Unhurried func(http.ResponseWriter)
+	// SetAside puts the file of a freebie beside the database, as store.PutAsideFreebie does.
+	SetAside func(file io.Reader) (*store.Aside, error)
+	// Turns is how the pages of Twenty call it: the one object by which all calls are counted.
+	Turns *twenty.Turns
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

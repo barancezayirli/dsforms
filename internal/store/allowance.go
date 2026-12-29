@@ -29,6 +29,10 @@ func (a Allowance) Asking(found *bool) Allowance {
 	return a
 }
 
+// Freebie says whether what is let in by it gets what its form gives. An Allowance that could
+// not be read says yes: nothing is let in by it.
+func (a Allowance) Freebie() bool { return !a.noFreebie }
+
 // Around has ReleaseWaiting call begins where there is somebody to let in, before that is
 // written, and what begins gives once it is, or is not.
 func (a Allowance) Around(begins func() (over func())) Allowance {

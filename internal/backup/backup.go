@@ -66,7 +66,8 @@ var credentialTables = []string{
 var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
-// yes of an address is kept, and no copy can say one.
+// yes of an address is kept, and no copy can say one. So is its end_key, the key of the link that
+// ends its emails, which works on: whoever reads a copy can end emails on the live service.
 var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL, sent_hash = NULL",
 	// What was chosen of a plan is done after a restore too, without the page of the bank.
 	"changes": "page = ''"}
@@ -297,13 +298,15 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 }
 
 // rejected wraps a refusal that came before the live database was touched, and
-// adds ErrNotAttempted where the failure was not the upload's: SQLite says so, or
-// it was of a database the program made for itself.
+// adds ErrNotAttempted where the failure was not the upload's: SQLite says so, it
+// was of a database the program made for itself, or the file system failed, as
+// where the staged upload is gone: nothing that is in a file does that.
 //
 // One function for every step that still reads the staged file, so the two
 // cannot drift into disagreeing about the same error.
 func rejected(err error) error {
-	if machineFault(err) || errors.Is(err, sqlfile.ErrOwnDatabase) {
+	var file *fs.PathError
+	if machineFault(err) || errors.Is(err, sqlfile.ErrOwnDatabase) || errors.As(err, &file) {
 		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
 	}
 	return fmt.Errorf("%w: %w", ErrRejected, err)

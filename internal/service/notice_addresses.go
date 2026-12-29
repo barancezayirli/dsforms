@@ -27,6 +27,7 @@ func Written(typed string) (key string, ok bool) {
 type NoticeAddress struct {
 	Own     bool      // of a member, now or from before: nothing is asked
 	SaidYes time.Time // zero where nobody said yes
+	SaidNo  bool      // somebody there said no, and nobody yes since: no link goes by itself
 	LinkOut bool      // a link is out that still works
 }
 
@@ -74,14 +75,14 @@ type keptLink struct {
 // noticeRow reads the row of an address. A link is out that still works and was handed over,
 // or may have been.
 func noticeRow(row func(query string, args ...any) *sql.Row, organization, key string, now time.Time) (a NoticeAddress, link keptLink, err error) {
-	var said sql.NullTime
+	var said, no sql.NullTime
 	var sent sql.NullString // the hash of the link that was handed over
-	err = row("SELECT said_yes, link_hash, until, sent_hash FROM notice_addresses WHERE organization_id = ? AND email = ?",
-		organization, key).Scan(&said, &link.hash, &link.until, &sent)
+	err = row("SELECT said_yes, link_hash, until, sent_hash, said_no FROM notice_addresses WHERE organization_id = ? AND email = ?",
+		organization, key).Scan(&said, &link.hash, &link.until, &sent, &no)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, keptLink{}, nil
 	}
-	a.SaidYes, a.LinkOut = said.Time, link.hash.String != "" && link.hash == sent && link.until.Time.After(now)
+	a.SaidYes, a.SaidNo, a.LinkOut = said.Time, no.Valid, link.hash.String != "" && link.hash == sent && link.until.Time.After(now)
 	return a, link, err
 }
 
@@ -103,7 +104,7 @@ var (
 )
 
 // NewNoticeLink keeps a new link for an address, as Written gives it, in place of the one
-// before. With again false none is made while one is out. take is asked in the same write,
+// before. With again false none is made while one is out, or after a no. take is asked in the same write,
 // once a link is due, for one of the emails that the address gets; back gives it back where
 // the link is not kept.
 func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bool, take func() (back func(), ok bool)) (link NoticeLink, err error) {
@@ -126,7 +127,8 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 				return err
 			}
 		}
-		if !a.Needs() || a.LinkOut && !again {
+		// After a no only the button asks.
+		if !a.Needs() || (a.LinkOut || a.SaidNo) && !again {
 			return ErrNoLinkDue
 		}
 		taken, ok := take()
@@ -194,7 +196,7 @@ func (m *Main) LookAtNoticeLink(raw string) (q NoticeQuestion, err error) {
 func (m *Main) SayYes(raw string) (organization, email string, err error) {
 	now := dbconn.Timestamp(m.now())
 	err = m.write(func(tx *sql.Tx) error {
-		return tx.QueryRow("UPDATE notice_addresses SET said_yes = ?, link_hash = NULL, until = NULL, sent_hash = NULL "+
+		return tx.QueryRow("UPDATE notice_addresses SET said_yes = ?, said_no = NULL, link_hash = NULL, until = NULL, sent_hash = NULL "+
 			"WHERE link_hash = ? AND until > ? RETURNING organization_id, email", now, access.LinkHash(raw), now).Scan(&organization, &email)
 	})
 	if errors.Is(err, sql.ErrNoRows) {

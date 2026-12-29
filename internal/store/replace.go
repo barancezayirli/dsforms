@@ -18,7 +18,7 @@ import (
 
 // restored are the tables that come from the copy, each after those it points to. What was
 // counted stays counted: tally is not among them (TestEveryColumnOfACopyIsKnown).
-var restored = []string{"forms", "form_fields", "steps", "freebies", "freebie_files", "submissions", "gifts", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries", "settings"}
+var restored = []string{"forms", "form_fields", "steps", "freebies", "freebie_files", "submissions", "gifts", "gift_keys", "runs", "runs_taken_off", "connections", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries", "settings"}
 
 // ErrNewer says that a copy has something that this version does not know.
 var ErrNewer = errors.New("it is of a newer version")

@@ -49,6 +49,7 @@ var namesNoWay = map[string]string{
 	"internal/plan/plan.go Error":                         "for whoever wrote the code: a page says it in the box",
 	"internal/config/hosted.go loadHosted":                "to whoever starts the service",
 	"internal/steps/told.go leftOut":                      "what became of the step of one message then, whatever the plan is now: for an email the settings of its form have the box (\"the settings of a form\" of limitPlaces), and a step that comes later brings its own",
+	"internal/handler/twenty_step.go twentyRows":          "a row of the list of a form, which leads to the page of its step, where the box is: TestAPlanWithoutTwenty",
 	"internal/takeout/takeout.go about":                   "in the file that is taken along, which is read without the service",
 	"internal/store/schema.go schema":                     "a note in the source of the database",
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",
@@ -56,6 +57,7 @@ var namesNoWay = map[string]string{
 	"internal/hosted/failed_pages.go noCardAny":           "of the card that pays for a plan, and no limit",
 	"internal/service/organizations.go HasFreeOne":        "what an error in the log is about",
 	"internal/service/notice_addresses.go ErrNoMoreLinks": "of an address that has got too many links, which no plan changes",
+	"internal/handler/owed.go OutOfDay":                   "of an address that has had its emails of the day, which no plan changes",
 }
 
 // TestEveryPlaceThatNamesALimitSaysWhatToDo: each function and value whose words name a limit is
@@ -147,12 +149,16 @@ func asksForAFeature(n *ast.CallExpr) bool {
 // learnsOfALimit are the functions that ask so and name no limit by words of their own, each with
 // what they do with the answer.
 var learnsOfALimit = map[string]string{
+	"internal/hosted/limits.go allows":           "gives nothing to what is let in while the plan has no freebie; the section of the freebie has the box (limitPlaces)",
+	"internal/handler/submit_thanks.go emailed":  "says nothing of an email that the plan has none for; the section of the freebie has the box (limitPlaces)",
+	"internal/hosted/plan_mail.go MayGive":       "says what becomes of the email of one message, in the words of told.go leftOut: on namesNoWay",
 	"internal/hosted/agents.go Agents":           "gives whom to ask with the answer, to agentsBox and planOfAgents: TestAnAgentIsToldWhoCanChangeThePlan",
 	"mcp.go planOfAgents":                        "refuses with AgentsNotInPlan: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/mcpserver/tools.go withHidden":     "tells HiddenWhy: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/handler/limits_mail.go later":      "asks before an email goes out: on namesNoWay",
 	"internal/handler/happened.go noEmail":       "says what becomes of the email of one message, in the words of told.go leftOut: on namesNoWay",
 	"internal/handler/limits_box.go noRoom":      "gives the box of Reached, or none",
+	"internal/handler/twenty_page.go twentyBox":  "gives the box of NotInPlan, or none",
 	"internal/handler/oauth.go standsInTheWay":   "gives the box of agentsBox, or none",
 	"internal/handler/forms.go CreateForm":       "shows the page with the box of Reached again",
 	"internal/hosted/members.go invite":          "shows the page with the box of noPlace again",

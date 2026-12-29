@@ -22,7 +22,8 @@ var boxHas = []struct {
 }{
 	{"forms", []record{
 		{"id": "f-stays", "name": "zz-stays", "email_to": "eve@people.example", "redirect": "https://zz.example/thanks", "webhook_url": "https://hook.example/zz",
-			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`, "chosen_fields": "1", "trap": "zz_trap"},
+			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`, "chosen_fields": "1", "trap": "zz_trap",
+			"ready_title": "zz-title", "ready_button": "zz-button", "ready_thanks": "zz-thanks", "ready_colours": "dark"},
 		{"id": "f-back", "name": "zz-back", "email_to": "ada@people.example", "created_at": "2027-01-03 03:04:05"},
 		{"id": "f-lost", "name": "zz-lost", "email_to": "shop@elsewhere.example", "created_at": "2027-01-04 03:04:05"},
 		{"id": "f-half", "name": "zz-half", "created_at": "2027-01-05 03:04:05"},
@@ -42,11 +43,13 @@ var boxHas = []struct {
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "2", "bytes": "\r\n"},
 	}},
 	{"settings", []record{{"name": "zz-setting", "value": "zz-set"}}},
+	{"connections", []record{{"kind": "twenty", "address": "https://zz-crm.example", "api_key": "zz-key", "key_until": "2028-01-02 03:04:05",
+		"since": "2027-01-02 03:04:05", "lost_at": "2027-03-01 03:04:05", "lost_why": "zz-ended"}}},
 	// Beside those that the forms were given, one that is off.
 	{"steps", []record{{"id": "st-off", "form_id": "f-stays", "place": "9", "kind": "webhook", "is_on": "0",
 		"target": "https://hook.example/zz-off", "fields": `{"zz":1}`}}},
 	{"submissions", []record{
-		{"id": "m-in", "form_id": "f-stays", "data": `{"message":"zz-lamp"}`, "ip": "203.0.113.9", "read": "1", "created_at": "2027-03-02 03:04:05"},
+		{"id": "m-in", "form_id": "f-stays", "data": `{"message":"zz-lamp"}`, "ip": "203.0.113.9", "read": "1", "created_at": "2027-03-02 03:04:05", "sent_key": "zz-key-of-a-form"},
 		{"id": "m-back", "form_id": "f-back", "data": `{"message":"zz-chair"}`, "created_at": "2027-03-03 03:04:05", "chat_notice": "2"},
 		{"id": "m-held", "form_id": "f-stays", "data": `{"message":"zz-casino"}`, "created_at": "2027-03-04 03:04:05", "is_held": "1", "spam_score": "9",
 			"held_threshold": "5", "held_at": "2027-03-04 03:04:05", "notified": "0", "held_until": "2027-04-04 03:04:05", "unread_text": "1"},
@@ -58,8 +61,14 @@ var boxHas = []struct {
 	}},
 	// Of one the key still works, and the freebie of the other was removed.
 	{"gifts", []record{
-		{"submission_id": "m-in", "form_id": "f-stays", "freebie_id": "g-file", "name": "zz-ann", "email": "zz-ann@example.org", "key": "zz-key-1", "on_page": "1", "until": "2027-04-02 03:04:05"},
-		{"submission_id": "m-back", "form_id": "f-back", "freebie_id": "g-gone", "email": "zz-ben@example.org", "key": "zz-key-2", "until": "2027-03-01 03:04:05"},
+		{"submission_id": "m-in", "form_id": "f-stays", "freebie_id": "g-file", "name": "zz-ann", "email": "zz-Ann+x@example.org", "person": "zz-ann@example.org", "key": "zz-key-1", "on_page": "1", "until": "2027-04-02 03:04:05"},
+		{"submission_id": "m-back", "form_id": "f-back", "freebie_id": "g-gone", "email": "zz-ben@example.org", "person": "zz-ben@example.org", "key": "zz-key-2", "until": "2027-03-01 03:04:05"},
+	}},
+	// Of the emails: two to one message, since it was sent again, and one that works no more.
+	{"gift_keys", []record{
+		{"key": "zz-key-3", "submission_id": "m-in", "until": "2027-04-02 03:04:05"},
+		{"key": "zz-key-4", "submission_id": "m-in", "until": "2027-04-09 03:04:05"},
+		{"key": "zz-key-5", "submission_id": "m-back", "until": "2027-03-01 03:04:05"},
 	}},
 	// One of each state, and one that waits for what is held.
 	{"runs", []record{
@@ -70,7 +79,9 @@ var boxHas = []struct {
 		{"id": "n-failed", "submission_id": "m-in", "step_id": "st-two", "kind": "slack", "place": "2", "state": "failed", "why": "tries",
 			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05"},
 		{"id": "n-held", "submission_id": "m-held", "step_id": "st-one", "kind": "email", "place": "1"},
+		{"id": "n-gift", "submission_id": "m-in", "step_id": "freebie", "kind": "freebie", "place": "10", "tries": "1", "claimed_until": "2027-03-15 03:35:00"},
 	}},
+	{"runs_taken_off", []record{{"run_id": "n-done", "waitlist_id": "w-zz"}}},
 	{"spam_signals", []record{{"id": "41", "submission_id": "m-held", "rule": "keyword", "field": "message", "match_text": "zz-casino", "weight": "9"}}},
 	{"filter_rules", []record{{"id": "r1", "kind": "block", "type": "keyword", "value": "zz-casino", "note": "zz-note", "hits": "3", "created_at": "2027-01-06 03:04:05"}}},
 	{"waitlists", []record{
@@ -175,15 +186,18 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 // or its table is ofNow. A new column that is in none fails TestEveryColumnOfACopyIsKnown:
 // may something go out because of it, or does it name somebody? Then it is settled.
 var comesBack = map[string]string{
-	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap",
+	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours",
 	"form_fields":      "form_id place name kind required",
 	"freebies":         "form_id id link name size file subject body since",
 	"freebie_files":    "freebie_id file piece bytes",
-	"gifts":            "submission_id form_id freebie_id name email key on_page until", // keys from before still work (ACT-AC39)
+	"gifts":            "submission_id form_id freebie_id name email person key on_page until", // keys from before still work (ACT-AC39)
+	"gift_keys":        "key submission_id until",                                              // as those do
 	"steps":            "id form_id place kind is_on target fields",
 	"settings":         "name value", // the switch of the name before visitors is as in the copy (ACT-R19)
+	"connections":      "kind address api_key key_until since lost_at lost_why",
 	"runs":             "id submission_id step_id kind place tries",
-	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text",
+	"runs_taken_off":   "run_id waitlist_id",
+	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text sent_key",
 	"spam_signals":     "id submission_id rule field match_text weight",
 	"filter_rules":     "id kind type value note hits created_at",
 	"waitlists":        "id name redirect confirm_subject confirm_body created_at",
@@ -270,7 +284,7 @@ func isBack(was, is kept, months []record) string {
 		find := func(k kept) map[string]record {
 			by := map[string]record{}
 			for _, r := range k[table] {
-				by[cmp.Or(r["id"], r["submission_id"], r["freebie_id"]+r["form_id"]+", "+r["piece"]+r["place"])] = r
+				by[cmp.Or(r["id"], r["submission_id"]+r["key"], r["freebie_id"]+r["form_id"]+", "+r["piece"]+r["place"])] = r
 			}
 			return by
 		}

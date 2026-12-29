@@ -174,6 +174,9 @@ func (f *file) all(organization string, members []service.Membership) error {
 	if err != nil {
 		return err
 	}
+	if err := f.connections(); err != nil {
+		return err
+	}
 	if err := f.sheet("rules.csv", []string{"kind", "type", "value", "note", "hits", "created_at"}, rowsOf(rules, func(r screen.Rule) []string {
 		return []string{string(r.Kind), string(r.Type), r.Value, r.Note, strconv.Itoa(r.Hits), stamp(r.CreatedAt)}
 	})); err != nil {
@@ -181,6 +184,24 @@ func (f *file) all(organization string, members []service.Membership) error {
 	}
 	return f.sheet("members.csv", []string{"email", "role", "since"}, rowsOf(members, func(m service.Membership) []string {
 		return []string{m.Email, string(m.Role), stamp(m.Since)}
+	}))
+}
+
+// connections says what steps are connected with: that there is an address and a key, never
+// which.
+func (f *file) connections() error {
+	all, err := f.from.Connections()
+	if err != nil {
+		return err
+	}
+	set := func(there bool) string {
+		if there {
+			return "set"
+		}
+		return ""
+	}
+	return f.sheet("connections.csv", []string{"kind", "address", "key", "connected_at"}, rowsOf(all, func(c store.Connected) []string {
+		return []string{string(c.Kind), set(c.Address), set(c.Key), stamp(c.Since)}
 	}))
 }
 
@@ -202,6 +223,7 @@ Held messages over the plan: %d
 Of these the file has the number alone.
 
 Webhook addresses are not in this file, only whether a form has one.
+Nor is the address or the key of Twenty, only that it is connected.
 Passwords, access tokens and connected apps are not in this file.
 `, organization, stamp(f.made), left.Messages, left.SignUps, left.Held)
 	if err != nil {
@@ -230,7 +252,7 @@ func (f *file) forms() error {
 		}
 	}
 	i := 0
-	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap"},
+	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap", "ready_title", "ready_button", "ready_thanks", "ready_colours"},
 		rowsOf(forms, func(form store.Form) []string {
 			// Whoever has the address of a chat writes there: the file says only that there is one.
 			webhook := ""
@@ -244,7 +266,8 @@ func (f *file) forms() error {
 			}
 			i++
 			return []string{form.ID, form.Name, stamp(form.CreatedAt), "messages/" + name, "held/" + name, form.EmailTo, form.Redirect,
-				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold), accepts, form.Trap}
+				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold), accepts, form.Trap,
+				form.ReadyTitle, form.ReadyButton, form.ReadyThanks, form.ReadyColours}
 		})); err != nil {
 		return err
 	}

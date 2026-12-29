@@ -52,8 +52,9 @@ var theTable = []struct {
 		"GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/on",
 		"POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link",
 		"GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie/remove",
-		"GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again",
-		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link"}},
+		"GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link",
+		"GET /admin/twenty", "POST /admin/twenty", "POST /admin/twenty/again", "POST /admin/twenty/disconnect",
+		"GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
 	{"sending to a waitlist", false, []string{"GET /admin/waitlists/{id}/broadcast", "POST /admin/waitlists/{id}/broadcast", "GET /admin/waitlists/{id}/broadcasts/{bid}"}},
@@ -454,7 +455,10 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			h.becomes(h.mia, h.acme, roles.Owner)
 			invite := h.hasPeople()
 			h.hasItsFile(h.mia, h.acme)
-			h.in(h.acme, func(s *store.Store) { hasFailed(t, s, "zz-acme-1", "zz-acme-r1") })
+			h.in(h.acme, func(s *store.Store) {
+				hasFailed(t, s, "zz-acme-1", "zz-acme-r1")
+				missedTwenty(t, s, "zz-acme-f")
+			})
 			offers := offersOf(t, mia, table, func(string, answer) {})
 			for name, id := range map[string]string{"/admin/members/{id}/role": h.jon.ID, "/admin/members/{id}/remove": h.jon.ID,
 				"/admin/members/invites/{id}/again": invite.ID, "/admin/members/invites/{id}/back": invite.ID} {
@@ -463,6 +467,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 					offers["POST "+name] = o
 				}
 			}
+			offers["POST /admin/twenty"] = connectsNothing(mia.root)
 			h.in(h.acme, func(s *store.Store) { // what is typed on the page of a step, and a step that can go down
 				all, err := s.Steps("zz-acme-f")
 				if err != nil || len(all) < 2 {
@@ -537,8 +542,12 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 				people.Back()
 			}
 			// These say something and write nothing: a report goes to the log, and
-			// an organization is not deleted without its name typed (TestAWrongNameDeletesNothing).
+			// an organization is not deleted without its name typed (TestAWrongNameDeletesNothing), and
+			// nothing is connected without a key.
 			want := []string{"POST /admin/quarantine/{id}/report"}
+			if role != roles.Member { // who is refused it
+				want = append(want, "POST /admin/twenty")
+			}
 			if role == roles.Owner {
 				want = slices.Insert(want, 0, "POST /admin/organization/delete")
 			}

@@ -75,16 +75,6 @@ func (s *Store) write(what string, do func(tx *sql.Tx) error) error {
 	})
 }
 
-// Outcome is where a message went.
-type Outcome string
-
-const (
-	InInbox    Outcome = "in the inbox"
-	Waits      Outcome = "waits"
-	Held       Outcome = "held"
-	HeldHidden Outcome = "held, and can't be read"
-)
-
 // Tally is how many messages and sign-ups of a month were let in, and how many held ones
 // came within the allowance for them.
 type Tally struct{ Accepted, Held int }
@@ -104,6 +94,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 	createdAt := orNow(sub.CreatedAt)
 	var out Outcome
 	err := s.write("take submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, sub.RawData, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		now := orNow(a.now)
 		in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
 		if err != nil {
@@ -118,10 +112,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			state, notified, waitsUntil, ruleID = stateWaits, 0, dbconn.Timestamp(monthAfter(now)), ""
 		}
 		if _, err := tx.Exec(
-			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until) "+
-				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until, sent_key) "+
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
-			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil,
+			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil, sub.SentKey,
 		); err != nil {
 			return err
 		}
@@ -158,6 +152,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 
 	var out Outcome
 	err := s.write("take held submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, raw, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		readable, err := a.admit(tx, plan.Month(orNow(a.now)), Tally{Held: 1})
 		if err != nil {
 			return err
@@ -171,10 +169,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 		}
 		// notified = 0, so that a release knows the notification was withheld.
 		if _, err := tx.Exec(`
-			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text, sent_key)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
 			sub.ID, sub.FormID, raw, sub.IP, dbconn.Timestamp(createdAt), stateHeld, score, threshold,
-			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread,
+			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread, sub.SentKey,
 		); err != nil {
 			return err
 		}
@@ -203,12 +201,14 @@ type Joined struct {
 	Waits    bool
 	Back     bool // they had left, and this put them back in their old place
 	Left     bool // they left the list, so a step doesn't add them: nothing was changed
+	TakenOff bool // the owner took off whom this step had put on it: nothing was changed
 }
 
 // TakeEntry puts a sign-up on a waitlist, unless its address is there already. Addresses
 // that differ only in A to Z and a to z are one person's, and the one that was typed first
 // is kept. It gives the position of that person, the oldest where the list has both
 // spellings. It counts like a message, and over the limit it has its position and waits.
+// Who a step adds takes nothing of the allowance: their message was let in and counted.
 func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	if e.Email == "" {
 		return Joined{}, fmt.Errorf("take entry: email must not be empty")
@@ -228,6 +228,21 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 		err := tx.QueryRow(`SELECT rowid, NOT (`+onList+`), left_at <> '' FROM waitlist_entries
 			WHERE waitlist_id = ? AND email = ? COLLATE NOCASE ORDER BY rowid LIMIT 1`,
 			e.WaitlistID, e.Email).Scan(&row, &j.Waits, &left)
+		// Asked here, in the write that would add them, so that no removal comes between.
+		if e.By == AStep && (err == nil && !left || errors.Is(err, sql.ErrNoRows)) {
+			gone, noGone := false, error(nil)
+			if errors.Is(err, sql.ErrNoRows) {
+				gone, noGone = removedLeft(tx, e.WaitlistID, e.Email)
+			}
+			off, noOff := takenOffBefore(tx, e)
+			if bad := errors.Join(noGone, noOff); bad != nil {
+				return bad
+			}
+			if gone || off {
+				j = Joined{Left: gone, TakenOff: !gone}
+				return nil
+			}
+		}
 		switch {
 		case err == nil && left && e.By == AStep:
 			j = Joined{Left: true}
@@ -241,16 +256,12 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 		case err == nil:
 			j.Already = true
 		case errors.Is(err, sql.ErrNoRows):
-			if e.By == AStep {
-				if gone, err := removedLeft(tx, e.WaitlistID, e.Email); err != nil || gone {
-					j.Left = gone
+			now := orNow(a.now)
+			in := e.By == AStep
+			if !in {
+				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
 					return err
 				}
-			}
-			now := orNow(a.now)
-			in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
-			if err != nil {
-				return err
 			}
 			waitsUntil := ""
 			if !in {
@@ -646,7 +657,7 @@ func toInbox(tx *sql.Tx, a Allowance, id string, from int) (Submission, error) {
 	}
 	// Only one that was let in before has runs.
 	var ran bool
-	if err = takeUpRuns(tx, id); err == nil {
+	if err = takeUpRuns(tx, id, orNow(a.now)); err == nil {
 		err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ?)", id).Scan(&ran)
 	}
 	// One that was marked before it ever had a run is told as one that was never in the inbox.

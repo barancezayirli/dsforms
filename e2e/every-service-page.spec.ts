@@ -27,7 +27,7 @@ const answers: Record<string, string[]> = {
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
-  '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
+  '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
 };
 
 /** Words that no state on the list can show, each with why. */
@@ -54,7 +54,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'invite.html': { Email: 'my email', Password: 'a new password' },
   'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'members_invite.html': { Email: "somebody else's" },
-  'form_new.html': { 'Notify address': 'where messages go' },
+  'form_new.html': { 'Send an email to': 'where messages go' },
   'form_edit.html': { 'Send an email to': 'where messages go' },
 };
 const filledIn = { 'my email': /^email (email|username)$/, 'my password': /^password current-password$/, 'a new password': /^password new-password$/, "somebody else's": /^email off$/, 'where messages go': /^email ?$/ };

@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -32,8 +33,10 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/barancezayirli/formward/internal/webhook"
@@ -54,6 +57,7 @@ var (
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
 	_ handler.NotesTries  = (*ofservice.Limits)(nil)
+	_ handler.Featured    = (*ofservice.Limits)(nil) // or every plan would have Twenty
 	_ organizationMember  = hostedMember{}
 	_ ofservice.Till      = (*stripepay.Client)(nil)
 	_ handler.OAuthStore  = organizationStore{}
@@ -161,6 +165,11 @@ func stillAtStripe(db *service.Main, runs func(id string) (bool, error)) (bool, 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
 func serveHosted(cfg config.Config) {
+	// It holds hundreds of databases open, and what it no longer uses is collected sooner than
+	// Go does by itself. Whoever set GOGC decided for themselves (design E12).
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
 	db, err := service.Open(cfg.Hosted.Dir)
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
@@ -296,9 +305,13 @@ type hosting struct {
 	// read with its organization open for no longer than readOpen, so holds no place for long,
 	// and nothing kept here waits for a sender. kept counts the bodies of
 	// members and agents that each organization has kept, and held how much that is of all.
-	unfinished   ratelimit.AtOnce
-	visitorsKept ratelimit.AtOnce
-	kept         ratelimit.AtOnce
+	unfinished ratelimit.AtOnce
+	// rooms is what is being written on the disk, of all organizations. uploading counts the
+	// files of freebies that each sends, and uploadingAll those of all.
+	rooms                   sqlfile.Rooms
+	uploading, uploadingAll ratelimit.AtOnce
+	visitorsKept            ratelimit.AtOnce
+	kept                    ratelimit.AtOnce
 	// newsFrom counts Stripe's news that is open, by place, and newsOpen all of it.
 	newsFrom, newsOpen ratelimit.AtOnce
 	held               atomic.Int64
@@ -310,6 +323,9 @@ type hosting struct {
 	senders *screen.Repeats
 	// made holds the new tokens of every organization until they are shown.
 	made *handler.MadeTokens
+	// turns is how every organization calls Twenty, behind the guard: one run at a time and
+	// 60 calls a minute for an address and a key, whoever asks.
+	turns *twenty.Turns
 	// webhook is the one sender of every organization, behind the guard.
 	webhook handler.WebhookSender
 	// judge says of an address that was typed whether the service may call it.
@@ -368,6 +384,8 @@ func newDoor(d hostedDeps) *door {
 		refused:      limit(mcpRateBurst, mcpRatePerMinute),
 		unfinished:   ratelimit.AtOnce{Most: unfinishedFromOnePlace},
 		visitorsKept: ratelimit.AtOnce{Most: heldAhead / maxBody},
+		uploading:    ratelimit.AtOnce{Most: uploadsOfOneOrganization},
+		uploadingAll: ratelimit.AtOnce{Most: uploadsOfAllOrganizations},
 		kept:         ratelimit.AtOnce{Most: keptForOne},
 		newsFrom:     ratelimit.AtOnce{Most: mostNewsOfOne},
 		newsOpen:     ratelimit.AtOnce{Most: mostNewsOpen},
@@ -376,6 +394,7 @@ func newDoor(d hostedDeps) *door {
 		senders:      screen.NewRepeats(sendersKnown, d.now),
 		made:         handler.NewMadeTokens(),
 		webhook:      webhook.NewGuardedSender(d.guard),
+		turns:        &twenty.Turns{Guard: d.guard},
 		judge:        judgeBy(d.guard),
 	}
 	clock := d.now
@@ -386,11 +405,11 @@ func newDoor(d hostedDeps) *door {
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 	h.exports = ofservice.NewExports(ofservice.ExportOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Dir: d.cfg.Hosted.Dir,
-		Accounts: h.accounts, TakeOut: d.takeOut, Room: d.room})
+		Accounts: h.accounts, TakeOut: d.takeOut, Room: d.room, Rooms: &h.rooms})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
 		// As long as a night may take: the others of the night are done long before.
 		ComparingFor: time.Hour,
-		Webhook:      h.webhook, Accounts: h.accounts, Site: d.cfg.BaseURL, Exports: h.exports, Till: d.till, Until: d.sending,
+		Webhook:      h.webhook, Turns: h.turns, Accounts: h.accounts, Site: d.cfg.BaseURL, Exports: h.exports, Till: d.till, Until: d.sending,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -407,7 +426,9 @@ func newDoor(d hostedDeps) *door {
 	var success handler.AdminHandler
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
-		h.leaving(&handler.LeaveHandler{Pages: h.visitors}), staticHandler(true), success)
+		h.leaving(&handler.LeaveHandler{Pages: h.visitors}),
+		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
+		h.thanks(), staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
 		handler.Open(r, "Stripe, which proves each of its news").Post("/stripe/news", h.stripeTells) // written out: the browser tests read the addresses
@@ -457,7 +478,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		return errors.New("no organization has such an id")
 	}
 	cfg := h.cfg
-	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
+	d := serverDeps{rooms: &h.rooms, room: h.room, place: h.placeFor(o.ID), whole: h.work, store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, turns: h.turns, work: o.Work, root: root,
 		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
@@ -622,6 +643,12 @@ func (h *hosting) leaving(page *handler.LeaveHandler) http.HandlerFunc {
 
 // whose hands what a visitor asks on to the organization that the address in param is of.
 func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
+	return h.whoseWithin(nil, param, gone, unavailable, tooMany)
+}
+
+// whoseWithin is whose with so many at once of one organization, counted once it is known whose
+// the address is; nil counts none.
+func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
 		switch {
@@ -635,6 +662,19 @@ func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFun
 			log.Printf("front door: %v", err)
 			unavailable(w, r)
 		default:
+			if ofOne != nil {
+				over, ok := ofOne.Take(id)
+				if !ok {
+					tooMany(w, r)
+					return
+				}
+				defer over()
+			}
+			// What sends nothing takes no place of the posts, however long its answer takes.
+			if !hasBody(r) {
+				h.serve(w, r, id, nil, func() { gone(w, r) }, func() { unavailable(w, r) })
+				return
+			}
 			done, ok := h.unfinished.Take(handler.CountedAs(r))
 			if !ok {
 				tooMany(w, r)
@@ -651,6 +691,39 @@ func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFun
 			h.serve(w, r, id, body, func() { gone(w, r) }, func() { unavailable(w, r) })
 		}
 	}
+}
+
+// So many files of freebies are taken at once, as each lies on the disk while it comes.
+const uploadsOfOneOrganization, uploadsOfAllOrganizations = 2, 8
+
+// placeFor counts one more upload of an organization, unless it or all have their number.
+func (h *hosting) placeFor(id string) func() (func(), bool) {
+	return func() (func(), bool) {
+		own, ok := h.uploading.Take(id)
+		if !ok {
+			return nil, false
+		}
+		one, ok := h.uploadingAll.Take("")
+		if !ok {
+			own()
+			return nil, false
+		}
+		return func() {
+			one()
+			own()
+		}, true
+	}
+}
+
+// So that the forms of one organization don't take every place of a download.
+const downloadsOfOneOrganization = 16
+
+// thanks asks the organization of a form for its page of thanks.
+func (h *hosting) thanks() thanksRoutes {
+	whose := posted{do: h.whose("formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
+	file := posted{do: h.whoseWithin(&ratelimit.AtOnce{Most: downloadsOfOneOrganization}, "formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
+	file.through = fewAtOnce(h.visitors.ThanksTooMany)
+	return thanksRoutes{whose, file}
 }
 
 // notThere is the answer to whoever asks for what is not theirs: the same as for what

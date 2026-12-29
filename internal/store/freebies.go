@@ -86,7 +86,9 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 	if f.Link != "" {
 		file = nil
 	}
-	if file != nil {
+	if a, aside := file.(*Aside); aside {
+		put, f.Size = a.file, a.Size
+	} else if file != nil {
 		folder, err := s.folder()
 		if err != nil {
 			return fmt.Errorf("save freebie: %w", err)
@@ -184,6 +186,14 @@ func putAside(folder string, file io.Reader) (put *os.File, size int64, err erro
 	if err != nil {
 		return nil, 0, err
 	}
+	// Taken away here unless it is given on, also where reading is a bug. Not by the name of
+	// the result, which a return with an error has already emptied.
+	made, kept := put, false
+	defer func() {
+		if !kept {
+			drop(made)
+		}
+	}()
 	size, err = io.Copy(put, io.LimitReader(file, freebie.Most+1))
 	switch {
 	case err != nil:
@@ -195,10 +205,37 @@ func putAside(folder string, file io.Reader) (put *os.File, size int64, err erro
 		_, err = put.Seek(0, io.SeekStart)
 	}
 	if err != nil {
-		drop(put)
 		return nil, 0, err
 	}
+	kept = true
 	return put, size, nil
+}
+
+// Aside is a file that was put aside for SaveFreebie, so that what was sent with it can be read
+// first. Close takes it away.
+type Aside struct {
+	file *os.File
+	Size int64
+}
+
+func (a *Aside) Read(p []byte) (int, error) { return a.file.Read(p) }
+
+// Close removes the file.
+func (a *Aside) Close() { drop(a.file) }
+
+// PutAsideFreebie reads a file of a freebie to its end into one beside the database of s. It is
+// ErrFileEmpty or ErrFileTooLarge as SaveFreebie has them. It is no method: it asks nothing of
+// what is stored.
+func PutAsideFreebie(s *Store, file io.Reader) (*Aside, error) {
+	folder, err := s.folder()
+	if err != nil {
+		return nil, err
+	}
+	put, size, err := putAside(folder, file)
+	if err != nil {
+		return nil, err
+	}
+	return &Aside{file: put, Size: size}, nil
 }
 
 // drop closes and removes a file that was put aside.
@@ -215,7 +252,7 @@ func (s *Store) RemoveFreebie(form string) error {
 		err = ErrNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("remove the freebie of %s: %w", form, err)
+		return fmt.Errorf("remove a freebie: %w", err) // the form of it is what the address has
 	}
 	return nil
 }
@@ -258,10 +295,35 @@ func scanGift(row dbconn.RowScanner) (g Gift, err error) {
 	return g, err
 }
 
-// Gift is who got a freebie of a form with this key, whether it still works or not. Returns
-// ErrNotFound if nobody of that form has it.
+// GiftOfSent is what the first try of a filled-in form got, which was sent again with its key
+// (tookBefore). Returns ErrNotFound if that got nothing.
+func GiftOfSent(s *Store, form, sentKey string, data map[string]string, now time.Time) (Gift, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
+	}
+	// An id and no message. The "+" has SQLite look through the messages of that time, as
+	// tookBefore does, and not through all of the form.
+	var id string
+	var row int64
+	err = s.conn().QueryRow("SELECT id, rowid FROM submissions WHERE created_at >= ? AND +form_id = ? AND sent_key = ? AND data = ? "+
+		"ORDER BY created_at, rowid LIMIT 1", dbconn.Timestamp(now.Add(-triedAgainWithin)), form, sentKey, string(raw)).Scan(&id, &row)
+	if err != nil {
+		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
+	}
+	return s.GiftOf(id)
+}
+
+// Folder is where the database of s lies, and what is put aside for it.
+func Folder(s *Store) (string, error) { return s.folder() }
+
+// Gift is who got a freebie of a form with this key, that of the page or of an email, whether it
+// still works or not. Until is that of the key. Returns ErrNotFound if nobody of that form has it.
 func (s *Store) Gift(form, key string) (Gift, error) {
-	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE key = ? AND form_id = ?", key, form))
+	g, err := scanGift(s.conn().QueryRow("SELECT "+giftColumns+" FROM gifts WHERE key = ? AND form_id = ? "+
+		"UNION ALL SELECT g.submission_id, g.form_id, g.freebie_id, g.name, g.email, k.key, g.on_page, k.until "+
+		"FROM gift_keys k JOIN gifts g ON g.submission_id = k.submission_id WHERE k.key = ? AND g.form_id = ?",
+		key, form, key, form))
 	if err != nil {
 		return Gift{}, fmt.Errorf("a gift of %s: %w", form, err)
 	}
@@ -340,8 +402,8 @@ func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage boo
 		return err
 	}
 	email := sender.Email(fields)
-	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
-		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor))))
+	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+", person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
+		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
 	if err != nil {
 		return fmt.Errorf("write its gift: %w", err)
 	}

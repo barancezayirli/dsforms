@@ -104,8 +104,9 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, form.actio
 	r, s := testRouter(t)
 	v := admin(t, r)
 	aForm(t, s, "f1", "Quote request")
+	hasPlaces(t, s)
 	want := ""
-	for i, kind := range theKinds {
+	for i, kind := range typedKinds() {
 		pick := plainly(must(t, v.get(v.theList("f1").link(t, addAction)), http.StatusOK))
 		pick.saysAll(t, "form.action.pick", addAction, "What should happen after a submit?")
 		at := 0
@@ -117,7 +118,7 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, form.actio
 			}
 			at += next
 		}
-		notSaid(t, "form.action.pick", "the page", pick.words, "sheet", "Twenty", "waitlist")
+		notSaid(t, "form.action.pick", "the page", pick.words, "sheet")
 
 		page := v.adds("f1", kind)
 		page.saysAll(t, "form.action", kind.pick, "All actions", saveAction)
@@ -132,8 +133,11 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, form.actio
 			t.Fatalf("ACT-R3 the page of a new step was opened, and the steps are %q, were %q", got, want)
 		}
 		path, form := v.fills(page, saveAction, typing{kind.field: "  " + kind.good + " \t"}) // blanks at the ends are cut
-		if kind.kind == store.StepPage {
+		switch kind.kind {
+		case store.StepPage:
 			path, form = v.chooses(page, saveAction, landsOwn, typing{kind.field: "  " + kind.good + " "})
+		case store.StepWaitlist: // nobody types it
+			path, form = v.fills(page, saveAction, typing{kind.field: kind.good})
 		}
 		done := v.lands(v.post(path, form))
 		if i > 0 {
@@ -156,10 +160,10 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, form.actio
 	}
 	for hint, kind := range map[string]store.StepKind{eachAsJSON: store.StepWebhook, "In Discord: channel settings, then Integrations.": store.StepDiscord,
 		"Other pages of the same site are allowed too, with _redirect in your form.": store.StepPage, "Simple, and it fits your visitor's light or dark setting.": store.StepPage} {
-		at := slices.IndexFunc(theKinds, func(k anAction) bool { return k.kind == kind })
+		at := slices.IndexFunc(typedKinds(), func(k anAction) bool { return k.kind == kind })
 		v.opensStep("f1", at+1).saysAll(t, "form.action."+string(kind), hint)
 	}
-	if page := v.opensStep("f1", len(theKinds)); page.link(t, seeOurPage) != "/f/f1/thanks" {
+	if page := v.opensStep("f1", len(typedKinds())); page.link(t, seeOurPage) != "/f/f1/thanks" {
 		t.Errorf("ACT-R3 %q leads to %q", seeOurPage, page.link(t, seeOurPage))
 	}
 	for _, kind := range []string{"sheet", "generic", "zz", "Email"} { // nor do those that come later
@@ -192,8 +196,9 @@ func TestWhatCanNotBeAddedIsNotOffered(t *testing.T) { // ACT-AC2, E43, E66
 	r, s := testRouter(t)
 	v := admin(t, r)
 	aForm(t, s, "f1", "Quote request")
+	hasPlaces(t, s)
 	pages := map[string]answer{}
-	for _, kind := range theKinds {
+	for _, kind := range typedKinds() {
 		pages[string(kind.kind)] = v.adds("f1", kind)
 	}
 	// refused presses "Save action" on the page of a new step that was opened when there was room.
@@ -217,7 +222,7 @@ func TestWhatCanNotBeAddedIsNotOffered(t *testing.T) { // ACT-AC2, E43, E66
 	ids := ofSteps(t, s, "f1", "-page /first") // off, and in the list all the same
 	pick := plainly(v.at("/forms/f1/after/new"))
 	pick.saysAll(t, "ACT-AC2", "Already in the list")
-	if got := offered(pick); !slices.Equal(got, []string{"email", "slack", "discord", "webhook"}) || strings.Count(pick.words, "Already in the list") != 1 {
+	if got := offered(pick); !slices.Equal(got, []string{"email", "twenty", "slack", "discord", "waitlist", "webhook"}) || strings.Count(pick.words, "Already in the list") != 1 {
 		t.Errorf("ACT-AC2 with a page in the list these are offered: %q, and the page says %q", got, mainOf(pick).words)
 	}
 	refused(kindNamed(store.StepPage), "/second?a=<1>&b=2")
@@ -232,10 +237,13 @@ func TestWhatCanNotBeAddedIsNotOffered(t *testing.T) { // ACT-AC2, E43, E66
 	if got := offered(pick); len(got) != 0 || !regexp.MustCompile(`(?i)\b(10|ten)\b`).MatchString(mainOf(pick).words) {
 		t.Errorf("ACT-AC2 with ten steps these are offered: %q, and the page says %q; want none, and why", got, mainOf(pick).words)
 	}
-	for _, kind := range theKinds {
+	for _, kind := range typedKinds() {
 		target := "https://typed.example/zz?a=1&b=2"
-		if kind.kind == store.StepEmail {
+		switch kind.kind {
+		case store.StepEmail:
 			target = "typed@example.com"
+		case store.StepWaitlist:
+			target = kind.good
 		}
 		refused(kind, target)
 	}
@@ -972,7 +980,7 @@ func TestTheNoticeHoldsForEachWayOfFailing(t *testing.T) { // ACT-AC1, E65, form
 	r, s := testRouterWith(t, func(d *serverDeps) { d.work = noRounds() })
 	v := admin(t, r)
 	now := time.Now().UTC().Truncate(time.Second)
-	for n, kind := range theKinds[:4] {
+	for n, kind := range goOut() {
 		form := "f" + string(kind.kind)
 		aForm(t, s, form, "Quote request")
 		id := ofSteps(t, s, form, string(kind.kind)+" "+kind.good)[0]

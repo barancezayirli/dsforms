@@ -36,9 +36,14 @@ export interface Allows {
   /**
    * Says that a page this test opens answers with this status, 400 or more. Without it such an answer fails the test,
    * also after a click or a form post. It covers the page's own answer, and that of a piece of a page which app.js asks
-   * for (X-Fragment), of a page a script's request is led to or of a page in a frame on it, never a file on it, and this test alone.
+   * for (X-Fragment), of a page a script's request is led to, of a page in a frame on it or of what a script sends, never a file on it, and this test alone.
    */
   allowStatus(status: number): void;
+  /**
+   * Says that something else goes wrong in this test and is meant to: a request without an answer, or a line in the
+   * console, as the browser says it.
+   */
+  allowTrouble(says: RegExp): void;
 }
 
 function built(): string {
@@ -127,7 +132,7 @@ function unseenIn(context: BrowserContext, unseen: Set<string>): void {
 
 interface Watching {
   /** Fails on what went wrong since the last call, leaving out the page's own answers with an allowed status. */
-  check(allowed: ReadonlySet<number>): void;
+  check(allowed: ReadonlySet<number>, meant?: readonly RegExp[]): void;
   stop(): void;
 }
 
@@ -168,7 +173,7 @@ function watch(browser: Browser): Watching {
       answered.add(request);
       if (res.status() < 400) return;
       if (isPageItself(request) || request.headers()['x-fragment'] || request.redirectedFrom()) note(`${request.url()}: the page itself answered ${res.status()}`, res.status());
-      else note(`${where(pageOf(request))}: ${request.url()} failed to load: status ${res.status()}`, request.isNavigationRequest() ? res.status() : undefined);
+      else note(`${where(pageOf(request))}: ${request.url()} failed to load: status ${res.status()}`, request.isNavigationRequest() || request.method() === 'POST' ? res.status() : undefined);
     });
     context.on('requestfailed', (request) => {
       const why = request.failure()?.errorText;
@@ -178,8 +183,8 @@ function watch(browser: Browser): Watching {
   };
   browser.on('context', onContext);
   return {
-    check(allowed) {
-      const found = wrong.splice(0).filter((w) => w.answer === undefined || !allowed.has(w.answer));
+    check(allowed, meant = []) {
+      const found = wrong.splice(0).filter((w) => (w.answer === undefined || !allowed.has(w.answer)) && !meant.some((one) => one.test(w.says)));
       found.push(...[...unseen].map((says) => ({ says })));
       unseen.clear();
       if (found.length) throw new Error(`the page went wrong:\n${found.map((w) => w.says).join('\n')}`);
@@ -203,7 +208,7 @@ function watch(browser: Browser): Watching {
  *
  * `page.goto('/admin')` goes to `app`.
  */
-export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number> } & Allows & Own, Apps & { watching: Watching; shared: Shared; appAndSeed: { app: App; d: Seeded } }>({
+export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<number>; meant: RegExp[] } & Allows & Own, Apps & { watching: Watching; shared: Shared; appAndSeed: { app: App; d: Seeded } }>({
   shared: [async ({}, use) => use(new Map()), { scope: 'worker' }],
   appAndSeed: [async ({ shared }, use) => {
     const mail = await silentMail();
@@ -242,6 +247,8 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
   baseURL: async ({ app }, use) => use(app.url),
   allowed: async ({}, use) => use(new Set<number>()),
   allowStatus: async ({ allowed }, use) => use((status) => void allowed.add(status)),
+  meant: async ({}, use) => use([]),
+  allowTrouble: async ({ meant }, use) => use((says) => void meant.push(says)),
   watching: [async ({ browser }, use) => {
     const watching = watch(browser);
     await use(watching);
@@ -261,9 +268,9 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
     }
     if (changed.length) throw new Error(`this test changed the app that other tests share, so it needs ownApp:\n${changed.join('\n')}`);
   }, { auto: true }],
-  watched: [async ({ watching, allowed }, use) => {
+  watched: [async ({ watching, allowed, meant }, use) => {
     await use();
-    watching.check(allowed);
+    watching.check(allowed, meant);
   }, { auto: true }],
 });
 

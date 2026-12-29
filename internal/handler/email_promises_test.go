@@ -227,6 +227,11 @@ var promises = map[string]string{
 	"Email is on its way":                "TestAnEmailIsSaidToBeOnItsWayOnlyWhereOneGoesOut",
 	// What a message has done to a chat or a webhook is no email.
 	"On its way to Slack": "", "On its way to Discord": "", "On its way to your webhook": "",
+	// Nor is what it has done to Twenty (T36).
+	"On its way to Twenty": "",
+	// Nor is what it has done to a waitlist: it says where the person is going, of a list that
+	// may confirm nothing (T37).
+	"On its way to the waitlist": "",
 }
 
 // TestEveryPromiseOfAnEmailIsKnown, so that a new one has a test too.

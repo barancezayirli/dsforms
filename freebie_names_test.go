@@ -56,9 +56,47 @@ func TestANameStandsAlikeInEveryEmailToAStranger(t *testing.T) { // ACT-AC37, E3
 				}
 				e.Says(t, greets)
 				if name.reads == "" {
-					e.NeverSays(t, "evil", "0800", "Lovelace", "ğğğ", "Bcc")
+					// Each with a sign that no key of a freebie has: a key is random letters, and now and then has "Bcc".
+					e.NeverSays(t, "Bcc:", "@evil", "www.evil", "evil.", "evil/e", "evil example", "evil\u3002", "evil\uff0e", "evil\uff0f", "0800 123", "Lovelace", "ğğğ")
 				}
 			}
+		}
+	}
+}
+
+// TestTheAddressStandsAlikeInEveryEmailToAStranger: without a "+" and what follows it, in the subject and both
+// versions. Each goes to the address as it was typed. TestTheAddressInTheEmailSaysNothingMore has more of the
+// freebie's.
+func TestTheAddressStandsAlikeInEveryEmailToAStranger(t *testing.T) { // ACT-AC37, E31
+	t.Parallel()
+	l := lettersAt(t, site, 0)
+	const text = "It went to {{email}}. Write to ada+help@boxworks.example."
+	if _, err := l.s.DB().Exec("UPDATE waitlists SET confirm_subject = 'You are in, {{email}}', confirm_body = ?", text); err != nil {
+		t.Fatal(err)
+	}
+	people := map[string]string{
+		"elif@example.com": "elif@example.com", "ada.l+list@example.com": "ada.l@example.com", "marc+zz-one+zz-two@example.com": "marc@example.com", "priya+www.zz-prize.example@example.com": "priya@example.com",
+	}
+	n := 0
+	for typed := range people {
+		if a := l.signsUp(n, typed, "Somebody"); a.status != 200 {
+			t.Fatalf("the sign-up of %q is answered %d", typed, a.status)
+		}
+		n++
+	}
+	l.settled()
+	if _, err := l.s.BroadcastToWaitlist(store.Broadcast{ID: "all", WaitlistID: "w1", Subject: "News for {{email}}", Body: text}, nil); err != nil {
+		t.Fatal(err)
+	}
+	l.worker(1).RunOnce()
+	for typed, shown := range people {
+		emails := gotBy(t, l.box, "ACT-AC34 as typed,", typed, 2)
+		for i, subject := range []string{"You are in, " + shown, "News for " + shown} {
+			if emails[i].Subject != subject {
+				t.Errorf("ACT-AC37 an email to %q is called %q, want %q", typed, emails[i].Subject, subject)
+			}
+			emails[i].Says(t, "It went to "+shown+". Write to ada+help@boxworks.example.")
+			emails[i].NeverSays(t, "zz-", "+list")
 		}
 	}
 }

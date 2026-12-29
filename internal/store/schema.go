@@ -25,7 +25,12 @@ CREATE TABLE IF NOT EXISTS forms (
     -- What waited and was let in, and who was told of it (came_in.go). Empty on an install.
     came_in        TEXT NOT NULL DEFAULT '',
     chosen_fields  INTEGER NOT NULL DEFAULT 0,
-    trap           TEXT NOT NULL DEFAULT '_honeypot'
+    trap           TEXT NOT NULL DEFAULT '_honeypot',
+    -- The words and colours of the ready-made form. Empty is the usual ones.
+    ready_title    TEXT NOT NULL DEFAULT '',
+    ready_button   TEXT NOT NULL DEFAULT '',
+    ready_thanks   TEXT NOT NULL DEFAULT '',
+    ready_colours  TEXT NOT NULL DEFAULT ''
 );
 
 -- The fields chosen for a form, in the owner's order. Kept also while any field is accepted:
@@ -52,6 +57,18 @@ CREATE TABLE IF NOT EXISTS steps (
     fields  TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_steps_form_id ON steps(form_id, place);
+
+-- What a step of one kind is connected with, one for each kind (connections.go). lost_at is ''
+-- while it holds.
+CREATE TABLE IF NOT EXISTS connections (
+    kind      TEXT PRIMARY KEY,
+    address   TEXT NOT NULL,
+    api_key   TEXT NOT NULL,
+    key_until DATETIME NOT NULL DEFAULT '',
+    since     DATETIME NOT NULL DEFAULT '',
+    lost_at   DATETIME NOT NULL DEFAULT '',
+    lost_why  TEXT NOT NULL DEFAULT ''
+);
 
 CREATE TABLE IF NOT EXISTS submissions (
     id             TEXT PRIMARY KEY,
@@ -86,7 +103,9 @@ CREATE TABLE IF NOT EXISTS submissions (
     sending_until  DATETIME NOT NULL DEFAULT '',
     -- The same two for the chat.
     chat_tries     INTEGER NOT NULL DEFAULT 0,
-    chat_until     DATETIME NOT NULL DEFAULT ''
+    chat_until     DATETIME NOT NULL DEFAULT '',
+    -- The digest of the key of a filled-in ready-made form, "" for any other message.
+    sent_key       TEXT NOT NULL DEFAULT ''
 );
 
 -- One step of one message (runs.go). It stays when its step is removed, so step_id refers
@@ -151,7 +170,26 @@ CREATE TABLE IF NOT EXISTS gifts (
     email         TEXT NOT NULL DEFAULT '',
     key           TEXT NOT NULL UNIQUE,
     on_page       INTEGER NOT NULL DEFAULT 0,
+    until         DATETIME NOT NULL,
+    person        TEXT NOT NULL DEFAULT '' -- everything that reaches email's box, in one spelling
+);
+CREATE INDEX IF NOT EXISTS idx_gifts_person ON gifts(form_id, person);
+
+-- The keys of the emails of a freebie (freebie_mail.go), each with its own end: whoever is sent it
+-- again keeps the one before. No page and no file of an organization tells them.
+CREATE TABLE IF NOT EXISTS gift_keys (
+    key           TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES gifts(submission_id) ON DELETE CASCADE,
     until         DATETIME NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gift_keys_gift ON gift_keys(submission_id);
+
+-- runs_taken_off notes that the person a run's step put on a waitlist was taken off it by
+-- whoever owns the list. It is written in the write that takes them off.
+CREATE TABLE IF NOT EXISTS runs_taken_off (
+    run_id      TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    waitlist_id TEXT NOT NULL,
+    PRIMARY KEY (run_id, waitlist_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
@@ -316,6 +354,11 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE forms ADD COLUMN steps_made INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE forms ADD COLUMN chosen_fields INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE forms ADD COLUMN trap TEXT NOT NULL DEFAULT '_honeypot'",
+		"ALTER TABLE forms ADD COLUMN ready_title TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_button TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_thanks TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_colours TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN sent_key TEXT NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on

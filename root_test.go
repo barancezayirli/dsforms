@@ -302,6 +302,7 @@ func TestEveryAddressOnEveryPageKeepsTheOrganization(t *testing.T) { // ORG-AC10
 			t.Parallel()
 			front, plain, s := organizations(t, nil)
 			fillWell(t, plain, s)
+			missedTwenty(t, s, "f1")
 			var w walk
 			v := adminAt(t, front, acme)
 			mine := func(path string) bool {
@@ -346,6 +347,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 	v := adminAt(t, front, acme)
 	steps := ofSteps(t, s, "f1", "webhook https://hooks.example/zz1", "email last@example.com")
 	hasFailed(t, s, "f1-33", "r1")
+	missedTwenty(t, s, "f1")
 
 	type action struct {
 		route, path string // of the app: what stands after the root
@@ -353,7 +355,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		to          string // where it leads, after the root
 	}
 	actions := []action{
-		{"/admin/forms/new", "", url.Values{"name": {"Another"}}, "/admin/forms/" + id + "/edit"},
+		{"/admin/forms/new", "", url.Values{"name": {"Another"}}, "/admin/forms/" + id + "/connect"},
 		{"/admin/forms/{id}/edit", "/admin/forms/f1/edit", url.Values{"name": {"Contact"}}, "/admin/forms/f1/edit"},
 		{"/admin/forms/{id}/fields", "/admin/forms/f1/fields", typedFields(acceptsAny, "website"), "/admin/forms/f1/fields"},
 		{"/admin/forms/{id}/spam", "/admin/forms/f1/spam", url.Values{"spam_threshold": {"4"}}, "/admin/forms/f1/spam"},
@@ -364,6 +366,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/after/{step}/remove", "/admin/forms/f1/after/" + steps[0] + "/remove", nil, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/freebie", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://boxworks.example/guide"}, "subject": {"Yours"}, "text": {"Here"}}, "/admin/forms/f1/freebie"},
 		{"/admin/forms/{id}/freebie/remove", "/admin/forms/f1/freebie/remove", nil, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/ready", "/admin/forms/f1/ready", readyWords("Ask us", "Ask", "Thank you", asVisitor), "/admin/forms/f1/ready"},
 		{"/admin/forms/{id}/freebie/recipients/{message}/again", "/admin/forms/f3/freebie/recipients/f3-gift/again", nil, "/admin/forms/f3/freebie/recipients"},
 		{"/admin/settings/branding", "", url.Values{"show": {"off"}}, "/admin/settings/branding"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
@@ -371,6 +374,8 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
 		{"/admin/forms/{id}/read-all", "/admin/forms/f1/read-all", nil, "/admin/forms/f1"},
 		{"/admin/forms/{id}/delete", "/admin/forms/f3/delete", nil, "/admin/forms"},
+		{"/admin/twenty/again", "", nil, "/admin/twenty"},
+		{"/admin/twenty/disconnect", "", nil, "/admin/twenty"},
 		{"/admin/quarantine/{id}/restore", "/admin/quarantine/f2-1/restore", url.Values{"from": {"2"}, "focus": {"f2-30"}}, `/admin/quarantine\?.*`},
 		{"/admin/quarantine/{id}/report", "/admin/quarantine/f2-2/report", url.Values{"from": {"2"}}, `/admin/quarantine\?.*`},
 		{"/admin/quarantine/delete", "/admin/quarantine/delete?page=2", url.Values{"ids": {"f2-3"}}, `/admin/quarantine\?.*`},
@@ -393,7 +398,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/backups/import", "", nil, "/admin/backups"}, // no file
 		{"/admin/account/password", "", url.Values{"current_password": {"admin"}, "new_password": {"a long password"}, "confirm_password": {"a long password"}}, `/admin/(?:account|login\?password=changed)`},
 	}
-	pressed := map[string]bool{"/admin/login": true, "/admin/logout": true, "/admin/quarantine/empty": true} // below
+	pressed := map[string]bool{"/admin/login": true, "/admin/logout": true, "/admin/quarantine/empty": true, "/admin/twenty": true} // below
 	press := func(a action) answer {
 		t.Helper()
 		path := a.path
@@ -441,6 +446,12 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		t.Errorf("ORG-AC10 the quarantine of the organization has no button that goes to %s", empties)
 	} else {
 		press(action{"/admin/quarantine/empty", "/admin/quarantine/empty", filled(t, page, empties), "/admin/quarantine"})
+	}
+	// With no key typed the page says so itself.
+	typed := v.post(acme+"/admin/twenty", nil)
+	staysIn(t, "POST "+acme+"/admin/twenty", acme, typed)
+	if page := v.lands(typed); page.status != http.StatusOK || !strings.HasPrefix(page.path, acme+"/admin/twenty") {
+		t.Errorf("ORG-AC10 connecting without a key leads to %s, which answers %d", page.path, page.status)
 	}
 	if out := v.post(acme+"/admin/logout", nil); out.status != 302 || out.to != acme+"/admin/login" {
 		t.Errorf("ORG-AC10 signing out answers %d, to %q", out.status, out.to)

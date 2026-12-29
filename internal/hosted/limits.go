@@ -55,6 +55,13 @@ func (l *Limits) inForce() (may plan.InForce, ok bool) {
 	return may, true
 }
 
+// Feature says whether the plan has one, and known is false where that can't be read
+// (handler.Featured).
+func (l *Limits) Feature(f plan.Feature) (has, known bool) {
+	may, ok := l.inForce()
+	return ok && may.Has(f), ok
+}
+
 // Allowance is what holds now: as many held messages can be read in a month as the plan
 // has messages. Where the plan can't be read it is the zero one.
 func (l *Limits) Allowance() store.Allowance {
@@ -67,7 +74,11 @@ func (l *Limits) Allowance() store.Allowance {
 
 // allows is the Allowance of what is in force, at a moment.
 func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
-	return store.Allow(at, may.Messages, may.Messages, may.HeldDays)
+	a := store.Allow(at, may.Messages, may.Messages, may.HeldDays)
+	if !may.Has(plan.Freebie) {
+		a = a.WithoutFreebie()
+	}
+	return a
 }
 
 // StepsDue notes in the main database that a step of a message is to be done then, so that the

@@ -13,7 +13,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/logline"
-	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
@@ -49,9 +48,6 @@ type WaitlistSubmitHandler struct {
 	BaseURL string
 	Pages   VisitorPages
 	Work    *underway.Work // counts what goes out
-	// Confirmed counts the confirmations each address got, so that nobody who signs it up
-	// again and again floods it. Nil where whoever sends counts them.
-	Confirmed *ratelimit.Daily
 	// Owed is what sends the owed confirmations of an install; nil where the service does.
 	Owed *Confirmations
 }
@@ -104,13 +100,11 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, isFile := files["email"]
-	addr, err := netmail.ParseAddress(sender.WithoutDot(email))
-	// The list shows the address that gets the email, or it isn't taken.
-	if err != nil || !sender.ReadsAsItself(addr.Address) || isFile {
+	email, ok := listAddress(email)
+	if !ok || isFile {
 		h.Pages.refuse(w, r, aSignup, badAddress)
 		return
 	}
-	email = addr.Address
 
 	// Somebody caught is told what a new sign-up would be. The address is never
 	// looked up, or this would say who is on the list, and leave no trace.
@@ -155,6 +149,16 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
+}
+
+// listAddress is what was typed as the address that a waitlist takes, and false where it takes
+// none: the list shows the address that gets the email, or it isn't taken.
+func listAddress(typed string) (string, bool) {
+	addr, err := netmail.ParseAddress(sender.WithoutDot(typed))
+	if err != nil || !sender.ReadsAsItself(addr.Address) {
+		return "", false
+	}
+	return addr.Address, true
 }
 
 // respondJoined answers a sign-up that is taken, and one that only looks it.
@@ -216,13 +220,9 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			later(err)
 			return
 		}
-		if back && h.Confirmed != nil {
-			if _, ok := h.Confirmed.Try(strings.ToLower(entry.Email)); !ok {
-				log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
-				return
-			}
-		}
 		switch err := Confirm(h.Mailer, wl, entry.Email, sender.NameTyped(entry.Data), entry.Position, letter.LeaveAt(h.BaseURL, wl.ID, key)); {
+		case errors.Is(err, OutOfDay):
+			log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
 		case err == nil, errors.Is(err, ErrLeftOut):
 		case errors.Is(err, ErrHeldBack):
 			later(err)

@@ -56,7 +56,7 @@ func TestAKeyOpensTheGiftOfOneOrganization(t *testing.T) { // ACT-AC33, ACT-AC32
 	isDownload(t, "ACT-AC33 the file of the one", v.get(path+"/file"), "ours.pdf", ours)
 	isDownload(t, "ACT-AC33 the file of the other", other.get(at+"/file"), "theirs.pdf", theirs)
 
-	key, never := keyOf(t, "ACT-AC33", path), strings.Repeat("b", len(keyOf(t, "ACT-AC33", path)))
+	key, never := freebieKeyOf(t, "ACT-AC33", path), strings.Repeat("b", len(freebieKeyOf(t, "ACT-AC33", path)))
 	crossed, unknown := v.get("/f/f9/thanks/"+key), v.get("/f/f9/thanks/"+never)
 	isPlain(t, "ACT-AC33 the key of one at a form of the other", crossed)
 	if differs := sameAnswer(withoutKey(crossed, key), withoutKey(unknown, never)); differs != "" {
@@ -190,7 +190,7 @@ func TestWhoWaitsOverTheLimitSeesThePlainPage(t *testing.T) { // ACT-AC33, desig
 			if accept == asJSON {
 				at = strings.TrimPrefix(toldTheProgram(t, "ACT-AC33 "+what, a).Thanks, site)
 			}
-			key := keyOf(t, "ACT-AC33 "+what, at)
+			key := freebieKeyOf(t, "ACT-AC33 "+what, at)
 			answers[what], pages[what] = withoutKey(a, key), withoutKey(v.get(at), key)
 			if key != "" {
 				answers[what].header.Set("Location", strings.ReplaceAll(a.to, key, "KEY"))

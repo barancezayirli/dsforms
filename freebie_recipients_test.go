@@ -73,6 +73,34 @@ func TestNobodyGotItYet(t *testing.T) { // ACT-AC38, form.recipients.none
 	}
 }
 
+// TestWhoGotItIsReachedOnceTheFreebieIsRemoved: the list is kept, so the page that gives nothing leads
+// there, but only where it has somebody.
+func TestWhoGotItIsReachedOnceTheFreebieIsRemoved(t *testing.T) { // ACT-AC38
+	t.Parallel()
+	g := newGiving(t)
+	aForm(t, g.s, "f2", "Contact")
+	leads := func(when, page string, want ...string) {
+		t.Helper()
+		a := must(t, g.v.get(page), http.StatusOK)
+		if len(hrefs(a, "Add a freebie")) != 1 {
+			t.Fatalf("ACT-AC38 %s the page is not the one that gives nothing: %q", when, mainOf(a).words)
+		}
+		if got := hrefs(a, "Who got it"); !slices.Equal(got, want) {
+			t.Errorf("ACT-AC38 %s \"Who got it\" leads to %q, want %q", when, got, want)
+		}
+	}
+	g.asks("Elif Demir", "elif@example.com")
+	if err := g.s.RemoveFreebie("f1"); err != nil {
+		t.Fatal(err)
+	}
+	leads("with the freebie removed", itsFreebie, whoGotIt)
+	_, lines := g.whoGot()
+	lineFor(t, "ACT-AC38 with the freebie removed", lines, "Elif Demir")
+	leads("of another form, which gave nobody anything,", "/admin/forms/f2/freebie")
+	g.sql("PRAGMA foreign_keys = ON", "DELETE FROM submissions")
+	leads("with the messages deleted", itsFreebie)
+}
+
 // TestWhoGotItSaysWhenAndHow: a line for each person, the latest first, with the latest time.
 func TestWhoGotItSaysWhenAndHow(t *testing.T) { // ACT-AC38, form.recipients.filled, .failed
 	t.Parallel()
@@ -195,6 +223,25 @@ func TestALineIsWhatAllOfAPersonsMessagesCameTo(t *testing.T) { // ACT-AC38, E30
 			t.Errorf("ACT-AC38 %s: %d lines, the first %q (a button: %v), want a failed email: %v", name, len(lines), one.how, one.again != nil, tc.fails)
 		}
 	}
+}
+
+// TestWhoHasItNoMoreReadsSo: the second email was left out for the first, whose message was deleted before
+// it went.
+func TestWhoHasItNoMoreReadsSo(t *testing.T) { // ACT-AC36, ACT-AC38
+	t.Parallel()
+	g := newGiving(t)
+	g.mailSays("451 try again later")
+	first := g.asks("Elif", "elif@example.com")
+	g.asks("Elif", "elif@example.com")
+	g.mailSays("")
+	g.sql("PRAGMA foreign_keys = ON", "DELETE FROM submissions WHERE id = '"+first+"'")
+	_, lines := g.whoGot()
+	one := lineFor(t, "ACT-AC38", lines, "Elif")
+	if one.again == nil || !regexp.MustCompile(`(?i)\b(?:freebie|email) not sent\b`).MatchString(one.how) || strings.Contains(one.how, "already") {
+		t.Errorf("ACT-AC38 the line reads %q (a button: %v), want that it was not sent, with a button and not that they have it", one.how, one.again != nil)
+	}
+	g.sendsAgain("ACT-AC38", "Elif")
+	g.got("ACT-AC38", "elif@example.com", 1)
 }
 
 func TestSendAgainSendsOneEmailWithAKeyOfItsOwn(t *testing.T) { // ACT-AC38, E33

@@ -220,7 +220,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, twenty, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
@@ -229,7 +229,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, underway, urlsafe
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
 - `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
@@ -240,10 +240,12 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
-  from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, and the
-  program's root, which says what the guard guards. No handler does
-- `twenty` (alone knows Twenty: its requests, and what each answer means) → reach, sender.
-  `handler` doesn't import it: it declares what it needs, and the program's root makes the client
+  from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, `handler`, which
+  asks it about an address before it is saved, and the program's root, which says what the guard guards
+- `twenty` (alone knows Twenty: its requests, what each answer means, the step that saves a person
+  there and the turns of all who call it) → reach, sender, steps, store.
+  `handler` imports it for the pages of the connection and of the step; the program's root makes the
+  `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
@@ -671,7 +673,10 @@ restoring a held submission sends the email *and* the webhook.
 **Templates.** `base.html` is parsed once and cloned per page; each page defines
 `{{define "content"}}`. A bare page (sign-in, thank-you, 404, 500, approving an
 app) is a document of its own between `{{template "bare-start" …}}` and
-`{{template "bare-end"}}`. A new page joins **two** lists: `handler.Pages`
+`{{template "bare-end"}}`. The ready-made form (`public_form.html`) is one that stands
+in a frame on other sites: it alone loads `static/form.css` and `static/form.js`,
+carries only the icons it shows, and `static/embed.js`, served at `/embed.js`, is the
+script that other sites load. A new page joins **two** lists: `handler.Pages`
 (`internal/handler/pages.go`, read by `pages.go` and by the tests) and the test
 data in `internal/handler` (`populatedPageData`, or `standalonePageData` for a
 bare page). `TestRealTemplatesCoverEveryPage` walks the directory and catches a
@@ -684,7 +689,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `bare-start`/`bare-end`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
@@ -697,7 +702,8 @@ keyboard and without a script, and the script adds dragging.
 address and its own save, which writes its own columns alone.
 
 `static/app.css` has four sections, in this order: **Tokens** (the only place a
-colour is written; light and dark follow `prefers-color-scheme`), **Layout**,
+colour is written; light and dark follow `prefers-color-scheme`, and a ready-made
+form set to one of them by its owner keeps it, so the dark tokens stand twice), **Layout**,
 **Parts** (each rule starts with a part class) and **Pages** (only what a page
 not yet on the parts still needs; it shrinks as pages move, and no rule stays
 that nothing uses). `look_test.go` checks all of this, and holds the list of

@@ -100,11 +100,13 @@ export async function byKeyboard(page: Page, part: string): Promise<string[]> {
       await page.keyboard.press(key);
       const goesOn = await from.evaluate((el) => {
         const at = document.activeElement!;
+        if (at.tagName === 'IFRAME' && el.contains(at)) return 'in a frame'; // the focus goes through the page in it, which is looked at by itself
         if (!el.contains(at) || at === el || at.hasAttribute('data-passed')) return false;
         at.setAttribute('data-passed', '');
         return true;
       });
       if (!goesOn) break;
+      if (goesOn === 'in a frame') continue;
       const { name, shown } = await focused(page);
       for (const what of [...(shown ? [] : ['has the focus, and that can not be seen']), ...(await wrongHere(page))]) wrong.add(`${key}: "${name.slice(0, 60)}" ${what}`);
     }

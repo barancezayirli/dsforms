@@ -203,7 +203,7 @@ var kept = map[string]string{
 var asTyped = []string{
 	"J. R. R. Tolkien", "St. John", "Dr. Who", "J. Smith", "Sammy Davis Jr.", "Ada B.", "Ada...", "Ada. Bob.", ".", "Ada (Jr.)", "J.-P. Sartre", "J._P.", "Ada B.!", "“Ada B.”", "Ada B.: Bob", "Ada B.…", "1. FC Köln", "Class of 2027", "Ada 3rd", "2Pac", "Ada\u0661\u0662\u0663\u0664",
 	"Yılmaz Ö.", "Ж. Иванов", "Γ. Παπαδόπουλος", "د. أحمد", "山田 太郎", "महेश कुमार", "김민준", "ד\"ר כהן", "Rene\u0301",
-	"Elif Demir", "O'Brien", "Ayşe-Nur Yılmaz", "🌻", "O'Brien-Smith, Ada", "Ada: Bob, Eve", "wwwilma", "www", "<b>Dora", "http", "https:",
+	"Elif Demir", "O'Brien", "Ayşe-Nur Yılmaz", "🌻", "O'Brien-Smith, Ada", "Ada: Bob, Eve", "wwwilma", "www", "<b>Dora & Co", "http", "https:",
 	// The two joiners belong to the word or the picture they stand in.
 	"علی\u200cرضا", "ශ\u0dca\u200dර\u0dd3", "क\u094d\u200dष", "👩\u200d🚀 Ada", "👩🏽\u200d🚀", "👨\u200d👩\u200d👧 Eve",
 	// So does what makes a picture of a sign, and a flag of its letters.

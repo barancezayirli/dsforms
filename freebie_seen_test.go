@@ -241,6 +241,18 @@ func TestTheEmailOfAnOrganizationIsSeenByWhoMayChangeTheForm(t *testing.T) { // 
 	if seen := seesIt(t, "form.freebie.plan", owner, owner.root+itsFreebie); !strings.Contains(seen.words, name) {
 		t.Errorf("ACT-AC34 with no email in the plan it says %q", seen.words)
 	}
+	// Whose name it has is no matter of the plan.
+	no := false
+	g.allows(plan.Change{Freebie: &no})
+	if a := must(t, owner.get(to[0]), http.StatusOK); a.words != seen.words {
+		t.Errorf("E71 with no freebie in the plan it says\n%q\nwant\n%q", a.words, seen.words)
+	}
+	if _, err := g.main.DB().Exec("ALTER TABLE plans RENAME TO zz_plans"); err != nil {
+		t.Fatal(err)
+	}
+	if a := must(t, owner.get(to[0]), http.StatusOK); a.words != seen.words {
+		t.Errorf("E71 while the plan can't be read it says\n%q\nwant\n%q", a.words, seen.words)
+	}
 }
 
 // TestSendAgainOfAMessageThatIsInTheInboxNoMoreIsRefused at the press, with why: a message that is held,

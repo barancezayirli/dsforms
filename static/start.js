@@ -181,12 +181,36 @@
     var label = $('[data-dropzone-name]', zone);
     var size = $('[data-dropzone-size]', zone);
     var was = [label && label.textContent, size && size.textContent];
-    var submit = $(zone.getAttribute('data-dropzone-submit') || '');
+    var toPress = zone.getAttribute('data-dropzone-submit');
+    var submit = toPress ? $(toPress) : null;
+    // A file over the zone's limit is said before anything is sent, in the words of the page.
+    var most = Number(zone.getAttribute('data-dropzone-max'));
+    var error = $('[data-dropzone-error]', zone.parentNode);
 
+    var described = input.getAttribute('aria-describedby');
+    var invalid = input.getAttribute('aria-invalid');
+    function mark(name, value) { if (value) input.setAttribute(name, value); else input.removeAttribute(name); }
     function chosen() {
       var file = input.files[0];
-      if (label) label.textContent = file ? file.name : was[0];
-      if (size) size.textContent = file ? Math.ceil(file.size / 1024) + ' KB' : was[1];
+      // A zone that was put away, as something is kept, comes back once a file is chosen.
+      if (file) zone.hidden = false;
+      var over = '';
+      if (error) {
+        // Where the choice has put the file away, as for a link, none is sent with it.
+        input.disabled = !zone.parentNode.getClientRects().length;
+        // Rounded up, so that it never says that the limit itself is too much.
+        over = file && file.size > most && zone.getClientRects().length
+          ? zone.getAttribute('data-dropzone-over').replace('{size}', Math.ceil(file.size * 10 / 1048576) / 10).replace('{name}', function () { return file.name; })
+          : '';
+        mark('aria-invalid', over ? 'true' : invalid);
+        mark('aria-describedby', over ? error.id : described);
+        error.classList.toggle('field-error', !!over);
+        error.hidden = !over;
+        $('span', error).textContent = over;
+      }
+      // One that is refused is named there, and the zone stays as it was.
+      if (label) label.textContent = file && !over ? file.name : was[0];
+      if (size) size.textContent = file && !over ? Math.ceil(file.size / 1024) + ' KB' : was[1];
       if (!submit) return;
       submit.disabled = !file;
       // With a file there it is the thing to do here, and says what it does.
@@ -199,6 +223,23 @@
     zone.classList.add('dropzone-live');
     chosen();
     input.addEventListener('change', chosen);
+    // After Back the browser has the choice as it was left, only once the page shows.
+    window.addEventListener('pageshow', chosen);
+    // What else is chosen on the form can put the zone away, and bring it back.
+    // Held back here, with the reason already at the zone: the browser's own refusal would
+    // move to the field and open a bubble over it.
+    if (error) {
+      input.form.addEventListener('change', chosen);
+      input.form.addEventListener('submit', function (e) {
+        if (!error.hidden && !input.disabled) e.preventDefault();
+      });
+      // The file goes last, so that the words are there also where it breaks off.
+      input.form.addEventListener('formdata', function (e) {
+        var files = e.formData.getAll(input.name);
+        e.formData.delete(input.name);
+        files.forEach(function (file) { e.formData.append(input.name, file, file.name); });
+      });
+    }
     ['dragenter', 'dragover'].forEach(function (t) {
       zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add('over'); });
     });
