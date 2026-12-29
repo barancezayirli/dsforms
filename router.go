@@ -249,12 +249,18 @@ func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp pos
 	handler.Open(r, publicFile).Handle("/static/*", files)
 	// The ready-made form, and the script that puts it into a page of any website.
 	handler.Open(r.With(ready.through...), forVisitors).Get("/f/{formID}/form", ready.do)
+	handler.Open(r.With(ready.through...), forVisitors).Head("/f/{formID}/form", ready.do)
 	handler.Open(r, publicFile).Get("/embed.js", embedScript)
+	handler.Open(r, publicFile).Head("/embed.js", embedScript)
 	// The page of thanks, and the file of a freebie, for whoever has its key.
 	handler.Open(r.With(thanks.page.through...), forVisitors).Get("/f/{formID}/thanks", thanks.page.do)
+	handler.Open(r.With(thanks.page.through...), forVisitors).Head("/f/{formID}/thanks", thanks.page.do)
 	handler.Open(r.With(thanks.page.through...), forVisitors).Get("/f/{formID}/thanks/{key}", thanks.page.do)
+	handler.Open(r.With(thanks.page.through...), forVisitors).Head("/f/{formID}/thanks/{key}", thanks.page.do)
 	handler.Open(r.With(thanks.file.through...), forVisitors).Get("/f/{formID}/thanks/{key}/file", thanks.file.do)
+	handler.Open(r.With(thanks.asked.through...), forVisitors).Head("/f/{formID}/thanks/{key}/file", thanks.asked.do)
 	handler.Open(r, forVisitors).Get("/success", success.Success)
+	handler.Open(r, forVisitors).Head("/success", success.Success)
 }
 
 // A download of a freebie takes so long as its reader does, so there are so many at once.
@@ -283,7 +289,11 @@ func fewAtOnce(tooMany http.HandlerFunc) chi.Middlewares {
 }
 
 // thanksRoutes are the page of thanks and the file of its freebie.
-type thanksRoutes struct{ page, file posted }
+type thanksRoutes struct {
+	page, file posted
+	// asked is the file asked about with HEAD: it is no download, and takes no place of one.
+	asked posted
+}
 
 // maxBody is how long the body of a request may be, but where its address has its own.
 const maxBody = 64 * 1024
