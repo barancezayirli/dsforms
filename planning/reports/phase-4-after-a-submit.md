@@ -54,7 +54,14 @@ Each task had a strict review, Twenty, leaving a waitlist and the freebie's emai
 - **A restore that was refused could leave the browser without the reason,** since the answer came before the file was sent.
 - **"Is there room for a copy?" asked the wrong question** where two folders are one disk under two names, as in Docker.
 - **A bigger plan that was paid in the very moment in which something else was noted could be lost** (phase 3; found because a test of it failed about once in 25 runs, and the
-  test was right). The order is turned round: what waits for the bank is closed first. The new test pays at each of 88 moments in turn.
+  test was right). The order is turned round: what waits for the bank is closed first. The new test pays at each of
+  99 moments in turn. Three more mends around it: on the last day before Stripe closes a payment by itself a choice is noted even if our own closing fails; after a note that
+  was refused somebody looks again; and a closing that Stripe refused is no longer taken for a note that failed.
+- **Eight tests at the end depended on how fast the computer is.** None hid a fault of the program. They wait for what they mean now, and somebody else judged that each
+  proves as much as before; one finds a lost step now that it had missed.
+- **The night round hardly moved on a slow disk while many visitors wrote.** Every message made two small writes of its own to the main database, and the night stood behind them
+  in the queue. What waits is written together now: more than ten times as many organizations in the same minute, and the long night test takes 2 minutes in place of more than 15
+  (measured in Linux with four processors; one measurement each).
 
 ## 4. The full gate
 
@@ -104,14 +111,12 @@ c: the screens).
 Each has my pick, and nothing waits for them.
 
 1. **Pages nobody drew.** You had their pictures; the newest are `planning/qa/phase-4/c/undrawn-*`. Is there one you want otherwise? *Pick: as they are.*
-2. **A field of kind Email with a name of its own** ("Work email") is not the person's address; only one named `email` is. The page says so now. Should the kind be enough?
-   *Pick: yes, in phase 5, where fields and tags are touched anyway.*
-3. **After a no, a team can ask an outside address again** three times a day, without an end. *Pick: once a day, and after three noes not at all.*
-4. **An invoice whose payment is disputed says "paid".** *Pick: "disputed".*
-5. **"Try all again" for emails,** as Twenty has it. *Pick: later, when somebody misses it.*
-6. **A form that is sent as JSON.** Only the answer can be JSON today. *Pick: decide in phase 5, with the agents.*
+2. **After a no, a team can ask an outside address again** three times a day, without an end. *Pick: once a day, and after three noes not at all.*
+3. **An invoice whose payment is disputed says "paid".** *Pick: "disputed".*
+4. **"Try all again" for emails,** as Twenty has it. *Pick: later, when somebody misses it.*
 
-Answered on 2026-12-29: `internal/handler/ready.go` always gets a strict review now; a nightly comparison of what was paid with what each organization has comes in phase 6.
+Answered on 2026-12-29: `internal/handler/ready.go` always gets a strict review now; a nightly comparison of what was paid with what each organization has comes in phase 6. With the plan of phase 5: a form
+accepts JSON too (T49), and a field of kind Email is the person's address, whatever its name (T50).
 
 ## 8. What only you can do before this works for real
 
