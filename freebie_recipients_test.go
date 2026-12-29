@@ -197,6 +197,25 @@ func TestALineIsWhatAllOfAPersonsMessagesCameTo(t *testing.T) { // ACT-AC38, E30
 	}
 }
 
+// TestWhoHasItNoMoreReadsSo: the second email was left out for the first, whose message was deleted before
+// it went.
+func TestWhoHasItNoMoreReadsSo(t *testing.T) { // ACT-AC36, ACT-AC38
+	t.Parallel()
+	g := newGiving(t)
+	g.mailSays("451 try again later")
+	first := g.asks("Elif", "elif@example.com")
+	g.asks("Elif", "elif@example.com")
+	g.mailSays("")
+	g.sql("PRAGMA foreign_keys = ON", "DELETE FROM submissions WHERE id = '"+first+"'")
+	_, lines := g.whoGot()
+	one := lineFor(t, "ACT-AC38", lines, "Elif")
+	if one.again == nil || !regexp.MustCompile(`(?i)\b(?:freebie|email) not sent\b`).MatchString(one.how) || strings.Contains(one.how, "already") {
+		t.Errorf("ACT-AC38 the line reads %q (a button: %v), want that it was not sent, with a button and not that they have it", one.how, one.again != nil)
+	}
+	g.sendsAgain("ACT-AC38", "Elif")
+	g.got("ACT-AC38", "elif@example.com", 1)
+}
+
 func TestSendAgainSendsOneEmailWithAKeyOfItsOwn(t *testing.T) { // ACT-AC38, E33
 	t.Parallel()
 	g := newGiving(t)

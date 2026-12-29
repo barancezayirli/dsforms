@@ -1,7 +1,9 @@
 package store
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -250,6 +252,7 @@ func TestWhoHasItNoMoreCanBeSentItAgain(t *testing.T) { // ACT-AC36, ACT-AC38
 			}
 		}, true},
 		"the first was sent and then deleted": {func(b *box) { sent(b); deleted(b) }, true},
+		"the first was sent and is spam":      {func(b *box) { sent(b); spam(b) }, false},
 	} {
 		for _, at := range []string{"its message", "its line"} {
 			t.Run(name+", at "+at, func(t *testing.T) {
@@ -347,4 +350,104 @@ func TestNoTwoEmailsToOnePersonAreUnderWay(t *testing.T) { // ACT-AC35, ACT-AC36
 			t.Errorf("ACT-AC36 once the claim is over %d emails go, want one", n)
 		}
 	})
+}
+
+func TestWhoWasSentItAndIsSpamSinceIsSentNoSecond(t *testing.T) { // ACT-AC35, ACT-AC36
+	t.Parallel()
+	b, _ := inFile(t)
+	b.gives("f1", "list.pdf", []byte("a list"))
+	b.asked("first", "elif@example.com")
+	if !b.claimsGift("first") {
+		t.Fatal("the first is not sent")
+	}
+	b.must(second(b.HoldByHand("first", "ada", b.limits(9, 9))))
+	b.asked("second", "elif@example.com")
+	if b.claimsGift("second") {
+		t.Error("ACT-AC36 whoever was sent it is sent it once more")
+	}
+	if on := b.button(); on != "" || b.again("second") {
+		t.Errorf("ACT-AC38 there is a button for %q, or it is sent again", on)
+	}
+}
+
+// TestTheButtonIsThereExactlyWhereItSends: a person asked twice, and whatever became of the first message
+// and of the second, the line has its button where "Send again" of one of them sends, and nowhere else. The
+// button is for one that sends, and beside it nobody is said to have it already.
+func TestTheButtonIsThereExactlyWhereItSends(t *testing.T) { // ACT-AC36, ACT-AC38
+	t.Parallel()
+	b, _ := inFile(t)
+	b.gives("f1", "list.pdf", []byte("a list"))
+	became := []struct{ name, run, key string }{ // the key ends then
+		{"waits", "state = 'waits'", ""},
+		{"is being sent", "state = 'waits', tries = 1, claimed_until = datetime('" + b.now.Format(time.DateTime) + "', '+5 minutes')", "+30 days"},
+		{"was sent", "state = 'done'", "+30 days"},
+		{"was sent, and its key is over", "state = 'done'", "-1 day"},
+		{"failed", "state = 'failed', why = 'tries'", "+30 days"},
+		{"was left out for the day", "state = 'left_out', why = 'day'", ""},
+		{"was left out as they had it", "state = 'left_out', why = 'has_it'", ""},
+	}
+	type person struct {
+		name     string
+		messages []string // those that are in the inbox
+	}
+	people := map[string]person{}
+	comes := func(id, address string, how struct{ name, run, key string }) {
+		b.must(second(b.TakeSubmission(Submission{ID: id, FormID: "f1", RawData: `{"email":"` + address + `"}`, CreatedAt: b.now}, b.limits(9999, 9999))))
+		b.must(second(b.DB().Exec("UPDATE runs SET " + how.run + " WHERE submission_id = '" + id + "'")))
+		if how.key != "" {
+			b.must(second(b.DB().Exec("INSERT INTO gift_keys (key, submission_id, until) VALUES (?, ?, datetime(?, ?))", "key-"+id, id, b.now.Format(time.DateTime), how.key)))
+		}
+	}
+	for i, one := range became {
+		for j, two := range became {
+			for _, first := range []string{"in the inbox", "spam", "deleted", "never there"} {
+				if first == "never there" && i > 0 {
+					continue
+				}
+				address := fmt.Sprintf("p%d-%d-%s@example.com", i, j, strings.ReplaceAll(first, " ", ""))
+				who := person{name: "the first, " + first + ", " + one.name + "; the second " + two.name}
+				if first != "never there" {
+					comes("one-"+address, address, one)
+				}
+				comes("two-"+address, address, two)
+				who.messages = []string{"two-" + address}
+				switch first {
+				case "in the inbox":
+					who.messages = append(who.messages, "one-"+address)
+				case "spam":
+					b.must(second(b.DB().Exec("UPDATE submissions SET is_held = 1 WHERE id = ?", "one-"+address)))
+				case "deleted":
+					b.must(second(b.DB().Exec("DELETE FROM submissions WHERE id = ?", "one-"+address)))
+				}
+				people[address] = who
+			}
+		}
+	}
+	lines, more, err := b.GiftLines("f1", 0, len(people)+1, b.now)
+	b.must(err)
+	if len(lines) != len(people) || more {
+		t.Fatalf("ACT-AC38 there are %d lines, want one for each of %d", len(lines), len(people))
+	}
+	buttons := 0
+	for _, line := range lines {
+		who := people[line.Email]
+		if line.Again {
+			buttons++
+			if line.Run.Why == WhyHasIt {
+				t.Errorf("ACT-AC38 %s: beside the button it says that they have it", who.name)
+			}
+			if !b.again(line.Run.SubmissionID) {
+				t.Errorf("ACT-AC38 %s: there is a button, and it sends nothing", who.name)
+			}
+			continue
+		}
+		for _, id := range who.messages {
+			if b.again(id) {
+				t.Errorf("ACT-AC38 %s: there is no button, and %q of the %s sends", who.name, "Send again", id[:3])
+			}
+		}
+	}
+	if buttons == 0 || buttons == len(lines) {
+		t.Errorf("%d of %d lines have a button, so this tests nothing", buttons, len(lines))
+	}
 }
