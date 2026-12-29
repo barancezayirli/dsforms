@@ -1,0 +1,6 @@
+u1: subject "Your price list," | greeting "Hi," | evil/example.org/example.net in email: false | To: [{"Name":"","Address":"u1@example.com"}]
+u2: subject "Your price list," | greeting "Hi," | evil/example.org/example.net in email: false | To: [{"Name":"","Address":"u2@example.com"}]
+u3: subject "Your price list," | greeting "Hi," | evil/example.org/example.net in email: false | To: [{"Name":"","Address":"u3@example.com"}]
+u4: subject "Your price list," | greeting "Hi," | evil/example.org/example.net in email: false | To: [{"Name":"","Address":"u4@example.com"}]
+u5: subject "Your price list, Ana Plain" | greeting "Hi Ana Plain," | evil/example.org/example.net in email: false | To: [{"Name":"","Address":"u5@example.com"}]
+waitlist confirmation to u6: subject "You are on the list," | greeting "Hi," | evil in email: false

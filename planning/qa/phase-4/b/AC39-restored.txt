@@ -1,0 +1,6 @@
+A copy from "Download a copy", restored into an install on empty data
+empty install, forms page: No forms yet
+after restore: http://127.0.0.1:8360/admin/login
+freebie page of Guide Club: The freebie Who got it A file A link price-list.pdf 1 KB, added December 29 Replace Remove 
+visitor: price-list.pdf | Thanks, that came through | Your message has arrived. | price-list.pdf | 1 KB | Download
+downloaded price-list.pdf same bytes as uploaded

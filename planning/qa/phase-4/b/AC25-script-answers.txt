@@ -1,0 +1,17 @@
+POSTs with Accept: application/json and Origin of another site
+
+form-encoded, Accept json, missing
+  -> 422 {"error":"some fields are not right","fields":{"Full name":"This is needed.","how_many":"This is needed."}}
+
+form-encoded, Accept json, wrong kinds
+  -> 422 {"error":"some fields are not right","fields":{"Work email":"This is not an email address.","how_many":"This is not a number."}}
+
+JSON body, wrong kinds
+  -> 422 {"error":"some fields are not right","fields":{"Full name":"This is needed.","Work email":"This is needed.","how_many":"This is needed."}}
+
+JSON body, good, odd names
+  -> 422 {"error":"some fields are not right","fields":{"Full name":"This is needed.","Work email":"This is needed.","how_many":"This is needed."}}
+
+multipart, good
+  -> 200 {"success":true}
+

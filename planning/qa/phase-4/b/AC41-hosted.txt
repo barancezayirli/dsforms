@@ -1,0 +1,11 @@
+Hosted service, a plan with own-name=yes
+setting at first: show = off (the button offers the other)
+before ready form: name SHOWN
+before after sending: name SHOWN
+before thank-you page: name SHOWN
+before freebie email "Your list" from  <forms@example.com>: name SHOWN
+switched; show field now = on
+after ready form: name absent
+after after sending: name absent
+after thank-you page: name absent
+after freebie email "Your list" from Acme Made Up <forms@example.com>: name absent

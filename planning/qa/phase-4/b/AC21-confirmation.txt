@@ -1,0 +1,13 @@
+To: mira@example.com
+Subject: You are on the list, Mira Testova
+
+Harbour launch
+
+You are on the list, Mira Testova
+
+Hi Mira Testova,
+
+You are number 1 on the Harbour launch list.
+
+You get this because you joined Harbour launch
+Leave the list: https://127.0.0.1:8355/w/f5aa874f-2cf2-469c-899d-40dda47884d7/leave/<key>

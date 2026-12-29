@@ -1,0 +1,14 @@
+Name typed: Win money http://evil.example/now
+Subject: Your price list,
+
+Guide Club
+
+Your price list,
+
+Hi,
+
+Here is the price list you asked for.
+
+Download price-list.pdf: https://127.0.0.1:8355/f/e5b4d1b9-abcd-4b74-ad64-2b0cf6c3b907/thanks/<key>
+
+You get this because you filled in Guide Club
