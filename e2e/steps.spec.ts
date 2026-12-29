@@ -4,17 +4,11 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Dialog, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
-<<<<<<< HEAD
-import { test as onTheService } from './support/hosted.ts';
-import { addStep, newForm, newWaitlist, stepsOf, write } from './support/made.ts';
-import { button, field, main, notices, says, steps, tabsTo } from './support/parts.ts';
-=======
 import { startHosted, test as onTheService, two } from './support/hosted.ts';
-import { addStep, newForm, stepsOf } from './support/made.ts';
+import { addStep, newForm, newWaitlist, stepsOf, write } from './support/made.ts';
 import { keptMail } from './support/mailserver.ts';
 import { button, field, heading, main, notices, says, steps, tabsTo } from './support/parts.ts';
 import { linkTo } from './support/people.ts';
->>>>>>> origin/phase-4/base-w14
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
