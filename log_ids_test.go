@@ -81,6 +81,9 @@ func realOnes(t *testing.T, s *store.Store) map[string]string {
 	if err == nil {
 		_, err = s.BroadcastToWaitlist(store.Broadcast{ID: own["letter"], WaitlistID: own["waitlist"], Subject: "We open", Body: "Today."}, nil)
 	}
+	if err == nil {
+		own["leave"], err = s.LeaveKey(own["waitlist"], value(t, s.DB(), "SELECT email FROM waitlist_entries WHERE id = ?", own["entry"]))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

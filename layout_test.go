@@ -390,14 +390,13 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 						return false
 					}
 					pkg, ok := sel.X.(*ast.Ident)
-					return ok && from[pkg.Name] && strings.HasPrefix(sel.Sel.Name, "New")
+					return ok && from[pkg.Name] && strings.HasPrefix(sel.Sel.Name, "New") && !sweepsItself(sel)
 				}
 				ast.Inspect(d, func(n ast.Node) bool {
 					if n != nil && isLimit(n) {
 						limits++
 					}
-					// Running is swept by the one that makes it, and is a limit all the same.
-					if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Running" {
+					if sel, ok := n.(*ast.SelectorExpr); ok && sweepsItself(sel) {
 						if pkg, ok := sel.X.(*ast.Ident); ok && from[pkg.Name] {
 							made++
 						}
@@ -435,6 +434,7 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 			"one that is swept": limitsMade + "func f() { l := ratelimit.NewLimiter(1, 1, now); l.StartCleanup(w, d, d) }",
 			"one within a func": limitsMade + "func f() { limit := func() any { l := ratelimit.NewLimiter(1, 1, now); l.StartCleanup(w, d, d); return l } }",
 			"none":              limitsMade + "func f(l *ratelimit.Limiter) { l.Allow(ip) }",
+			"one of a day":      limitsMade + "func f() { h.Confirmed = ratelimit.NewDaily(3, now, work) }",
 		},
 	}
 	forgotten.Verify(t)
@@ -453,6 +453,12 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 	if made < 5 {
 		t.Errorf("only %d limits were found, so this looks for the wrong thing", made)
 	}
+}
+
+// sweepsItself says that a limit is swept by the one that makes it, which is given the work that goes on. It is a
+// limit all the same.
+func sweepsItself(made *ast.SelectorExpr) bool {
+	return made.Sel.Name == "Running" || made.Sel.Name == "NewDaily"
 }
 
 const limitsMade = "package p\nimport \"github.com/barancezayirli/formward/internal/ratelimit\"\n"
