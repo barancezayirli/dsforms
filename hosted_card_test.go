@@ -365,9 +365,11 @@ func TestTheOneWhoPaysIsGone(t *testing.T) { // PAY-R11, PAY-R5, design E17
 				}
 			}
 			for _, path := range []string{back, file} {
-				if got := ada.get(path); got.status == http.StatusOK || strings.Contains(got.to, "invoice.example") || strings.Contains(got.body, "4242") {
+				got := ada.get(path)
+				if got.status == http.StatusOK || strings.Contains(got.to, "invoice.example") {
 					t.Errorf("design E17 who %s is answered %d at %s, to %q", what, got.status, path, got.to)
 				}
+				got.saysNone(t, "design E17 who "+what, "4242")
 			}
 			if n := len(c.stripe.Asked()) - asked; n != 0 {
 				t.Errorf("design E17 for who %s Stripe is asked %d times", what, n)
