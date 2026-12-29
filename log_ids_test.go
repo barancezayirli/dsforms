@@ -493,6 +493,7 @@ var namedInLines = map[string][]string{
 	"GET /oauth/authorize":                                              {"client"},
 	"POST /oauth/token":                                                 {"client"},
 	"POST /admin/forms/{id}/freebie":                                    {"form2"},
+	"GET /admin/forms/{id}/freebie/email":                               {"form2"},
 	"GET /admin/forms/{id}/freebie/recipients":                          {"form2"},
 	"POST /admin/forms/{id}/freebie/recipients/{message}/again":         {"gift"},
 	"POST /admin/forms/{id}/freebie/remove":                             {"form2"},

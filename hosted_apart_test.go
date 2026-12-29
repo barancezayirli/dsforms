@@ -112,6 +112,7 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/freebie":                             {{path: "/admin/forms/<form2>/freebie"}},
 	"POST /admin/forms/{id}/freebie":                            {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example", "subject", "Yours", "text", "Here")}},
 	"POST /admin/forms/{id}/freebie/remove":                     {{path: "/admin/forms/<form2>/freebie/remove"}},
+	"GET /admin/forms/{id}/freebie/email":                       {{path: "/admin/forms/<form2>/freebie/email"}},
 	"GET /admin/forms/{id}/freebie/recipients":                  {{path: "/admin/forms/<form2>/freebie/recipients"}},
 	"POST /admin/forms/{id}/freebie/recipients/{message}/again": {{path: "/admin/forms/<form2>/freebie/recipients/<gift>/again"}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
@@ -254,7 +255,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/recipients(/.*)?)?|/delete|/export|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/email|/recipients(/.*)?)?|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},

@@ -243,6 +243,35 @@ test.describe('in an app of its own', () => {
     }
   });
 
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`ACT-AC34, form.freebie.file: "See the email" shows it, runs nothing that was typed, and gives nothing, in ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      const typed = '</title><img src=x onerror="alert(1)"><script>alert(2)</script>';
+      await gives(page, id, { name: `${'Preisliste'.repeat(9)}.pdf`, content: Buffer.from('a list') }, { subject: `Prices ${typed}`, text: `Hi {{name}}, ${typed}` });
+      page.context().on('dialog', (dialog) => {
+        throw new Error(`something of the text ran: ${dialog.message()}`);
+      });
+      await page.goto(section(id));
+      const link = main(page).getByRole('link', { name: 'See the email' });
+      await expect(link).toBeVisible();
+      const to = await link.getAttribute('href');
+      let given = 0;
+      page.on('download', () => given++);
+      for (const { width } of [wide, phone, { width: 320 }]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect((await page.goto(to!))?.status()).toBe(200);
+        await expect(page.getByText(`Hi`, { exact: false }).filter({ hasText: typed }).first()).toBeVisible();
+        await expectNoSidewaysScroll(page);
+      }
+      await page.locator('a').first().click();
+      await page.waitForLoadState();
+      await expect(page.getByText('Here is your freebie.')).toHaveCount(0);
+      expect(given, 'files that came').toBe(0);
+    });
+  }
+
   test('ACT-AC33: a page of the web that a form gives is downloaded and never shown, whatever it is called', async ({ page }) => {
     await signIn(page);
     const id = await newForm(page, { name: 'Contact' });

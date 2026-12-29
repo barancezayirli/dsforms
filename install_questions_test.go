@@ -36,6 +36,7 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/after/{step}":            7,
 	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
 	"/admin/forms/{id}/freebie?add":             7,
+	"/admin/forms/{id}/freebie/email":           7, // T42: the form and what it gives
 	"/admin/forms/{id}/freebie/recipients":      7, // T42: the form, what it gives, and who got it
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,
@@ -127,6 +128,7 @@ func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 	one["/admin"] = "/admin"
 	// Only the freebie of a form that gives one leads there, and the first form gives none.
 	one["/admin/forms/{id}/freebie/recipients"] = "/admin/forms/f3/freebie/recipients"
+	one["/admin/forms/{id}/freebie/email"] = "/admin/forms/f3/freebie/email"
 
 	q := watchQueries(t, s)
 	for kind, path := range one {
