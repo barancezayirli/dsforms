@@ -74,4 +74,6 @@
 /* Our name at the end of a page for visitors. */
 .made-with { margin: 0; text-align: center; font-size: 13px; color: var(--quiet); }
 .made-with a { color: var(--blue-ink); text-decoration: underline; }
+.ready .made-with { margin-top: 22px; }
+.ready:has(> [data-ready-asks]:not([hidden])) > .made-with { text-align: start; }
 .ready .made-with a { color: inherit; }

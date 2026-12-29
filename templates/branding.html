@@ -8,10 +8,10 @@
   {{with .Box}}{{template "notice" .}}{{end}}
   <div class="card">
     <span class="card-title">Branding</span>
-    <form class="split" method="POST" action="{{$.Root}}/admin/settings/branding">
+    <form class="switch-row" method="POST" action="{{$.Root}}/admin/settings/branding">
       <input type="hidden" name="show" value="{{if .On}}off{{else}}on{{end}}">
-      <span>Show “Made with Formward”<br><small class="muted">On the thank-you page, the ready-made form and the emails to your visitors.</small></span>
       <button class="step-switch" type="submit" role="switch" aria-checked="{{.On}}" aria-label="Show “Made with Formward”" {{if .Locked}}disabled{{end}}><span class="field-switch-track" aria-hidden="true"></span></button>
+      <span>Show “Made with Formward”<br><small class="muted">On the thank-you page, the ready-made form and the emails to your visitors.</small></span>
     </form>
     <!-- How the thank-you page ends. The words are written here: this is our own page. -->
     <div class="panel-box preview-box">

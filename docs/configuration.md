@@ -76,9 +76,8 @@ among the fields.
 ## "Made with Formward"
 
 On an install it is off. Under **Settings** in the menu, its switch puts "Made
-with Formward" at the end of the emails to your visitors: the confirmation of a
-sign-up and what you write to a waitlist. Emails to you and to your own people
-stay as they are.
+with Formward" on the thank-you page, on the ready-made form and at the end of the
+emails to your visitors. Emails to you and to your own people stay as they are.
 
 ## Spam filtering
 
