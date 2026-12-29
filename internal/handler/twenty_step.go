@@ -244,8 +244,11 @@ func valueOf(row store.Mapped) string {
 // places are the choices of where a field can go: those of every Twenty, not to save it, its own
 // fields, and those of the step that it has no more.
 func places(a asked, stored []store.Mapped) []Option {
-	all := []Option{{Value: store.ToName, Label: "Name"}, {Value: store.ToEmail, Label: "Email"},
-		{Value: store.ToCompany, Label: "Company"}, {Value: store.ToNote, Label: "Note"}, {Value: "", Label: doNotSaveWords}}
+	var all []Option
+	for _, to := range []string{store.ToName, store.ToEmail, store.ToCompany, store.ToNote} {
+		all = append(all, Option{Value: to, Label: store.Mapped{To: to}.Called()})
+	}
+	all = append(all, Option{Value: "", Label: doNotSaveWords})
 	add := func(value, label string) {
 		if !slices.ContainsFunc(all, func(o Option) bool { return o.Value == value }) {
 			all = append(all, Option{Value: value, Label: label})
