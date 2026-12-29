@@ -327,11 +327,19 @@ func routes(d serverDeps) *chi.Mux {
 		// The confirmations of sign-ups that are owed, apart from the steps: a slow mail server
 		// holds up neither. What was being handed over when the program ended may have
 		// arrived, and is not sent again.
-		if err := d.store.SettleConfirmations(); err != nil {
-			log.Printf("confirmations that were being sent: %v", err)
-		}
-		owed := handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL}
-		d.work.Whenever("", stepsEvery, nil, func() { owed.All(d.work.Stopped) })
+		// None goes until that is written.
+		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Until: d.sending}
+		settled := false
+		d.work.Whenever("", stepsEvery, nil, func() {
+			if !settled {
+				if err := d.store.SettleConfirmations(); err != nil {
+					log.Printf("confirmations that were being sent: %v", err)
+					return
+				}
+				settled = true
+			}
+			owed.All(d.work.Stopped)
+		})
 	}
 
 	var waitlists handler.WaitlistStore = d.store
