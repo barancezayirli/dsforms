@@ -331,7 +331,10 @@ func (r *Rooms) sharesDisk(a, b string) bool {
 	}
 	of, errOf := disk(filepath.Dir(a))
 	other, errOther := disk(filepath.Dir(b))
-	return errOf != nil || errOther != nil || of.Device == other.Device || of.Size == other.Size || of.Free == other.Free
+	// The two are read one after the other, and a disk that is written to meanwhile has not the
+	// same free room twice.
+	apart := max(of.Free, other.Free) - min(of.Free, other.Free)
+	return errOf != nil || errOther != nil || of.Device == other.Device || of.Size == other.Size || apart < RoomToSpare
 }
 
 // volumeOf is what holds dir, as the system tells it.
