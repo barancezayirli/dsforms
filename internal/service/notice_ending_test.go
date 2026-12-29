@@ -342,6 +342,76 @@ func TestAMemberEndsNothingByAnOldLink(t *testing.T) { // ACT-R22
 	w.hasSaid("once its member left", id, omar.Username, true, false)
 }
 
+// TestTheLinkOfAnOldEmailOutlivesItsMember: somebody who said yes joins, leaves and says yes again. What
+// they said before ends as they leave, and the link in their first emails ends the new ones too.
+func TestTheLinkOfAnOldEmailOutlivesItsMember(t *testing.T) { // ACT-R22, ORG-AC36, ORG-AC31
+	t.Parallel()
+	// As a database of before has it: what goes with a member was the whole row.
+	before := func(w *world) {
+		_, err := w.DB().Exec(`DROP TRIGGER members_gone; CREATE TRIGGER members_gone AFTER DELETE ON members BEGIN
+			INSERT OR IGNORE INTO former_emails (organization_id, user_id, email) SELECT OLD.organization_id, id, username FROM users WHERE id = OLD.user_id;
+			DELETE FROM notice_addresses WHERE organization_id = OLD.organization_id AND said_no IS NULL AND email IN
+				(SELECT email FROM former_emails WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id); END`)
+		w.must(err)
+		w.must(w.Close())
+		w.Main = w.opened()
+	}
+	for what, starts := range map[string]func(w *world){"a new database": func(*world) {}, "one of before, after a start": before} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w, id, ada := ofLind(t, "mia@x.example")
+			starts(w)
+			mia := w.account("mia")
+			old := w.endsAt(id, mia.Username)
+			w.joins(id, ada, mia, service.Member)
+			w.must(w.RemoveMember(id, mia.ID, mia.ID))
+
+			// No yes is left for anything: neither an email, nor a form of a copy that is put back.
+			w.hasSaid("once they left", id, mia.Username, false, false)
+			p, err := w.BeginPutBack(id)
+			w.must(err)
+			if slices.Contains(p.Known, mia.Username) || !slices.Contains(p.Departed, mia.Username) {
+				t.Errorf("ORG-AC31 of who left, a copy that is put back knows %q, and has as gone %q; want them gone and not known", p.Known, p.Departed)
+			}
+			p.Close()
+
+			asked, err := w.NewNoticeLink(id, mia.Username, w.now.Add(time.Hour), false, oneMore) // as a save asks
+			w.must(err)
+			w.must(third(w.SayYes(asked.Secret)))
+			w.hasSaid("after the new yes", id, mia.Username, false, true)
+			if now := w.endsAt(id, mia.Username); now != old {
+				t.Errorf("ACT-R22 after the new yes the emails have the link %q, and the first ones %q", now, old)
+			}
+			w.saysNo(old)
+			w.hasSaid("by the link in an old email", id, mia.Username, true, false)
+		})
+	}
+}
+
+// TestTheLinkGoesWithAWholeAccount: whoever deleted their account has said nothing any more.
+func TestTheLinkGoesWithAWholeAccount(t *testing.T) { // PAY-AC39, ACT-R22
+	t.Parallel()
+	for what, first := range map[string]func(w *world, id string, mia access.User){
+		"in the organization": func(*world, string, access.User) {},
+		"out of it by then":   func(w *world, id string, mia access.User) { w.must(w.RemoveMember(id, mia.ID, mia.ID)) },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w, id, ada := ofLind(t, "mia@x.example")
+			mia := w.account("mia")
+			key := w.endsAt(id, mia.Username)
+			w.joins(id, ada, mia, service.Member)
+			first(w, id, mia)
+			w.must(w.DeleteAccount(mia))
+			_, err := w.LookAtNoticeEnd(key)
+			is(t, "PAY-AC39 the link in an email from before", err, service.ErrNotFound)
+			if in := dbfail.Holding(t, w.DB(), mia.Username); slices.Contains(in, "notice_addresses.email") {
+				t.Error("PAY-AC39 the address is still among those that said yes or no")
+			}
+		})
+	}
+}
+
 // TestANoIsNotLostBesideOthers: two presses, a look and an email that asks for the link come at the
 // same moment, each from a program of its own.
 func TestANoIsNotLostBesideOthers(t *testing.T) { // ACT-R22
