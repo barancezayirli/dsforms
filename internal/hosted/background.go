@@ -219,7 +219,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		looking: map[string]bool{}, stepping: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*dueNote{}, stepNotes: map[string]*dueNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		slow:          map[string]bool{},
-		slowPlaces:    broadcaster.NewTurns(min(orgs.SlowTurns, max(1, o.Orgs.Limit()/2))),
+		slowPlaces:    broadcaster.NewTurns(min(slowTurns, max(1, o.Orgs.Limit()/2))),
 		welcomes:      ratelimit.NewDaily(welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: ratelimit.NewDaily(welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
@@ -845,6 +845,9 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	return r
 }
 
+// slowTurns is how many organizations have their slow runs done at one moment.
+const slowTurns = 4
+
 // slowBeside does the slow runs of an organization that are due, beside whoever asks.
 func (b *Background) slowBeside(ctx context.Context, id string, failed bool) {
 	b.o.Work.Go("", func() {
@@ -869,7 +872,17 @@ func (b *Background) slowSteps(ctx context.Context, id string, failed bool) erro
 		delete(b.slow, id)
 	}()
 	var broken error
-	in := func(do func(*orgs.Org) error) error { return b.inPlace(ctx, b.slowPlaces, id, do) }
+	// They go on long, so of the places of the work behind they have one between them, with
+	// whatever else stays (orgs.UseToStay): where it is another's, they wait for a later round.
+	open := func(ctx context.Context, id string, do func(*orgs.Org) error) error {
+		return b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
+			if !o.Stays() {
+				return nil
+			}
+			return do(o)
+		})
+	}
+	in := func(do func(*orgs.Org) error) error { return b.inPlace(ctx, b.slowPlaces, open, id, do) }
 	_, err := b.doSteps(ctx, in, func() Outbox { return nil }, new(handler.Count),
 		func(err error) { broken = errors.Join(broken, err) }, failed, true)
 	return errors.Join(err, broken)
@@ -1090,16 +1103,17 @@ func (b *Background) tellWaiting(ctx context.Context, id string, waiting []handl
 // for a turn has nothing open: there are as many places for the work behind as there are
 // turns (orgs.Limits.Behind).
 func (b *Background) inTurn(ctx context.Context, id string, do func(*orgs.Org) error) error {
-	return b.inPlace(ctx, b.notices, id, do)
+	return b.inPlace(ctx, b.notices, b.o.Orgs.UseBehind, id, do)
 }
 
-// inPlace is inTurn with these places.
-func (b *Background) inPlace(ctx context.Context, places *broadcaster.Turns, id string, do func(*orgs.Org) error) error {
+// inPlace is inTurn with these places, which has the organization opened by open.
+func (b *Background) inPlace(ctx context.Context, places *broadcaster.Turns,
+	open func(context.Context, string, func(*orgs.Org) error) error, id string, do func(*orgs.Org) error) error {
 	if !places.Take(b.o.Work.Stopping()) {
 		return nil
 	}
 	defer places.Give()
-	return b.o.Orgs.UseBehind(ctx, id, func(o *orgs.Org) error {
+	return open(ctx, id, func(o *orgs.Org) error {
 		if ctx.Err() != nil {
 			return nil
 		}

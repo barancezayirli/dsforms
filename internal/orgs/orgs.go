@@ -52,15 +52,10 @@ type Limits struct {
 // whoever sends them takes such a turn before it opens anything.
 const Turns = 10
 
-// SlowTurns is how many steps that ask another program at length are under way at one moment,
-// of all organizations together. They are apart from Turns: no email and no notice waits for one.
-const SlowTurns = 4
-
 // behindAtOnce is every work behind there can be at one moment: one for each turn of the
 // notices, the round, the look at what was changed, what opens those with emails that are
-// due, the two exports, and deleted accounts, which take their turns as one, and one for each
-// slow step.
-const behindAtOnce = Turns + SlowTurns + 6
+// due, the two exports, and deleted accounts, which take their turns as one.
+const behindAtOnce = Turns + 6
 
 // Usual is what the service runs with (design, E12).
 var Usual = Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2, Behind: behindAtOnce}
