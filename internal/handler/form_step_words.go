@@ -62,6 +62,42 @@ const (
 	oursPage     = "Our thank-you page"
 )
 
+// The words of the pages of Twenty (twenty_page.go, twenty_step.go). Those that no drawing has
+// are marked "not drawn".
+const (
+	twentyTitle      = "Twenty"
+	connectedNow     = "Connected to Twenty."
+	cloudOfTwenty    = "https://api.twenty.com"
+	disconnected     = "Twenty is disconnected."                                                          // not drawn
+	disconnectTitle  = "Disconnect Twenty?"                                                               // not drawn
+	disconnectAsks   = "The key is deleted."                                                              // not drawn
+	disconnectKeeps  = " These forms keep their step, which saves nobody until you connect again: %s."    // not drawn
+	noTwentyAddress  = "Type the address of your Twenty."                                                 // not drawn
+	noTwentyKey      = "Type the API key."                                                                // not drawn
+	notAKey          = "This is not an API key. Copy it again from Twenty."                               // not drawn
+	keyNotTaken      = "Twenty does not take this key. Make a new one and paste it here."                 // not drawn
+	noTwentyThere    = "No Twenty answered at this address. Twenty's own cloud is " + cloudOfTwenty + "." // not drawn
+	tooOld           = "This Twenty is %s. Formward needs %s or newer."                                   // not drawn
+	mayNotSee        = "This key may not see %s. Give its role that right, or use another key."           // not drawn
+	slowedDown       = "Twenty asks to slow down. Try again in a minute."                                 // not drawn
+	missedOne        = "%d message was not saved."                                                        // not drawn
+	missedMany       = "%d messages were not saved."                                                      // not drawn
+	tryMissedOne     = "Try %d message again"                                                             // not drawn
+	tryMissedMany    = "Try %d messages again"                                                            // not drawn
+	triesNow         = "Trying again."                                                                    // not drawn
+	noneToTry        = "Nothing was left to try."                                                         // not drawn
+	lostNotice       = ". New people are not saved until you connect again. Nothing is lost: try the messages again after it."
+	chosenTwice      = "%s is chosen twice. Only Name and Note can take two fields."     // not drawn
+	noNameOrEmail    = "Choose a field for Name or Email."                               // not drawn
+	notOffered       = "Choose a place from the list."                                   // not drawn
+	twentyTwice      = "Already in the list. A form saves people in Twenty once."        // not drawn
+	fieldGoneForm    = "The form no longer has “%s”."                                    // not drawn
+	fieldGoneThere   = "%s is gone from Twenty. Choose another place for it."            // not drawn
+	twentyAway       = "Twenty did not answer. Try again."                               // not drawn
+	twentyTestWorked = "Twenty answers, the key holds, and the chosen fields are there." // not drawn
+	doNotSaveWords   = "Do not save"
+)
+
 // pageHint is what stands under the address of a page.
 const pageHint = template.HTML(`Other pages of the same site are allowed too, with <code>_redirect</code> in your form.`)
 
@@ -78,6 +114,7 @@ type stepLook struct {
 var stepLooks = map[store.StepKind]stepLook{
 	store.StepEmail:    {icon: "envelope", row: "Send me an email", label: "To", subject: "The email"},
 	store.StepSlack:    {icon: "slack-logo", label: "Webhook address", placeholder: "https://hooks.slack.com/services/...", subject: "Slack", hint: "In Slack: make an app at api.slack.com/apps, turn on Incoming Webhooks, add one to a channel, and copy its address."}, // hint not drawn
+	store.StepTwenty:   {icon: "user-plus", row: "Save the person in Twenty", subject: "Twenty"},
 	store.StepDiscord:  {icon: "discord-logo", label: "Webhook address", placeholder: "https://discord.com/api/webhooks/...", subject: "Discord", hint: "In Discord: channel settings, then Integrations."},
 	store.StepWaitlist: {icon: "users-three", label: "Waitlist", subject: "The waitlist", hint: "The person gets a position, and that list's confirmation email.", choices: &waitlistChoices},
 	store.StepWebhook:  {icon: "webhooks-logo", label: "Address", subject: "The webhook", hint: "We send each message there as JSON."},
@@ -89,8 +126,11 @@ var stepLooks = map[store.StepKind]stepLook{
 func failingWords(kind store.StepKind, count int) (says, link string) {
 	subject := stepLooks[kind].subject
 	failed := "failed" // whether or not anything answered
-	if kind == store.StepEmail {
+	switch kind {
+	case store.StepEmail:
 		failed = "was not sent"
+	case store.StepTwenty:
+		failed = "did not answer"
 	}
 	if count == 1 {
 		says = fmt.Sprintf("%s %s for the last message. You can try it again on that message.", subject, failed)

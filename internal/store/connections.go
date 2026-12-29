@@ -84,6 +84,26 @@ func (s *Store) TryMissed(kind StepKind) (n int, err error) {
 	return n, nil
 }
 
+// Missed is how many runs TryMissed would have tried.
+func (s *Store) Missed(kind StepKind) (n int, err error) {
+	err = s.conn().QueryRow("SELECT COUNT(*) FROM runs WHERE kind = ? AND "+canBeAgain, kind, stateInbox).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("missed: %w", err)
+	}
+	return n, nil
+}
+
+// FormsWithStep are the names of the forms that have a step of a kind, the oldest form first.
+func (s *Store) FormsWithStep(kind StepKind) ([]string, error) {
+	names, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (name string, err error) {
+		return name, row.Scan((*text)(&name))
+	}, "SELECT f.name FROM forms f WHERE EXISTS (SELECT 1 FROM steps WHERE form_id = f.id AND kind = ?) ORDER BY f.created_at, f.rowid", kind)
+	if err != nil {
+		return nil, fmt.Errorf("forms with a step: %w", err)
+	}
+	return names, nil
+}
+
 // Connected is a connection as a file that is taken along says it: that there is one, and
 // whether it has an address and a key, neither of which is read.
 type Connected struct {

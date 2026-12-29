@@ -328,13 +328,17 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 	})
 }
 
+// canBeAgain is which runs can be tried once more: one that failed, whose step is on, of a message
+// in the inbox, which is its one argument.
+const canBeAgain = "state = 'failed' " +
+	"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) " +
+	"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)"
+
 // again has the runs that which picks, and that failed, tried once more each, in one write:
 // those alone whose step is on and whose message is in the inbox.
 func (s *Store) again(which string, with any) (int, error) {
 	return dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
-		"claimed_until = '', tries = max(tries, ?) WHERE "+which+" AND state = 'failed' "+
-		"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) "+
-		"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)", RunTries, with, stateInbox))
+		"claimed_until = '', tries = max(tries, ?) WHERE "+which+" AND "+canBeAgain, RunTries, with, stateInbox))
 }
 
 // AgainRun has a run that failed tried once more, and no other. mine is false, and nothing of

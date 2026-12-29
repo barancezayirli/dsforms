@@ -1,0 +1,56 @@
+{{template "base" .}}
+
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="{{.ListAddress}}">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>All actions
+</a>
+{{end}}
+
+{{define "content"}}
+{{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+{{with .Box}}{{template "notice" .}}{{end}}
+{{with .Notice}}{{template "notice" .}}{{end}}
+{{range .Gone}}{{template "notice" (dict "Kind" "warning" "Icon" "warning" "Text" .)}}{{end}}
+{{if .Fresh}}
+{{template "page-head" (dict "Title" "What goes where" "Text" "We filled in the ones we know.")}}
+{{else}}
+{{template "page-head" (dict "Title" "Save the person in Twenty")}}
+{{end}}
+
+<div class="stack narrow">
+  <form class="stack" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/after/{{.StepPath}}" data-unsaved="{{if .Differs}}changed{{end}}">
+    {{if .Fresh}}<input type="hidden" name="fresh" value="yes">{{end}}
+    <div class="card">
+      {{if not .Fresh}}
+      {{template "connection" (dict "Icon" "user-plus" "Title" "Twenty" "Says" .Says "Href" .Change)}}
+      {{end}}
+      <div class="map">
+        <div class="map-h"><span>In your form</span><span></span><span>In Twenty</span></div>
+        {{range .Rows}}
+        <div class="map-r">
+          <select name="from" aria-label="Field of your form, row {{.N}}">
+            {{range .From}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+          <svg class="i" aria-hidden="true"><use href="#ph-arrow-right"/></svg>
+          <select name="to" aria-label="Where row {{.N}} goes in Twenty" {{if .Wrong}}aria-invalid="true"{{end}}>
+            {{range .To}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+        </div>
+        {{end}}
+      </div>
+    </div>
+    {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}
+    <div class="cluster">
+      {{if not .Closed}}<button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>{{if .Fresh}}Save{{else}}Save action{{end}}</button>
+      {{- if not .Fresh}}<button class="btn btn-secondary" type="submit" name="do" value="test"><svg class="i" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg>Send a test</button>{{end}}{{end}}
+      {{if .StepID}}<button class="btn btn-quiet" type="submit" form="remove-step">Remove</button>{{end}}
+    </div>
+  </form>
+  {{if .StepID}}
+  <form id="remove-step" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/after/{{.StepID}}/remove"
+        data-confirm-title="Remove this action?" data-confirm="{{.RemoveText}}" data-confirm-yes="Remove">
+    <input type="hidden" name="ask" value="yes" data-ask>
+  </form>
+  {{end}}
+</div>
+{{end}}

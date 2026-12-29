@@ -2,6 +2,7 @@ package handler
 
 import (
 	"cmp"
+	"fmt"
 	"log"
 	"net/url"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 )
 
 // KindPage is what a kind of step is on the pages: the words where one is picked, and what its
@@ -22,6 +24,7 @@ type KindPage struct {
 // stepPages are the kinds that have a page, in the order in which they are offered.
 var stepPages = []KindPage{
 	{store.StepEmail, "Send an email", "to you or a colleague", true},
+	{store.StepTwenty, "Save in Twenty", "the person, as a contact", true},
 	{store.StepSlack, "Post to Slack", "in a channel", true},
 	{store.StepDiscord, "Post to Discord", "in a channel", true},
 	{store.StepWaitlist, "Add to a waitlist", "one of yours", false},
@@ -56,6 +59,11 @@ const endOfAddress = 4
 // a password, so only its server and its last signs stand there.
 func saysOf(one store.Step) string {
 	switch one.Kind {
+	case store.StepTwenty:
+		if n := len(one.Fields.Rows()); n != 1 {
+			return fmt.Sprintf("%d fields", n)
+		}
+		return "1 field"
 	case store.StepEmail:
 		return one.Target
 	case store.StepPage:
@@ -108,6 +116,7 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		data.Degraded = true
 	}
 	names := h.chosenNames(all, data)
+	twentySays := h.twentyRows(data, all)
 	for i, one := range all {
 		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: saysOf(one), Icon: stepLooks[one.Kind].icon}
 		if kind := stepLooks[one.Kind].choices; kind != nil {
@@ -116,12 +125,25 @@ func (h *AdminHandler) stepList(data *formEditData) {
 				row.Says = cmp.Or(of[one.Target], kind.GoneRow)
 			}
 		}
+		if one.Kind == store.StepTwenty && twentySays != "" {
+			row.Says = twentySays
+		}
 		row.Up, row.Down, row.Switch = moveName("up", row.Title, row.Index), moveName("down", row.Title, row.Index), switchName(row.Title, row.Index)
 		if n := failing[one.ID]; n > 0 {
 			row.Failing = true
 			says, link := failingWords(one.Kind, n)
-			list.Notices = append(list.Notices, map[string]any{"Kind": "info", "Icon": "warning", "Text": says,
-				"Link": h.Root + "/admin/forms/" + id + afterSection + "/" + one.ID, "LinkText": link})
+			at := h.Root + "/admin/forms/" + id + afterSection + "/" + one.ID
+			if one.Kind == store.StepTwenty {
+				at = h.twentyAt()
+			}
+			// What is said of the connection says more than what is said of its messages.
+			if one.Kind != store.StepTwenty || twentySays == "" {
+				list.Notices = append(list.Notices, map[string]any{"Kind": "info", "Icon": "warning", "Text": says, "Link": at, "LinkText": link})
+			}
+		}
+		if one.Kind == store.StepTwenty && (twentySays == twenty.KeyLost || twentySays == twenty.NotConnected) {
+			list.Notices = append(list.Notices, map[string]any{"Kind": "info", "Icon": "warning", "Text": twentySays + ".",
+				"Link": h.twentyAt(), "LinkText": "Check Twenty"})
 		}
 		list.Rows = append(list.Rows, row)
 	}

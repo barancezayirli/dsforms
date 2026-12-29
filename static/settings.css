@@ -46,6 +46,17 @@ a.step-kind:hover { background: var(--wash-2); }
 .step-kind > span:not(.step-i) { min-width: 0; overflow-wrap: anywhere; }
 .step-kind-off .step-i { background: var(--wash); color: var(--quiet); }
 .step-kind-off strong { color: var(--quiet); }
+
+/* — connection: what a step works with, and what goes where in it. — */
+.conn { display: flex; align-items: center; gap: 13px; margin-bottom: 16px; padding: 12px 14px; border-radius: 18px; background: var(--wash-2); font-size: 14.5px; }
+.conn > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.conn strong { display: block; font-weight: 600; }
+.conn small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; }
+.conn-end { margin-left: auto; }
+.map { display: flex; flex-direction: column; gap: 9px; }
+.map-r, .map-h { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); align-items: center; gap: 10px; }
+.map-r select { width: 100%; min-width: 0; }
+.map-h { font-size: 13px; color: var(--quiet); }
 @media (max-width: 640px) {
   .step { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
   .step-t { flex: 1 1 calc(100% - 100px); }

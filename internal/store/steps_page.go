@@ -55,6 +55,15 @@ func (s *Store) RetargetStep(id, target string) error {
 	})
 }
 
+// RemapStep changes what goes where of a step, and nothing else of it: whether it is on holds
+// as it is by now.
+func (s *Store) RemapStep(id string, fields Mapping) error {
+	return s.changeStep("save step", id, func(tx *sql.Tx, _ string) error {
+		_, err := tx.Exec("UPDATE steps SET fields = ? WHERE id = ?", fields.column(), id)
+		return err
+	})
+}
+
 // ShiftStep moves a step by places within its list, down where by is above 0, and leaves it at
 // the end that it has reached.
 func (s *Store) ShiftStep(id string, by int) error {

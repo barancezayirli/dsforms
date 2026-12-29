@@ -201,6 +201,8 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Steps":                    func(w *world) (any, error) { return w.Steps("f1") },
 		"Runs":                     func(w *world) (any, error) { return w.Runs("s1") },
 		"RunsOf":                   func(w *world) (any, error) { return w.RunsOf("s1") },
+		"Missed":                   func(w *world) (any, error) { return w.Missed(StepTwenty) },
+		"FormsWithStep":            func(w *world) (any, error) { return w.FormsWithStep(StepTwenty) },
 		"Connection":               func(w *world) (any, error) { c, _, err := w.Connection(StepTwenty); return c, err },
 		"Failing":                  func(w *world) (any, error) { return w.Failing("f1") },
 		"DueRuns":                  func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
@@ -293,6 +295,7 @@ func methods() map[string]dbfail.Method[*world] {
 			return w.SaveStep(Step{ID: "zz-one", Kind: StepEmail, Target: "other@example.com"})
 		},
 		"RetargetStep":  func(w *world) error { return w.RetargetStep("zz-one", "other@example.com") },
+		"RemapStep":     func(w *world) error { return w.RemapStep("zz-crm", MapTo([]Mapped{{From: "email", To: ToEmail}})) },
 		"SwitchOnStep":  func(w *world) error { return w.SwitchOnStep("zz-one") },
 		"SwitchOffStep": func(w *world) error { return w.SwitchOffStep("zz-one") },
 		"ShiftStep":     func(w *world) error { return w.ShiftStep("zz-two", -1) },

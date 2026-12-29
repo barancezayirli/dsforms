@@ -278,7 +278,12 @@ func routes(d serverDeps) *chi.Mux {
 		DefaultThreshold: d.cfg.SpamThreshold,
 		Consents:         d.consents,
 	}
-	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
+	// One object counts all calls to Twenty, those of the pages and those of the steps.
+	turns := d.turns
+	if turns == nil { // an install, whose routes are made once
+		turns = &twenty.Turns{Guard: d.guard}
+	}
+	adminHandler := &handler.AdminHandler{Turns: turns, Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
 		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
 		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
@@ -325,10 +330,6 @@ func routes(d serverDeps) *chi.Mux {
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
 	// What follows a submit, for both ways a message comes into an inbox.
-	turns := d.turns
-	if turns == nil { // an install, whose routes are made once
-		turns = &twenty.Turns{Guard: d.guard}
-	}
 	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
 		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL},
 		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
@@ -526,6 +527,10 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/move", adminHandler.MoveStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/remove", adminHandler.RemoveStep)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
+		may(roles.Forms).Get("/admin/twenty", adminHandler.TwentyPage)
+		may(roles.Forms).Post("/admin/twenty", adminHandler.ConnectTwenty)
+		may(roles.Forms).Post("/admin/twenty/again", adminHandler.TryAllAgain)
+		may(roles.Forms).Post("/admin/twenty/disconnect", adminHandler.DisconnectTwenty)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
 		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
