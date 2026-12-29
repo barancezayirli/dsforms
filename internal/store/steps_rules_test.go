@@ -191,14 +191,19 @@ func TestWhatEndedInOneSecondIsInTheOrderOfTheMessages(t *testing.T) { // ACT-AC
 	}{
 		"the newest failed": {"+-", 1}, "two failed since": {"-+--", 2}, "the newest worked": {"-+", 0}, "all failed": {"--", 2},
 	} {
-		for how, last := range map[string]bool{"in their order": false, "the newest first": true} {
+		for how, is := range map[string]struct{ last, atOnce bool }{"in their order": {}, "the newest first": {last: true},
+			"of messages of one second": {atOnce: true}, "of messages of one second, the newest first": {true, true}} {
 			b := inMemoryBox(t)
 			step := b.has("f1", chatTo)[0]
 			for n := range tc.ends {
-				b.comes(fmt.Sprint("m", n), 100)
+				if !is.atOnce {
+					b.later()
+				}
+				_, err := b.TakeSubmission(b.typed(fmt.Sprint("m", n), "f1"), b.limits(100, 100))
+				b.must(err)
 			}
 			for n := range tc.ends {
-				if last {
+				if is.last {
 					n = len(tc.ends) - 1 - n
 				}
 				id := b.claims(fmt.Sprint("m", n), StepSlack).ID

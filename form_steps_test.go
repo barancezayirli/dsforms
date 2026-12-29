@@ -686,36 +686,52 @@ const (
 // meanwhileChanged is how a page says that somebody else has changed the address, in whichever words.
 var meanwhileChanged = regexp.MustCompile(`(?i)\b(changed|meantime|meanwhile)\b`)
 
+// sinceOpened is what others did to the list while a page of Basics was open, and what the steps are
+// once another address, or none, is saved over that, which is then the first address (E68).
+var sinceOpened = map[string]struct {
+	list           []string
+	change         func(s *store.Store, form string, ids []string) error
+	saved, emptied string
+}{
+	"moved behind another": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.MoveStep(ids[0], 3) },
+		aSlack + ", email " + mineAt + ", " + oneAt, aSlack + ", " + oneAt},
+	"switched off": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.SwitchOffStep(ids[0]) },
+		"-" + oneAt + ", " + aSlack + ", email " + mineAt, "-" + oneAt + ", " + aSlack},
+	"removed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) },
+		aSlack + ", email " + mineAt, aSlack},
+	"changed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error {
+		return s.RetargetStep(ids[0], "theirs@people.example")
+	}, "email " + mineAt + ", " + aSlack + ", " + twoAt, aSlack + ", " + twoAt},
+	"the only one, removed": {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) },
+		"email " + mineAt + ", " + aSlack, aSlack},
+	"the only one, off": {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.SwitchOffStep(ids[0]) },
+		"email " + mineAt + ", -" + oneAt + ", " + aSlack, "-" + oneAt + ", " + aSlack},
+	"added, where none was": {[]string{aSlack}, func(s *store.Store, form string, _ []string) error {
+		_, err := s.AddStep(store.Step{FormID: form, Kind: store.StepEmail, On: true, Target: "theirs@people.example"})
+		return err
+	}, aSlack + ", email " + mineAt, ""},
+}
+
+// changes does to its list what others did.
+func (b *tabOfBasics) changes(how func(s *store.Store, form string, ids []string) error) {
+	b.t.Helper()
+	b.in(func(s *store.Store) {
+		if err := how(s, b.form, b.ids); err != nil {
+			b.t.Fatal(err)
+		}
+	})
+}
+
 // TestAnOldBasicsOverwritesNoOtherAddress: the list was changed since the page was opened, so that
 // the first address is no longer the one that it shows. A save of the name alone leaves the steps as
 // they are; one of another address saves nothing, keeps what was typed and says why.
 func TestAnOldBasicsOverwritesNoOtherAddress(t *testing.T) { // ACT-AC4, ACT-AC1, E68
 	t.Parallel()
-	for since, tc := range map[string]struct {
-		list   []string
-		change func(s *store.Store, form string, ids []string) error
-	}{
-		"moved behind another": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.MoveStep(ids[0], 3) }},
-		"switched off":         {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.SwitchOffStep(ids[0]) }},
-		"removed":              {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) }},
-		"changed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error {
-			return s.RetargetStep(ids[0], "theirs@people.example")
-		}},
-		"the only one, removed": {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) }},
-		"the only one, off":     {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.SwitchOffStep(ids[0]) }},
-		"added, where none was": {[]string{aSlack}, func(s *store.Store, form string, _ []string) error {
-			_, err := s.AddStep(store.Step{FormID: form, Kind: store.StepEmail, On: true, Target: "theirs@people.example"})
-			return err
-		}},
-	} {
+	for since, tc := range sinceOpened {
 		t.Run(since, func(t *testing.T) {
 			t.Parallel()
 			eachTab(t, tc.list, func(t *testing.T, b *tabOfBasics) {
-				b.in(func(s *store.Store) {
-					if err := tc.change(s, b.form, b.ids); err != nil {
-						t.Fatal(err)
-					}
-				})
+				b.changes(tc.change)
 				_, others := b.is()
 				shown := filled(t, b.page, b.v.root+"/admin/forms/"+b.form+"/edit").Get("email_to")
 
@@ -753,6 +769,56 @@ func TestAnOldBasicsOverwritesNoOtherAddress(t *testing.T) { // ACT-AC4, ACT-AC1
 			})
 		})
 	}
+}
+
+// TestAfterTheWarningASecondPressSaves what was typed, by somebody who was told. Whoever changes the
+// address once more in between is not overwritten either: it is said again.
+func TestAfterTheWarningASecondPressSaves(t *testing.T) { // ACT-AC4, ACT-AC1, E68, review b
+	t.Parallel()
+	for since, tc := range sinceOpened {
+		for address, want := range map[string]string{mineAt: tc.saved, "": tc.emptied} {
+			if address == "" && tc.list[0] == aSlack {
+				continue // it was empty when it was opened
+			}
+			t.Run(since+", and typed "+address, func(t *testing.T) {
+				t.Parallel()
+				eachTab(t, tc.list, func(t *testing.T, b *tabOfBasics) {
+					b.changes(tc.change)
+					told := b.saves(b.page, typing{basicsName: "zz-new", basicsTo: address})
+					if says := notices(told) + reasonAt(told); !meanwhileChanged.MatchString(says) {
+						t.Fatalf("ACT-AC4 the first press says %q", says)
+					}
+					// A mistake on the page that told them, which makes them no stranger to it.
+					wrong := b.saves(told, typing{basicsName: ""})
+					if name, _ := b.is(); name != "Quote request" || wrong.buttonOf("Save changes") == nil {
+						t.Fatalf("ACT-AC4 without a name the form is %q", name)
+					}
+					a := b.saves(wrong, typing{basicsName: "zz-new"})
+					if name, steps := b.is(); name != "zz-new" || steps != want || !strings.Contains(notices(a), "Saved.") {
+						t.Errorf("ACT-AC4 pressed again, the form is %q, the steps are %q, and the page says %q; want what was typed, %q", name, steps, notices(a)+reasonAt(a), want)
+					}
+				})
+			})
+		}
+	}
+	t.Run("and changed once more", func(t *testing.T) {
+		t.Parallel()
+		eachTab(t, []string{oneAt, aSlack}, func(t *testing.T, b *tabOfBasics) {
+			page, typed := b.page, typing{basicsName: "zz-new", basicsTo: mineAt}
+			for _, theirs := range []string{"theirs@people.example", "again@people.example"} {
+				b.changes(func(s *store.Store, _ string, ids []string) error { return s.RetargetStep(ids[0], theirs) })
+				page = b.saves(page, typed)
+				if name, steps := b.is(); name != "Quote request" || steps != "email "+theirs+", "+aSlack || !meanwhileChanged.MatchString(notices(page)+reasonAt(page)) {
+					t.Fatalf("ACT-AC4 over %s the form is %q, the steps are %q, and the page says %q", theirs, name, steps, notices(page)+reasonAt(page))
+				}
+				typed = nil // it stands there
+			}
+			b.saves(page, nil)
+			if name, steps := b.is(); name != "zz-new" || steps != "email "+mineAt+", "+aSlack {
+				t.Errorf("ACT-AC4 after the last word the form is %q, and the steps are %q", name, steps)
+			}
+		})
+	})
 }
 
 // TestAnOldBasicsStillSavesItsAddress where the step that it shows is the first address all the same.

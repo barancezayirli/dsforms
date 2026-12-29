@@ -276,6 +276,9 @@ func fill(t *testing.T, v *visitor, s *store.Store) {
 	for n := range 2 {
 		write(100+n, `<a href="http://example.com/offer">look</a>`)
 	}
+	if _, err := s.AddStep(store.Step{FormID: form, Kind: store.StepWebhook, Target: "https://hooks.example/a"}); err != nil { // off: nothing is called
+		t.Fatal(err)
+	}
 	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {"Launch"}}), `^/admin/waitlists/([^/]+)/edit$`)
 	must(t, stranger.post("/w/"+list, url.Values{"email": {"signup@example.com"}}), 302)
 	must(t, sendsLetter(t, v, v.get("/admin/waitlists/"+list+"/broadcast"), url.Values{"subject": {"News"}, "body": {"We open soon."}}), 302)
@@ -617,6 +620,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	const id = `[0-9a-f-]{36}`
 	message := find("/admin/search?q=order+13", `/admin/forms/`+id+`/submissions/`+id)
 	form, _, _ := strings.Cut(message, "/submissions/")
+	step := find(form+"/after", form+`/after/`+id)
 	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
@@ -674,6 +678,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"form_new.html":          {page("/admin/forms/new"), sent("/admin/forms/new", url.Values{"name": {""}})},
 		"form_edit.html":         {page(form + "/edit"), sent(form+"/edit", url.Values{"name": {""}})},
 		"form_detail.html":       {page(form)},
+		"form_step.html":         {page(step), sent(form+"/after/new/email", url.Values{"target": {""}})},
+		"form_step_new.html":     {page(form + "/after/new")},
 		"submission_detail.html": {page(message), piece(message)},
 		"search.html":            {page("/admin/search?q=order")},
 		"quarantine.html":        {page("/admin/quarantine"), piece(held)},

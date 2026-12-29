@@ -85,7 +85,7 @@ test.describe('in an app of its own', () => {
     await rowOf(page, 'Ada').getByRole('link').first().focus();
     await page.keyboard.press('Enter');
     await expect(drawer(page).getByRole('heading', { name: 'What happened next' })).toBeVisible();
-    await tabsTo(page, 'Try again');
+    await tabsTo(page, /^Try again/);
     await page.keyboard.press('Enter');
     await expect.poll(hook.times, 'the server is told once more').toBe(2);
     await comesTo(page, path, async () => (await steps(page).first().getByLabel('Done', { exact: true }).count()) === 1, 'it was done');

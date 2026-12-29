@@ -104,6 +104,9 @@ func TestATestEmailHoldsNobodyUp(t *testing.T) { // ACT-R3, E60
 	if until, there := mail.ctx.Deadline(); !there || until.Sub(began) > time.Since(began)+30*time.Second {
 		t.Errorf("ACT-R3 a test email has until %v, from %v; want half a minute at most", until, began)
 	}
+	if err := mail.ctx.Err(); !errors.Is(err, context.Canceled) {
+		t.Errorf("ACT-R3 whoever tried it is gone, and the email ends by %v; want it to end with them", err)
+	}
 	if page := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(page, mailUnsure) {
 		t.Errorf("E60 where the mail server did not say whether it took it, the answer is %d, want that it says so: %.300s", w.Code, page)
 	}

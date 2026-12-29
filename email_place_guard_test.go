@@ -19,6 +19,7 @@ type heldBack int
 
 const (
 	notedHere    heldBack = iota // it is noted as owed right here: the function names ErrHeldBack, or Answered does it
+	saidAtOnce                   // it is a test, and whoever pressed it reads that it did not go: the function names ErrHeldBack
 	toTheCaller                  // the error goes to whoever called, who is in the table too
 	staysInQueue                 // the email to a waitlist stays in its queue, and the main database has a note of that
 	notCounted                   // it is not counted by the month, so it is never held back, and nothing is noted
@@ -29,6 +30,7 @@ var whoSends = map[string]heldBack{
 	"internal/handler/owed.go Do":                          notedHere, // a message, by its run
 	"internal/handler/waitlist_submit.go sendConfirmation": notedHere, // a sign-up
 	"internal/handler/confirm_owed.go Send":                notedHere, // a look, a night and the rounds of an install: a sign-up
+	"internal/handler/form_step_edit.go tryMail":           saidAtOnce,
 	"internal/handler/owed.go Confirm":                     toTheCaller,
 	"internal/hosted/plan_mail.go SendNotification":        toTheCaller,
 	"internal/hosted/plan_mail.go SendLetter":              toTheCaller,
@@ -112,6 +114,8 @@ func TestWhoeverSendsAnEmailSaysWhatBecomesOfOneThatIsHeldBack(t *testing.T) { /
 				t.Errorf("PAY-AC18 %s sends an email, and this test doesn't say what becomes of one that finds no place", who)
 			case does == notedHere && !says:
 				t.Errorf("PAY-AC18 %s notes nothing of an email that is held back: nobody would look for it again", who)
+			case does == saidAtOnce && !says:
+				t.Errorf("PAY-AC18 %s does not say that an email is held back", who)
 			}
 		}
 	}
