@@ -323,3 +323,56 @@ func TestWhoWaitsForOurOwnLineIsNotGivenUp(t *testing.T) { // ACT-AC20, ACT-R8, 
 		r.stops()
 	})
 }
+
+// TestWhoFindsTheLineTakenComesAgainAtTheNextLook, and not in a row: another organization with the same
+// connection has the line for minutes, and the time of the pause that Twenty asked for has passed. Nor
+// does one that was never put off.
+func TestWhoFindsTheLineTakenComesAgainAtTheNextLook(t *testing.T) { // ACT-AC20, ACT-R8, E17, M2 of the end of phase 4
+	t.Parallel()
+	for name, before := range map[string]string{
+		"put off before": "UPDATE runs SET why = 'put_off', ended_at = '%[1]s', not_before = '%[1]s' WHERE state = 'waits'",
+		"never put off":  "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				const has, wants, minutes = 0, 1, 4
+				s := newSlowTwenty(t, 2)
+				key := s.KeyWithout()
+				s.hangs[key] = true
+				s.saves(has, key)
+				s.saves(wants, key)
+				s.waits(has, inTwenty, manyIDs("t", 40)...) // each ten seconds
+				s.waits(wants, inTwenty, "m1")
+				if before != "" {
+					s.sql(wants, fmt.Sprintf(before, s.now().Format(time.DateTime)))
+				}
+				s.sql(wants, "CREATE TABLE zz_claims (until)", "CREATE TRIGGER zz_claimed AFTER UPDATE OF claimed_until ON runs WHEN new.claimed_until <> '' BEGIN INSERT INTO zz_claims VALUES (new.claimed_until); END")
+				r := s.starts(setup{clock: time.Now, turns: &twenty.Turns{Guard: s.Guard()}})
+				s.must(r.base.StepsDue(s.ids[has], s.now()))
+				r.Start()
+				support.Passes(theLooks + time.Second)
+				if s.asked.Load() == 0 {
+					t.Fatal("nobody has the line, so this tests nothing")
+				}
+				s.must(r.base.StepsDue(s.ids[wants], s.now()))
+				support.Passes(minutes * time.Minute)
+				// Each claim says until when it is, which is as long for all.
+				all := strings.Split(s.list(wants, "SELECT until FROM zz_claims ORDER BY rowid"), ", ")
+				if len(all) < minutes {
+					t.Fatalf("in %d minutes it was taken up at %q, so this tests nothing", minutes, all)
+				}
+				var last time.Time
+				for _, one := range all {
+					until, err := time.Parse(time.DateTime, one)
+					s.must(err)
+					if until.Sub(last) < theLooks/2 {
+						t.Errorf("E17 it is taken up again %v after the last time, want not before the next look: %q", until.Sub(last), all)
+					}
+					last = until
+				}
+				r.stops()
+			})
+		})
+	}
+}
