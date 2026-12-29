@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -141,9 +142,9 @@ func TestAConnectionThatDoesNotComeAboutChangesNothing(t *testing.T) { // ACT-AC
 			t.Parallel()
 			onAClockThatStands(t, func(t *testing.T) {
 				tw := twentytest.New(t)
-				goesWrong := false // changed between requests
+				var goesWrong atomic.Bool // changed between requests, one of which may still wait for its answer
 				tw.Before = func(r twentytest.Request) http.HandlerFunc {
-					if goesWrong && tt.before != nil {
+					if goesWrong.Load() && tt.before != nil {
 						return tt.before(r)
 					}
 					return nil
@@ -169,7 +170,7 @@ func TestAConnectionThatDoesNotComeAboutChangesNothing(t *testing.T) { // ACT-AC
 						a.saysNone(t, "ACT-AC15", theirs)
 					}
 				}
-				goesWrong = true
+				goesWrong.Store(true)
 				a := c.types(c.page(), twentytest.Address, key)
 				is("with none before", a)
 				if f := a.buttonOf(connectIt); f == nil || f.values.Get(f.fields[addressOfTwenty]) != twentytest.Address || f.values.Get(f.fields[keyOfTwenty]) != "" {
@@ -179,9 +180,9 @@ func TestAConnectionThatDoesNotComeAboutChangesNothing(t *testing.T) { // ACT-AC
 
 				// A colleague has connected it while the page stood open.
 				page := c.page()
-				goesWrong = false
+				goesWrong.Store(false)
 				c.connects(c.Key)
-				goesWrong = true
+				goesWrong.Store(true)
 				is("with one before", c.types(page, twentytest.Address, key))
 				c.holds("ACT-AC15", "with one before", c.Key)
 				if n := c.writesThere(); n != 0 {
