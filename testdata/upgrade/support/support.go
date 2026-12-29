@@ -18,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
 	"runtime/pprof"
 	"strings"
 	"time"
@@ -411,6 +412,21 @@ func StandsIn(label string, functions ...string) bool {
 		}
 	}
 	return false
+}
+
+// CalledBy says whether whoever asks was called by a function with this in its name, however many
+// others are between the two.
+func CalledBy(function string) bool {
+	var at [40]uintptr
+	for frames := runtime.CallersFrames(at[:runtime.Callers(2, at[:])]); ; {
+		frame, more := frames.Next()
+		if strings.Contains(frame.Function, function) {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
 }
 
 // SurelyLost is the second look at an address that the test knows to lead nowhere.

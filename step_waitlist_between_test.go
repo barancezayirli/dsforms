@@ -133,24 +133,23 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 		letters         int
 		row, name, left string // how many lines of the person the list has, the name in it, and whether they left
 	}
-	var broke error
-	take := func(by store.JoinedBy) func(s *store.Store, one aList) bool {
-		return func(s *store.Store, one aList) bool {
+	// between is done at once with the step, and says whether there was something to do.
+	type between = func(s *store.Store, one aList) (did bool, err error)
+	take := func(by store.JoinedBy) between {
+		return func(s *store.Store, one aList) (bool, error) {
 			j, err := s.TakeEntry(store.WaitlistEntry{ID: "other-" + one.who, WaitlistID: one.list, Email: strings.ToUpper(one.who), RawData: `{"name":"Other"}`, By: by}, store.NoLimit())
-			broke = err
-			return !j.Already
+			return !j.Already, err
 		}
 	}
-	leaves := func(s *store.Store, one aList) bool {
+	leaves := func(s *store.Store, one aList) (bool, error) {
 		key, err := s.LeaveKey(one.list, one.who)
 		if err == store.ErrNotFound {
-			return false
+			return false, nil
 		}
 		if err == nil {
 			err = s.Leave(one.list, key, time.Now())
 		}
-		broke = err
-		return true
+		return true, err
 	}
 	onceOnIt := func(t *testing.T, where string, c came) {
 		want, letters := numberOn(2), 1
@@ -165,7 +164,7 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 		}
 	}
 	for what, tc := range map[string]struct {
-		before, meanwhile func(s *store.Store, one aList) bool
+		before, meanwhile between
 		check             func(t *testing.T, where string, c came)
 	}{
 		"they sign up themselves":       {nil, take(store.ThePerson), onceOnIt},
@@ -191,13 +190,12 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 				t.Errorf("ACT-AC22 %s: the line reads %q", where, c.reads)
 			}
 		}},
-		"the owner removes them": {nil, func(s *store.Store, one aList) bool {
+		"the owner removes them": {nil, func(s *store.Store, one aList) (bool, error) {
 			all, err := s.ListEntries(one.list)
 			if err == nil && len(all) == 2 { // behind the one who was on it
 				err = s.DeleteEntry(one.list, all[slices.IndexFunc(all, func(e store.WaitlistEntry) bool { return e.Email == one.who })].ID)
 			}
-			broke = err
-			return len(all) == 2
+			return len(all) == 2, err
 		}, func(t *testing.T, where string, c came) {
 			if !c.did {
 				onceOnIt(t, where, c)
@@ -210,7 +208,7 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 				t.Errorf("ACT-AC22 %s: the step is %q, reads %q and sent %d confirmations; want it left out, %q and none", where, c.stands, c.reads, c.letters, ownerRemoved)
 			}
 		}},
-		"the waitlist is deleted": {nil, func(s *store.Store, one aList) bool { broke = s.DeleteWaitlist(one.list); return true }, func(t *testing.T, where string, c came) {
+		"the waitlist is deleted": {nil, func(s *store.Store, one aList) (bool, error) { return true, s.DeleteWaitlist(one.list) }, func(t *testing.T, where string, c came) {
 			if !strings.HasSuffix(c.stands, " 1") || strings.HasPrefix(c.stands, "waits") || c.row != "0" || c.letters > 1 {
 				t.Errorf("ACT-R11 %s: the step is %q, %s lines are left and %d confirmations went out; want it to end at its one try", where, c.stands, c.row, c.letters)
 			}
@@ -233,7 +231,9 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 				aForm(t, f.s, one.form, "Quote request")
 				ofSteps(t, f.s, one.form, "waitlist "+one.list)
 				if tc.before != nil {
-					tc.before(other, one)
+					if _, err := tc.before(other, one); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			reads := openRead(t, value(t, f.s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
@@ -252,7 +252,7 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 				c, broken := came{aList: one}, error(nil)
 				asked := q.During(func(at int) bool {
 					if at == n {
-						c.did, broken = tc.meanwhile(other, one), broke
+						c.did, broken = tc.meanwhile(other, one)
 					}
 					return false
 				}, func() {

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -388,9 +389,9 @@ func TestThePageOfTheStepWhileTwentyIsAway(t *testing.T) { // ACT-AC3, E61, E64
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			onAClockThatStands(t, func(t *testing.T) {
-				tw, away := twentytest.New(t), false
+				tw, away := twentytest.New(t), new(atomic.Bool)
 				tw.Before = func(twentytest.Request) http.HandlerFunc {
-					if away {
+					if away.Load() {
 						return answers
 					}
 					return nil
@@ -400,7 +401,7 @@ func TestThePageOfTheStepWhileTwentyIsAway(t *testing.T) { // ACT-AC3, E61, E64
 				c.connects(c.Key)
 				c.savesPeople("f1", "size to Job Title")
 				const mapped = "name to Name, email to Email, size to Job Title, message to Note"
-				away = true
+				away.Store(true)
 				page := c.opensPeople("f1")
 				if got := goes(t, page); got != mapped || !didNotAnswer.MatchString(page.reads()) {
 					t.Errorf("ACT-AC3 while Twenty is away the page has %q, and says %.600s", got, mainOf(page).reads())
@@ -411,7 +412,7 @@ func TestThePageOfTheStepWhileTwentyIsAway(t *testing.T) { // ACT-AC3, E61, E64
 						t.Errorf("ACT-AC3 not saved while it is away, the page after has %q", got)
 					}
 				}
-				away = false
+				away.Store(false)
 				if got := goes(t, c.opensPeople("f1")); got != mapped && got != "name to Name, email to Email, message to Note" {
 					t.Errorf("ACT-AC3 after it, what goes where is %q", got)
 				}
