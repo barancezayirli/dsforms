@@ -237,6 +237,13 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 				return endRun(tx, id, RunIsOut, WhyHasIt, "They have it already", now)
 			}
 		}
+		if !r.PutOff.IsZero() && now.Sub(r.NotBefore) > pauseRow {
+			// The row of pauses is broken: the day of them begins anew with the next one.
+			if _, err := tx.Exec("UPDATE runs SET why = '', ended_at = '' WHERE id = ?", id); err != nil {
+				return err
+			}
+			r.Why, r.PutOff = "", time.Time{}
+		}
 		until := now.Add(ClaimedFor)
 		if _, err := tx.Exec("UPDATE runs SET claimed_until = ?, tries = tries + 1, kind = ? WHERE id = ?", dbconn.Timestamp(until), kind, id); err != nil {
 			return err
@@ -345,8 +352,10 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 		if err != nil || !waits {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), not_before = ?, claimed_until = '' WHERE id = ?",
-			stamp(notBefore), id); err != nil {
+		// Nothing was asked, so a row of pauses ends here (RunFailed keeps its first time).
+		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), not_before = ?, claimed_until = '', "+
+			"why = CASE why WHEN ? THEN '' ELSE why END, ended_at = CASE why WHEN ? THEN '' ELSE ended_at END WHERE id = ?",
+			stamp(notBefore), WhyPutOff, WhyPutOff, id); err != nil {
 			return err
 		}
 		if spam {
