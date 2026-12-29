@@ -100,19 +100,21 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(tmpPath)
 	defer tmp.Close() // closed below, where its error counts
 
+	body := r.Body
+	tooLarge := func(short int64) { heardOut(w, body, func() { back(noRoom(short)) }) }
 	// Asked before anything is read.
 	release, most, short := h.takeCopy(tmpPath, r.ContentLength)
 	if short > 0 {
-		back(noRoom(short))
+		tooLarge(short)
 		return
 	}
 	defer release()
-	r.Body = &atMost{ReadCloser: r.Body, left: most}
+	r.Body = &atMost{ReadCloser: body, left: most}
 
 	file, err := filePart(r)
 	switch {
 	case errors.Is(err, errNoRoom):
-		back(noRoom(0))
+		tooLarge(0)
 		return
 	case errors.Is(err, http.ErrMissingFile):
 		log.Printf("backup import: get form file: %v", err)
@@ -128,7 +130,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		log.Printf("backup import: write temp file: %v", err)
 		if errors.Is(err, errNoRoom) {
-			back(noRoom(0))
+			tooLarge(0)
 			return
 		}
 		back("The uploaded file could not be taken over whole. Your database is unchanged.")
@@ -171,6 +173,35 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, auth.ClearSessionCookie())
 	h.tell(w, restored, "")
 	http.Redirect(w, r, h.Root+"/admin/login", http.StatusFound)
+}
+
+// unwantedFor is how long the rest of a body is read that is refused for want of room.
+const unwantedFor = time.Minute
+
+// heardOut gives the answer to somebody who is still sending body, and then reads on and keeps
+// none of it: a browser whose rest nobody takes shows an error of its own, and never what it was
+// answered. It is for whoever may send that much, and nobody else.
+func heardOut(w http.ResponseWriter, body io.Reader, answer func()) {
+	to := http.NewResponseController(w)
+	// Or net/http reads some of the body itself before it lets a word out. Where an answer
+	// can't go out before the rest is read, nothing is read on: it would only hold it back.
+	if err := to.EnableFullDuplex(); err != nil {
+		if !errors.Is(err, http.ErrNotSupported) {
+			log.Printf("backup import: answer while it is sent: %v", err)
+		}
+		answer()
+		return
+	}
+	w.Header().Set("Connection", "close") // where the rest is left, nothing more is heard on it
+	answer()
+	if err := to.Flush(); err != nil {
+		log.Printf("backup import: send the answer: %v", err)
+	}
+	if err := to.SetReadDeadline(time.Now().Add(unwantedFor)); err != nil {
+		log.Printf("backup import: limit the rest: %v", err)
+	}
+	// One that stops, or takes longer, is left: the answer is with it.
+	_, _ = io.Copy(io.Discard, body)
 }
 
 // copyTimes is how many times its own size a copy needs free while it is put back.
