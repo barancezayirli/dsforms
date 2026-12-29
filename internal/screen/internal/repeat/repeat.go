@@ -10,8 +10,8 @@ import "sync"
 type Tracker struct {
 	mu     sync.Mutex
 	counts map[string]int
-	// tries are the tries of a pair that were counted and are not stored yet: false for one
-	// that was a repeat. Once stored a try is dropped, and the store knows it from there.
+	// tries are the tries of a pair that were counted, were no repeat and are not stored yet,
+	// so two at most. Once stored a try is dropped, and the store knows it from there.
 	tries      map[string]map[string]bool
 	order      []string
 	maxEntries int
@@ -60,26 +60,34 @@ func (t *Tracker) SeenTry(formID, ip, try string) (repeated, counted bool) {
 	}
 	t.counts[key]++
 	repeated = t.counts[key] >= 3
-	if try != "" {
+	if try != "" && !repeated {
 		if t.tries[key] == nil {
 			t.tries[key] = map[string]bool{}
 		}
-		t.tries[key][try] = !repeated
+		t.tries[key][try] = true
 	}
 	return repeated, true
 }
 
 // Taken tells what the store did with a try that SeenTry answered: it keeps the message
-// now, or again says that it had it already. What was counted for a message that was there
-// is taken back. A try that another one stored meanwhile is left as it was counted.
+// now, or again says that it had it already. However the tries of one message end, it is
+// counted once: what was counted for one that was there is taken back, and one that is stored
+// without having been counted is counted now, unless the count of another still stands for it.
 func (t *Tracker) Taken(formID, ip, try string, again, repeated, counted bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	key := formID + "\x00" + ip
-	fresh, here := t.tries[key][try]
-	if again && counted && t.counts[key] > 0 && (repeated || here && fresh) {
-		t.counts[key]--
+	stands := t.tries[key][try] // a count of this try, which nobody has settled
+	if again {
+		if !counted {
+			return
+		}
+		if (repeated || stands) && t.counts[key] > 0 {
+			t.counts[key]--
+		}
+	} else if _, known := t.counts[key]; known && !counted && !stands {
+		t.counts[key]++
 	}
 	delete(t.tries[key], try)
 	if len(t.tries[key]) == 0 {
