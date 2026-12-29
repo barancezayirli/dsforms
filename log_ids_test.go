@@ -64,7 +64,7 @@ type logged struct {
 func realOnes(t *testing.T, s *store.Store) map[string]string {
 	t.Helper()
 	own := map[string]string{"word": "zz-acme"}
-	for n, kind := range []string{"form", "form2", "message", "message2", "held", "held2", "held3", "waitlist", "letter", "entry"} {
+	for n, kind := range []string{"form", "form2", "message", "message2", "held", "held2", "held3", "waitlist", "letter", "entry", "run"} {
 		own[kind] = fmt.Sprintf("0a0a0a0a-0a0a-4a0a-8a0a-0000000000%02d", n)
 	}
 	aForm(t, s, own["form"], "Real")
@@ -75,6 +75,7 @@ func realOnes(t *testing.T, s *store.Store) map[string]string {
 	for _, kind := range []string{"held", "held2", "held3"} {
 		held(t, s, own["form"], own[kind], time.Hour, map[string]string{"message": "An offer"})
 	}
+	hasFailed(t, s, own["message"], own["run"])
 	aWaitlist(t, s, own["waitlist"], "Real", 1)
 	_, err := s.DB().Exec("UPDATE waitlist_entries SET id = ? WHERE waitlist_id = ?", own["entry"], own["waitlist"])
 	if err == nil {
@@ -459,28 +460,29 @@ func (w *logged) walksLogged(name, method string, c call, names map[string]bool)
 
 // namedInLines are routes and the kinds of ids that a line of the log names as one of their queries is refused.
 var namedInLines = map[string][]string{
-	"GET /admin/forms/{id}":                               {"form"},
-	"GET /admin/forms/{formID}/submissions/{subID}":       {"form", "message"},
-	"GET /admin/quarantine":                               {"held2"},
-	"GET /admin/waitlists/{id}":                           {"waitlist"},
-	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {"letter"},
-	"POST /admin/forms/{id}/edit":                         {"form"},
-	"POST /admin/forms/{id}/fields":                       {"form"},
-	"POST /admin/forms/{id}/spam":                         {"form"},
-	"POST /admin/forms/{id}/after":                        {"form"},
-	"POST /admin/forms/{id}/delete":                       {"form"},
-	"POST /admin/forms/{id}/test-webhook":                 {"form"},
-	"POST /admin/quarantine/picked":                       {"held"},
-	"POST /admin/quarantine/{id}/restore":                 {"held", "message"}, // a message is there already
-	"POST /admin/quarantine/{id}/report":                  {"held"},
-	"POST /admin/rules/{id}/delete":                       {"rule"},
-	"POST /admin/tokens/{id}/delete":                      {"token"},
-	"POST /admin/tokens/grants/{id}/delete":               {"app"},
-	"POST /admin/waitlists/{id}/edit":                     {"waitlist"},
-	"POST /admin/waitlists/{id}/delete":                   {"waitlist"},
-	"POST /admin/waitlists/{id}/entries/{entryID}/delete": {"waitlist", "entry"},
-	"GET /oauth/authorize":                                {"client"},
-	"POST /oauth/token":                                   {"client"},
+	"GET /admin/forms/{id}":                                             {"form"},
+	"GET /admin/forms/{formID}/submissions/{subID}":                     {"form", "message"},
+	"GET /admin/quarantine":                                             {"held2"},
+	"GET /admin/waitlists/{id}":                                         {"waitlist"},
+	"GET /admin/waitlists/{id}/broadcasts/{bid}":                        {"letter"},
+	"POST /admin/forms/{id}/edit":                                       {"form"},
+	"POST /admin/forms/{id}/fields":                                     {"form"},
+	"POST /admin/forms/{id}/spam":                                       {"form"},
+	"POST /admin/forms/{id}/after":                                      {"form"},
+	"POST /admin/forms/{id}/delete":                                     {"form"},
+	"POST /admin/forms/{id}/test-webhook":                               {"form"},
+	"POST /admin/quarantine/picked":                                     {"held"},
+	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {"form", "message"},
+	"POST /admin/quarantine/{id}/restore":                               {"held", "message"}, // a message is there already
+	"POST /admin/quarantine/{id}/report":                                {"held"},
+	"POST /admin/rules/{id}/delete":                                     {"rule"},
+	"POST /admin/tokens/{id}/delete":                                    {"token"},
+	"POST /admin/tokens/grants/{id}/delete":                             {"app"},
+	"POST /admin/waitlists/{id}/edit":                                   {"waitlist"},
+	"POST /admin/waitlists/{id}/delete":                                 {"waitlist"},
+	"POST /admin/waitlists/{id}/entries/{entryID}/delete":               {"waitlist", "entry"},
+	"GET /oauth/authorize":                                              {"client"},
+	"POST /oauth/token":                                                 {"client"},
 }
 
 // TestALineOfTheLogNamesARealID, or nobody can tell from the log what a trouble was about.

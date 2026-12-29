@@ -105,8 +105,9 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/{id}/send-link":    {{path: "/admin/forms/<form>/send-link"}},
 	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
 		{path: "/admin/forms/<form>/submissions/<held>"}},
-	"POST /admin/submissions/{id}/delete": {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
-	"GET /admin/search":                   {{path: "/admin/search?q=<word>"}},
+	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {{path: "/admin/forms/<form>/submissions/<message>/runs/<run>/again"}},
+	"POST /admin/submissions/{id}/delete":                               {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
+	"GET /admin/search":                                                 {{path: "/admin/search?q=<word>"}},
 
 	"GET /admin/quarantine": {{path: "/admin/quarantine?sel=<held2>"}, {path: "/admin/quarantine?focus=<held2>"}},
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
@@ -365,9 +366,10 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 		connects(t, h.main.For(id), asker.ID)
 		h.tokenNamed(asker, id, "Asker "+mark)
 		h.tokenNamed(colleague, id, "Colleague "+mark)
+		h.in(id, func(s *store.Store) { hasFailed(t, s, mark+"-1", mark+"-r1") })
 		one := func(query string, args ...any) string { return value(t, h.main.DB(), query, args...) }
 		w.ids[whose] = map[string]string{
-			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3",
+			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3", "run": mark + "-r1",
 			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
 			"token":      one("SELECT id FROM api_tokens WHERE name = ?", "Asker "+mark),
 			"theirtoken": one("SELECT id FROM api_tokens WHERE name = ?", "Colleague "+mark),

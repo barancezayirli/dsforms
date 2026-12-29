@@ -294,3 +294,13 @@ func (f *followed) isSpam(message string) {
 		f.t.Fatal(err)
 	}
 }
+
+// hasFailed gives a message a step that failed, as the last of its list. What it goes by now is a
+// step to a chat, where there is one.
+func hasFailed(t *testing.T, s *store.Store, message, run string) {
+	t.Helper()
+	if _, err := s.DB().Exec(`INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries, said, ended_at)
+		VALUES (?, ?, coalesce((SELECT id FROM steps WHERE kind = 'slack' LIMIT 1), 'gone'), 'slack', 9, 'failed', 'refused', 1, 'It was not taken', '2026-12-21 04:20:00')`, run, message); err != nil {
+		t.Fatal(err)
+	}
+}
