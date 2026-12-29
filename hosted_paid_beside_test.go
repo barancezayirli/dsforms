@@ -46,7 +46,11 @@ type eachRequest struct {
 	asked  []string // what was asked so far, without the ids
 	nth    int      // from 1, 0 for none
 	before func()
+	mended func() // has the closings answered again, nil where each is
 }
+
+// theNote is the request that notes something on a schedule.
+const theNote = "POST /v1/subscription_schedules/*"
 
 var anIDInAPath = regexp.MustCompile(`/[^/]*\d[^/]*`)
 
@@ -82,6 +86,7 @@ type besideOne struct {
 	does  func(c *counter)                             // what has it noted
 	after aNote                                        // what holds where the bigger one was closed
 	turn  time.Time                                    // when the month that is charged next has begun
+	fails bool                                         // no closing gets an answer meanwhile, and each does after it; it is paid up to the last read before the note
 }
 
 // theBiggerOne is what they have where it was paid: as bought over the note of before.
@@ -103,7 +108,7 @@ func (one besideOne) stands(c *counter, had, paid int, has string, takes int64) 
 		called string
 		after  time.Duration
 	}{{"a minute later", time.Minute}, {"an hour later", time.Hour}, {"a day later", 25 * time.Hour}} {
-		if turned && when.after > time.Minute {
+		if when.after > time.Minute && !c.now().Add(when.after).Before(one.turn.Truncate(24*time.Hour)) {
 			break
 		}
 		c.passes(when.after)
@@ -125,6 +130,20 @@ func (one besideOne) stands(c *counter, had, paid int, has string, takes int64) 
 	c.agrees("PAY-AC14 on the 1st", c.owner())
 }
 
+// isDone does it, and gives what was asked of Stripe for it. Where the closing fails, the looks of an hour after it follow,
+// which are to close it.
+func (one besideOne) isDone(c *counter, w *eachRequest) (asked []string) {
+	c.t.Helper()
+	one.does(c)
+	c.settled()
+	asked = w.all()
+	if one.fails {
+		w.mended()
+		c.looksUntil(c.now().Add(time.Hour))
+	}
+	return asked
+}
+
 // holds runs it once with nobody who pays, and once for each request that changes something and each read right before
 // one, with somebody who pays right before that.
 func (one besideOne) holds(t *testing.T) {
@@ -139,6 +158,9 @@ func (one besideOne) holds(t *testing.T) {
 			t.Fatal("nothing waits for the bank, so this tests nothing")
 		}
 		w = &eachRequest{RoundTripper: c.stripe.Transport()}
+		if one.fails {
+			w.mended = c.stripe.Breaks("POST "+aClosing, stripetest.Away)
+		}
 		c.asksThrough(w)
 		w.begins()
 		return c, page, w
@@ -146,9 +168,7 @@ func (one besideOne) holds(t *testing.T) {
 
 	c, page, w := begins(t)
 	had := len(c.billed())
-	one.does(c)
-	c.settled()
-	asked := w.all()
+	asked := one.isDone(c, w)
 	if !slices.Contains(asked, "POST "+aClosing) {
 		t.Fatalf("the bigger plan is not closed, by any of %q", asked)
 	}
@@ -161,7 +181,7 @@ func (one besideOne) holds(t *testing.T) {
 	times := map[string]int{}
 	for i, what := range asked {
 		times[what]++
-		if !changes(i) && !changes(i+1) {
+		if !changes(i) && !changes(i+1) || one.fails && what == theNote {
 			continue
 		}
 		t.Run(fmt.Sprintf("paid right before %s, no. %d", what, times[what]), func(t *testing.T) {
@@ -170,9 +190,7 @@ func (one besideOne) holds(t *testing.T) {
 			had := len(c.billed())
 			met, closed := false, error(nil)
 			w.nth, w.before = i+1, func() { met, closed = true, c.stripe.Pays(page, stripetest.Good) }
-			one.does(c)
-			c.settled()
-			if now := w.all(); !met || now[i] != what {
+			if now := one.isDone(c, w); !met || len(now) <= i || now[i] != what {
 				t.Fatalf("it was paid before another request than %s, so this tests something else: %q", what, now)
 			}
 			if closed != nil {
@@ -188,19 +206,24 @@ func presses(does pressIt) func(c *counter) {
 	return func(c *counter) { c.t.Helper(); _ = c.reads(does, c.owner()) }
 }
 
+// chosenOver is what holds once such a one of refusedWhileOneWaits is noted.
+func chosenOver(name, note string) aNote {
+	switch {
+	case strings.HasPrefix(name, "cancelled"):
+		return eachNote["the end"]
+	case note == "a stopped extra":
+		return eachNote["both of the last"]
+	}
+	return eachNote["a smaller plan"]
+}
+
 // TestABiggerPlanIsPaidAsASmallerChoiceIsNoted: each choice of an owner that nothing refuses.
 func TestABiggerPlanIsPaidAsASmallerChoiceIsNoted(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, design E30, E33, Q7
 	t.Parallel()
 	for _, one := range refusedWhileOneWaits {
-		chosen := "a smaller plan"
-		if strings.HasPrefix(one.name, "cancelled") {
-			chosen = "the end"
-		} else if one.note == "a stopped extra" {
-			chosen = "both of the last"
-		}
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()
-			besideOne{note: one.note, does: presses(one.does), after: eachNote[chosen], turn: theFirst(13, 0)}.holds(t)
+			besideOne{note: one.note, does: presses(one.does), after: chosenOver(one.name, one.note), turn: theFirst(13, 0)}.holds(t)
 		})
 	}
 }
@@ -260,10 +283,15 @@ func itsMoneyGoesBack(c *counter) {
 
 // atTheEnd is that note on the last evening of the month, with a bigger plan of ours that waits over it.
 func atTheEnd(note string) func(t *testing.T) (*counter, string) {
+	return waitsFrom(note, theLastEvening())
+}
+
+// waitsFrom is that note with a bigger plan of ours that waits over it from then on.
+func waitsFrom(note string, from time.Time) func(t *testing.T) (*counter, string) {
 	return func(t *testing.T) (*counter, string) {
 		t.Helper()
 		c := hasNoted(t, note, stripetest.Asks)
-		c.itIs(utc(time.March, 31, 22, 0))
+		c.itIs(from)
 		c.takesOver()
 		c.settled()
 		page := up("huge")(c, c.owner()).to

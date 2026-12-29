@@ -614,7 +614,10 @@ func TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt(t *testing.T) { // PAY-AC1
 			c, page := waitsForTheBank(t, one.note)
 			w := &crossesOnce{RoundTripper: c.stripe.Transport(), at: aClosing, before: func() { c.must(c.stripe.Pays(page, stripetest.Good)) }}
 			c.asksThrough(w)
-			back := c.stripe.Breaks("POST "+one.asks, stripetest.Names)
+			back := func() {}
+			if len(eachNote[one.note].notes) > 0 { // else there is no schedule, and nothing is asked of one once it is paid
+				back = c.stripe.Breaks("POST "+one.asks, stripetest.Names)
+			}
 			a := mainOf(c.reads(one.does, c.owner()))
 			if !w.isMet() {
 				t.Fatal("nothing was closed, so this tests nothing")
@@ -660,21 +663,28 @@ func TestTheClosingOfARefusedChoiceLeavesANewerOne(t *testing.T) { // PAY-AC13, 
 			newer := up("giant")(c, c.anotherOwner()).to
 			holds(c, one.note, newer)
 		})
-		t.Run(one.name+", between the refusal and the closing", func(t *testing.T) {
-			t.Parallel()
-			c, _ := waitsForTheBank(t, one.note)
-			var newer string
-			at, subscription := c.there()
-			w := &crossesOnce{RoundTripper: c.stripe.Transport(), at: one.asks, after: func() {
-				made, err := at.Change(context.WithoutCancel(t.Context()), "zz-newer", subscription, c.priced("giant", "mail"), c.now())
-				c.must(err)
-				newer = made.Page
-			}}
-			c.asksThrough(w)
-			c.stripe.Meets("POST "+one.asks, stripetest.Names)
-			_ = c.reads(one.does, c.owner())
-			c.settled()
-			holds(c, one.note, newer)
-		})
+		for when, crosses := range map[string]struct {
+			at      string // the request right after which the newer one begins to wait
+			refused bool
+		}{"once the choice is refused": {one.asks, true}, "once the older one is closed": {aClosing, false}} {
+			t.Run(one.name+", "+when, func(t *testing.T) {
+				t.Parallel()
+				c, _ := waitsForTheBank(t, one.note)
+				var newer string
+				at, subscription := c.there()
+				w := &crossesOnce{RoundTripper: c.stripe.Transport(), at: crosses.at, after: func() {
+					made, err := at.Change(context.WithoutCancel(t.Context()), "zz-newer", subscription, c.priced("giant", "mail"), c.now())
+					c.must(err)
+					newer = made.Page
+				}}
+				c.asksThrough(w)
+				if crosses.refused {
+					c.stripe.Meets("POST "+one.asks, stripetest.Names)
+				}
+				_ = c.reads(one.does, c.owner())
+				c.settled()
+				holds(c, one.note, newer)
+			})
+		}
 	}
 }
