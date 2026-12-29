@@ -672,7 +672,11 @@ func (r *Runner) later(at time.Time) {
 	}
 }
 
+// note says that what was told could not be written down. With no error it says nothing.
 func (r *Runner) note(run store.Run, err error) {
+	if err == nil {
+		return
+	}
 	r.trouble(fmt.Errorf("note what was told: the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
 }
 
