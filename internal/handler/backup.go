@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +14,8 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
+	"github.com/barancezayirli/formward/internal/freebie"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // restored is the kind of the message that the page to sign in reads.
@@ -30,6 +34,8 @@ type BackupHandler struct {
 	Base
 	Store  BackupStore
 	Counts ContentsCounter
+	// Room is how many bytes are free in a folder; nil asks the system.
+	Room func(dir string) (free uint64, err error)
 }
 
 // Export streams the database as a downloadable backup file.
@@ -64,25 +70,36 @@ func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Import handles uploading a .db file and restoring it as the live database.
+// Import handles uploading a .db file and restoring it as the live database. The file may have
+// any size for which the disk has room: it is read into a file beside the database, and none of
+// it is held in memory.
 func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
-
-	if err := r.ParseMultipartForm(100 << 20); err != nil {
-		log.Printf("backup import: parse multipart: %v", err)
-		h.tell(w, "error", "Failed to read uploaded file.")
+	back := func(message string) {
+		h.tell(w, "error", message)
 		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
+	}
+	// Asked before anything is read.
+	most, short := h.mostCopy(r.ContentLength)
+	if short > 0 {
+		back(noRoom(short))
 		return
 	}
+	r.Body = &atMost{ReadCloser: r.Body, left: most}
 
-	file, _, err := r.FormFile("file")
-	if err != nil {
+	file, err := filePart(r, "file")
+	switch {
+	case errors.Is(err, errNoRoom):
+		back(noRoom(0))
+		return
+	case errors.Is(err, http.ErrMissingFile):
 		log.Printf("backup import: get form file: %v", err)
-		h.tell(w, "error", "No file uploaded.")
-		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
+		back("No file uploaded.")
+		return
+	case err != nil:
+		log.Printf("backup import: parse multipart: %v", err)
+		back("Failed to read uploaded file.")
 		return
 	}
-	defer file.Close()
 
 	// The upload is staged beside the live database, not in the system temp
 	// directory, which can be small or in memory: this is where there is room for
@@ -90,22 +107,22 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
 	if err != nil {
 		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
-		h.tell(w, "error",
-			"Could not stage the upload next to the database. Your database is unchanged.")
-		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
+		back("Could not stage the upload next to the database. Your database is unchanged.")
 		return
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 
-	if _, err := io.Copy(tmp, file); err != nil {
-		tmp.Close()
+	_, err = io.Copy(tmp, file)
+	if err = errors.Join(err, tmp.Close()); err != nil {
 		log.Printf("backup import: write temp file: %v", err)
-		h.tell(w, "error", "Failed to save uploaded file.")
-		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
+		if errors.Is(err, errNoRoom) {
+			back(noRoom(0))
+			return
+		}
+		back("The uploaded file could not be taken over whole. Your database is unchanged.")
 		return
 	}
-	tmp.Close()
 
 	if err := backup.Restore(h.Store, tmpPath); err != nil {
 		// Whose fault it was decides what is said: one message for all told an
@@ -143,4 +160,82 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, auth.ClearSessionCookie())
 	h.tell(w, restored, "")
 	http.Redirect(w, r, h.Root+"/admin/login", http.StatusFound)
+}
+
+// copyTimes is how many times its own size a copy needs free while it is put back.
+const copyTimes = 3
+
+// mostCopy is how much may be read of an upload that says it is length bytes long, or -1 for
+// one that does not say. short is how many bytes are missing on the disk to take it at all.
+// Where the free room can't be read nothing is refused for it: the disk says so itself.
+func (h *BackupHandler) mostCopy(length int64) (most, short int64) {
+	room := h.Room
+	if room == nil {
+		room = sqlfile.FreeRoom
+	}
+	free, err := room(filepath.Dir(h.DBPath))
+	if err != nil {
+		log.Printf("backup import: how much room there is: %v", err)
+		return math.MaxInt64, 0
+	}
+	has := int64(min(free, math.MaxInt64))
+	most = max(has-sqlfile.RoomToSpare, 0) / copyTimes
+	switch {
+	case length > most:
+		return 0, copyTimes*length + sqlfile.RoomToSpare - has
+	case length < 0 && has <= sqlfile.RoomToSpare:
+		return 0, sqlfile.RoomToSpare - has + 1
+	}
+	return most, 0
+}
+
+// noRoom says that the disk can't take a copy. short is how much is missing, 0 where the upload
+// did not say how long it is.
+func noRoom(short int64) string {
+	missing := "Free some disk space"
+	if short > 0 {
+		missing = "Free at least " + freebie.Over(short) + " of disk space"
+	}
+	return "There is not enough room on the disk to restore this copy: it takes three times its size, and " +
+		freebie.Size(sqlfile.RoomToSpare) + " more for the messages that come meanwhile. " + missing +
+		", then try again. Your database is unchanged."
+}
+
+var errNoRoom = errors.New("there is no room for more of it")
+
+// atMost is a body of which no more than left bytes are read.
+type atMost struct {
+	io.ReadCloser
+	left int64
+}
+
+func (a *atMost) Read(p []byte) (int, error) {
+	if a.left <= 0 {
+		return 0, errNoRoom
+	}
+	n, err := a.ReadCloser.Read(p[:min(int64(len(p)), a.left)])
+	a.left -= int64(n)
+	return n, err
+}
+
+// filePart is the file that was sent under name, to be read as it comes in. Returns
+// http.ErrMissingFile if there is none.
+func filePart(r *http.Request, name string) (*multipart.Part, error) {
+	parts, err := r.MultipartReader()
+	if err != nil {
+		return nil, err
+	}
+	for {
+		part, err := parts.NextPart()
+		// The very end is told by EOF alone; one that is wrapped is of a body that broke off.
+		if err == io.EOF {
+			return nil, http.ErrMissingFile
+		}
+		if err != nil {
+			return nil, err
+		}
+		if part.FormName() == name && part.FileName() != "" {
+			return part, nil
+		}
+	}
 }

@@ -228,3 +228,16 @@ var ErrOwnDatabase = errors.New("the program's own database failed")
 
 // ErrWrongValue says that a database has a value that is not one of its column's.
 var ErrWrongValue = errors.New("it has a value that is none of its column")
+
+// RoomToSpare is what stays free on a disk beside what a piece of work takes, so that the
+// messages that come meanwhile still find room.
+const RoomToSpare = 100 << 20
+
+// FreeRoom is how many bytes are free for us on the disk that holds dir.
+func FreeRoom(dir string) (uint64, error) {
+	var s syscall.Statfs_t
+	if err := syscall.Statfs(dir, &s); err != nil {
+		return 0, err
+	}
+	return uint64(s.Bavail) * uint64(s.Bsize), nil
+}

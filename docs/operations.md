@@ -134,8 +134,10 @@ into place is fine on this count — but a file you copied yourself from a live
 database, or one from a build before any of this existed, still carries its
 tokens and sessions, and putting it at `DB_PATH` by hand makes them work again.
 Restore that kind of file through the Backups page instead, which strips it on
-the way in. The upload is capped at 100MB and must be a SQLite database rather
-than an archive — there is no decompression on that path.
+the way in. The upload may have any size for which the disk has room: three
+times its size and 100 MB more have to be free beside the database, so that
+messages still find room. It must be a SQLite database rather than an archive —
+there is no decompression on that path.
 
 One thing to know about where such a file came from: **`cp` is not a way to copy
 a running SQLite database.** It takes the main file without the `-wal` beside

@@ -27,6 +27,7 @@ import (
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/takeout"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -39,9 +40,6 @@ const (
 	exportsAtOnce = 2
 	// One whose making was cut off is begun once more, and no further.
 	mostBegun = 2
-	// What stays free on the disk beside as much as the database takes, for the messages that
-	// come meanwhile.
-	roomToSpare = 100 << 20
 
 	part, whole = ".part", ".zip"
 )
@@ -84,18 +82,10 @@ func NewExports(o ExportOptions) *Exports {
 		o.TakeOut = takeout.Write
 	}
 	if o.Room == nil {
-		o.Room = freeRoom
+		o.Room = sqlfile.FreeRoom
 	}
 	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}, back: map[string]func(){},
 		needs: map[string]int64{}}
-}
-
-func freeRoom(dir string) (uint64, error) {
-	var s syscall.Statfs_t
-	if err := syscall.Statfs(dir, &s); err != nil {
-		return 0, err
-	}
-	return uint64(s.Bavail) * uint64(s.Bsize), nil
 }
 
 // now is the moment as the main database is told it.
@@ -470,7 +460,7 @@ func (e *Exports) takeRoom(id string, needs int64) (release func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("how much room there is: %w", err)
 	}
-	if free < uint64(needs+owed)+roomToSpare {
+	if free < uint64(needs+owed)+sqlfile.RoomToSpare {
 		return nil, errors.New("there is too little room on the disk")
 	}
 	e.needs[id] = needs

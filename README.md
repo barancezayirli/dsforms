@@ -151,7 +151,8 @@ for 404, 429, 500 and 503, and a line of plain text for 400.
 - Per-IP rate limiting on submissions, and a 5-attempt / 15-minute login lockout
 - `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a CSP
 - 64KB request body limit (10MB for a form or sign-up with files, which are read
-  past and never stored; 100MB for backup import, 1MB for MCP)
+  past and never stored; 1MB for MCP). A backup import has no fixed limit: the
+  disk needs room for it three times over, and 100MB more free
 - API tokens stored as SHA-256 hashes, shown once, scoped and individually
   revocable; deleting a user revokes theirs in the same statement
 - API tokens and sessions are stripped from a snapshot on the way out *and* on

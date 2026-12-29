@@ -61,6 +61,16 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
+    location /admin/backups/import {
+        client_max_body_size 0;
+        proxy_request_buffering off;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     location /mcp {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $proxy_host;
@@ -73,7 +83,11 @@ server {
 
 `client_max_body_size` is needed: without it nginx refuses everything over 1 MB,
 so a backup can't be restored from its page, and a form that is sent with files
-does not arrive. Formward has its own limits, and none is higher.
+does not arrive. Formward has its own limits, and none is higher, but for a
+restore: a backup may have any size for which the disk has room, so its path has
+`client_max_body_size 0`, which switches nginx's check off. Without that, a
+backup over 100 MB is refused by nginx. `proxy_request_buffering off` has nginx
+pass it on as it arrives instead of keeping a copy of its own first.
 
 **Caddy**
 
