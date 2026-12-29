@@ -187,8 +187,8 @@ func limitPlaces() []aPlace {
 		{"writing to a waitlist, all used", "of March", onPage("/waitlists/zz-acme-w/broadcast"), onlyMembers, 1, []string{"internal/handler/limits_mail.go usedUp", "internal/handler/waitlist_broadcast.go compose"}},
 		{"an email that is on its way, all used", "of March", onPage("/waitlists/zz-acme-w/broadcasts/zz-going"), onlyMembers, 1, nil},
 
-		{"the freebie of a form that gives none", noFreebieInPlan, onPage("/forms/zz-acme-f/freebie"), onlyMembers, -1, nil},
-		{"a freebie to add", noFreebieInPlan, onPage("/forms/zz-acme-f/freebie?add=1"), onlyMembers, -1, []string{"internal/handler/form_freebie.go whoGetsIt"}},
+		{"the freebie of a form that gives none", noFreebieInPlan, onPage("/forms/zz-acme-f/freebie"), onlyMembers, -1, []string{"internal/handler/form_freebie.go freebieInPlan"}},
+		{"a freebie to add", noFreebieInPlan, onPage("/forms/zz-acme-f/freebie?add=1"), onlyMembers, -1, []string{"internal/handler/form_freebie.go freebieInPlan"}},
 
 		{"the tokens", notInPlan, onPage("/tokens"), nil, -1, []string{"internal/handler/limits_agents.go agentsBox"}},
 		{"a new token", notInPlan, onPage("/tokens/new"), nil, -1, nil},

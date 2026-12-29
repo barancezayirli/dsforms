@@ -21,7 +21,8 @@ All in a data file: an install's one, and each organization's own. The main data
 | `forms` (more columns) | `chosen_fields`, `trap` (default `_honeypot`), the ready-made form's title, button, thank-you text and colours, `steps_made` |
 | `freebies` | one for each form: a link with a name for it, or a file's name and size; the email's subject and text; since when |
 | `freebie_files` | the bytes of the file in pieces, apart: no list reads them, and a slow download holds neither the whole file in memory nor the database |
-| `gifts` | who got a freebie: form, message, name, address, a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run, of the kind `freebie`: written with the gift in the same write that lets the message in, not in the list of steps and not one of the ten |
+| `gifts` | who got a freebie: form, message, name, address, `person` (the address in the one spelling of its mailbox, by which one person counts once), a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run, of the kind `freebie`: written with the gift in the same write that lets the message in, not in the list of steps and not one of the ten |
+| `gift_keys` | the keys in the emails of a gift, each with its own 30 days from the sending; "Send again" makes a new one, and the ones before go on working. They are in a backup, never in the file with everything |
 | `waitlist_entries` (more columns) | `left_at`, `leave_key` (random, 128 bits, made with the first email to that person) |
 | `left_people` | list and a hash of the address of somebody who left and was then removed by the owner, so that no step adds them again |
 | `runs_taken_off` | a run and the id of a waitlist: the owner took off the person that this run's step had put there, so that a later try doesn't add them again. Goes with its run |
@@ -92,7 +93,7 @@ All in a data file: an install's one, and each organization's own. The main data
 | E26 | A form accepts only chosen fields | the order is: fields, trap, rules and spam check, limits. So a refusal is the same with and without the trap filled in, and tells a bot nothing. Other fields are dropped; a missing required one or a value of the wrong kind is refused with 422, naming each field; nothing is stored, held or counted |
 | E27 | What a field's kind means | Email: `sender.ReadAddress` and the check of today, one answer for both: always the 422, never one that names no field. Number: digits with a sign, and a comma or point; kept as typed. Text: one line. Empty and only blanks count as missing |
 | E28 | The trap field was renamed | only the new name traps. `_honeypot` stays a name that is never kept as a field |
-| E29 | A freebie for a message that was let in later | by email only |
+| E29 | A freebie for a message that was let in later | by email only; whoever sends the same form again with its key (a double click, a reload) is shown it on the page too |
 | E30 | The same address asks again | the page shows the freebie again; no second email while the first one waits or was sent and its key works. Capitals and what follows a "+" make no difference. On hosted the freebie shares the 3 emails a day for one address with the confirmations. "Send again" stands beside an email that failed or was left out |
 | E31 | What a visitor typed goes into an email to them | the name only, and only up to 60 signs with at most four digits, without a line break, a slash or anything that reads as an address; else the greeting goes without it. Same rule for the waitlists' emails |
 | E32 | A form with a page of the owner's own | visitors land there and get the freebie by email. Without email too, nobody gets it: the section says so |

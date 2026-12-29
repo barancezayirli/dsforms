@@ -18,7 +18,8 @@ import (
 // written before the run mine, or at all where mine is "", and whose message is in the inbox. Asked
 // in the write that claims a run, so that of two programs one finds what the other did. With today
 // it asks the same of the freebie that the form gives now, whichever the message asked for.
-func hasIt(q dbconn.ExecQuerier, submissionID, mine string, today bool, now time.Time) (has bool, err error) {
+// With anyKey an email that went counts also once its key is over.
+func hasIt(q dbconn.ExecQuerier, submissionID, mine string, today, anyKey bool, now time.Time) (has bool, err error) {
 	err = q.QueryRow("SELECT EXISTS (SELECT 1 FROM gifts m JOIN gifts g ON g.form_id = m.form_id AND g.person = m.person "+
 		"AND g.freebie_id = CASE WHEN ? THEN (SELECT id FROM freebies f WHERE f.form_id = m.form_id) ELSE m.freebie_id END "+
 		"AND g.submission_id <> m.submission_id "+
@@ -26,15 +27,15 @@ func hasIt(q dbconn.ExecQuerier, submissionID, mine string, today bool, now time
 		"WHERE m.submission_id = ? AND m.person <> '' AND ("+
 		"r.state = 'waits' AND (r.claimed_until > ? OR (? = '' OR r.rowid < (SELECT rowid FROM runs WHERE id = ?)) "+
 		"AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = g.submission_id AND s.is_held = ?)) OR "+
-		"r.state = 'done' AND EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?)))",
-		today, StepFreebie, submissionID, dbconn.Timestamp(now), mine, mine, stateInbox, dbconn.Timestamp(now)).Scan(&has)
+		"r.state = 'done' AND (? OR EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?))))",
+		today, StepFreebie, submissionID, dbconn.Timestamp(now), mine, mine, stateInbox, anyKey, dbconn.Timestamp(now)).Scan(&has)
 	return has, err
 }
 
-// HasByAnother says whether the box of a message's gift has the freebie, or is about to, by
-// another message: hasIt, asked now.
+// HasByAnother says whether the box of a message's gift had the freebie, or is about to get it,
+// by another message: what the page of thanks goes by. It tells nobody that a key has run out.
 func (s *Store) HasByAnother(submissionID string, now time.Time) (bool, error) {
-	has, err := hasIt(s.conn(), submissionID, "", false, now)
+	has, err := hasIt(s.conn(), submissionID, "", false, true, now)
 	if err != nil {
 		return false, fmt.Errorf("whether they have it: %w", err)
 	}
@@ -120,7 +121,7 @@ func toSendAgain(q dbconn.ExecQuerier, formID, submissionID string, now time.Tim
 		return "", err
 	}
 	for _, today := range []bool{false, true} {
-		if has, err := hasIt(q, submissionID, "", today, now); err != nil || has {
+		if has, err := hasIt(q, submissionID, "", today, false, now); err != nil || has {
 			return "", err
 		}
 	}
