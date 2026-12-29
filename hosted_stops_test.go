@@ -90,7 +90,7 @@ func paysAndLooks(day time.Time, shorts ...string) func(*testing.T) (*counter, *
 	}
 }
 
-func isMissing(card stripetest.Card) func(*testing.T) (*counter, *visitor) {
+func monthFailsWith(card stripetest.Card) func(*testing.T) (*counter, *visitor) {
 	return func(t *testing.T) (*counter, *visitor) { return aFailedOne(t, card, "small") }
 }
 
@@ -99,9 +99,9 @@ var waysDown = map[string]aWayDown{
 	"a smaller plan":              {"big", "small", paysAndLooks(midMarch(), "big"), thePage("small")},
 	"cancelled":                   {"small", "start", paysAndLooks(midMarch(), "small"), theQuestion},
 	"cancelled, and over at once": {"small", "start", paysAndLooks(utc(time.April, 1, 5, 0), "small"), theQuestion},
-	"a month that was refused":    {"small", "start", isMissing(stripetest.Refused), whatHappensNext},
-	"a month the bank asks about": {"small", "start", isMissing(stripetest.Asks), whatHappensNext},
-	"a month that is disputed":    {"small", "start", isMissing(stripetest.Disputed), whatHappensNext},
+	"a month that was refused":    {"small", "start", monthFailsWith(stripetest.Refused), whatHappensNext},
+	"a month the bank asks about": {"small", "start", monthFailsWith(stripetest.Asks), whatHappensNext},
+	"a month that is disputed":    {"small", "start", monthFailsWith(stripetest.Disputed), whatHappensNext},
 	"a bigger plan that is disputed": {"big", "small", func(t *testing.T) (*counter, *visitor) {
 		c := aPayer(t, midMarch(), "small")
 		c.paysNextWith(stripetest.Disputed)
