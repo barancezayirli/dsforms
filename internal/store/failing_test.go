@@ -225,6 +225,9 @@ func methods() map[string]dbfail.Method[*world] {
 		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
 		"SaveBasics":       func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
 		"SaveStrictness":   func(w *world) error { return w.SaveStrictness("f1", 4) },
+		"SaveReady": func(w *world) error {
+			return w.SaveReady("f1", "Ask us", "Ask", "Thank you", "dark")
+		},
 		"SaveAfterSubmit": func(w *world) error {
 			return w.SaveAfterSubmit("f1", "https://new.example/thanks", "https://new.example/hook", "discord")
 		},

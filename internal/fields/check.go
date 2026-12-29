@@ -12,6 +12,10 @@ import (
 // UsualTrap is the name of the field that people don't see, until somebody renames it.
 const UsualTrap = "_honeypot"
 
+// SentKey is the hidden field with the key of one filled-in ready-made form: the same key with the
+// same words at the same form is one message.
+const SentKey = "_sent"
+
 // Own are the names that a post is read by the program itself: never a field of a message.
 //
 // _subject is here without being implemented anywhere, deliberately. The README advertised it as
@@ -19,7 +23,7 @@ const UsualTrap = "_honeypot"
 // be posting one, which must not start showing up as an ordinary field. It stays unimplemented:
 // the value would come from an anonymous submitter, who would then write the subject line of mail
 // arriving in the owner's inbox.
-var Own = map[string]bool{UsualTrap: true, "_redirect": true, "_subject": true}
+var Own = map[string]bool{UsualTrap: true, "_redirect": true, "_subject": true, SentKey: true}
 
 // What can be wrong with a list and a trap that somebody wants to save.
 const (

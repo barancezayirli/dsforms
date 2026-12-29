@@ -49,6 +49,10 @@ func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form stor
 		}
 	}
 	data, wrong := rules.Judge(posted)
+	if rules.Any && fromReadyForm(r) {
+		// It asks for three fields there, and only it: every other post is taken as ever.
+		_, wrong = fields.Rules{List: anyFields}.Judge(posted)
+	}
 	if len(wrong) > 0 {
 		// How many, and no name: an owner may name a field by an address.
 		log.Printf("submit: refused submission for form %s from %s (fields not right: %d)", formID, logline.Address(ExtractIP(r)), len(wrong))
@@ -92,5 +96,14 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, wrong
 	for _, one := range wrong {
 		why[one.Name] = one.Why
 	}
-	writeJSON(w, fieldsWrong.status, map[string]any{"error": fieldsWrong.error, "fields": why})
+	answer := map[string]any{"error": fieldsWrong.error, "fields": why}
+	if fromReadyForm(r) {
+		// It may lack a field that was chosen since it was opened, and names it above.
+		labels := make(map[string]string, len(wrong))
+		for _, one := range wrong {
+			labels[one.Name] = fields.Label(one.Name)
+		}
+		answer["labels"] = labels
+	}
+	writeJSON(w, fieldsWrong.status, answer)
 }

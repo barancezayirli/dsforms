@@ -27,6 +27,10 @@ func (s Submission) QuarantinedSince() time.Time {
 
 // Submission represents a form submission.
 type Submission struct {
+	// SentKey is the digest of the key of a filled-in ready-made form, "" for any other message.
+	// It is written, and read by the taking of a message alone.
+	SentKey string
+
 	ID        string
 	FormID    string
 	Data      map[string]string

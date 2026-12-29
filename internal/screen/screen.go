@@ -237,6 +237,9 @@ type Input struct {
 	IP        string
 	Rules     []Rule
 	Threshold int
+	// Try names one try of a filled-in form, "" where there is none to tell: a second one of the
+	// same is not counted as another message from its IP.
+	Try string
 }
 
 // Verdict is everything the decision produced.
@@ -278,7 +281,7 @@ type Verdict struct {
 // repeat-IP tally — so Decide is otherwise a function of its arguments.
 type Screener struct {
 	repeats interface {
-		Seen(formID, ip string) bool
+		SeenTry(formID, ip, try string) bool
 	}
 }
 
@@ -325,7 +328,7 @@ func (s *Screener) Decide(in Input) Verdict {
 	// Recorded unconditionally, before any short-circuit: the tally is also the
 	// record, so skipping it behind a content check would undercount an IP
 	// whenever scoring caught the submission first.
-	repeated := s.repeats.Seen(in.FormID, in.IP)
+	repeated := s.repeats.SeenTry(in.FormID, in.IP, in.Try)
 	return decide(in, repeated)
 }
 

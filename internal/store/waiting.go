@@ -159,6 +159,8 @@ const (
 	Waits      Outcome = "waits"
 	Held       Outcome = "held"
 	HeldHidden Outcome = "held, and can't be read"
+	// Again is a filled-in form that came before: nothing was stored or counted.
+	Again Outcome = "taken before"
 )
 
 // Tally is how many messages and sign-ups of a month were let in, and how many held ones
@@ -180,6 +182,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 	createdAt := orNow(sub.CreatedAt)
 	var out Outcome
 	err := s.write("take submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, sub.RawData, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		now := orNow(a.now)
 		in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
 		if err != nil {
@@ -194,10 +200,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			state, notified, waitsUntil, ruleID = stateWaits, 0, dbconn.Timestamp(monthAfter(now)), ""
 		}
 		if _, err := tx.Exec(
-			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until) "+
-				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until, sent_key) "+
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
-			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil,
+			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil, sub.SentKey,
 		); err != nil {
 			return err
 		}
@@ -231,6 +237,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 
 	var out Outcome
 	err := s.write("take held submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, raw, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		readable, err := a.admit(tx, plan.Month(orNow(a.now)), Tally{Held: 1})
 		if err != nil {
 			return err
@@ -244,10 +254,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 		}
 		// notified = 0, so that a release knows the notification was withheld.
 		if _, err := tx.Exec(`
-			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text, sent_key)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
 			sub.ID, sub.FormID, raw, sub.IP, dbconn.Timestamp(createdAt), stateHeld, score, threshold,
-			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread,
+			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread, sub.SentKey,
 		); err != nil {
 			return err
 		}
@@ -267,6 +277,24 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 		return "", err
 	}
 	return out, nil
+}
+
+// triedAgainWithin is how long after a message another try of the same filled-in form is
+// known for one. It bounds what is looked through at every such post to the messages of that time.
+const triedAgainWithin = 24 * time.Hour
+
+// tookBefore says whether these words of this filled-in form are stored already, wherever
+// they are now. It is asked within the write that would store them: of two tries at once, the
+// second finds the first.
+func tookBefore(tx *sql.Tx, sub Submission, raw string, now time.Time) (bool, error) {
+	if sub.SentKey == "" {
+		return false, nil
+	}
+	var before bool
+	err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM submissions INDEXED BY idx_submissions_created_at "+
+		"WHERE created_at >= ? AND form_id = ? AND sent_key = ? AND data = ?)",
+		dbconn.Timestamp(now.Add(-triedAgainWithin)), sub.FormID, sub.SentKey, raw).Scan(&before)
+	return before, err
 }
 
 // Joined is what became of a sign-up.

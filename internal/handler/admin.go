@@ -49,6 +49,7 @@ type AdminStore interface {
 	UnreadCount(formID string) (int, error)
 	SaveBasics(form, name, emailTo string) error
 	SaveStrictness(form string, threshold int) error
+	SaveReady(form, title, button, thanks, colours string) error
 	SaveAfterSubmit(form, redirect, webhookURL, webhookFormat string) error
 	FieldRules(form string) (fields.Rules, error)
 	SaveFields(form string, rules fields.Rules, trap string) error

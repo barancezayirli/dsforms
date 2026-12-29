@@ -1,0 +1,146 @@
+/* The ready-made form, inside its page: sends it without leaving, and tells the page that it stands
+   on how high it is. It decides nothing and writes no words of its own: the server says what
+   became of a message, and the page has every sentence.
+
+   A field may have any name its owner likes, "submit" and "elements" too, and a form gives its
+   fields in place of what it has of its own: so nothing here asks the form for anything. */
+(function () {
+  'use strict';
+  var box = document.querySelector('[data-ready]');
+  if (!box) return;
+  var id = box.getAttribute('data-ready') || undefined;
+  var framed = window.parent !== window;
+
+  function tell(message) {
+    message.form = id;
+    window.parent.postMessage(message, '*'); // a height and an address, never what was typed
+  }
+  var main = document.querySelector('main');
+  if (framed && window.ResizeObserver) {
+    new ResizeObserver(function () {
+      tell({ formward: 'height', height: Math.ceil(main.getBoundingClientRect().height) });
+    }).observe(main);
+  }
+
+  var form = box.querySelector('form');
+  if (!form) return;
+  var button = box.querySelector('form button');
+  var label = button.textContent;
+  var failed = box.querySelector('[data-ready-failed]');
+  var said = failed.querySelector('.notice span');
+  var status = box.querySelector('[data-ready-status]');
+  var asks = box.querySelector('[data-ready-asks]');
+  var thanks = box.querySelector('[data-ready-thanks]');
+  var inputs = Array.prototype.slice.call(box.querySelectorAll('.field input, .field textarea'));
+  var sending = null; // the one under way
+  // Its own errors stand at its fields, in place of the browser's.
+  Element.prototype.setAttribute.call(form, 'novalidate', '');
+
+  function errorOf(input) { return document.getElementById(input.id + '-error'); }
+
+  function clear() {
+    failed.hidden = true;
+    said.textContent = '';
+    inputs.forEach(function (input) {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+      errorOf(input).hidden = true;
+      errorOf(input).querySelector('[data-why]').textContent = '';
+    });
+  }
+
+  function rest() {
+    sending = null;
+    button.disabled = false;
+    button.textContent = label;
+    status.textContent = '';
+  }
+
+  function fail(which, more) {
+    said.textContent = failed.getAttribute('data-' + which) + (more || '');
+    failed.hidden = false;
+    button.textContent = button.getAttribute('data-again');
+  }
+
+  function refused(answer) {
+    var has = function (name) { return Object.prototype.hasOwnProperty.call(answer.fields, name); };
+    var placed = {};
+    var first = null;
+    inputs.forEach(function (input) {
+      if (!has(input.name)) return;
+      placed['=' + input.name] = true;
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', input.id + '-error');
+      errorOf(input).querySelector('[data-why]').textContent = answer.fields[input.name];
+      errorOf(input).hidden = false;
+      first = first || input;
+    });
+    // A field that was chosen since the page was opened has no place here.
+    var others = Object.keys(answer.fields).filter(function (name) { return !placed['=' + name]; }).map(function (name) {
+      return ' ' + ((answer.labels && answer.labels[name]) || name) + ': ' + answer.fields[name];
+    });
+    if (others.length) {
+      said.textContent = failed.getAttribute('data-refused') + others.join('');
+      failed.hidden = false;
+    }
+    if (first) first.focus();
+  }
+
+  function thank(next) {
+    asks.hidden = true;
+    thanks.hidden = false;
+    thanks.focus();
+    if (typeof next !== 'string' || !/^https?:\/\//i.test(next)) return;
+    if (framed) tell({ formward: 'next', to: next });
+    else window.location.assign(next);
+  }
+
+  function answered(status, why, answer) {
+    var read = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {};
+    if (status === 200 && read.success === true) return thank(read.next);
+    if (status === 422 && read.fields) return refused(read);
+    if (why === 'too-long') return fail('long');
+    if (why === 'empty') return fail('empty');
+    if (status === 429) return fail('many');
+    if (status === 503) return fail('busy');
+    if (status === 404 && read.error) return fail('closed');
+    fail('other');
+  }
+
+  box.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (sending) return;
+    var words = new URLSearchParams(new FormData(form));
+    var mine = sending = new AbortController();
+    var waited = setTimeout(function () { mine.abort(); }, 30000);
+    clear();
+    button.disabled = true;
+    button.textContent = status.textContent = button.getAttribute('data-sending');
+    function done() {
+      clearTimeout(waited);
+      var still = sending === mine;
+      if (still) rest();
+      return still;
+    }
+    fetch(box.querySelector('form[action]').attributes.action.value, {
+      method: 'POST', body: words, signal: mine.signal,
+      headers: { Accept: 'application/json', 'Formward-Form': '1' },
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var answer = null;
+        try { answer = JSON.parse(text); } catch (e) { console.warn('Formward: not our answer', e); }
+        if (done()) answered(response.status, response.headers.get('Formward-Refused'), answer);
+      });
+    }).catch(function (e) {
+      console.warn('Formward: no answer', e);
+      if (done()) fail('offline');
+    });
+  });
+
+  // A browser that held the page while it was left shows it as it was: never stuck at sending.
+  window.addEventListener('pageshow', function (event) {
+    if (!event.persisted || !sending) return;
+    sending.abort();
+    rest();
+  });
+})();

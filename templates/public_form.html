@@ -1,0 +1,36 @@
+{{/* The ready-made form, on somebody's website in a frame, or alone: no product, no link. Every word that
+     static/form.js shows is written here. */}}
+{{- $title := "This form is closed"}}{{if eq .State "unshown"}}{{$title = "This form can't be shown right now"}}{{else if eq .State "form"}}{{$title = or .Title "Form"}}{{end}}
+{{- template "bare-start" (dict "Title" $title "AssetVer" .AssetVer "NoIcon" true "Look" .Look "ReadyForm" true)}}
+<div class="ready" data-ready="{{.ID}}">
+{{if eq .State "form"}}
+  <div data-ready-asks>
+    {{with .Title}}<h1 dir="auto">{{.}}</h1>{{end}}
+    <div data-ready-failed hidden
+         data-offline="It was not sent. Check your connection and try again. What you wrote is still here."
+         data-many="It was not sent. There were too many tries. Wait a minute and try again. What you wrote is still here."
+         data-busy="It was not sent. We are busy right now. Try again in a moment. What you wrote is still here."
+         data-long="It was not sent. It is too long. Make it shorter and try again. What you wrote is still here."
+         data-empty="It was not sent. Fill in a field first."
+         data-closed="This form is closed. It does not accept messages right now."
+         data-refused="It was not sent."
+         data-other="It was not sent. Something went wrong. Try again in a moment. What you wrote is still here.">
+      {{template "notice" (dict "Kind" "info")}}
+    </div>
+    <form method="post" action="/f/{{.ID}}">
+      <input type="hidden" name="{{.KeyName}}" value="{{.Key}}">
+      {{range .Fields}}{{template "field" (dict "Name" .Name "ID" .ID "Label" .Label "Type" .Type "Inputmode" .Inputmode "Autocomplete" .Autocomplete "Required" .Required "Waits" true)}}{{end}}
+      <div hidden><input type="text" name="{{.Trap}}" tabindex="-1" autocomplete="off"></div>
+      <button class="btn btn-primary" type="submit" data-sending="Sending…" data-again="Try again">{{.Button}}</button>
+    </form>
+  </div>
+  <p class="unseen" role="status" data-ready-status></p>
+  <div dir="auto" tabindex="-1" data-ready-thanks hidden>{{template "empty" (dict "Icon" "check" "Title" .Thanks "Text" "Your message has arrived.")}}</div>
+{{else if eq .State "closed"}}
+  {{template "empty" (dict "Title" "This form is closed" "Text" "It does not accept messages right now.")}}
+{{else}}
+  {{template "empty" (dict "Title" "This form can't be shown right now" "Text" "Try again in a moment.")}}
+{{end}}
+</div>
+<script src="/static/form.js?v={{.AssetVer}}"></script>
+{{template "bare-end" .Icons}}

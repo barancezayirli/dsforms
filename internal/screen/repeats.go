@@ -45,8 +45,8 @@ type ofOne struct {
 	organization string
 }
 
-// Seen is repeat.Tracker's, for one organization.
-func (o ofOne) Seen(formID, ip string) bool {
+// SeenTry is repeat.Tracker's, for one organization.
+func (o ofOne) SeenTry(formID, ip, try string) bool {
 	r := o.all
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -66,5 +66,5 @@ func (o ofOne) Seen(formID, ip string) bool {
 		r.of[o.organization] = s
 	}
 	s.written = now
-	return s.tracker.Seen(formID, ip)
+	return s.tracker.SeenTry(formID, ip, try)
 }

@@ -1,0 +1,21 @@
+/* The ready-made form alone, which stands in a frame on other sites: the Pages section goes on.
+   It has no colour of its own: the tokens are its owner's choice (data-look). */
+
+/* The page is as high as what is in it, so that the frame around it can be. */
+body { background: var(--sheet); font-size: 16px; }
+.bare { display: block; min-height: 0; padding: 26px; }
+.bare-box { width: min(460px, 100%); margin-inline: auto; }
+
+.ready h1 { font-size: 22px; margin-bottom: 18px; overflow-wrap: anywhere; }
+.ready .field { margin-bottom: 14px; }
+.ready .field > label { font-weight: 400; color: var(--quiet); overflow-wrap: anywhere; }
+.ready input, .ready textarea { min-height: 44px; padding: 10px 14px; font-size: 16px; border-radius: var(--radius-md); }
+.ready textarea { min-height: 110px; }
+.ready [aria-invalid="true"] { border-width: 2px; }
+.ready .field-error { font-size: 14px; margin-top: 5px; }
+.ready .field-error[hidden] { display: none; }
+.ready .btn { min-height: 46px; padding: 0 26px; font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
+.ready .notice { margin-bottom: 16px; padding: 12px 16px; font-size: 16px; border-radius: 16px; }
+/* The words say what it is, as drawn. */
+.ready .notice .i { display: none; }
+.ready .empty { padding: 36px 0; }

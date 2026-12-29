@@ -386,9 +386,13 @@ func routes(d serverDeps) *chi.Mux {
 	if unknownLinks == nil {
 		unknownLinks = ratelimit.Running(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now, d.work)
 	}
+	// Looking at a ready-made form has a limit of its own, so that it takes nothing from sending.
+	looks := ratelimit.Running(lookBurst, looksPerMinute, time.Now, d.work)
+	ready := &handler.ReadyFormHandler{Store: d.store, Pages: visitors}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
 		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
+		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 
@@ -504,6 +508,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/{id}/spam", adminHandler.SaveSpam)
 		may(roles.Forms).Get("/admin/forms/{id}/after", adminHandler.AfterPage)
 		may(roles.Forms).Post("/admin/forms/{id}/after", adminHandler.SaveAfter)
+		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
+		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
