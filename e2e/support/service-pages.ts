@@ -992,7 +992,7 @@ export const ofTheService: ServiceState[] = [
     await here.stripe.breaks('* *', 'away');
     await here.page.reload();
     await notice(here.page, 'Try again in a few minutes.');
-    await here.stripe.mends('* *');
+    // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
   } },
   { name: 'a bigger plan, that waits for the 1st since a payment went back', template: 'plan_change.html', who: owner, sells: sold, drawn: { not: '"plan.pay.change" with the sentence of the 1st in the place of the sum and the button' },
     act: (here) => whileHeld(here, `/admin/plan/choose/${here.stripe.product('Large')}`) },
@@ -1101,7 +1101,7 @@ export const ofTheService: ServiceState[] = [
     await button(here.page, 'Change on the payment page').click();
     await notice(here.page, 'does not open right now');
     await says(here.page, "can't be shown now");
-    await here.stripe.mends('* *');
+    // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
   } },
   // A payment that failed (T27 of phase 3).
   { name: 'forms, with a payment that failed', template: 'dashboard.html', who: owner, sells: sold, drawn: 'plan.failed.notice', act: async (here) => {
@@ -1194,7 +1194,7 @@ export const ofTheService: ServiceState[] = [
     await here.stripe.breaks('* *', 'away');
     await here.page.reload();
     await notice(here.page, 'Try again in a few minutes.');
-    await here.stripe.mends('* *');
+    // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
   } },
   { name: 'an extra, while the bank wants the payment confirmed', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: '"plan.extra.add" with the notice and the button of "plan.pay.waits"' }, act: async (here) => {
     await toTheExtra(here, 'the bank asks');

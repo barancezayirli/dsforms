@@ -2,7 +2,7 @@ import { contrast, tooPale } from './support/drawn.ts';
 import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
-import { ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf } from './support/program.ts';
+import { addressesIn, ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf } from './support/program.ts';
 import { notSaid, unknownFields } from './support/said.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
@@ -272,6 +272,29 @@ test.describe('what every page of the service is held to', () => {
     for (const said of ['on this instance', 'a self-hosted Formward', 'the data file', 'the server log', 'Set SPAM_THRESHOLD.', 'Check SMTP_HOST.']) expect(speaksOf(ofWhoeverRunsIt, said), said).not.toEqual([]);
     for (const said of ['spam_threshold', 'The default is 6.', 'Email sending is off just now.']) expect(speaksOf(ofWhoeverRunsIt, said), said).toEqual([]);
   });
+});
+
+test.describe('addressesIn', () => {
+  const [paths, twoLines] = ['const (\n\tpathOne = "/one" // the first\n\tpathTwo   = "/two/"\n\thalf = "/half" + pathOne\n)\n', 'open.Get(\n\t"/one",\n\th.page)'];
+  for (const [what, go, seen] of [
+    ['written there', 'may(roles.Read).Get("/one", h.page)', ['/one']],
+    ['on a line of its own', twoLines, ['/one']],
+    ['a constant', 'open.Get(pathOne, h.page)', ['/one']],
+    ['a constant of another package', 'open.Get(other.Path, h.page)', ['/other']],
+    ['a constant with more behind it', 'open.Get(pathTwo+"{key}", h.page)', ['/two/{key}']],
+    ['a constant behind another one', 'open.Get(pathOne + other.Path, h.page)', ['/one/other']],
+    ['a text before a constant', 'open.Get("/a"+pathOne, h.page)', ['/a/one']],
+    ['for every method', 'handler.Open(r, "why, (so)").Handle(pathOne, h)', ['/one']],
+    ['one after another', '\tfor _, at := range []string{"/a", pathOne} {\n\t\topen.Get(at, h.page)\n\t\topen.Handle(at+"/b", h)\n\t}', ['/a', '/one', '/a/b', '/one/b']],
+    ['made by a function', 'open.Get(under("/one", 2), h.page)', ['the unknown address under("/one", 2)']],
+    ['a constant that is put together', 'open.Get(half, h.page)', ['the unknown address half']],
+    ['a name that is no constant', 'open.Get("/a"+at, h.page)', ['the unknown address "/a"+at']],
+    ['a value that is asked for', 'q.Get("one"), q.Get(pathOne), flash.Get(r, w, key)', []],
+    ['only told of', '\t// open.Get("/one", h.page)', []],
+    ['for another method', 'open.Post("/one", h.do)\nopen.Options("/one", h.do)', []],
+  ] as const) {
+    test(`T2-AC3: an address that is ${what}`, () => expect(addressesIn([{ of: 'here', t: `${paths}${go}\n` }, { of: 'other', t: 'const Path = "/other"\n' }], 'Get')).toEqual(seen));
+  }
 });
 
 test.describe('quotedOn', () => {
