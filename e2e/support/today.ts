@@ -113,6 +113,10 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   },
   'new email to a waitlist': { words: ['Write to everyone', 'It goes on, also after a restart.', 'Sent before', 'News', '0 of 1 sent'], controls: ['Back', 'Subject', 'Text', 'Send to 1 person', 'Open'] },
   'email to a waitlist': { words: ['News', 'Sent 0 of 1', 'Waiting 1', 'Failed 0', 'What you wrote', 'We open soon.', 'You can leave this page.'], controls: ['Back'] },
+  'Twenty, not connected': {
+    words: ['Connect Twenty', 'Each person who writes becomes a contact, and is updated the next time.', 'Change it if you run Twenty yourself.'], // T36, connect.twenty.off
+    controls: ['Address of your Twenty', 'API key', 'Connect'],
+  },
   users: { words: ['Everyone who can sign in here.', 'admin', 'you', 'person-'], controls: ['Add user', 'Remove person-', 'Change password'], headings: ['User', 'Added'] },
   tokens: { words: ['Script', 'read', 'All', 'Never', 'No end', 'Connected apps'], controls: ['New token', 'Revoke Script'], headings: ['Name', 'May', 'Forms', 'Last used', 'Until'] },
   consent: {

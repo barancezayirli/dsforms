@@ -443,6 +443,7 @@ var dataTables = []string{
 	"waitlists", "waitlist_entries", "broadcasts", "deliveries", "submissions_fts",
 	"tally",         // it goes with the messages it counts
 	"steps", "runs", // what waits in a copy is ended as it is restored (E44 of phase 4)
+	"connections",    // whoever has a backup has the key, and the guide says so (phase 4, §6)
 	"runs_taken_off", // goes with runs: whom the owner took off, or a later try would add them (T37)
 	"waitlist_left",  // who left a waitlist, or a restore would have them written to again (E54)
 }

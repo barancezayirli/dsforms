@@ -11,6 +11,7 @@ import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, 
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
+import { aTwenty, connects, savesPeople } from './twenty.ts';
 
 /** What an action has to work with: an app of its own, filled by `seed`, and a signed in browser. */
 export interface Doing {
@@ -168,6 +169,39 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Nothing else yet. The message waits in the inbox.');
       await expect(steps(page)).toHaveCount(0);
     } },
+    { name: 'connect Twenty, and have a form save who writes there', post: '/admin/twenty', run: async ({ page, d }) => aTwenty(async (twenty) => {
+      await connects(page, twenty);
+      await savesPeople(page, d.form.id);
+      await page.goto('/admin/twenty');
+      await says(page, 'Contact');
+    }) },
+    { name: 'try all again that Twenty missed', post: '/admin/twenty/again', run: async ({ page, d }) => aTwenty(async (twenty) => {
+      await connects(page, twenty);
+      await savesPeople(page, d.form.id);
+      await twenty.endsKey(twenty.key);
+      await write(page, d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }]);
+      await expect(async () => {
+        await page.goto('/admin/twenty');
+        await expect(button(page, 'Connect again')).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 15_000 });
+      await field(page, 'API key').fill(await twenty.newKey());
+      await button(page, 'Connect again').click();
+      await says(page, 'Connected to Twenty.');
+      await page.goto('/admin/twenty');
+      await button(page, /^Try .*1.* again$/).click();
+      await expect.poll(() => twenty.people(), 'she is saved').toEqual(['Ada Lovelace <ada@example.com>']);
+      await expect(async () => {
+        await page.goto('/admin/twenty');
+        await expect(button(page, /^Try .* again$/)).toHaveCount(0, { timeout: 500 });
+      }, 'and nothing is left to try').toPass({ timeout: 15_000 });
+    }) },
+    { name: 'disconnect Twenty', post: '/admin/twenty/disconnect', run: async ({ page, sure, scripts }) => aTwenty(async (twenty) => {
+      await connects(page, twenty);
+      await page.goto('/admin/twenty');
+      await sure(button(page, 'Disconnect'));
+      if (!scripts) await main(page).getByRole('button').click(); // yes, on the page that asks
+      await expect(button(page, 'Connect')).toBeVisible();
+    }) },
     { name: 'choose the fields of a form', post: '/admin/forms/{id}/fields', run: async ({ page, d }) => {
       await page.goto(`${inbox(d)}/fields`);
       const names = fieldNames(page);

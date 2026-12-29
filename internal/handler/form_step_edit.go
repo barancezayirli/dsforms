@@ -133,9 +133,9 @@ func (h *AdminHandler) toList(w http.ResponseWriter, r *http.Request, form strin
 	http.Redirect(w, r, h.Root+"/admin/forms/"+form+afterSection, http.StatusFound)
 }
 
-// hasPage says whether a list has its page.
-func hasPage(all []store.Step) bool {
-	return slices.ContainsFunc(all, func(o store.Step) bool { return o.Kind == store.StepPage })
+// hasKind says whether a list has a step of a kind.
+func hasKind(all []store.Step, kind store.StepKind) bool {
+	return slices.ContainsFunc(all, func(o store.Step) bool { return o.Kind == kind })
 }
 
 // NewStepKinds offers the kinds of which the form can have another.
@@ -153,7 +153,7 @@ func (h *AdminHandler) NewStepKinds(w http.ResponseWriter, r *http.Request) {
 	for _, kind := range stepPages {
 		card := stepKindCard{KindPage: kind, Icon: stepLooks[kind.Kind].icon,
 			Href: h.Root + "/admin/forms/" + form.ID + afterSection + "/new/" + string(kind.Kind)}
-		if kind.Kind == store.StepPage && hasPage(all) {
+		if store.Single(kind.Kind) && hasKind(all, kind.Kind) {
 			card.Href, card.Why = "", inList
 		}
 		if full {
@@ -193,8 +193,12 @@ func (h *AdminHandler) NewStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Where none can be added the page that offers them says why.
-	if len(all) >= store.MaxSteps || kind.Kind == store.StepPage && hasPage(all) {
+	if len(all) >= store.MaxSteps || store.Single(kind.Kind) && hasKind(all, kind.Kind) {
 		http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+afterSection+"/new", http.StatusFound)
+		return
+	}
+	if kind.Kind == store.StepTwenty {
+		h.newTwentyStep(w, r, form)
 		return
 	}
 	data := h.stepData(w, r, form, kind, "", "", true)
@@ -216,6 +220,10 @@ func (h *AdminHandler) StepPageOf(w http.ResponseWriter, r *http.Request) {
 	kind, ok := StepPage(step.Kind)
 	if !ok {
 		h.NotFound(w, r)
+		return
+	}
+	if step.Kind == store.StepTwenty {
+		h.twentyStepPage(w, r, form, step)
 		return
 	}
 	data := h.stepData(w, r, form, kind, step.ID, step.Target, step.Target != "")
@@ -267,6 +275,10 @@ func (h *AdminHandler) SaveStepPage(w http.ResponseWriter, r *http.Request) {
 
 // stepSent answers the form of a step. stored has no id for a new one.
 func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form store.Form, kind KindPage, stored store.Step) {
+	if kind.Kind == store.StepTwenty {
+		h.twentyStepSent(w, r, form, stored)
+		return
+	}
 	typed := r.PostFormValue("target")
 	own := r.PostFormValue("show") != "ours"
 	testing := r.PostFormValue("do") == "test" // never saves, also of a kind that offers none
