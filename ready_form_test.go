@@ -379,7 +379,7 @@ func TestAReadyMadeFormIsSentWithoutAScript(t *testing.T) { // ACT-AC28, ACT-AC3
 	if err := s.CreateForm(store.Form{ID: "f2", Name: "Shop", Redirect: "https://shop.example/thanks?from=form"}); err != nil {
 		t.Fatal(err)
 	}
-	for id, to := range map[string]string{"f1": "/success", "f2": "https://shop.example/thanks?from=form"} {
+	for id, to := range map[string]string{"f1": thanksAfter("/f/f1"), "f2": "https://shop.example/thanks?from=form"} {
 		v := newVisitor(t, r)
 		_, form := readyForm(t, v, id)
 		typed := map[string]string{"name": "Ada", "email": "ada@example.com", "message": "Two lines\nof it"}
