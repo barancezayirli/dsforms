@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // Who leaves a waitlist by the link in their emails, and who comes back (ACT-R20, ACT-R21).
@@ -204,10 +205,48 @@ func (s *Store) Left(waitlistID, email string) (bool, error) {
 // out since (design E54). Of the lists that are in both. A person is one however their address
 // is written: who left here and is on the list here in no spelling is out in every spelling of
 // the copy. Nothing that the copy is owed is sent: it does not know what went out since.
+//
+// What is known here is taken first, on its own, so that what fails there is never taken for the
+// copy's. What fails after that is marked sqlfile.ErrNotMadeReady: it was met in writing the copy.
 func carryLeaving(tx *sql.Tx) error {
+	if err := keepHere(tx); err != nil {
+		return fmt.Errorf("what is known here: %w", err)
+	}
+	if err := writeLeaving(tx); err != nil {
+		return fmt.Errorf("%w: %w", sqlfile.ErrNotMadeReady, err)
+	}
+	for _, query := range []string{"DROP TABLE temp.here_entries", "DROP TABLE temp.here_left"} {
+		if _, err := tx.Exec(query); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keepHere puts what the database in service knows of leaving aside, for as long as tx lasts.
+// Each statement that reads it reads nothing else, and takes no value that is none of its column:
+// whatever fails is this database's or the machine's.
+func keepHere(tx *sql.Tx) error {
+	for _, query := range []string{
+		"CREATE TEMP TABLE here_entries (waitlist_id TEXT NOT NULL, email TEXT NOT NULL, leave_key TEXT NOT NULL, left_at TEXT NOT NULL)",
+		"INSERT INTO temp.here_entries SELECT waitlist_id, email, leave_key, CAST(left_at AS TEXT) FROM main.waitlist_entries",
+		"CREATE INDEX temp.here_entries_written ON here_entries (waitlist_id, email)",
+		"CREATE INDEX temp.here_entries_spelled ON here_entries (waitlist_id, email COLLATE NOCASE)",
+		"CREATE TEMP TABLE here_left (waitlist_id TEXT NOT NULL, person TEXT NOT NULL, left_at TEXT NOT NULL)",
+		"INSERT INTO temp.here_left SELECT waitlist_id, person, CAST(left_at AS TEXT) FROM main.waitlist_left",
+	} {
+		if _, err := tx.Exec(query); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeLeaving is the part of carryLeaving that writes the copy, from what keepHere put aside.
+func writeLeaving(tx *sql.Tx) error {
 	const (
-		of = " FROM main.waitlist_entries m WHERE m.waitlist_id = other.waitlist_entries.waitlist_id AND m.email = other.waitlist_entries.email"
-		on = "NOT EXISTS (SELECT 1 FROM main.waitlist_entries o WHERE o.waitlist_id = m.waitlist_id AND o.email = m.email COLLATE NOCASE AND o.left_at = '')"
+		of = " FROM temp.here_entries m WHERE m.waitlist_id = other.waitlist_entries.waitlist_id AND m.email = other.waitlist_entries.email"
+		on = "NOT EXISTS (SELECT 1 FROM temp.here_entries o WHERE o.waitlist_id = m.waitlist_id AND o.email = m.email COLLATE NOCASE AND o.left_at = '')"
 	)
 	for _, query := range []string{
 		"UPDATE other.waitlist_entries SET confirm_owed = 0, sending_until = ''",
@@ -218,7 +257,7 @@ func carryLeaving(tx *sql.Tx) error {
 		"UPDATE other.waitlist_entries SET left_at = m.left_at" + of + " AND m.left_at <> ''",
 		"UPDATE other.waitlist_entries SET left_at = m.left_at" + of + " COLLATE NOCASE AND m.left_at <> '' AND other.waitlist_entries.left_at = '' AND " + on,
 		"INSERT OR IGNORE INTO other.waitlist_left (waitlist_id, person, left_at) " +
-			"SELECT waitlist_id, person, left_at FROM main.waitlist_left WHERE waitlist_id IN (SELECT id FROM other.waitlists)",
+			"SELECT waitlist_id, person, left_at FROM temp.here_left WHERE waitlist_id IN (SELECT id FROM other.waitlists)",
 	} {
 		if _, err := tx.Exec(query); err != nil {
 			return err
@@ -228,7 +267,7 @@ func carryLeaving(tx *sql.Tx) error {
 	type leaver struct{ list, email, at string }
 	gone, err := dbconn.All(tx, func(row dbconn.RowScanner) (l leaver, err error) {
 		return l, row.Scan(&l.list, &l.email, &l.at)
-	}, `SELECT waitlist_id, email, CAST(left_at AS TEXT) FROM main.waitlist_entries m
+	}, `SELECT waitlist_id, email, left_at FROM temp.here_entries m
 		WHERE left_at <> '' AND waitlist_id IN (SELECT id FROM other.waitlists) AND `+on+`
 		AND NOT EXISTS (SELECT 1 FROM other.waitlist_entries o WHERE o.waitlist_id = m.waitlist_id AND o.email = m.email COLLATE NOCASE)`)
 	if err != nil {
@@ -261,7 +300,7 @@ func markRemoved(tx *sql.Tx) error {
 		if _, err := tx.Exec("UPDATE other.waitlist_entries SET left_at = "+
 			"(SELECT left_at FROM other.waitlist_left WHERE waitlist_id = ?1 AND person = ?2) WHERE rowid = ?3 AND "+
 			"EXISTS (SELECT 1 FROM other.waitlist_left WHERE waitlist_id = ?1 AND person = ?2) AND "+
-			"NOT EXISTS (SELECT 1 FROM main.waitlist_entries WHERE waitlist_id = ?1 AND email = ?4 COLLATE NOCASE AND left_at = '')",
+			"NOT EXISTS (SELECT 1 FROM temp.here_entries WHERE waitlist_id = ?1 AND email = ?4 COLLATE NOCASE AND left_at = '')",
 			o.list, person(o.list, o.email), o.row, o.email); err != nil {
 			return err
 		}

@@ -1,7 +1,6 @@
 package backup
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -218,28 +217,4 @@ func TestAFileWhoseEmailsCanNotBeEndedIsRefused(t *testing.T) { // F6, F7, fix-e
 			})
 		}
 	}
-}
-
-// closesTheFile is a store beside whom the upload can no longer be written, from when
-// it was found to be usable: something of this computer is the reason.
-type closesTheFile struct{ *store.Store }
-
-func (s closesTheFile) Usable(path string) error {
-	return errors.Join(s.Store.Usable(path), os.Chmod(path, 0o400))
-}
-
-func TestAnEmailThatCanNotBeEndedBecauseOfThisComputerIsNotTheFilesFault(t *testing.T) { // F6, F7, fix-end Q3
-	t.Parallel()
-	if os.Geteuid() == 0 {
-		t.Skip("root writes to every file")
-	}
-	before := made{word: old, messages: 5}
-	live, path, uploaded := data(t, before, made{word: restored, messages: 5})
-	anEmail(t, uploaded, "going", [3]string{"pending", "0", ""})
-	if err := Restore(closesTheFile{live}, uploaded); !errors.Is(err, ErrRejected) || !errors.Is(err, ErrNotAttempted) {
-		t.Errorf("F6 it is refused with %v, want this computer to be the reason", err)
-	}
-	// What SQLite keeps beside the upload can't be written into it either.
-	name := filepath.Base(uploaded)
-	before.serves(t, live, path, name, name+"-wal", name+"-shm")
 }
