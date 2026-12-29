@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { letIn } from './letin.ts';
-import { newForm, write } from './made.ts';
+import { getsOne, gives, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
 import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, standInOrder } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
@@ -42,8 +42,9 @@ const isRead = async (page: Page, d: Seeded) => {
   await expect(rowOf(page, 'A visitor')).toBeVisible();
   await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toHaveCount(0);
 };
-const downloads = async (page: Page, link: string) => {
+const downloads = async (page: Page, link: string, called?: string) => {
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: link }).click()]);
+  if (called) expect(file.suggestedFilename()).toBe(called);
   const parts: Buffer[] = [];
   for await (const part of await file.createReadStream()) parts.push(part as Buffer);
   return Buffer.concat(parts).toString('latin1');
@@ -113,6 +114,41 @@ export const actions: Record<string, Action[]> = {
       await expect(main(page).getByRole('combobox', { name: 'Kind' }).nth(1)).toHaveValue('number');
       await expect(main(page).getByRole('checkbox', { name: 'Required' }).nth(0)).toBeChecked();
       await expect(main(page).getByRole('checkbox', { name: 'Required' }).nth(1)).not.toBeChecked();
+    } },
+    { name: 'give a file to whoever fills in a form', post: '/admin/forms/{id}/freebie', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/freebie`);
+      await main(page).getByRole('link', { name: 'Add a freebie' }).click();
+      await main(page).locator('input[type=file]').setInputFiles({ name: 'Price list 2027.pdf', mimeType: 'application/pdf', buffer: Buffer.from('a list') });
+      await field(page, 'Subject').fill('Your price list for 2027');
+      await field(page, 'Text').fill('Here it is.');
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await says(page, 'Price list 2027.pdf');
+      await expect(field(page, 'Subject')).toHaveValue('Your price list for 2027');
+      await page.goto(await getsOne(page, d.form.id));
+      expect(await downloads(page, 'Download', 'Price list 2027.pdf')).toBe('a list');
+    } },
+    { name: 'give a link to whoever fills in a form', post: '/admin/forms/{id}/freebie', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/freebie`);
+      await main(page).getByRole('link', { name: 'Add a freebie' }).click();
+      await main(page).getByText('A link', { exact: true }).click();
+      await field(page, 'Link').fill('https://boxworks.example/guide');
+      await main(page).locator('input[name=link_name]').fill('The box guide');
+      await field(page, 'Subject').fill('Your guide');
+      await field(page, 'Text').fill('Here it is.');
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(field(page, 'Link')).toHaveValue('https://boxworks.example/guide');
+      await page.goto(await getsOne(page, d.form.id));
+      await expect(page.getByText('The box guide')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Open' })).toHaveAttribute('href', 'https://boxworks.example/guide');
+    } },
+    { name: 'give nothing more', post: '/admin/forms/{id}/freebie/remove', run: async ({ page, d, sure }) => {
+      await gives(page, d.form.id, { name: 'Price list 2027.pdf', content: Buffer.from('a list') });
+      await page.goto(`${inbox(d)}/freebie`);
+      await sure(button(page, 'Remove'));
+      await says(page, 'Give something back');
+      await expect(main(page).getByRole('link', { name: 'Add a freebie' })).toBeVisible();
     } },
     { name: 'try the chat address of a form', post: '/admin/forms/{id}/test-webhook', run: async ({ page }) => {
       const id = await newForm(page, { name: 'With a chat', webhook_url: 'http://127.0.0.1:9/hook', webhook_format: 'slack' });
@@ -420,6 +456,7 @@ export const hooks: Record<string, string> = {
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
   'bulk-all': 'ticks what can be ticked one by one', 'bulk-count': 'says how many are ticked, which can be seen',
   ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-yes', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once, but for Remove and Leave, which ask on a page'])),
+  'question-rows': 'what stops, in the question; without a script it stands on the page that asks (billing.spec.ts)', 'question-more': 'as the one before',
   ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
   'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
   copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',

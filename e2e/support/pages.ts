@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
-import { choose, write, type Row } from './made.ts';
+import { choose, getsOne, gives, write, type Freebie, type Row } from './made.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { field, fieldNames, fills, main, rows, says } from './parts.ts';
 import type { Seeded } from './seed.ts';
@@ -64,6 +64,9 @@ export const pages: PageEntry[] = [
   { name: 'form fields', route: '/admin/forms/{id}/fields', path: (d) => `/admin/forms/${d.form.id}/fields`, shows: (d) => d.form.name, ...seeded },
   { name: 'form spam', route: '/admin/forms/{id}/spam', path: (d) => `/admin/forms/${d.form.id}/spam`, shows: (d) => d.form.name, ...seeded },
   { name: 'form after a submit', route: '/admin/forms/{id}/after', path: (d) => `/admin/forms/${d.form.id}/after`, shows: (d) => d.form.name, ...seeded },
+  { name: 'form freebie', route: '/admin/forms/{id}/freebie', path: (d) => `/admin/forms/${d.form.id}/freebie`, shows: (d) => d.form.name, ...seeded },
+  { name: 'thanks of a form', route: '/f/{formID}/thanks', path: (d) => `/f/${d.form.id}/thanks`, ...on('seeded', false) },
+  { name: 'thanks of a form, a key that nobody has', route: '/f/{formID}/thanks/{key}', path: (d) => `/f/${d.form.id}/thanks/nobody`, ...on('seeded', false) },
   { name: 'message', route: '/admin/forms/{formID}/submissions/{subID}', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, shows: (d) => d.message.text, ...seeded },
   { name: 'search', route: '/admin/search', path: (d) => `/admin/search?q=${encodeURIComponent(d.message.text)}`, shows: (d) => d.form.name, ...seeded },
   { name: 'search, nothing found', route: '/admin/search', path: '/admin/search?q=zzqxnothing', ...seeded },
@@ -90,6 +93,7 @@ export const templates: Record<string, string> = {
   '/admin': 'home.html', '/admin/search': 'search.html', '/admin/quarantine': 'quarantine.html', '/admin/rules': 'rules.html',
   '/admin/forms': 'dashboard.html', '/admin/forms/new': 'form_new.html', '/admin/forms/{id}': 'form_detail.html', '/admin/forms/{id}/edit': 'form_edit.html',
   '/admin/forms/{id}/connect': 'form_edit.html', '/admin/forms/{id}/fields': 'form_edit.html', '/admin/forms/{id}/spam': 'form_edit.html', '/admin/forms/{id}/after': 'form_edit.html',
+  '/admin/forms/{id}/freebie': 'form_edit.html', '/f/{formID}/thanks': 'thanks.html', '/f/{formID}/thanks/{key}': 'thanks.html',
   '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
@@ -153,6 +157,30 @@ const accepts = (rows: Row[], trap = '_honeypot') => async ({ page, d }: Pick<At
   await expect(fieldNames(page)).toHaveCount(rows.length);
 };
 const someFields: Row[] = [['name', 'text', true], ['w'.repeat(60), 'email', true], ['quantity', 'number', false], ['message', 'long', false]];
+/** As it is drawn, with a name that is as long as names are. */
+const aFile: Freebie = { name: `Price list 2027 for ${'Donaudampfschifffahrt'.repeat(3)}.pdf`, content: Buffer.alloc(1800 * 1024, 'a line of the price list\n') };
+const aLink: Freebie = { link: 'https://boxworks.example/guide', called: 'The box guide' };
+/** Has a form give this, and opens where that is chosen. */
+const givesOne = (what: Freebie, words: string | RegExp) => async ({ page, d }: Pick<At, 'page' | 'd'>) => {
+  await gives(page, d.form.id, what);
+  await page.goto(`/admin/forms/${d.form.id}/freebie`);
+  await says(page, words);
+};
+/** Has it give this to somebody, and opens the page of thanks that they come to, after what is done meanwhile. */
+const thanks = (what: Freebie, words: string | RegExp, meanwhile?: (at: At) => Promise<unknown>) => async (at: At) => {
+  await gives(at.page, at.d.form.id, what);
+  const to = await getsOne(at.page, at.d.form.id);
+  await meanwhile?.(at);
+  await at.page.goto(to);
+  await expect(at.page.getByText(words).filter({ visible: true }).first()).toBeVisible();
+};
+/** Nobody listens there: what waits to be sent goes on waiting. */
+const withEmail = { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com', BROADCAST_MAX_ATTEMPTS: '100000' };
+/** Has the form lead its visitors to a page of its owner. */
+const landsElsewhere = async ({ page, d }: Pick<At, 'page' | 'd'>) => {
+  const saved = await page.request.post(`/admin/forms/${d.form.id}/after`, { form: { redirect: 'https://boxworks.example/thanks' }, maxRedirects: 0 });
+  expect(saved.status(), 'where it leads is saved').toBe(302);
+};
 /** Presses something that is asked about first, and leaves the question open. */
 const asks = (button: string | RegExp) => async ({ page }: At) => {
   await main(page).getByRole('button', { name: button }).first().click();
@@ -219,6 +247,34 @@ export const states: State[] = [
   { name: 'the address of a form, opened', template: 'form_gone.html', path: '/f/gone', data: 'full', signedOut: true, status: 405 },
   { name: 'something went wrong', template: '500.html', path: '/admin/rules', data: 'own', act: breaks('filter_rules', 500) },
 
+  // What a form gives, where its visitor comes to.
+  { name: 'thanks, with a file', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, 'Here is your freebie.') },
+  { name: 'thanks, with a file that goes by email too', template: 'thanks.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
+    await thanks(aFile, 'Here is your freebie.')(at);
+    const said = at.page.getByText('We also send it to elif@example.com.');
+    // Who sends it comes with T42. Until then it is left out as soon as its turn comes, and is said here to have gone out.
+    await expect.poll(async () => {
+      if (await said.isVisible()) return true;
+      const db = new DatabaseSync(join(at.app.folder, 'app.db'), { timeout: 5_000 });
+      db.exec("UPDATE runs SET state = 'done', why = '' WHERE kind = 'freebie' AND state <> 'waits'");
+      db.close();
+      await at.page.reload();
+      return said.isVisible();
+    }, 'the page speaks of the email').toBe(true);
+  } },
+  { name: 'thanks, with a link', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aLink, 'The box guide') },
+  { name: 'thanks, after the 30 days', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, /fill in the form again/i, async ({ app, allowStatus }) => {
+    [404, 410].forEach(allowStatus);
+    const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+    db.exec("UPDATE gifts SET until = '2020-01-01 00:00:00'");
+    db.close();
+  }) },
+  { name: 'thanks, what was given is removed', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, 'This is no longer given', async ({ page, d, allowStatus }) => {
+    [404, 410].forEach(allowStatus);
+    const removed = await page.request.post(`/admin/forms/${d.form.id}/freebie/remove`, { maxRedirects: 0 });
+    expect(removed.status(), 'it is removed').toBe(302);
+  }) },
+
   // The frame.
   { name: 'the frame', template: 'base.html', path: '/admin/users', data: 'full', frame: true },
   { name: 'the menu, open on a phone', template: 'base.html', path: '/admin/users', data: 'full', widths: [390, 320], again: true, act: async ({ page }) => {
@@ -273,6 +329,38 @@ export const states: State[] = [
   { name: 'form fields, the list can\'t be read', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/fields`, data: 'own', act: async (at) => {
     await breaks('form_fields')(at);
     await says(at.page, "The fields can't be read right now.");
+  } },
+  { name: 'form freebie, one to add', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await page.goto(`/admin/forms/${d.form.id}/freebie`);
+    await main(page).getByRole('link', { name: 'Add a freebie' }).click();
+    await says(page, 'Drop a file here, or choose one');
+  } },
+  { name: 'form freebie, a file', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: givesOne(aFile, 'The visitor gets it on the thank-you page and by email.') },
+  { name: 'form freebie, a link', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: givesOne(aLink, 'The visitor gets it on the thank-you page and by email.') },
+  { name: 'form freebie, a file that is too big', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    await main(at.page).locator('input[type=file]').setInputFiles({ name: 'Catalogue.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) });
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await says(at.page, 'Catalogue.pdf is 10.1 MB. Choose a file up to 10 MB, or give a link.');
+  } },
+  { name: 'form freebie, a link that is none', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aLink, 'The freebie')(at);
+    await field(at.page, 'Link').fill('boxworks.example/guide');
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(field(at.page, 'Link')).toHaveAttribute('aria-invalid', 'true');
+  } },
+  { name: 'form freebie, without email', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: givesOne(aFile, 'Email is not set up on this server') },
+  { name: 'form freebie, by email alone', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
+    await landsElsewhere(at);
+    await givesOne(aFile, /only by email|by email (only|alone)/i)(at);
+  } },
+  { name: 'form freebie, that nobody gets', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await landsElsewhere(at);
+    await givesOne(aFile, /nobody gets/i)(at);
+  } },
+  { name: 'form freebie, the question before it is removed', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    await asks('Remove')(at);
   } },
   { name: 'form connect, with chosen fields', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await accepts(someFields)(at);

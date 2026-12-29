@@ -30,6 +30,27 @@ export async function choose(page: Asking, form: string, fields: Row[], trap = '
   if (saved.status() !== 302) throw new Error(`the fields were not saved: ${saved.status()} ${await saved.text()}`);
 }
 
+/** What a form gives: a file, or a link with its name. */
+export type Freebie = { name: string; content: Buffer } | { link: string; called: string };
+
+/** Has a form give something, as its page sends it: `section` where the form is of an organization. */
+export async function gives(page: Asking, form: string, what: Freebie, letter = { subject: 'Your price list for 2027', text: 'Hi {{name}},\n\nhere is the price list you asked for.' }, section = `/admin/forms/${form}/freebie`): Promise<void> {
+  const saved = await page.request.post(section, {
+    multipart: 'link' in what ? { give: 'link', link: what.link, link_name: what.called, ...letter } : { give: 'file', ...letter, file: { name: what.name, mimeType: 'application/octet-stream', buffer: what.content } },
+    maxRedirects: 0,
+  });
+  if (saved.status() !== 302) throw new Error(`the freebie was not saved: ${saved.status()} ${await saved.text()}`);
+}
+
+/** Fills in a form that gives something, from an address of its own, and says which page of thanks that leads to. */
+export async function getsOne(page: Asking, form: string, email = 'elif@example.com'): Promise<string> {
+  const from = `2001:db8::${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}`;
+  const sent = await page.request.post(`/f/${form}`, { form: { name: 'Elif Demir', email, message: 'A question about boxes' }, headers: { 'x-forwarded-for': from }, maxRedirects: 0 });
+  const to = new URL(sent.headers()['location'] ?? '', 'http://nowhere.example').pathname;
+  if (!new RegExp(`^/f/${form}/thanks/[^/]+$`).test(to)) throw new Error(`no page with the freebie: ${sent.status()} to ${to}`);
+  return to;
+}
+
 /** Sends messages to a form as its visitors do, each from an address of their own. Which is the newest is not certain. */
 export async function write(page: Asking, form: string, messages: Record<string, string>[]): Promise<void> {
   await Promise.all(messages.map(async (fields) => {

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
+import { gives } from './made.ts';
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
@@ -85,6 +86,13 @@ const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][num
 const at = (path: string) => (h: Hosted) => h.at(first, path);
 
 const notice = (page: Page, words: string | RegExp): Promise<void> => expect(notices(page).filter({ hasText: words }).first()).toBeVisible();
+/** Has the form give a file, and opens where that is chosen. */
+const givesOne = (words: string) => async ({ page, hosted }: Here) => {
+  const section = at(`/admin/forms/${form.id}/freebie`)(hosted);
+  await gives(page, form.id, { name: 'Price list 2027.pdf', content: Buffer.alloc(1800 * 1024, 'a line of the price list\n') }, undefined, section);
+  await page.goto(section);
+  await says(page, words);
+};
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
 
@@ -1310,6 +1318,17 @@ export const ofTheService: ServiceState[] = [
     await heading(here.page, 'This link is too old');
   } },
   { name: 'form settings, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
+  // What a form gives (T41 of phase 4).
+  { name: 'form freebie, a file', template: 'form_edit.html', who: owner, path: at('/admin/forms'), drawn: 'form.freebie.file', act: givesOne('The visitor gets it on the thank-you page and by email.') },
+  { name: 'form freebie, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at('/admin/forms'), drawn: 'form.freebie.plan', holds: with_({ emails: 0 }), act: givesOne('Email is not in your plan, so the freebie shows only on the thank-you page.') },
+  { name: 'form freebie, that a plan has no more', template: 'form_edit.html', who: owner, path: at('/admin/forms'), drawn: { not: 'a line over "form.freebie.file": "A freebie is not in your plan", and what is kept' }, act: async (here) => {
+    await givesOne('The freebie')(here);
+    here.hosted.allows({ freebie: false });
+    await here.page.reload();
+    await says(here.page, /A freebie is not in your plan/);
+    await says(here.page, 'Price list 2027.pdf');
+  } },
+  { name: 'form freebie, that a plan does not have', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/freebie`), drawn: { not: '"form.freebie.none" with "A freebie is not in your plan"' }, holds: with_({ freebie: false }), act: ({ page }) => says(page, /A freebie is not in your plan/) },
   { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
   { name: 'forms, with every form there may be', template: 'dashboard.html', who: admin, path: at('/admin/forms'), drawn: 'limit.reached.shapes', holds: with_({ forms: 1 }) },
   { name: 'forms, while some wait', template: 'dashboard.html', who: owner, path: at('/admin/forms'), drawn: like('limit.waiting.some'), holds: waiting },

@@ -291,6 +291,49 @@ func TestWhatIsNotAWholeFileChangesNothing(t *testing.T) { // ACT-AC32, design E
 	}
 }
 
+// TestTheWordsThatComeAfterTheFileAreKeptToo: a browser sends the fields as they stand on the
+// page, where the file is drawn over the email.
+func TestTheWordsThatComeAfterTheFileAreKeptToo(t *testing.T) { // ACT-AC32, form.freebie.file
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	words := wordsOfIt("file")
+	sent := func(name string, n int64) *feed {
+		head, end := around(chosen("file", name, ""), words[:3]...)
+		_, after := inParts(words[3:]...)
+		return everyByte(t, head, n, end[:strings.Index(end, "--"+boundary)]+after)
+	}
+	last := ""
+	for _, tc := range []struct {
+		name string
+		n    int64
+	}{{"small.pdf", 3}, {"Catalogue.pdf", tenMegabytes}} {
+		if a := v.saves(itsFreebie, inPartsType, sent(tc.name, tc.n)); a.status != http.StatusFound || a.to != itsFreebie {
+			t.Fatalf("ACT-AC32 %s before its words: %d to %q %.300q, want it saved", tc.name, a.status, a.to, mainOf(a).words)
+		}
+		file, err := io.ReadAll(&feed{t: t, fill: content, n: tc.n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = givenBy(t, s, "f1")
+		if want := fmt.Sprintf("%s||Your price list|Hello {{name}}, here it is.|%x", tc.name, file); last != want {
+			t.Errorf("ACT-AC32 %s before its words is kept as %.200q, want %.200q", tc.name, last, want)
+		}
+	}
+	// All of the file is there, and it breaks off within the words.
+	all, err := io.ReadAll(sent("cut.pdf", 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := v.saves(itsFreebie, inPartsType, cutOff{bytes.NewReader(all[:len(all)-60])}); a.status >= 500 || a.to != "" || !regexp.MustCompile(keptNothing).MatchString(a.words) {
+		t.Errorf("ACT-AC32 broken off within the words: %d to %q %.300q, want the page that says that nothing was kept", a.status, a.to, mainOf(a).words)
+	}
+	if now := givenBy(t, s, "f1"); now != last {
+		t.Errorf("ACT-AC32 broken off within the words, and the freebie is %.200q", now)
+	}
+}
+
 func TestOfTwoWhoSaveAtOnceOneFileIsWhole(t *testing.T) { // ACT-AC32
 	t.Parallel()
 	r, s := testRouter(t)
