@@ -70,14 +70,17 @@ func Reason(run store.Run, hosted bool) string {
 	said := run.Said
 	switch {
 	case run.State == store.RunIsDone:
-		if said == "Sent" {
+		switch said {
+		case "Sent":
 			return ""
+		case "Sent. The address passed it on, so it may not have been taken":
+			return "The address sent it on elsewhere, so it may not have arrived"
 		}
-		return strings.TrimPrefix(said, "Sent. ")
+		return said
 	case run.Why == store.WhyOld:
 		return "It is from before an update, and was too old to send"
 	case run.Why == store.WhyCopy:
-		return "It was waiting in a copy that was put back"
+		return "It was waiting when a backup was restored"
 	case run.State == store.RunIsOut:
 		return leftOut(run.Why, hosted)
 	case said == "" && run.State == store.RunFails:
@@ -111,7 +114,7 @@ func leftOut(why store.Why, hosted bool) string {
 	case store.WhyUsedUp:
 		return "This month's emails are used up"
 	case store.WhyNotAgreed:
-		return "The address has not said yes yet"
+		return "The address has not been confirmed yet"
 	case store.WhySpam:
 		return "It was spam"
 	}

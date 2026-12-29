@@ -26,7 +26,7 @@ type happenedData struct {
 
 type happenedLine struct {
 	Icon, Title, Why, At string
-	Done                 bool
+	Done, Failed         bool
 	// Again is the run that "Try again" asks for, or "": only of one that failed, whose step is
 	// on, for whoever may.
 	Again string
@@ -50,7 +50,7 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 	var data happenedData
 	for _, run := range all {
 		stands := runs.StandsOf(run.Run, run.ClaimedUntil.After(now) && !run.ClaimedUntil.After(now.Add(store.FarAhead)))
-		line := happenedLine{Icon: kindIcons[run.Kind], Title: runs.Title(run.Kind, stands), Done: stands == runs.StandsDone}
+		line := happenedLine{Icon: kindIcons[run.Kind], Title: runs.Title(run.Kind, stands), Done: stands == runs.StandsDone, Failed: run.State == store.RunFails}
 		why := []string{}
 		switch stands {
 		case runs.StandsDone:

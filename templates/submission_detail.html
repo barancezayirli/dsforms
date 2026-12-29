@@ -135,7 +135,7 @@
     {{range .Lines}}
     <li class="line">
       <svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
-      <span>{{.Title}}{{with .Why}}<small>{{.}}</small>{{end}}</span>
+      <span>{{if .Failed}}<strong>{{.Title}}</strong>{{else}}{{.Title}}{{end}} {{with .Why}}<small>{{.}}</small>{{end}}</span>
       <span class="end">
         {{with .At}}<small class="nowrap">{{.}}</small>{{end}}
         {{if .Done}}<svg class="i" role="img" aria-label="Done"><use href="#ph-check-circle"/></svg>{{end}}

@@ -101,7 +101,8 @@
 .message-fields .panel-box { margin-bottom: 18px; }
 .message-fields .code, .message-check .code, .held-card .code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-check, .message-runs { margin: 12px 22px 0; }
-.message-runs h2 { margin: 0 0 6px; }
+.message-runs h2 { margin: 0 0 14px; }
+.message-runs strong { font-weight: 600; }
 .message-runs .end { gap: 10px; }
 .message-runs .end > .i { flex: none; font-size: 17px; color: var(--blue); }
 .panel-box .rule-box, .panel-box .notice { margin-top: 10px; }
