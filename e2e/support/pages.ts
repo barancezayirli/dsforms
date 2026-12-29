@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
-import { emailsEnded, fiveSteps, happened, saysAllFive, sendsAgain } from './happened.ts';
+import { aHook, emailsEnded, fiveSteps, happened, saysAllFive, sendsAgain } from './happened.ts';
 import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, write } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
@@ -171,6 +171,11 @@ const readyMade = (words: Words, after?: (at: At) => Promise<unknown>) => async 
   await at.page.goto(`/f/${at.d.form.id}/form`);
   await after?.(at);
 };
+/** What the page shows for a moment alone from now on, "Copied" or "Sending…", stays: nothing that waits a second or more ends it. */
+const stays = (page: Page) => page.evaluate(() => {
+  const real = window.setTimeout.bind(window);
+  window.setTimeout = ((then: () => void, ms = 0) => (ms < 1000 ? real(then, ms) : 0)) as typeof window.setTimeout;
+});
 /** Has a form accept only fields of its owner's choice, with names of any length, and opens where they are chosen. */
 const accepts = (rows: Row[], trap = '_honeypot') => async ({ page, d }: Pick<At, 'page' | 'd'>) => {
   await choose(page, d.form.id, rows, trap);
@@ -359,6 +364,13 @@ export const states: State[] = [
     await press(page).click();
     await expect(page.getByText('It was not sent.')).toBeVisible();
   }) },
+  { name: 'a ready-made form, on its way', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page, d }) => {
+    await page.route(`**/f/${d.form.id}`, () => {}); // it is never answered
+    await fillIn(page);
+    await stays(page);
+    await press(page).click();
+    await expect(page.getByRole('button', { name: 'Sending…', exact: true })).toBeDisabled();
+  }) },
   { name: 'a ready-made form, sent', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page }) => {
     await fillIn(page);
     await press(page).click();
@@ -463,6 +475,19 @@ export const states: State[] = [
     await says(page, 'Its 1 message goes with it, and the address stops working.');
   } },
   { name: 'form ready-made, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/ready`, data: 'full', act: send({ Title: 'x'.repeat(201), Button: 'y'.repeat(201), 'Thank-you text': 'z'.repeat(201) }, 'Save changes', 'At most 200 characters.') },
+  { name: 'form ready-made, in dark', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await choose(page, d.form.id, drawnFields);
+    await setUp(page, d.form.id, { ...drawn, colours: 'dark' });
+    await page.goto(`/admin/forms/${d.form.id}/ready`);
+    await expect(main(page).getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+    await expect(page.frameLocator('iframe[title=Preview]').locator('body'), 'the preview').toHaveCSS('background-color', 'rgb(18, 35, 46)');
+  } },
+  { name: 'form ready-made, its code copied', template: 'form_edit.html', path: (d) => `${inbox(d)}/ready`, data: 'full', act: async ({ page, app }) => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url });
+    await stays(page);
+    await button(page, 'Copy the code').click();
+    await expect(button(page, 'Copied')).toBeVisible();
+  } },
   { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Send an email to': wrongAddress }, 'Save changes', 'Type a name, so you can tell your forms apart.') },
   { name: 'form after a submit, several', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full', act: ({ page }) => expect(steps(page), 'an email, a chat and a page').toHaveCount(3) },
   { name: 'form after a submit, ten with one off and one failing', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
@@ -527,6 +552,14 @@ export const states: State[] = [
   } },
   { name: 'an action, with a mistake', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/slack`, data: 'seeded', act: send({ 'Webhook address': `hooks.example.com/${'w'.repeat(200)}` }, 'Save action', /Start the address with https:\/\//) },
   { name: 'an action, tested and not saved', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: send({ Address: `http://127.0.0.1:9/${'w'.repeat(200)}` }, 'Send a test', /The test did not arrive\./) },
+  { name: 'an action, tested, and it arrived', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: async (at) => {
+    const hook = await aHook();
+    try {
+      await send({ Address: `${hook.url}/${'w'.repeat(200)}` }, 'Send a test', /The test arrived\. The address answered in \d+\.\d seconds?\./)(at);
+    } finally {
+      await hook.stop();
+    }
+  } },
   { name: 'Twenty, with an address that is none', template: 'twenty.html', path: '/admin/twenty', data: 'seeded', act: send({ 'Address of your Twenty': `crm.example.com/${'w'.repeat(200)}`, 'API key': 'zz' }, 'Connect', /Start the address with https:\/\//) },
   { name: 'Twenty, with a key that it does not take', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => send({ 'Address of your Twenty': (await startTwenty()).at, 'API key': 'zz-other.key.typed' }, 'Connect', 'Connect Twenty')(at) },
   { name: 'Twenty, connected', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
