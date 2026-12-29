@@ -134,7 +134,7 @@ type aSender struct {
 // toStrangers is each of them. One that is added stands here too, or the guard names it.
 func toStrangers() []aSender {
 	all := []aSender{
-		{"a freebie", "internal/handler/freebie_mail.go Do", func(d *stranged, who string) func(string) {
+		{"a freebie", "internal/handler/owed.go Do", func(d *stranged, who string) func(string) {
 			form := d.next("form")
 			aForm(d.t, d.s, form, "Quote request")
 			givesFile(d.t, d.s, form, "list.pdf", priceList)
