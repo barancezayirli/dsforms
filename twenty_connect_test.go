@@ -33,8 +33,8 @@ func TestTwentyIsConnectedAsItIsDrawn(t *testing.T) { // ACT-AC15, connect.twent
 		t.Errorf("connect.twenty.off in the address stands %q, want that of Twenty's own cloud, %q", got, cloudOfTwenty)
 	}
 	for _, el := range off.elements {
-		if el.name == "input" && el.attr("name") == f.fields[keyOfTwenty] && (el.attr("type") != "password" || el.attr("placeholder") != "Paste it here" || el.attr("autocomplete") != "off") {
-			t.Errorf("connect.twenty.off the key is typed into %v; want one that hides it, says \"Paste it here\", and that no browser fills in", el)
+		if el.name == "input" && el.attr("name") == f.fields[keyOfTwenty] && (el.attr("type") != "password" || el.attr("placeholder") != "Paste it here" || el.attr("autocomplete") != "new-password") {
+			t.Errorf("connect.twenty.off the key is typed into %v; want one that hides it, says \"Paste it here\", and that no browser fills in (ORG-AC33: new-password, as \"off\" is not heeded)", el)
 		}
 	}
 
