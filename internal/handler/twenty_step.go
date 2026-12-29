@@ -114,9 +114,6 @@ type asked struct {
 	away  bool
 }
 
-// takesText says whether a field of Twenty takes what a visitor typed.
-func takesText(f twenty.Field) bool { return f.Type == "TEXT" || f.Type == "PHONES" }
-
 // askTwenty reads the connection, and asks Twenty for its fields where the connection holds.
 func (h *AdminHandler) askTwenty(ctx context.Context, closed bool) (a asked, err error) {
 	a.conn, a.there, err = h.Store.Connection(store.StepTwenty)
@@ -138,7 +135,7 @@ func (h *AdminHandler) askTwenty(ctx context.Context, closed bool) (a asked, err
 		a.away = true
 	default:
 		a.known = true
-		a.own = slices.DeleteFunc(all, func(f twenty.Field) bool { return !takesText(f) })
+		a.own = slices.DeleteFunc(all, func(f twenty.Field) bool { return !twenty.TakesText(f) })
 	}
 	return a, nil
 }
@@ -543,7 +540,7 @@ func (h *AdminHandler) testTwenty(ctx context.Context, a *asked, rows []store.Ma
 		return failed(fmt.Sprintf(mayNotSee, sqlfile.List(rights.Unread)))
 	}
 	for _, row := range rows {
-		if row.Type != "" && !slices.ContainsFunc(fields, func(f twenty.Field) bool { return f.Name == row.To && takesText(f) }) {
+		if row.Type != "" && !slices.ContainsFunc(fields, func(f twenty.Field) bool { return f.Name == row.To && twenty.TakesText(f) }) {
 			return failed(fmt.Sprintf(fieldGoneThere, row.Label))
 		}
 	}

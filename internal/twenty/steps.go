@@ -252,13 +252,16 @@ func person(m steps.Message, rows []store.Mapped) Person {
 	return p
 }
 
+// TakesText says whether a field of Twenty takes what a visitor typed.
+func TakesText(f Field) bool { return f.Type == textType || f.Type == phoneType }
+
 // asTheyAre gives each of more the field as Twenty has it now. gone is the label of the first
 // that it has no more, or has as something that takes no text.
 func asTheyAre(fields []Field, more []More) (gone string) {
 	for i, one := range more {
 		at := -1
 		for j, field := range fields {
-			if field.Name == one.Field.Name && (field.Type == textType || field.Type == phoneType) {
+			if field.Name == one.Field.Name && TakesText(field) {
 				at = j
 			}
 		}
