@@ -504,7 +504,7 @@ func TestTheEmailsOfADayAreUsedUp(t *testing.T) { // ORG-AC36, ORG-AC25, design 
 		if refusals > 0 {
 			z.link("third@lind.example") // what was refused took nothing of another address
 			// Nor of its own number: it sends the next that there is room for.
-			y.later(24*time.Hour/welcomesToOne + time.Minute)
+			y.later(24*time.Hour + time.Minute)
 			z.link(outside)
 			break
 		}

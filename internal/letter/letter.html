@@ -103,6 +103,9 @@ The sizes, the gaps and the box's radius of 18px are those of the pictures
 {{- if or .Foot .FootLink}}
 <p class="q" style="margin:18px 6px 0;font-size:13.5px;color:#5a707c;word-break:break-word">{{.Foot}}{{with .FootLink}} <a class="l" href="{{.URL}}" style="color:#075f9c">{{.Text}}</a>{{end}}</p>
 {{- end}}
+{{- if .Leave}}
+<p class="q" style="margin:8px 6px 0;font-size:13.5px;color:#5a707c"><a class="l" href="{{.Leave}}" style="color:#075f9c">{{.LeaveIt}}</a></p>
+{{- end}}
 </div>
 </td></tr></table>
 </body>

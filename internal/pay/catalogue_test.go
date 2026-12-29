@@ -198,7 +198,7 @@ func refused(t *testing.T, item string, all []pay.Product) []pay.Mistake {
 
 // TestAWrongSettingIsNamed: one wrong thing is one mistake, with the plan, the setting and the
 // value in it as they were typed.
-func TestAWrongSettingIsNamed(t *testing.T) { // PAY-AC3, design E13
+func TestAWrongSettingIsNamed(t *testing.T) { // PAY-AC3, ACT-R23, design E13
 	t.Parallel()
 	const left = "\x00" // the setting isn't there
 	cases := map[string]map[string][]string{"small": {}, "mail": {}}
@@ -207,6 +207,12 @@ func TestAWrongSettingIsNamed(t *testing.T) { // PAY-AC3, design E13
 	}
 	cases["small"]["held_days"] = append(cases["small"]["held_days"], "3651")
 	cases["small"]["agents"] = []string{left, "", "maybe", "1", "true"}
+	// One of the three from phase 4 may be left out (ACT-R23), and is set as agents is.
+	for _, setting := range []string{"twenty", "freebie", "own_name"} {
+		cases["small"][setting] = []string{"", "  ", "maybe", "1", "true", "Yes", "NO", "yes no"}
+		cases["mail"][setting] = []string{"yes", "no", ""}
+	}
+	cases["small"]["own-name"] = []string{"yes"} // as the command calls it
 	cases["small"]["first"] = []string{"", "maybe", "1", "true"}
 	cases["small"]["froms"] = []string{"7", ""} // which nobody knows
 	cases["small"]["messages"] = []string{"70"} // as the command calls it
@@ -516,10 +522,10 @@ func TestTheReaderChangesNothingOfWhatItReads(t *testing.T) { // PAY-AC1
 }
 
 // TestTheSettingsThatAreKnownAreThoseThatAreRead, so that the guide can be held to them.
-func TestTheSettingsThatAreKnownAreThoseThatAreRead(t *testing.T) { // PAY-AC3, design §2
+func TestTheSettingsThatAreKnownAreThoseThatAreRead(t *testing.T) { // PAY-AC3, ACT-R23, design §2
 	t.Parallel()
 	for kind, want := range map[string]string{
-		"plan":  "agents emails first forms formward held_days place submissions users",
+		"plan":  "agents emails first forms formward freebie held_days own_name place submissions twenty users",
 		"extra": "emails forms formward place submissions users",
 	} {
 		got := slices.Clone(pay.Settings(kind))
@@ -562,7 +568,7 @@ func TestWhatIsTakenHereIsTakenByThePlansToo(t *testing.T) { // PAY-AC3, PAY-AC1
 				continue // no number of a plan is so big
 			}
 			ok, yes := 1, true
-			c := plan.Change{Forms: &ok, Users: &ok, Messages: &ok, Emails: &ok, HeldDays: &ok, Agents: &yes}
+			c := plan.Change{Forms: &ok, Users: &ok, Messages: &ok, Emails: &ok, HeldDays: &ok, Agents: &yes, Twenty: &yes, Freebie: &yes, OwnName: &yes}
 			*tc.of(&c) = &n
 			if _, err := plan.New("Small (made up)", c); (err == nil) != taken {
 				t.Errorf("PAY-AC3 a plan with %s=%s ends with %v, want it taken: %v", setting, value, err, taken)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,7 +16,9 @@ import (
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -206,6 +209,119 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 	})
 }
 
+// TestALookForStepsThatAreDueLogsNoAddress: whatever the mail server and the webhook answer to a
+// later try, and whichever question to a database fails meanwhile, the line about it is of the data
+// alone. What was answered is told by the run.
+func TestALookForStepsThatAreDueLogsNoAddress(t *testing.T) { // ORG-AC34, ACT-AC12
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	const later = "it is to come later"
+	whose := "<" + desk + ">, <" + vi + ">"
+	for _, way := range append([]string{later}, anyOfThese...) {
+		for _, of := range []string{"the organization's own database", "the main database"} {
+			t.Run(way+", "+of, func(t *testing.T) {
+				var is atomic.Value // the way of now
+				var tried, called atomic.Int32
+				is.Store("") // it takes all
+				chat := ownnet.New(t)
+				chat.Name("hook.example", "93.184.215.14")
+				chat.Serve("93.184.215.14:80", func(w http.ResponseWriter, r *http.Request) {
+					called.Add(1)
+					w.Header().Set("Location", "http://hook.example/for/"+vi)
+					status := http.StatusInternalServerError
+					if is.Load() == refused {
+						status = http.StatusFound
+					}
+					http.Error(w, "nobody here takes that of "+vi+" at "+r.URL.String(), status)
+				})
+				b := thatBreaksWith(t, func(d *hostedDeps) { d.guard.Lookup, d.guard.Connect = chat.Lookup, chat.Connect }, &postbox.Box{
+					Step: func(step string) string {
+						if step != "RCPT" || is.Load() == "" || is.Load() == noAnswer {
+							return ""
+						}
+						tried.Add(1)
+						if is.Load() == refused {
+							return "550 5.1.1 " + whose + ": " + rejected
+						}
+						return "451 4.2.1 " + whose + ": " + rejected
+					},
+					Answer: func(m postbox.Mail) string {
+						if is.Load() != noAnswer || strings.Contains(m.Raw, "News zz-") {
+							return ""
+						}
+						tried.Add(1)
+						return notAnAnswer + " " + whose
+					},
+				})
+				b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact", EmailTo: desk, WebhookURL: "http://hook.example/T0/zz-secret"})
+				b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+				b.allows(plan.Change{Messages: number(1000)})
+				db := b.main.DB()
+				if of != "the main database" {
+					b.hosted.in(b.acme, func(s *store.Store) { db = s.DB() })
+				}
+				q := dbfail.Watch(t, db)
+				q.WithWhatIsLeft() // all of a look is beside whoever asks for it
+				n, said := 0, ""
+				q.EachAloneOf(t, 0, 1, func() {
+					q.Unwatched(func() {
+						n++
+						is.Store(later)
+						b.mail.Store(false)
+						b.hosted.in(b.acme, func(s *store.Store) { // each look has one message and one sign-up
+							if _, err := s.DB().Exec("DELETE FROM runs; UPDATE waitlist_entries SET confirm_owed = 0"); err != nil {
+								t.Fatal(err)
+							}
+						})
+						thanked(t, "a message", writes(t, b, n, "/f/f1", chrome, url.Values{"email": {vi}, "message": {"Hello"}}.Encode()))
+						b.hosted.in(b.acme, func(s *store.Store) {
+							one := store.WaitlistEntry{ID: fmt.Sprint("zz-entry-", n), WaitlistID: "w1", Email: fmt.Sprint(n, vi), RawData: "{}", CreatedAt: b.now()}
+							_, err := s.TakeEntry(one, store.NoLimit())
+							if err == nil {
+								err = s.OweConfirmation(one.ID)
+							}
+							if err != nil {
+								t.Fatal(err)
+							}
+						})
+						b.settled()
+						b.hosted.later(2 * time.Minute)
+						b.said.Reset()
+						tried.Store(0)
+						called.Store(0)
+						is.Store(way)
+						b.mail.Store(way == itBreaks)
+					})
+					b.behind.SendMail(context.Background())
+					b.settled()
+					said += b.said.String()
+				}, func(string) {})
+				// The last look had nothing refused: all of it was tried, and answered as above.
+				if broke := strings.Contains(said, "panic in the email of submission") && strings.Contains(said, "panic in the confirmation of sign-up"); way == itBreaks && !broke {
+					t.Error("nothing broke, so this tests nothing")
+				} else if way != itBreaks && (called.Load() == 0 || tried.Load() < 2) {
+					t.Errorf("the last look tried %d emails and %d webhooks, want both emails and the webhook", tried.Load(), called.Load())
+				}
+				if !strings.Contains(said, "steps that are due: organization "+b.acme) || !strings.Contains(said, dbfail.Word) {
+					t.Errorf("no line is about steps that are due, so this tests nothing: %.300q", said)
+				}
+				for _, one := range []string{vi, desk, "hook.example", "zz-secret", rejected, notAnAnswer} {
+					for line := range strings.Lines(strings.ToLower(said)) {
+						if strings.Contains(line, "steps that are due") && strings.Contains(line, strings.ToLower(one)) {
+							t.Errorf("ORG-AC34 the line has %q: %.300q", one, line)
+						}
+					}
+					if one != rejected && one != notAnAnswer && strings.Contains(strings.ToLower(said), one) {
+						t.Errorf("ORG-AC34 the log of a look has %q", one)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestTheServiceLogsNoAddressOfAnAccount, or of who is invited.
 func TestTheServiceLogsNoAddressOfAnAccount(t *testing.T) { // ORG-AC34, decided for T13
 	t.Parallel()
@@ -380,6 +496,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/background.go Round":           beside,
 		"internal/hosted/background.go say":             beside,
 		"internal/hosted/background.go tell":            beside,
+		"internal/hosted/background.go beginSteps":      data + ", by the ids of the organization and the submission; what was answered stays with the run (TestALookForStepsThatAreDueLogsNoAddress)",
 		"internal/hosted/background.go tellLook":        beside,
 		"internal/hosted/background.go tellWaiting":     beside,
 		"internal/hosted/plan_mail.go tellLater":        beside,

@@ -472,6 +472,25 @@ func SwitchedOn(c plan.Change) plan.Change {
 	return c
 }
 
+// Switch is c with one feature on or off. It is found by its name, own_name in OwnName, so that a
+// test which asks plan.AllFeatures needs no line for one that is added later.
+func Switch(c plan.Change, f plan.Feature, on bool) plan.Change {
+	name := strings.ReplaceAll(string(f), "_", "")
+	reflect.ValueOf(&c).Elem().FieldByNameFunc(func(field string) bool { return strings.EqualFold(field, name) }).Set(reflect.ValueOf(&on))
+	return c
+}
+
+// Features are those that has says yes to, in one line: "agents own_name".
+func Features(has func(plan.Feature) bool) string {
+	var all []string
+	for _, f := range plan.AllFeatures {
+		if has(f) {
+			all = append(all, string(f))
+		}
+	}
+	return strings.Join(all, " ")
+}
+
 // Plenty is a number of emails a month that no test uses up which is not about it.
 const Plenty = 1_000_000
 

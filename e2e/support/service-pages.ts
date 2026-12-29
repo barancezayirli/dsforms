@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
+import { fiveSteps, saysAllFive } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
@@ -1124,7 +1125,7 @@ export const ofTheService: ServiceState[] = [
   { name: 'a bigger plan whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the plan that they go back to' }, act: async (here) => {
     await toTheInvoices(here);
     await isDisputedThere(here, 'a bigger plan');
-    await says(here.page, /goes back to the Middle plan\. Nothing is deleted\.$/);
+    await says(here.page, /goes back to the Middle plan\. Email stops\. Nothing is deleted\.$/);
   } },
   { name: 'an extra whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the extra that stops' }, act: async (here) => {
     await toTheInvoices(here);
@@ -1374,6 +1375,11 @@ export const ofTheService: ServiceState[] = [
     name: `${empty.template} with nothing in it, for a member`, template: empty.template, who: member, path: (h) => h.at(empty.in === 'Cargo' ? first : second, empty.path),
     drawn: { not: 'the empty page of phase 1 with the sentences for a member' }, holds: nothing,
   })),
+  { name: 'message, what each of its steps did', template: 'submission_detail.html', who: member, path: at(`/admin/forms/${form.id}/submissions/${form.id}-1`), drawn: { not: 'as at an install (message-light.png and message-dark.png of batch-1)' }, act: async ({ page, hosted }) => {
+    fiveSteps(join(hosted.folder, 'hosted', 'orgs', `${hosted.id(first)}.db`), form.id, `${form.id}-1`, { hosted: true });
+    await page.reload();
+    await saysAllFive(page);
+  } },
   { name: 'form, a member may not delete', template: 'form_detail.html', who: admin, path: at(`/admin/forms/${form.id}`), drawn: 'role.no.action', act: async ({ page, hosted }) => {
     hosted.becomes(admin, first, 'member');
     await rows(page).first().getByRole('button', { name: /^Delete/ }).click();

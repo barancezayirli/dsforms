@@ -30,11 +30,13 @@ type waitlistDetailData struct {
 	// TotalCount is how many are on the waitlist. When it can't be read the
 	// pager has only the way back and on, from the fields below it.
 	TotalCount figure
-	Page       int
-	HasPrev    bool
-	HasNext    bool
-	PrevPage   int
-	NextPage   int
+	// Unsubscribed is how many of them left.
+	Unsubscribed figure
+	Page         int
+	HasPrev      bool
+	HasNext      bool
+	PrevPage     int
+	NextPage     int
 	// Box says how many wait for room in the plan. Nothing else is said of them.
 	Box map[string]any
 }
@@ -55,6 +57,7 @@ type personRow struct {
 	Email    string
 	Position int
 	Joined   string
+	Left     bool
 }
 
 // namePerson says how a person of a waitlist is named: the only place that does.
@@ -80,7 +83,7 @@ func (d waitlistDetailData) People() []personRow {
 			asked += " (" + isolate(under) + ")"
 		}
 		rows = append(rows, personRow{ID: e.ID, Name: name, Under: under, Label: label, Asked: asked, Email: e.Email,
-			Position: e.Position, Joined: e.CreatedAt.Format("Jan 2, 15:04")})
+			Position: e.Position, Joined: e.CreatedAt.Format("Jan 2, 15:04"), Left: !e.LeftAt.IsZero()})
 	}
 	return rows
 }
@@ -122,7 +125,7 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 
 	data := waitlistDetailData{
 		PageData: h.Shell(w, r, wl.Name, "waitlists"), Addresses: h.addresses(),
-		Waitlist: wl, Entries: entries, TotalCount: total,
+		Waitlist: wl, Entries: entries, TotalCount: total, Unsubscribed: whoLeft(total, h.subscribed(id)),
 		Page: page, HasPrev: page > 1, HasNext: more, PrevPage: page - 1, NextPage: page + 1,
 	}
 	days, err := h.whatWaits(h.Store.Waiting, access.AllForms())
@@ -131,7 +134,7 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 	}
 	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.Emails > 0 && wl.ConfirmSubject != "" })
 	data.Box = box
-	data.Degraded = data.Degraded || total == unknownFigure || err != nil || !whole
+	data.Degraded = data.Degraded || total == unknownFigure || data.Unsubscribed == unknownFigure || err != nil || !whole
 	came, read := h.cameIn(r, "", id, nil, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {
 		return h.Store.TellCameIn("", id, user, since, now)
 	})
@@ -173,8 +176,12 @@ func (h *WaitlistHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at"}, entries, func(e store.WaitlistEntry) ([]string, map[string]string) {
-		return []string{strconv.Itoa(e.Position), e.Email, e.CreatedAt.Format("2006-01-02T15:04:05Z")}, e.Data
+	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at", "left_at"}, entries, func(e store.WaitlistEntry) ([]string, map[string]string) {
+		left := "" // for who is on the list
+		if !e.LeftAt.IsZero() {
+			left = e.LeftAt.Format("2006-01-02T15:04:05Z")
+		}
+		return []string{strconv.Itoa(e.Position), e.Email, e.CreatedAt.Format("2006-01-02T15:04:05Z"), left}, e.Data
 	})
 	if err != nil {
 		log.Printf("waitlist export: waitlist %s download is truncated: %v", id, err)

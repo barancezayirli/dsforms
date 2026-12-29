@@ -7,6 +7,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/fields"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -35,6 +36,9 @@ type AdminStore interface {
 	Forms(forms access.FormScope) ([]store.Form, error)
 	GetForm(id string) (store.Form, error)
 	GetSubmission(id string) (store.Submission, error)
+	// RunsOf and AgainRun are what "What happened next" reads and "Try again" notes.
+	RunsOf(submissionID string) ([]store.RunNow, error)
+	AgainRun(runID string, now time.Time) (mine bool, err error)
 	HeldCountForForm(formID string) (int, error)
 	ListSubmissions(formID string) ([]store.Submission, error)
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
@@ -85,6 +89,8 @@ type AdminHandler struct {
 	// Judge says whether an address that was typed may be called, as of reach.Guard, with
 	// lookingUp also by where its name leads. nil on an install, which calls any.
 	Judge func(address string, lookingUp bool) error
+	// Runner does the steps of a message that somebody asks to be tried again.
+	Runner *runs.Runner
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

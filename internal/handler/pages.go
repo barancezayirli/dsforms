@@ -53,6 +53,7 @@ var Pages = []Page{
 	{File: "oauth_consent.html", Bare: true},
 	{File: "success.html", Bare: true},
 	{File: "form_gone.html", Bare: true},
+	{File: "leave.html", Bare: true},
 	{File: "404.html", Bare: true},
 	{File: "500.html", Bare: true},
 	// The hosted service's own, which an install never shows.

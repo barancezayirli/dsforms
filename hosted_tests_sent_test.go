@@ -250,16 +250,17 @@ func TestOneOrganizationSendsOneAddressSoManyConfirmations(t *testing.T) { // OR
 	}
 	j.gets(box, "after four more in the last, which had one", welcomesInADay)
 
-	// Two of the ten are there again, and no whole one of the three.
-	h.later(5 * time.Hour)
-	for range 3 {
+	// Until they are a day old none of them is there again, neither of the ten nor of the three.
+	h.later(23 * time.Hour)
+	for _, id := range []string{h.acme, whose[3]} {
+		thanked(t, "a sign-up", j.signsUp(id, fern, chrome))
+	}
+	j.gets(box, "23 hours later, after one more in the first and in the last", welcomesInADay)
+	h.later(time.Hour + time.Minute)
+	for range welcomesOfOne + 1 {
 		thanked(t, "a sign-up", j.signsUp(h.acme, fern, chrome))
 	}
-	j.gets(box, "five hours later, after three more in the first", welcomesInADay)
-	for range 2 {
-		thanked(t, "a sign-up", j.signsUp(whose[3], fern, chrome))
-	}
-	j.gets(box, "and two more in the last", welcomesInADay+2)
+	j.gets(box, "a day later, after four more in the first", welcomesInADay+welcomesOfOne)
 }
 
 // TestAConfirmationThatWasNotSentIsNotCounted: the mail server refused it. One that may have

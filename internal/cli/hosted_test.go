@@ -93,8 +93,8 @@ func (h *hosted) all() string {
 }
 
 var (
-	smallPlan = []string{"plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "emails=40", "agents=yes"}
-	bigPlan   = []string{"plan", "set", "big", "name=Big & more", "forms=31", "users=21", "messages=71", "held-days=11", "emails=41", "agents=no"}
+	smallPlan = []string{"plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "emails=40", "agents=yes", "twenty=yes", "freebie=no", "own-name=yes"}
+	bigPlan   = []string{"plan", "set", "big", "name=Big & more", "forms=31", "users=21", "messages=71", "held-days=11", "emails=41", "agents=no", "twenty=no", "freebie=yes", "own-name=no"}
 )
 
 // row is the line of a list that begins with a word, in fields.
@@ -131,8 +131,8 @@ func TestTheCommandsForPlansOnARunningService(t *testing.T) { // ORG-AC16
 	works(t, "plan", "set", "small", "agents=no", "users=0")
 
 	list := works(t, "plan", "list")
-	// id, forms, users, messages, held days, emails, agents, first, organizations, name
-	for _, want := range []string{"small 5 0 70 9 40 no yes 1 Small", "big 31 21 71 11 41 no no 0 Big & more"} {
+	// id, forms, users, messages, held days, emails, agents, twenty, freebie, own name, first, organizations, name
+	for _, want := range []string{"small 5 0 70 9 40 no yes no yes yes 1 Small", "big 31 21 71 11 41 no no yes no no 0 Big & more"} {
 		if got := strings.Join(row(t, list, strings.Fields(want)[0]), " "); got != want {
 			t.Errorf("ORG-AC16 the list has %q, want %q", got, want)
 		}
@@ -187,7 +187,7 @@ func TestAnExceptionByCommand(t *testing.T) { // ORG-AC17
 	works(t, bigPlan...)
 	id, other := h.organization("Boxworks", "ada@x.example"), h.organization("Greenfield", "omar@x.example")
 
-	works(t, "org", "exception", id, "forms=9", "emails=0", "agents=no", "until=2999-03-31", "why=their campaign, by phone")
+	works(t, "org", "exception", id, "forms=9", "emails=0", "agents=no", "freebie=yes", "own-name=no", "until=2999-03-31", "why=their campaign, by phone")
 	if h.forms(id) != 9 || h.forms(other) != 3 {
 		t.Errorf("ORG-AC17 they have %d and %d forms, want 9 and 3", h.forms(id), h.forms(other))
 	}
@@ -198,7 +198,7 @@ func TestAnExceptionByCommand(t *testing.T) { // ORG-AC17
 	}
 	list := works(t, "org", "list")
 	mine := strings.Join(row(t, list, id), " ")
-	for _, want := range []string{"Boxworks", "small", "forms=9", "emails=0", "agents=no", "2999-03-31", "their campaign, by phone"} {
+	for _, want := range []string{"Boxworks", "small", "forms=9", "emails=0", "agents=no", "freebie=yes", "own-name=no", "2999-03-31", "their campaign, by phone"} {
 		if !strings.Contains(mine, want) {
 			t.Errorf("ORG-AC17 the list has no %q for it: %q", want, mine)
 		}
@@ -209,7 +209,7 @@ func TestAnExceptionByCommand(t *testing.T) { // ORG-AC17
 
 	// Another one is in its place, whole.
 	works(t, "org", "exception", id, "users=8", "emails=9", "until=2999-04-30", "why=more people")
-	if p, err := h.InForce(id); err != nil || p.Forms != 3 || p.Users != 8 || p.Emails != 9 || !p.Agents {
+	if p, err := h.InForce(id); err != nil || p.Forms != 3 || p.Users != 8 || p.Emails != 9 || !p.Agents || p.Freebie || !p.OwnName {
 		t.Errorf("ORG-AC17 with another exception it has %+v, %v", p, err)
 	}
 	works(t, "org", "exception", id, "none")
@@ -293,6 +293,14 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 		"plan|set|small|notices=yes":                        {"notices"}, // which a plan had before
 		"plan|set|small|waitlist-mail=no":                   {"waitlist-mail"},
 		without("agents"):                                   {"new", "agents"},
+		without("twenty"):                                   {"new", "twenty"},
+		without("freebie"):                                  {"new", "freebie"},
+		without("own-name"):                                 {"new", "own-name"},
+		"plan|set|small|twenty=Yes":                         {"twenty", "Yes"},
+		"plan|set|small|freebie=1":                          {"freebie", "1"},
+		"plan|set|small|own-name=":                          {"own-name"},
+		"plan|set|small|own_name=yes":                       {"own_name"}, // as Stripe calls it
+		"plan|set|small|twenty=yes|twenty=no":               {"twenty", "twice"},
 
 		"org":                       {"Usage: formward org <list|plan|exception|restore>"},
 		"org|lst":                   {"Unknown command: org lst"},
@@ -306,6 +314,7 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 		exception + "emails=-1|until=2999-01-01|why=x":          {"emails", "-1"},
 		exception + "notices=no|until=2999-01-01|why=x":         {"notices"},
 		"org|exception|Boxworks|forms=9|until=2999-01-01|why=x": {`no organization "Boxworks"`},
+		exception + "own-name=true|until=2999-01-01|why=x":      {"own-name", "true"},
 		exception + "forms=9|why=x":                             {"until"},
 		exception + "forms=9|until=2999-01-01":                  {"why"},
 		exception + "forms=9|until=2999-01-01|why= ":            {"why"},
@@ -339,9 +348,9 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 // were said.
 func TestANewPlanSaysEverySettingThatIsLeftOut(t *testing.T) { // ORG-AC16, L2
 	newHosted(t)
-	every := map[string]string{"name": "New", "forms": "3", "users": "2", "messages": "7", "held-days": "9", "emails": "40", "agents": "yes"}
-	for _, given := range [][]string{{"name"}, {"forms"}, {"agents", "held-days"}, {"name", "forms", "users", "messages"}, {"messages", "emails"},
-		{"name", "users", "messages", "held-days", "agents"}, {"first"}, {"first", "name"}} {
+	every := map[string]string{"name": "New", "forms": "3", "users": "2", "messages": "7", "held-days": "9", "emails": "40", "agents": "yes", "twenty": "yes", "freebie": "no", "own-name": "yes"}
+	for _, given := range [][]string{{"name"}, {"forms"}, {"agents", "held-days"}, {"twenty", "own-name"}, {"name", "forms", "users", "messages"}, {"messages", "emails"},
+		{"name", "users", "messages", "held-days", "agents", "freebie", "twenty"}, {"first"}, {"first", "name"}} {
 		args := []string{"plan", "set", "pro"}
 		for _, name := range given {
 			value := every[name]

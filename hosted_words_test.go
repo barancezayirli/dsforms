@@ -106,6 +106,12 @@ func (b *breaking) clock(now func() time.Time) func() time.Time {
 
 func thatBreaks(t *testing.T, as ...*postbox.Box) *breaking {
 	t.Helper()
+	return thatBreaksWith(t, func(*hostedDeps) {}, as...)
+}
+
+// thatBreaksWith is thatBreaks with something else changed too.
+func thatBreaksWith(t *testing.T, change func(*hostedDeps), as ...*postbox.Box) *breaking {
+	t.Helper()
 	b := &breaking{said: ownprocess.LogOf(t), box: postbox.Open(t, as...)}
 	sending, stop := context.WithCancel(context.Background())
 	b.hosted = theService(t, func(d *hostedDeps) {
@@ -116,6 +122,7 @@ func thatBreaks(t *testing.T, as ...*postbox.Box) *breaking {
 		d.guard.Lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
 			return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 		}
+		change(d)
 	})
 	t.Cleanup(stop)
 	b.hosted.in(b.acme, func(*store.Store) {}) // open, and with nothing more to send

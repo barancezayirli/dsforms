@@ -296,6 +296,11 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare .empty h1 { font-size: 21px; }
 .bare .empty p { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .empty h3 { font-size: 16px; }
+.empty-told { list-style: none; margin: 6px 0; padding: 4px 18px; width: min(360px, 100%); background: var(--wash-2); border-radius: 14px; text-align: start; }
+.empty-told li { padding: 12px 0; }
+.empty-told li + li { border-top: 1px solid var(--line); }
+.empty-told strong { font-size: 14.5px; }
+.empty-told span { display: flex; align-items: flex-start; gap: 6px; margin-top: 3px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
 .empty p { font-size: 14px; color: var(--quiet); min-width: 0; max-width: min(40ch, 100%); overflow-wrap: anywhere; text-wrap: pretty; }
 
 /* — number: a figure with its label. In a strip, several share one sheet — */
@@ -386,6 +391,8 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare-brand .brand-mark { width: 30px; height: 30px; }
 .bare-brand .brand-word { font-size: 20px; }
 .bare-note, .bare-foot { text-align: center; font-size: 13px; color: var(--quiet); }
+/* A button that is drawn as the link it stands in place of. */
+.bare-foot .btn.link { margin-inline-start: 4px; color: var(--blue-ink); text-decoration: underline; }
 .bare-note { font-size: 12.5px; color: var(--quieter); }
 /* The sheet of a bare page sets its own distances, one by one. */
 .bare .card { gap: 0; padding: 28px; box-shadow: var(--shadow-md); }

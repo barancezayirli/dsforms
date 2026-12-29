@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -62,14 +63,29 @@ func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form stor
 }
 
 // fieldsWrong is a message that is not taken for one of the fields its form asks for.
-var fieldsWrong = turnedAway{status: http.StatusUnprocessableEntity, icon: "warning", title: "Check what you filled in",
-	advice: goBack + "correct it and send it again." + tellOwner, error: "some fields are not right"}
+var fieldsWrong = turnedAway{status: http.StatusUnprocessableEntity, icon: "warning", title: "Check these fields",
+	advice: goBack + "correct them and send it again." + tellOwner, error: "some fields are not right"}
 
-// refuseFields answers a message that is refused for these fields. A program is told of each by
-// its name; nothing that was sent is repeated.
+// toldField is a field on the page of a refused message: its name, and what is wrong with it.
+type toldField struct {
+	Label string
+	Why   fields.Why
+}
+
+// refuseFields answers a message that is refused for these fields, naming each: a visitor on a
+// page, a program by the owner's spelling. Nothing that was sent is repeated.
 func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, wrong []fields.Problem) {
 	if !wantsJSON(r) {
-		p.refuse(w, r, aMessage, fieldsWrong)
+		told := make([]toldField, len(wrong))
+		for i, one := range wrong {
+			label, cut := sender.Excerpt(fields.Label(one.Name), fields.MostOfAName)
+			if cut {
+				label += "…"
+			}
+			told[i] = toldField{Label: label, Why: one.Why}
+		}
+		p.show(w, visitorPage{Status: fieldsWrong.status, Icon: fieldsWrong.icon, Title: fieldsWrong.title,
+			Text: "Your " + aMessage + " was not sent.", Told: told, Then: fieldsWrong.advice})
 		return
 	}
 	why := make(map[string]fields.Why, len(wrong))

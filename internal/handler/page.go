@@ -490,6 +490,15 @@ func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
 	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer, b.Root)
 }
 
+// NotFoundSaying is NotFound with a sentence of its own, where whoever asked can be told more.
+func (b *Base) NotFoundSaying(w http.ResponseWriter, text string) {
+	data := map[string]any{"AssetVer": b.AssetVer, "Root": b.Root, "Text": text}
+	if err := WritePage(w, b.Templates["404.html"], "404.html", http.StatusNotFound, data); err != nil {
+		log.Printf("error page: %v", err)
+		http.Error(w, text, http.StatusNotFound)
+	}
+}
+
 // Broke answers when a page can't be made. The reason is logged, not shown. A busy
 // database is no fault: what was asked for may well be there a moment later.
 func (b *Base) Broke(w http.ResponseWriter, err error) {
