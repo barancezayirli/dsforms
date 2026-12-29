@@ -155,10 +155,14 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 	})
 }
 
+// PutAside is what a file is called while it is read, beside the database. A start removes one that
+// a killed program left.
+const PutAside = "formward-freebie-*"
+
 // putAside reads a file to its end into one on the disk that has no name any more, so that none
 // stays behind however the program ends. It gives it from its start, and how long it is.
 func putAside(file io.Reader) (put *os.File, size int64, err error) {
-	put, err = os.CreateTemp("", "freebie-*")
+	put, err = os.CreateTemp("", PutAside)
 	if err != nil {
 		return nil, 0, err
 	}

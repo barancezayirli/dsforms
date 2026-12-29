@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // TestABackupByCommandHasTheWholeFreebie, with who got it and their keys. That of the service, put
@@ -51,5 +54,34 @@ func TestABackupByCommandHasTheWholeFreebie(t *testing.T) { // ACT-AC39
 	}
 	if g, err := s.Gift("contact", key); err != nil || g.Email != "elif@example.com" {
 		t.Errorf("ACT-AC39 the key from before opens %+v, %v", g, err)
+	}
+}
+
+// TestTheCommandTakesNoCopyThatIsWrongAboutAFreebie: what is wrong with each is in support.Freebies.
+func TestTheCommandTakesNoCopyThatIsWrongAboutAFreebie(t *testing.T) { // ACT-AC39, F1
+	o := newOffices(t)
+	content, err := os.ReadFile(inside(t, o.copies(), o.box+".db"))
+	o.must(err)
+	o.goesOn()
+	before, copies := o.everything(), dirstate.Of(t, o.backups)
+	var sound []string
+	for _, one := range support.Freebies() {
+		given := filepath.Join(t.TempDir(), "given.db")
+		o.must(os.WriteFile(given, content, 0o600))
+		o.must(one.Make(given))
+		if one.Sound {
+			sound = append(sound, given)
+			continue
+		}
+		out, errOut, code := run("org", "restore", o.box, given)
+		if code != 1 || out != "" || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "damaged") {
+			t.Errorf("ACT-AC39 F1 %s: it ended with %d, %q and %q, want one line that it is damaged", one.What, code, out, errOut)
+		}
+	}
+	if diff := o.changedSince(before); diff != "" || dirstate.Of(t, o.backups) != copies {
+		t.Errorf("ACT-AC39 F1 those that were refused left something in %q, and changed:\n%.2000s", o.inBackups(), diff)
+	}
+	for _, given := range sound {
+		o.putsBack(given)
 	}
 }

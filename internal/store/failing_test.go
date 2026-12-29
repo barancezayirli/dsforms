@@ -26,6 +26,7 @@ type world struct {
 	delivery, failed, begun string // one waits, one was given up, one is under way
 	mark                    HeldMark
 	link, leftLink          string // of amir, who is on the waitlist, and of dana, who left it
+	given                   Freebie
 }
 
 func aWorld(t *testing.T) *world {
@@ -86,6 +87,8 @@ func aWorld(t *testing.T) *world {
 	_, err = s.DB().Exec(`INSERT INTO freebies (form_id, id, name, size, file, subject, body, since) VALUES ('f1', 'zz-given', 'list.pdf', 6, 'zz-file', 'Your list', 'Hello', '2027-01-02 03:04:05');
 		INSERT INTO freebie_files (freebie_id, file, piece, bytes) VALUES ('zz-given', 'zz-file', 1, x'010203'), ('zz-given', 'zz-file', 2, x'040506');
 		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05')`)
+	must(err)
+	w.given, err = s.Freebie("f1")
 	must(err)
 	_, err = s.TakeEntry(WaitlistEntry{ID: "dana", WaitlistID: "w1", Email: "dana@example.com"}, NoLimit())
 	must(err)
@@ -214,7 +217,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"GiftOf":                   func(w *world) (any, error) { return w.GiftOf("s0") },
 		"FreebieFile": func(w *world) (any, error) {
 			var out bytes.Buffer
-			err := w.FreebieFile(Freebie{ID: "zz-given", FormID: "f1", Name: "list.pdf", Size: 6}, &out)
+			err := w.FreebieFile(w.given, &out)
 			return out.Bytes(), err
 		},
 	}

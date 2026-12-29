@@ -134,11 +134,15 @@ func TestAProgramIsKnownByItsNameOrItsFirstBytes(t *testing.T) { // ACT-AC32, de
 		{strings.Repeat("a", 300) + ".exe", text, true}, {".exe", text, true},
 		{"setup.msi", text, true}, {"run.bat", text, true}, {"run.cmd", text, true}, {"run.com", text, true}, {"saver.scr", text, true},
 		{"run.ps1", text, true}, {"run.vbs", text, true}, {"run.js", text, true}, {"run.jar", zipped, true}, {"run.sh", text, true},
+		{"list.pdf", "MZ\x00\x00", true}, {"list.pdf", "MZ\x01\x00\x02\x00", true}, {"list.pdf", "MZ\x80\x00\x01\x00", true}, {"list.pdf", "MZ\xff\xff", true}, {"list.pdf", "MZ\x7f\x00", true}, {"list.pdf", "MZP\x00\x02", true},
+		{"list.pdf", "\xef\xbb\xbf" + script, true}, {"list", "\xef\xbb\xbf#!/usr/bin/env python3\r\n", true},
 		{"list.pdf", windows, true}, {"list.pdf", linux, true}, {"list.pdf", mac, true}, {"list.pdf", both, true}, {"list.pdf", script, true}, {"list", script, true},
 
 		{"list.pdf", pdf, false}, {"Price list 2027.PDF", pdf, false}, {"all.zip", zipped, false}, {"page.html", "<!doctype html><script>alert(1)</script>", false},
 		{"list.xlsx", zipped, false}, {"photo.jpg", "\xff\xd8\xff\xe0", false}, {"notes.txt", text, false}, {"list", text, false}, {"book.epub", zipped, false},
 		{"exe", text, false}, {"about setup.exe.pdf", pdf, false}, {"example.com.pdf", pdf, false}, {"song.mp3", "ID3\x04", false},
+		{"list.txt", "MZ list", false}, {"list.txt", "MZ", false}, {"list.txt", "MZ\nAD\n", false}, {"list.txt", "MZ\r\nAD", false}, {"list.txt", "MZ\t27", false}, {"list.txt", "MZ-27", false}, {"list.txt", "MZP list", false},
+		{"list.csv", "\xef\xbb\xbfa;b", false}, {"notes.md", "\xef\xbb\xbf# a title", false}, {"notes.txt", "\xef\xbb\xbf", false}, {"notes.txt", " #! is how it begins", false},
 		{"M.txt", "M", false}, {"empty.txt", "", false}, {"Mozart.txt", "Mozart was born", false}, {"css.txt", "# a title", false},
 	} {
 		if got := freebie.Program(one.name, []byte(one.first)); got != one.is {
@@ -153,7 +157,9 @@ var opensAndRuns = strings.Fields(`
 	.apk .app .appx .bash .bat .bin .cmd .com .command .cpl .deb .dll .dmg .exe .hta .ipa .jar .js .jse .lnk .msc .msi .msix .msp
 	.php .pif .pkg .pl .ps1 .psm1 .py .rb .reg .rpm .run .scpt .scr .sh .vbe .vbs .wsf .wsh .zsh
 	.appimage .application .appref-ms .appxbundle .chm .gadget .jnlp .msixbundle .mst .scf .url .ws .xll
-	.img .iso .vhd .vhdx`)
+	.img .iso .vhd .vhdx
+	.csh .desktop .diagcab .fish .inf .ksh .library-ms .mpkg .msu .phar .ps1xml .psd1 .pyw .pyz .sct
+	.settingcontent-ms .terminal .vb .workflow .wsc`)
 
 func TestWhatRunsWhenItIsOpenedIsAProgram(t *testing.T) { // ACT-AC32, design E34
 	t.Parallel()
@@ -225,31 +231,53 @@ func TestALinkIsAFullAddressOfAWebsite(t *testing.T) { // ACT-AC32
 		"https://boxworks.example:8443/guide":         true,
 		"https://größe.example/preis?q=é":             true,
 		"https://203.0.113.7/guide":                   true,
+		"https://boxworks.example:65535/guide":        true,
+		"https://boxworks.example/%E2%80%AEgpj":       true, // it is seen as it stands there
 
-		"":                                       false,
-		"boxworks.example/guide":                 false,
-		"//boxworks.example/guide":               false,
-		"/guide":                                 false,
-		"https://":                               false,
-		"https:///guide":                         false,
-		"https://:443/guide":                     false,
-		"https:boxworks.example":                 false,
-		"ftp://boxworks.example/guide":           false,
-		"javascript:alert(1)":                    false,
-		"JavaScript://boxworks.example/%0aalert": false,
-		"data:text/html,hi":                      false,
-		"file:///etc/passwd":                     false,
-		"mailto:ada@example.com":                 false,
-		"https://ada:secret@boxworks.example/":   false,
-		"https://ada@boxworks.example/":          false,
-		"https://boxworks.example/a\nb":          false,
-		"https://boxworks.example/a\r\nX: y":     false,
-		"https://boxworks.example/\x00":          false,
-		"https://box works.example/":             false,
-		`https:\\boxworks.example\guide`:         false,
+		"":                                               false,
+		"boxworks.example/guide":                         false,
+		"//boxworks.example/guide":                       false,
+		"/guide":                                         false,
+		"https://":                                       false,
+		"https:///guide":                                 false,
+		"https://:443/guide":                             false,
+		"https:boxworks.example":                         false,
+		"ftp://boxworks.example/guide":                   false,
+		"javascript:alert(1)":                            false,
+		"JavaScript://boxworks.example/%0aalert":         false,
+		"data:text/html,hi":                              false,
+		"file:///etc/passwd":                             false,
+		"mailto:ada@example.com":                         false,
+		"https://ada:secret@boxworks.example/":           false,
+		"https://ada@boxworks.example/":                  false,
+		"https://boxworks.example/a\nb":                  false,
+		"https://boxworks.example/a\r\nX: y":             false,
+		"https://boxworks.example/\x00":                  false,
+		"https://box works.example/":                     false,
+		`https:\\boxworks.example\guide`:                 false,
+		"https://boxworks.example:65536/guide":           false,
+		"https://boxworks.example:99999/":                false,
+		"http://[2001:db8::1]:70000/":                    false,
+		"https://boxworks.example:18446744073709551617/": false,
 	} {
 		if got := freebie.Link(typed); got != want {
 			t.Errorf("ACT-AC32 %q can be given: %v, want %v", typed, got, want)
+		}
+	}
+}
+
+// TestALinkHasNothingThatNobodySees, wherever in it that is: what is read is where it leads.
+func TestALinkHasNothingThatNobodySees(t *testing.T) { // ACT-AC32, F5
+	t.Parallel()
+	for name, sign := range map[string]string{
+		"a turn to the left": "\u202e", "an end of a turn": "\u202c", "a mark of a direction": "\u200f", "a turn by itself": "\u2067", "a sign without width": "\u200b",
+		"a joiner": "\u200d", "a byte order mark": "\ufeff", "a soft hyphen": "\u00ad", "a sign of a tag": "\U000e0041", "a sign of a variation": "\ufe0f", "a filler": "\u3164",
+	} {
+		for _, at := range []string{"%shttps://boxworks.example/guide", "https://%sboxworks.example/guide", "https://box%sworks.example/guide", "https://boxworks.example/%sguide",
+			"https://boxworks.example/guide?a=%sb", "https://boxworks.example/guide#%spage", "https://boxworks.example/guide%s"} {
+			if typed := strings.ReplaceAll(at, "%s", sign); freebie.Link(typed) {
+				t.Errorf("ACT-AC32 F5 %+q can be given, with %s in it", typed, name)
+			}
 		}
 	}
 }
