@@ -219,6 +219,7 @@ func TestEveryWayToSendAnEmailAsksTheOnePlace(t *testing.T) { // PAY-R17, ORG-R1
 		"internal/broadcaster/broadcaster.go": "to a waitlist: on the service it asks the one place before each",
 		"internal/hosted/letters.go":          "about an account, an invite, a limit: never counted (PAY-AC22)",
 		"internal/handler/digest.go":          "an install's digest: it has no plan",
+		"internal/handler/admin_branding.go":  "signs an email to a visitor and hands it on: the sender it was given asks",
 	}
 	sends := astcheck.Detector{
 		Name: "an email that is handed over",

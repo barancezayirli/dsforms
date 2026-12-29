@@ -31,7 +31,19 @@ func mayBeFramed(w http.ResponseWriter) { w.Header().Del("X-Frame-Options") }
 type VisitorPages struct {
 	Templates map[string]*template.Template
 	AssetVer  string
+	// Named says whether the pages of one owner's forms have our name (MadeWith.Shown). nil is
+	// where nobody knows whose a page is, and then none has it.
+	Named func() bool
+	// Hosted says that one front door answers for many owners, and says of what never was
+	// what one of them says of what is gone.
+	Hosted bool
 }
+
+func (p VisitorPages) named() bool { return p.Named != nil && p.Named() }
+
+// goneNamed is named for a page that says something is not there. On hosted none has the
+// name: what never was has no owner to ask, and the two must not be told apart.
+func (p VisitorPages) goneNamed() bool { return !p.Hosted && p.named() }
 
 // What the page calls what they sent.
 const (
@@ -144,6 +156,20 @@ type visitorPage struct {
 // page sends the page with a title and a sentence.
 func (p VisitorPages) page(w http.ResponseWriter, status int, icon, title, text string) {
 	p.show(w, visitorPage{Status: status, Icon: icon, Title: title, Text: text})
+}
+
+// unmade answers a visitor whose page can't be made. Not with 500.html, whose tab has our name
+// whatever the switch says: the same words on the page for visitors, which like it no website
+// may frame.
+func (p VisitorPages) unmade(w http.ResponseWriter, err error) {
+	log.Printf("visitor page: %v", err)
+	const title, text = "Something went wrong", "Try again in a moment."
+	err = WritePage(w, p.Templates["form_gone.html"], "form_gone.html", http.StatusInternalServerError,
+		map[string]any{"AssetVer": p.AssetVer, "Icon": "warning", "Title": title, "Text": text})
+	if err != nil {
+		log.Printf("visitor page: %v", err)
+		http.Error(w, title, http.StatusInternalServerError)
+	}
 }
 
 // show sends it, or its words as plain text when it can't be made.

@@ -135,7 +135,11 @@ func TestTheEmailOfAnOrganizationNamesItAndTheForm(t *testing.T) { // ACT-AC34, 
 	for n, name := range []string{acmeName, "Boxworks zz-box"} {
 		e := all[n]
 		e.Says(t, name, "Your freebie", "Hello Elif", "Download list.pdf", "You get this because you filled in Quote request")
-		e.NeverSays(t, []string{"Boxworks zz-box", acmeName}[n], g.acme, g.box2(), "Formward")
+		e.NeverSays(t, []string{"Boxworks zz-box", acmeName}[n], g.acme, g.box2())
+		writesItOnce(t, "ACT-AC41 nobody switched the name off:", e, true)
+		if top := topOf(e); top != name {
+			t.Errorf("E71 at the top of the email of %s stands %q", name, top)
+		}
 		page := must(t, opensGift(t, g, "ACT-AC34", e), http.StatusOK)
 		if !strings.Contains(page.words, "list.pdf") {
 			t.Errorf("ACT-AC34 the address in the email of %s says %q", name, page.words)

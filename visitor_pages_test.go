@@ -294,11 +294,11 @@ func TestWhoAsksForJSONGetsItAndEverybodyElseGetsAPage(t *testing.T) { // GRD-AC
 			// What is there answers as before: a program with JSON, a browser with the page
 			// that the form names, or its owner, and never with a page of ours.
 			for n, there := range []struct{ path, body, to, json string }{
-				{"/f/f1", "email=%s&message=hello", "/success", `{"success":true}`},
+				{"/f/f1", "email=%s&message=hello", "/f/f1/thanks", `{"success":true}`},
 				{"/f/f1", "email=%s&message=hello&_redirect=/thanks", "/thanks", `{"success":true}`},
 				{"/f/f2", "email=%s&message=hello", "https://shop.example/thanks", `{"success":true}`},
 				{"/f/f2", "email=%s&message=hello&_redirect=https://shop.example/other", "https://shop.example/other", `{"success":true}`},
-				{"/f/f1", "email=%s&message=hello&_honeypot=x", "/success", `{"success":true}`},
+				{"/f/f1", "email=%s&message=hello&_honeypot=x", "/f/f1/thanks", `{"success":true}`},
 				{"/w/w1", "email=%s", fmt.Sprint("/success?position=", i+1), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+1)},
 				{"/w/w1", "email=%s&_honeypot=x", fmt.Sprint("/success?position=", i+2), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+2)},
 			} {
@@ -578,7 +578,7 @@ var inAFrame = map[string]bool{
 	"signup.html": false, "forgot.html": false, "reset.html": false, "account_state.html": false,
 	"organization.html": false, "organization_new.html": false, "members.html": false, "members_invite.html": false, "plan.html": false, "plan_choose.html": false, "plan_pay.html": false, "ask.html": false,
 	"plan_change.html": false, "plan_down.html": false, "plan_extra.html": false, "plan_billing.html": false, "plan_fix.html": false,
-	"organization_name.html": false, "invite.html": false, "leave.html": false,
+	"organization_name.html": false, "invite.html": false, "leave.html": false, "branding.html": false,
 }
 
 // TestOnlyThePagesForVisitorsMayBeFramed: the list by page is held by

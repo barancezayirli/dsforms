@@ -481,8 +481,9 @@ func whoAsks() (who string, beside, round bool) {
 }
 
 // most is more than anything in the program asks for, so that what never ends is found. It judges no
-// page: a choice of a plan asks 61.
-const most = 80
+// page: a choice of a plan asks 61, and a round that sends eleven owed confirmations at once 85, eight
+// for each of them (one is whether our name stands in it).
+const most = 100
 
 // Each does one thing again and again, each time with another of its queries
 // refused: with all after it, and then alone. It ends when none is left to

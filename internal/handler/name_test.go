@@ -62,8 +62,8 @@ func standalonePageDataAt(root string) map[string][]any {
 		"public_form.html": {readyPage{AssetVer: "a", State: "form", ID: "f1", Button: "Send", Thanks: "Thanks", KeyName: "_sent", Key: "k", Trap: "_honeypot",
 			Fields: []readyField{{ID: "f0", Name: "name", Label: "Name", Type: "text", Required: true}}},
 			readyPage{AssetVer: "a", State: "closed"}, readyPage{AssetVer: "a", State: "unshown"}},
-		"leave.html": {LeavePage{AssetVer: "a", State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", State: LeaveDone, List: "Launch", Email: "a@x.example"},
-			LeavePage{AssetVer: "a", State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", State: LeaveNoOne}},
+		"leave.html": {LeavePage{AssetVer: "a", Named: true, State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", Named: true, State: LeaveDone, List: "Launch", Email: "a@x.example"},
+			LeavePage{AssetVer: "a", Named: true, State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", Named: true, State: LeaveNoOne}},
 	}
 }
 

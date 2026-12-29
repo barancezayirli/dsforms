@@ -28,7 +28,8 @@ func Render(l Letter) (text, html string, err error) {
 		Letter
 		Pieces []piece
 		Last   *Link
-	}{l, pieces(l.Body), l.last()}); err != nil {
+		Named  string
+	}{l, pieces(l.Body), l.last(), madeWith}); err != nil {
 		return "", "", fmt.Errorf("render the email: %w", err)
 	}
 	return plain(l), b.String(), nil
@@ -113,6 +114,9 @@ func plain(l Letter) string {
 		foot = append(foot, last.Text+": "+last.URL)
 	}
 	add(foot...)
+	if l.MadeWith {
+		add(madeWith)
+	}
 	return strings.Join(parts, "\n\n") + "\n"
 }
 

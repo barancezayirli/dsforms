@@ -149,7 +149,7 @@ func TestWhoGetsNothingSeesOnePlainPage(t *testing.T) { // ACT-AC33, design E2, 
 		files[what] = a.to
 	}
 	first := pages["trapped"]
-	isPlain(t, "ACT-AC33 one that is trapped", first)
+	isPlain(t, "ACT-AC33 one that is trapped", first, false)
 	for what, a := range pages {
 		if differs := sameAnswer(a, first); differs != "" {
 			t.Errorf("ACT-AC33 the page of %s is not that of one that is trapped: %s", what, differs)
@@ -197,8 +197,8 @@ func TestAFormThatGivesNothingThanksAsBefore(t *testing.T) { // ACT-AC33
 	if a.status != http.StatusFound {
 		t.Fatalf("ACT-AC33 a message is answered %d", a.status)
 	}
-	isPlain(t, "ACT-AC33 after a message to a form that gives nothing", v.get(a.to))
-	isPlain(t, "ACT-AC33 the page of thanks of a form that gives nothing", v.get("/f/f1/thanks"))
+	isPlain(t, "ACT-AC33 after a message to a form that gives nothing", v.get(a.to), false)
+	isPlain(t, "ACT-AC33 the page of thanks of a form that gives nothing", v.get("/f/f1/thanks"), false)
 	if _, a := fillsIn(t, r, 2, "f1", asJSON, elif); strings.TrimSpace(a.body) != `{"success":true}` {
 		t.Errorf("ACT-AC33 a program is told %q by a form that gives nothing, want what it was always told", a.body)
 	}
@@ -364,7 +364,7 @@ func TestAProgramIsToldThePageOfThanksForEveryMessageAlike(t *testing.T) { // AC
 				}
 				continue
 			}
-			isPlain(t, where, page)
+			isPlain(t, where, page, false)
 			plain[what] = withoutKey(a, key)
 		}
 		if differs := sameAnswer(plain["held"], plain["trapped"]); differs != "" {

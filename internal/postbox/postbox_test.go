@@ -140,7 +140,14 @@ func TestAnotherWayOutIsFound(t *testing.T) { // ACT-R20
 	if _, faults := read(strings.ReplaceAll(page, site, onHTTP), strings.ReplaceAll(plain, site, onHTTP)).wayOut(onHTTP, []string{owners}); len(faults) > 0 {
 		t.Errorf("a good one on http has %q", faults)
 	}
+	if _, faults := read(page+" Made with Formward", plain+"\n\nMade with Formward\n", to, post).wayOut(site, []string{owners}); len(faults) > 0 {
+		t.Errorf("a good one with our name at its end has %q", faults)
+	}
 	for what, e := range map[string]Email{
+		"our name twice":            read(page, plain+"\n\nMade with Formward\n\nMade with Formward", to, post),
+		"our name on its line":      read(page, plain+" Made with Formward", to, post),
+		"our name, and more":        read(page, plain+"\n\nMade with Formward\n\nMore", to, post),
+		"our name and a link":       read(page+`<a href="https://ours.example">Made with Formward</a>`, plain+"\n\nMade with Formward", to, post),
 		"no link":                   read("x", plain, to, post),
 		"the owner's alone":         read(`<a href="`+owners+`">x</a>`, plain, to, post),
 		"one more link":             read(`<a href="https://evil.example">x</a>`+page, plain, to, post),

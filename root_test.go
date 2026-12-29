@@ -368,6 +368,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/freebie/remove", "/admin/forms/f1/freebie/remove", nil, "/admin/forms/f1/freebie"},
 		{"/admin/forms/{id}/ready", "/admin/forms/f1/ready", readyWords("Ask us", "Ask", "Thank you", asVisitor), "/admin/forms/f1/ready"},
 		{"/admin/forms/{id}/freebie/recipients/{message}/again", "/admin/forms/f3/freebie/recipients/f3-gift/again", nil, "/admin/forms/f3/freebie/recipients"},
+		{"/admin/settings/branding", "", url.Values{"show": {"off"}}, "/admin/settings/branding"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},
 		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
@@ -915,7 +916,7 @@ func TestWhatIsPublicHasNoOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
 	for path, status := range map[string]int{"/f/f1": 302, "/w/w1": 302, "/f/gone": 404, "/w/gone": 404} {
 		sent.Set("email", "ada"+strings.ReplaceAll(path, "/", "-")+"@example.com")
 		a := newVisitor(t, front).post(path, sent)
-		if a.status != status || status == 302 && !strings.HasPrefix(a.to, "/success") {
+		if a.status != status || status == 302 && !strings.HasPrefix(a.to, thanksAfter(path)) {
 			t.Errorf("ORG-AC10 POST %s: %d, to %q, want %d as on an install", path, a.status, a.to, status)
 		}
 		if strings.Contains(a.body+a.to, "acme") || strings.Contains(a.body, "/admin") {

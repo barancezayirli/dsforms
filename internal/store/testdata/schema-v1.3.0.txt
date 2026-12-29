@@ -489,3 +489,12 @@ CREATE TABLE gifts (
     until         DATETIME NOT NULL,
     person        TEXT NOT NULL DEFAULT '' -- everything that reaches email's box, in one spelling
 )
+
+index sqlite_autoindex_settings_1 ON settings
+(made by SQLite)
+
+table settings ON settings
+CREATE TABLE settings (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+)

@@ -311,6 +311,9 @@ func newMailer(cfg config.Config, until context.Context, root string) *mail.Mail
 // must reach.
 var _ handler.SendEnder = (*mail.Mailer)(nil)
 
+// The store keeps what was chosen about our name, which newWorker goes by.
+var _ handler.NameKept = (*store.Store)(nil)
+
 // startWorker is newWorker, started.
 func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
 	worker := newWorker(cfg, s, work, mailer)
@@ -331,6 +334,11 @@ func newWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mail
 	}
 	if mailer != nil {
 		worker.Mailer = mailer
+		// What goes to a waitlist goes to visitors, and names us as the switch stands when it
+		// is sent. An organization's goes by its plan too: hosted.Background.StartSender.
+		if kept, ok := s.(handler.NameKept); ok {
+			worker.Mailer = handler.Signed(mailer, handler.MadeWith{Kept: kept}.Sign)
+		}
 	}
 	return worker
 }

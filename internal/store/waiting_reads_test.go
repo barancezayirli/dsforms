@@ -179,6 +179,7 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[StepKind]():         StepTwenty,
 		reflect.TypeFor[Connection]():       aConnection(4, far),
 		reflect.TypeFor[Why]():              WhyPlan,
+		reflect.TypeFor[bool]():             true,
 		reflect.TypeFor[Freebie]():          w.given,
 		reflect.TypeFor[io.Reader]():        &again{},
 		reflect.TypeFor[io.Writer]():        &told,

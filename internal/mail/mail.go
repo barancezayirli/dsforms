@@ -106,6 +106,9 @@ func (m *Mailer) send(to, subject string, l letter.Letter, date time.Time) error
 	if err != nil {
 		return fmt.Errorf("the sender: %w", err)
 	}
+	if l.Sender != "" {
+		head = underName(l.Sender, head, m.From, m.User)
+	}
 	msg, err := compose(head, quoted(address), subject, l, date)
 	if err != nil {
 		return err

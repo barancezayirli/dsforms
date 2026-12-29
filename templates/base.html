@@ -126,6 +126,9 @@
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
           </a>
           {{- if not .Hosted}}
+          <a class="nav-item {{if eq .Active "settings"}}on{{end}}" href="{{$.Root}}/admin/settings/branding" title="Settings">
+            <svg class="i"><use href="#ph-sliders-horizontal"/></svg><span class="label">Settings</span>
+          </a>
           <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="{{$.Root}}/admin/backups" title="Backups">
             <svg class="i"><use href="#ph-database"/></svg><span class="label">Backups</span>
           </a>

@@ -271,6 +271,18 @@ export const actions: Record<string, Action[]> = {
       await sendsAgain(page, /no mail server|email is not set up/i);
       expect(new URL(page.url()).pathname, 'it is the page of who got it').toBe(`${inbox(d)}/freebie/recipients`);
     } },
+    { name: 'show our name to visitors, and not', post: '/admin/settings/branding', run: async ({ page, d }) => {
+      for (const on of [true, false]) {
+        await page.goto('/admin/settings/branding');
+        const one = main(page).getByRole('switch', { name: /Made with Formward/ });
+        await one.click();
+        await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await page.goto('/admin/settings/branding'); // it is saved, and not only drawn
+        await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await page.goto(`/f/${d.form.id}/thanks`);
+        await expect(page.getByText('Made with Formward')).toHaveCount(on ? 1 : 0);
+      }
+    } },
     { name: 'try the address of an action', run: async ({ page, d }) => { // sent where it is saved
       await page.goto(`${inbox(d)}/after/new/slack`);
       await field(page, 'Webhook address').fill('http://127.0.0.1:9/hook');
@@ -617,6 +629,7 @@ export const hooks: Record<string, string> = {
   copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
   drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
+  'dropzone-max': 'a file that is too large, which the server refuses by its name and size (freebie.spec.ts)', 'dropzone-over': 'as the one before', 'dropzone-error': 'as the one before',
   'held-link': 'open a held message', 'held-row': 'open a held message', 'held-back': 'a link back to the list (quarantine.spec.ts)',
   'menu-toggle': 'open every place of the menu', 'menu-close': 'a link that closes it (look.spec.ts)',
   'shows-save': 'give a member another role; without a script the button is always there (organizations.spec.ts)',
@@ -640,6 +653,7 @@ export const readyHooks: Record<string, string> = {
   formward: 'marks the frame, so that there are never two for one line; without the script there is none (ready.spec.ts)',
   ready: 'the page as it came, with its title, its fields and its button', 'ready-asks': 'as the one before; what follows is another page, so nothing is hidden',
   'ready-thanks': 'the thank-you page that any form has; the words of its owner are not shown there',
+  gift: 'that page, which form.js reads it from, has the freebie itself (freebie.spec.ts)',
   'ready-failed': 'a page says what went wrong, and to go back to the form', refused: 'as the one before',
   why: 'the page that refuses names each field with its error', needed: 'the browser itself asks for a field that is needed, and sends nothing', address: 'the browser itself refuses it, and sends nothing',
   long: 'the page "That was too long"', many: 'the page "Too many tries"', busy: 'the page "Busy right now"', other: 'the page "Something went wrong"', closed: 'the page "This form is no longer here"',

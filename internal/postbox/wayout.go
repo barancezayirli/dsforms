@@ -10,8 +10,8 @@ import (
 
 // WayOut is the address by which the person of an email to a waitlist leaves it, on the site at
 // site. It fails unless that is the last link of the styled version, after these others and no
-// more, the last line of the plain one, and where the head leads on https (RFC 8058), and unless
-// neither version names the site anywhere else.
+// more, the last line of the plain one, below which our name alone may stand, and where the head
+// leads on https (RFC 8058), and unless neither version names the site anywhere else.
 func (e Email) WayOut(t testing.TB, site string, others ...string) string {
 	t.Helper()
 	leads, faults := e.wayOut(site, others)
@@ -20,6 +20,10 @@ func (e Email) WayOut(t testing.TB, site string, others ...string) string {
 	}
 	return leads
 }
+
+// ourName is the line that ends the plain version where visitors see our name (ACT-R19), a paragraph
+// of its own.
+const ourName = "\n\nMade with Formward"
 
 func (e Email) wayOut(site string, others []string) (leads string, faults []string) {
 	links := e.Page.Links()
@@ -32,7 +36,7 @@ func (e Email) wayOut(site string, others []string) (leads string, faults []stri
 	if want := append(slices.Clone(others), leads); !slices.Equal(links, want) {
 		faults = append(faults, fmt.Sprintf("the links are %q, want %q", links, want))
 	}
-	if !strings.HasSuffix(strings.TrimSpace(e.Text), "\nLeave the list: "+leads) {
+	if !strings.HasSuffix(strings.TrimSuffix(strings.TrimSpace(e.Text), ourName), "\nLeave the list: "+leads) {
 		faults = append(faults, "the plain version does not end with it")
 	}
 	host := site[strings.Index(site, "://")+len("://"):]

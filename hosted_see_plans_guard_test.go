@@ -151,6 +151,7 @@ func asksForAFeature(n *ast.CallExpr) bool {
 var learnsOfALimit = map[string]string{
 	"internal/hosted/limits.go allows":           "gives nothing to what is let in while the plan has no freebie; the section of the freebie has the box (limitPlaces)",
 	"internal/handler/submit_thanks.go emailed":  "says nothing of an email that the plan has none for; the section of the freebie has the box (limitPlaces)",
+	"internal/handler/admin_branding.go Shown":   "has the name on a visitor's page or email while the plan has no switch for it, and tells the visitor of no plan; the page of the switch has the box (limitPlaces)",
 	"internal/hosted/plan_mail.go MayGive":       "says what becomes of the email of one message, in the words of told.go leftOut: on namesNoWay",
 	"internal/hosted/agents.go Agents":           "gives whom to ask with the answer, to agentsBox and planOfAgents: TestAnAgentIsToldWhoCanChangeThePlan",
 	"mcp.go planOfAgents":                        "refuses with AgentsNotInPlan: TestAnAgentIsToldWhoCanChangeThePlan",

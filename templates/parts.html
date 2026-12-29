@@ -406,6 +406,24 @@
   <link rel="stylesheet" href="/static/settings.css?v={{.}}">
 {{end}}
 
+{{/* settings-tabs: of the pages of settings. Root; At, the one that is open; Organization,
+     the settings are an organization's; Data, whoever looks has its data */}}
+{{define "settings-tabs"}}
+<nav class="field-choice field-choice-bar" aria-label="Settings">
+  {{- if .Organization}}
+  <a class="field-choice-opt" href="{{$.Root}}/admin/organization" {{if eq .At "general"}}aria-current="true"{{end}}>General</a>{{end}}
+  <a class="field-choice-opt" href="{{$.Root}}/admin/settings/branding" {{if eq .At "branding"}}aria-current="true"{{end}}>Branding</a>
+  {{- if .Data}}
+  <a class="field-choice-opt" href="{{$.Root}}/admin/organization/data" {{if eq .At "data"}}aria-current="true"{{end}}>Data</a>{{end}}
+</nav>
+{{end}}
+
+{{/* made-with: our name before visitors, the one place it is written for a page. A page for
+     visitors asks it where the switch says so. The link says nothing of whom it is from. */}}
+{{define "made-with"}}
+<p class="made-with">Made with <a href="https://github.com/barancezayirli/formward" target="_blank" rel="noopener noreferrer">Formward</a></p>
+{{end}}
+
 {{/* bare-start and bare-end: the whole document of a page without the menu.
      Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
      product icon in the browser tab), Wide (a wider box). bare-end takes the
