@@ -173,6 +173,8 @@ func (x *stopping) sql(t *testing.T, statements ...string) { changesFile(t, x.db
 // goesThrough has it stopped so many times, and looks at everything once all is well again.
 func (x *stopping) goesThrough(times theTimesOfStops) {
 	x.t.Helper()
+	x.sql(x.t, "CREATE TABLE zz_claims (id)",
+		"CREATE TRIGGER zz_claimed AFTER UPDATE OF claimed_until ON runs WHEN new.claimed_until <> '' BEGIN INSERT INTO zz_claims VALUES (new.id); END")
 	for range times.stops {
 		x.round(times)
 	}
@@ -251,7 +253,7 @@ func (x *stopping) round(times theTimesOfStops) {
 
 	var mu sync.Mutex
 	n, over, signal, ended := 0, false, x.signal, x.ended
-	begun := map[string]bool{} // what was under way since it was asked to stop
+	underWay := x.claimed // is asked once it has ended: what was under way since it was asked to stop
 	hasEnded := func() {
 		if _, err := ended(longest); err != nil {
 			x.t.Errorf("it was to end: %v", err)
@@ -270,12 +272,8 @@ func (x *stopping) round(times theTimesOfStops) {
 			_ = signal(syscall.SIGKILL)
 			hasEnded()
 		case now:
+			underWay = x.claimedFromNow()
 			_ = signal(syscall.SIGTERM) // it may have ended
-		}
-		if over && !byForce {
-			for _, id := range x.claimed() {
-				begun[id] = true
-			}
 		}
 		return over
 	}
@@ -303,7 +301,7 @@ func (x *stopping) round(times theTimesOfStops) {
 	}
 	x.stop()
 	x.o.nears(nil)
-	x.cutsOff(begun)
+	x.cutsOff(underWay())
 }
 
 // claimed is what is under way, or was as the program was killed.
@@ -312,14 +310,22 @@ func (x *stopping) claimed() []string {
 	return x.rows(x.t, "SELECT id FROM runs WHERE state = 'waits' AND claimed_until <> ''")
 }
 
-// cutsOff notes what the end of the program cut off: it still waits, and was under way by then.
-func (x *stopping) cutsOff(begun map[string]bool) {
+// claimedFromNow has the file note what is under way now, and whatever begins later: a program that is asked to
+// stop gives up what it can't finish, and nobody could say how soon after that somebody here looks.
+func (x *stopping) claimedFromNow() (all func() []string) {
 	x.t.Helper()
-	for _, id := range x.claimed() {
-		begun[id] = true
+	from := x.rows(x.t, "SELECT count(*) FROM zz_claims")[0]
+	now := x.claimed()
+	return func() []string {
+		return slices.Concat(now, x.rows(x.t, "SELECT id FROM zz_claims WHERE rowid > "+from), x.claimed())
 	}
+}
+
+// cutsOff notes what the end of the program cut off: it still waits, and was under way by then.
+func (x *stopping) cutsOff(underWay []string) {
+	x.t.Helper()
 	for _, id := range x.rows(x.t, "SELECT id FROM runs WHERE state = 'waits'") {
-		if begun[id] {
+		if slices.Contains(underWay, id) {
 			x.cut[id]++
 		}
 	}
@@ -398,7 +404,7 @@ func (x *stopping) goesOnToTheEnd() {
 			return
 		}
 		x.stop()
-		x.cutsOff(map[string]bool{})
+		x.cutsOff(x.claimed())
 	}
 	x.t.Fatalf("ACT-AC50 with all well there still wait %q", x.rows(x.t, "SELECT kind, tries, said FROM runs WHERE state = 'waits' UNION ALL SELECT 'a message', '', id FROM submissions WHERE is_held = 2"))
 }
@@ -452,7 +458,7 @@ func (x *stopping) isAllDone() {
 		}
 		came := map[string]int{"email": told[v.text], "twenty": notes[v.text]}
 		for _, way := range []string{"slack", "discord", "webhook"} {
-			for _, body := range x.o.came[way] {
+			for _, body := range x.o.got(way) {
 				if strings.Contains(x.o.read(way, body), v.text) {
 					came[way]++
 				}
