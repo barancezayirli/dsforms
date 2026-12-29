@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -421,6 +422,17 @@ func writing() map[string]dbfail.Method[*filled] {
 	for name, ask := range writes {
 		out[name] = dbfail.Method[*filled]{Ask: ask, Writes: true}
 	}
+	many := out["StepsDueOfMany"] // whose write is tried once more
+	many.Again = func(f *filled) error {
+		var noted bool
+		err := f.DB().QueryRow("SELECT EXISTS (SELECT 1 FROM steps_due WHERE organization_id = ? AND due = ? AND note <> ?)",
+			f.id, dbconn.Timestamp(noon.Add(-time.Hour)), f.steps.Note).Scan(&noted)
+		if err == nil && !noted {
+			err = errors.New("the note is as it was")
+		}
+		return err
+	}
+	out["StepsDueOfMany"] = many
 	return out
 }
 
