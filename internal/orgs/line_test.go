@@ -1,0 +1,131 @@
+package orgs_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/orgs"
+)
+
+// TestWhoeverGivesUpLeavesTheLine: one has the place for what goes on long, a second wants it and gives up,
+// and then a third comes. As the first goes the third has the place at once: nobody is before it. The
+// clock is synctest's.
+func TestWhoeverGivesUpLeavesTheLine(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	const second = "c"
+	aWhile := func(t *testing.T) context.Context {
+		ctx, over := context.WithTimeout(t.Context(), time.Second)
+		t.Cleanup(over)
+		return ctx
+	}
+	nothing := func(*orgs.Org) error { return nil }
+	for what, givesUp := range map[string]func(t *testing.T, w *world){
+		"its time is over as it waits for a place": func(t *testing.T, w *world) {
+			if err := w.UseToStay(aWhile(t), second, nothing); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("it is told %v, so this tests nothing", err)
+			}
+		},
+		"its time is over while other work has it open": func(t *testing.T, w *world) {
+			other := w.stays(w.UseBehind, second)
+			happens(t, "the other work to get in", other.in)
+			_ = w.UseToStay(aWhile(t), second, nothing) // told that it may not stay, or that its time is over
+			other.ends(t)
+		},
+		"its time is over while it is being opened": func(t *testing.T, w *world) {
+			other := w.stays(w.UseBehind, second)
+			time.Sleep(time.Millisecond)
+			if err := w.UseToStay(aWhile(t), second, nothing); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("it is told %v, so this tests nothing", err)
+			}
+			happens(t, "the other work to get in", other.in)
+			other.ends(t)
+		},
+		"it is removed after it was turned away": func(t *testing.T, w *world) {
+			if err := w.TryToStay(t.Context(), second, nothing); !errors.Is(err, orgs.ErrNoPlace) {
+				t.Fatalf("it is told %v, so this tests nothing", err)
+			}
+			w.must(w.Remove(second))
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, func(o *orgs.Options) {
+					o.Now = time.Now
+					o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 1, 3
+					o.Ready = func(one *orgs.Org) error {
+						if one.ID == second {
+							time.Sleep(3 * time.Second)
+						}
+						return nil
+					}
+				}, "a", "b", second, "d")
+				visitor := w.stays(w.Use, "a")
+				happens(t, "a visitor to have the usual place", visitor.in)
+				first := w.stays(w.UseToStay, "b")
+				happens(t, "the first to have the place", first.in)
+				givesUp(t, w)
+				third := w.stays(w.UseToStay, "d")
+				third.waits(t, "while the first has the place")
+				began := time.Now()
+				first.ends(t)
+				select {
+				case <-third.in:
+				case <-time.After(time.Hour):
+				}
+				if took := time.Since(began); took > time.Second {
+					t.Errorf("E12 the third has the place %v after the first has gone, want at once: whoever gave up is before it", took)
+				}
+				third.ends(t)
+				visitor.ends(t)
+				w.must(w.Close())
+			})
+		})
+	}
+}
+
+// TestWhoHasNothingLeftIsNotInTheLine: a list of emails had its last piece and leaves the place. Its sender
+// looks once more while it is being closed, and somebody waits. Nobody comes for the list again, so the
+// place is theirs.
+func TestWhoHasNothingLeftIsNotInTheLine(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, func(o *orgs.Options) {
+			o.Now = time.Now
+			o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 1, 3
+		}, "a", "b", "c", "d")
+		visitor := w.stays(w.Use, "a")
+		happens(t, "a visitor to have the usual place", visitor.in)
+		var second *stay
+		w.must(w.UseToStay(t.Context(), "b", func(list *orgs.Org) error {
+			if one, aside := list.Piece(); !one || aside {
+				t.Errorf("E12 the first look of a list is told %v, %v, want that it has a piece", one, aside)
+			}
+			second = w.stays(w.UseToStay, "c")
+			second.waits(t, "while the list has the place")
+			list.Leave()
+			if _, aside := list.Piece(); !aside {
+				t.Error("E12 a list that leaves may begin one more piece")
+			}
+			return nil
+		}))
+		happens(t, "the one that waited to have the place", second.in)
+		third := w.stays(w.UseToStay, "d")
+		third.waits(t, "while the second has the place")
+		began := time.Now()
+		second.ends(t)
+		select {
+		case <-third.in:
+		case <-time.After(time.Hour):
+		}
+		if took := time.Since(began); took > time.Second {
+			t.Errorf("E12 the third has the place %v after the second has gone, want at once: a list with nothing left is before it", took)
+		}
+		third.ends(t)
+		visitor.ends(t)
+		w.must(w.Close())
+	})
+}
