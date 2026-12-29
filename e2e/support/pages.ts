@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
+import { comes } from './comes.ts';
 import { everywhere, type Full } from './full.ts';
 import { aHook, beside, emailsEnded, fiveSteps, happened, notSoon, saysAllFive, sendsAgain, steps as whatHappened } from './happened.ts';
 import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, write } from './made.ts';
@@ -255,10 +256,7 @@ const lostTwenty = async (at: Pick<At, 'page' | 'd'>): Promise<AtTwenty> => {
   const twenty = await inTwenty(at);
   await twenty.endsKey(twenty.key);
   await write(at.page, at.d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }]);
-  await expect(async () => {
-    await at.page.goto('/admin/twenty');
-    await expect(button(at.page, 'Connect again')).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 15_000 });
+  await comes(at.page, button(at.page, 'Connect again'), { at: '/admin/twenty' });
   return twenty;
 };
 /** Presses something that is asked about first, and leaves the question open. */
@@ -587,8 +585,8 @@ export const states: State[] = [
     const twenty = await lostTwenty(at);
     await field(at.page, 'API key').fill(await twenty.newKey());
     await button(at.page, 'Connect again').click();
-    await at.page.goto('/admin/twenty');
-    await expect(button(at.page, /^Try .*1.* again$/)).toBeVisible();
+    await says(at.page, 'Connected to Twenty.');
+    await comes(at.page, button(at.page, /^Try .*1.* again$/), { at: '/admin/twenty' });
   } },
   { name: 'form after a submit, Twenty lost', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await lostTwenty(at);

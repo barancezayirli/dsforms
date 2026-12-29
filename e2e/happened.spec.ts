@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { App } from './support/app.ts';
+import { comes } from './support/comes.ts';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { again, aHook, answered, beingTried, beside, fiveSteps, happened, pressesAgain, saysAllFive, steps, type Hook } from './support/happened.ts';
 import { test as service } from './support/hosted.ts';
@@ -29,9 +30,10 @@ async function refusedOnce(page: Page, hook: Hook): Promise<string> {
   return `/admin/forms/${form}/submissions/${id}`;
 }
 
-/** Opens the message again until its one line says this. */
-const comesTo = (page: Page, path: string, says: () => Promise<boolean>, what: string) =>
-  expect.poll(async () => { await page.goto(path); return says(); }, what).toBe(true);
+/** Opens the message again until its one step has failed, and can be tried again. */
+const hasFailed = (page: Page, path: string) => comes(page, again(page, 0), { at: path, what: 'the step that failed has its button' });
+/** Opens the message again until its one step is done. */
+const isDone = (page: Page, path: string, what: string) => comes(page, steps(page).first().getByLabel('Done', { exact: true }), { at: path, what });
 
 for (const javaScriptEnabled of [true, false]) {
   for (const size of [wide, phone]) {
@@ -51,7 +53,7 @@ for (const javaScriptEnabled of [true, false]) {
         const hook = await aHook();
         try {
           const path = await refusedOnce(page, hook);
-          await comesTo(page, path, async () => (await again(page, 0).count()) === 1, 'the step that failed has its button');
+          await hasFailed(page, path);
           hook.answers('hold');
           await pressesAgain(page, 0);
           await expect.poll(hook.times, 'the server is told once more').toBe(2);
@@ -60,7 +62,7 @@ for (const javaScriptEnabled of [true, false]) {
           await expect(steps(page).first()).toContainText(beingTried);
           await expect(again(page, 0)).toHaveCount(0);
           hook.letGo();
-          await comesTo(page, path, async () => (await steps(page).first().getByLabel('Done', { exact: true }).count()) === 1, 'opened again it says that it was done');
+          await isDone(page, path, 'opened again it says that it was done');
           await expect(again(page, 0)).toHaveCount(0);
           expect(hook.times(), 'in all').toBe(2);
         } finally {
@@ -79,7 +81,7 @@ test.describe('in an app of its own', () => {
 
   test('ACT-AC11, ACT-AC13: the step is tried again from the panel beside the list, with the keyboard alone', async ({ page }) => {
     const path = await refusedOnce(page, hook);
-    await comesTo(page, path, async () => (await again(page, 0).count()) === 1, 'the step that failed has its button');
+    await hasFailed(page, path);
     hook.answers(200);
     await page.goto(path.split('/submissions/')[0]!);
     await rowOf(page, 'Ada').getByRole('link').first().focus();
@@ -88,16 +90,16 @@ test.describe('in an app of its own', () => {
     await tabsTo(page, /^Try again/);
     await answered(page, () => page.keyboard.press('Enter'));
     await expect.poll(hook.times, 'the server is told once more').toBe(2);
-    await comesTo(page, path, async () => (await steps(page).first().getByLabel('Done', { exact: true }).count()) === 1, 'it was done');
+    await isDone(page, path, 'it was done');
   });
 
   test('ACT-AC13: pressed twice as fast as can be, it is tried once', async ({ page }) => {
     const path = await refusedOnce(page, hook);
-    await comesTo(page, path, async () => (await again(page, 0).count()) === 1, 'the step that failed has its button');
+    await hasFailed(page, path);
     const older = await page.context().newPage();
     await older.goto(path);
     hook.answers(200);
-    const done = (on: Page) => comesTo(on, path, async () => (await steps(on).first().getByLabel('Done', { exact: true }).count()) === 1, 'it was done');
+    const done = (on: Page) => isDone(on, path, 'it was done');
     await pressesAgain(page, 0, 'dblclick');
     await expect.poll(hook.times, 'the server is told once more').toBe(2);
     await done(page);
@@ -145,7 +147,7 @@ service.describe('on the hosted service', () => {
         await expect(happened(page)).not.toContainText('ada@example.com');
         await expectNoSidewaysScroll(page);
         await pressesAgain(page, 0);
-        await comesTo(page, path, async () => (await steps(page).first().getByLabel('Done', { exact: true }).count()) === 1, 'the email went out');
+        await isDone(page, path, 'the email went out');
         await expect(steps(page).first()).toContainText(/^\s*Email sent/);
         await expect(steps(page).first()).not.toContainText('Dec 21, 04:20');
       });

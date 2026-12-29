@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
+import { comes } from './support/comes.ts';
 import { expect, navigations, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { button, field, heading, main, notices } from './support/parts.ts';
@@ -463,10 +464,9 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   const account = hosted.at('Acme', '/admin/account');
   await page.goto(account);
   await asksForAnotherEmail(page, 'late@example.com', chosen);
-  await expect(async () => {
-    if (!(await wordsOn(page)).includes('could not be sent')) await page.goto(account);
-    expect(await wordsOn(page)).toContain('could not be sent');
-  }).toPass({ timeout: 15_000 });
+  await expect(notices(page), 'what the press is answered with').toContainText('late@example.com');
+  // It is said once: by the answer, or else by a page that is opened after it.
+  if (!(await wordsOn(page)).includes('could not be sent')) await comes(page, 'could not be sent', { at: account });
   await look('account.html');
   await sendsTheSignUp(page, 'another@example.com');
   await heading(page, 'The email was not sent');

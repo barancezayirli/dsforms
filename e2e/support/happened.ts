@@ -4,6 +4,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import { listen } from './app.ts';
+import { comes } from './comes.ts';
 import { expect } from './test.ts';
 
 /** The part of the page, or of the panel, that says what happened next. */
@@ -112,10 +113,7 @@ export async function emailsEnded(page: Page, file: string, list: string, failed
 export async function sendsAgain(page: Page, says: RegExp): Promise<void> {
   await page.getByRole('main').getByRole('button', { name: /^Send again/ }).click();
   await expect(page.getByRole('heading', { name: 'Who got it' })).toBeVisible();
-  await expect.poll(async () => {
-    await page.reload();
-    return page.getByRole('main').innerText();
-  }, 'what came of sending it again').toMatch(says);
+  await comes(page, says, { what: 'what came of sending it again' });
 }
 
 export interface Hook {
