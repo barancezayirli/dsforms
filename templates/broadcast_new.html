@@ -21,7 +21,7 @@
       <input type="hidden" name="people" value="{{.Counted}}">
       <div class="card">
         {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Required" true "Autofocus" .SubjectFocus "Error" (.At "subject"))}}
-        {{template "field" (dict "Name" "body" "Label" "Text" "Type" "textarea" "Value" .Body "Required" true "Autofocus" (.First "body") "Hint" "You can use {{name}}, {{email}} and {{position}}." "Error" (.At "body"))}}
+        {{template "field" (dict "Name" "body" "Label" "Text" "Type" "textarea" "Rows" 9 "Value" .Body "Required" true "Autofocus" (.First "body") "Hint" "You can use {{name}}, {{email}} and {{position}}." "Error" (.At "body"))}}
       </div>
       <div class="cluster">
         <!-- The number is in the button and in the question, and is never one

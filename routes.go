@@ -81,6 +81,8 @@ type serverDeps struct {
 	judge func(address string, lookingUp bool) error
 	// consents is handler.AdminHandler.Consents.
 	consents handler.Consents
+	// endedAmong is handler.AdminHandler.EndedAmong.
+	endedAmong func(addresses []string) (map[string]handler.Consent, error)
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember
@@ -302,7 +304,7 @@ func routes(d serverDeps) *chi.Mux {
 		turns = &twenty.Turns{Guard: d.guard}
 	}
 	adminHandler := &handler.AdminHandler{Turns: turns, Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
+		MayTest: d.mayTest, Consents: d.consents, EndedAmong: d.endedAmong, Mailer: d.mailer, Judge: d.judge, Work: d.work,
 		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
 		Unhurried:     uploadTime,
 		SetAside:      func(file io.Reader) (*store.Aside, error) { return store.PutAsideFreebie(d.store, file) }}

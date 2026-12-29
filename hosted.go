@@ -506,6 +506,8 @@ func (h *hosting) ready(o *orgs.Org) error {
 		},
 		named:    h.behind.MadeWith(o),
 		consents: h.accounts.Consents(h.behind, o.ID),
+		// The list of what follows a submit asks of all its addresses at once.
+		endedAmong: h.accounts.EndedAmong(h.behind, o.ID),
 		mayTest: func() string {
 			if h.tests.Allow(o.ID) {
 				return ""

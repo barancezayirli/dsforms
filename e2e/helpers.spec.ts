@@ -1,5 +1,5 @@
 import { contrast, tooPale } from './support/drawn.ts';
-import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
+import { aLetter, brokenWords, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
 import { ofExtras, ofPaying, ofThePlan } from './support/hosted.ts';
@@ -233,7 +233,9 @@ test.describe('what every page of the service is held to', () => {
   test.use({ baseURL: noApp, viewport: { width: 800, height: 400 } });
   const doc = (body: string) => `<!doctype html><title>t</title><style>body { margin: 0; font: 16px/20px sans-serif } input, button { display: block; margin: 20px }</style><main>${body}</main>`;
   const [sign, error] = ['<svg width="10" height="10"></svg>', (id: string) => `<span class="field-error" ${id}><svg width="10" height="10"></svg>Too short.</span>`];
-  const checks = { notSaid, unknownFields, notInOrderOfThePage };
+  const checks = { notSaid, unknownFields, notInOrderOfThePage, cutInside };
+  const frame = (height: number, page: string) => `<iframe title="Preview" style="height:${height}px;border:0" srcdoc="<!doctype html><body style='margin:0'>${page}"></iframe>`;
+  const [box, inFrame] = ['width:700px;font:16px/20px sans-serif;padding:0', '<div id=in style=height:200px></div>'];
   const cases: [keyof typeof checks, string, string, RegExp | null][] = [
     ['notSaid', 'an error that its field names', `<input name="a" aria-invalid="true" aria-describedby="e">${error('id="e"')}`, null],
     ['notSaid', 'an error of a group that names it', `<div role="group" aria-describedby="e"><input type="checkbox"></div>${error('id="e"')}`, null],
@@ -257,6 +259,14 @@ test.describe('what every page of the service is held to', () => {
     ['notInOrderOfThePage', 'two columns, each to its end', '<div style="display:flex"><div><button>A</button><button>B</button></div><div><button>C</button><button>D</button></div></div>', null],
     ['notInOrderOfThePage', 'the second drawn over the first', '<div style="display:flex;flex-direction:column-reverse"><button>One</button><button>Two</button></div>', /from "One" up to "Two"/],
     ['notInOrderOfThePage', 'the second drawn before the first', '<div style="display:flex;flex-direction:row-reverse;justify-content:flex-end"><button>One</button><button>Two</button></div>', /from "One" (back )?to "Two"/],
+    ['cutInside', 'a box that shows a letter, whatever is typed there', `<label>Text<textarea rows="5" style="${box}">${'one line\n'.repeat(40)}</textarea></label>`, null],
+    ['cutInside', 'a box of three lines', `<label>Text<textarea rows="3" style="${box}"></textarea></label>`, /^the box "Text" is 2 lines too low for a letter, 100 px in 60$/],
+    ['cutInside', 'a box that is as high as what is in it', `<label>Text<textarea rows="1" style="${box};field-sizing:content"></textarea></label>`, null],
+    ['cutInside', 'a box that nobody sees', `<label hidden>Text<textarea rows="1" style="${box}"></textarea></label>`, null],
+    ['cutInside', 'a frame as high as its page', frame(200, inFrame), null],
+    ['cutInside', 'a frame that is lower than its page', frame(150, inFrame), /^the frame "Preview" is \d+ by 150, and its page \d+ by 200$/],
+    ['cutInside', 'a frame that is narrower than its page', frame(200, '<div style=height:100px;width:900px></div>'), /^the frame "Preview" is \d+ by 200, and its page 900 by \d+$/],
+    ['cutInside', 'a frame whose page becomes lower a moment later', frame(150, `${inFrame}<script>setTimeout(() => (document.getElementById('in').style.height = '100px'), 300)</script>`), null],
     ['notInOrderOfThePage', 'one that says itself when it comes', '<button>One</button><button tabindex="2">Two</button>', /Two/],
   ];
   for (const [check, what, body, wrong] of cases) {
@@ -267,6 +277,14 @@ test.describe('what every page of the service is held to', () => {
       else expect(found.join('\n')).toMatch(wrong);
     });
   }
+
+  test('ORG-AC33: cutInside: what is typed in a box is there again, and nobody is told of a change', async ({ page }) => {
+    await page.setContent(doc('<textarea name="a">Mine</textarea><textarea name="b"></textarea>'));
+    await page.evaluate(() => document.addEventListener('input', () => (document.title = 'typed')));
+    expect(await cutInside(page.locator('main'), `${aLetter}\n`.repeat(9))).toHaveLength(2);
+    expect(await page.locator('textarea').evaluateAll((all) => all.map((box) => (box as HTMLTextAreaElement).value))).toEqual(['Mine', '']);
+    await expect(page).toHaveTitle('t');
+  });
 
   test('ORG-AC29: the words of the service and of whoever runs it are found, and what only looks like them is not', () => {
     for (const said of ['Your organization', 'a member', 'Not in your plan', 'Upgrade', 'Invited by Ada', 'The price', 'Paid with Stripe', 'a payment', '$12']) expect(speaksOf(ofTheServiceAlone, said), said).toHaveLength(1);

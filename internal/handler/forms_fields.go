@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -28,6 +29,15 @@ type fieldsData struct {
 	AddFocus bool
 }
 
+// Unnamed says that no field of the list is named as the address of whoever wrote, so that one
+// of the kind Email is not taken for it.
+func (d fieldsData) Unnamed() bool {
+	return !slices.ContainsFunc(d.Rows, func(row fieldRow) bool { return sender.NamedAddress(row.Name) })
+}
+
+// AddressName is that name, for the script.
+func (fieldsData) AddressName() string { return sender.AddressName }
+
 // Most is how many characters a name can have.
 func (fieldsData) Most() int { return fields.MostOfAName }
 
@@ -41,6 +51,9 @@ type fieldRow struct {
 	// N is where the row stands, from 1.
 	N int
 }
+
+// Address says that the field holds an address.
+func (r fieldRow) Address() bool { return r.Kind == fields.Email }
 
 // Of names the row to who hears the page: what its buttons are of.
 func (r fieldRow) Of() string {

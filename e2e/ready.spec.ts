@@ -1,5 +1,7 @@
 import type { Frame, Page } from '@playwright/test';
-import { drawn, fillIn, isMissing, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
+import { phone, wide } from './support/expect.ts';
+import { showsName, type Row } from './support/made.ts';
+import { drawn, drawnFields, fillIn, isMissing, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
 import { signIn } from './support/signin.ts';
 import { openSite, type Site, type SitePage } from './support/site.ts';
 import { expect, inOwnApp as itsOwn, test as base } from './support/test.ts';
@@ -356,6 +358,57 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
     expect([page.url(), await page.title()], 'where the site is after that').toEqual([`${site.url}/`, 'shop']);
   });
 
+  test('S1: the preview in the settings is made as high as its frame says, and nothing that it says leads the settings away', async ({ page, ownApp, siteOf }) => {
+    await listens(page);
+    await signIn(page);
+    const site = await siteOf({ '/taken': '<p>taken</p>' });
+    const id = await readyForm(page);
+    const at = `${ownApp.url}/admin/forms/${id}/ready`;
+    await page.goto(at);
+    await fits(page, 'as it comes');
+    const left: string[] = [];
+    page.on('request', (r) => r.isNavigationRequest() && r.frame() === page.mainFrame() && left.push(r.url()));
+    const frame = page.frames().find((f) => f.url().includes(`/f/${id}/form`))!;
+    const real = (await came(page, ownApp)).map((m) => m.data);
+    expect(real.length, 'it says its height').toBeGreaterThan(0);
+
+    await sends(page, frame, [`${site.url}/taken`, `${ownApp.url}/admin/forms`, '/admin/forms', 'javascript:document.title="taken"'].flatMap((to) => [
+      { formward: 'next', to }, { formward: 'next', to, height: 700 },
+    ]));
+    await sends(page, frame, real.map((data) => like(data, (v) => (typeof v === 'number' ? 777 : v))));
+    expect(await height(page), 'it is still heard').toBe(777);
+    await sends(page, frame, real.flatMap((data) => [1_000_000_000, -5, 0.5, null, '900px'].map((n) => like(data, (v) => (typeof v === 'number' ? n : v)))));
+    expect(await height(page), 'after heights that are none').toBe(777);
+    expect([left, page.url()], 'where the settings are').toEqual([[], at]);
+  });
+
+  // The policy of the settings lets no page of another origin into the frame. Without it, what is left is who is heard.
+  test.describe('without the policy of the page', () => {
+    test.use({ bypassCSP: true });
+    test('S1: of a page of somebody else in the frame of the preview nothing is heard, nor of any other window', async ({ page, ownApp, siteOf }) => {
+      await signIn(page);
+      const site = await siteOf({ '/other': '<p>something else</p>', '/taken': '<p>taken</p>' });
+      const id = await readyForm(page);
+      const at = `${ownApp.url}/admin/forms/${id}/ready`;
+      await page.goto(at);
+      await fits(page, 'as it comes');
+      const now = await height(page);
+      const forged = [{ formward: 'height', height: 999 }, { formward: 'next', to: `${site.url}/taken` }];
+      const nothing = async (who: string) => expect([await height(page), page.url()], `after what ${who} sent`).toEqual([now, at]);
+      await sends(page, page.mainFrame(), forged);
+      await nothing('the settings themselves');
+      await page.evaluate((src) => document.body.append(Object.assign(document.createElement('iframe'), { src })), `${ownApp.url}/f/${id}/form`);
+      await expect.poll(() => page.frames().filter((f) => f.url().includes(`/f/${id}/form`)).length).toBe(2);
+      await expect(press(formIn(page, 1))).toBeVisible();
+      await sends(page, page.frames().filter((f) => f.url().includes(`/f/${id}/form`))[1]!, forged);
+      await nothing('the same form in another frame');
+      await frames(page).first().evaluate((el: HTMLIFrameElement, src) => { el.src = src; }, `${site.url}/other`);
+      await expect(formIn(page).getByText('something else')).toBeVisible();
+      await sends(page, page.frames().find((f) => f.url().endsWith('/other'))!, forged);
+      await nothing('a page of somebody else in its frame');
+    });
+  });
+
   test('the frame obeys no message at all', async ({ page, ownApp, siteOf }) => {
     await listens(page);
     await signIn(page);
@@ -503,6 +556,49 @@ test.describe('ACT-AC27: the preview in the settings', () => {
     expect(kept(ownApp, id)).toEqual([typedAs]);
   });
 
+  /** A form of so many fields, the last of them for a long text. */
+  const fieldsOf = (n: number): Row[] => Array.from({ length: n }, (_, i): Row => [`field ${i + 1}`, i + 1 === n ? 'long' : 'text', false]);
+  const preview = (page: Page) => page.frameLocator('iframe[title=Preview]');
+
+  for (const named of [false, true]) {
+    test(`S1: it shows the whole form, ${named ? 'with our name' : 'without our name'}, of 1 to 20 fields, at every width and once it is sent`, async ({ page }) => {
+      await signIn(page);
+      await showsName(page, named);
+      for (const n of [1, 4, 20]) {
+        const id = await readyForm(page, drawn, n === 4 ? drawnFields : fieldsOf(n));
+        await page.setViewportSize(wide);
+        await page.goto(`/admin/forms/${id}/ready`);
+        await expect(preview(page).getByText('Made with Formward')).toHaveCount(named ? 1 : 0);
+        await fits(page, `${n} fields at ${wide.width}`);
+        await page.setViewportSize(phone);
+        await fits(page, `${n} fields at ${phone.width}`);
+      }
+      await labelled(preview(page), 'Field 1 (optional)').fill('Hello');
+      await press(preview(page)).click();
+      await thanked(preview(page));
+      await fits(page, 'once it is sent');
+    });
+  }
+
+  test.describe('without scripts', () => {
+    test.use({ javaScriptEnabled: false });
+    test('S1: it is high enough for the form of the pictures with our name, and a longer one can be scrolled to its end', async ({ page }) => {
+      await signIn(page);
+      await showsName(page, true);
+      const usual = await readyForm(page);
+      const long = await readyForm(page, drawn, fieldsOf(20));
+      for (const size of [wide, phone]) {
+        await page.setViewportSize(size);
+        await page.goto(`/admin/forms/${usual}/ready`);
+        await expect(preview(page).getByText('Made with Formward')).toBeVisible();
+        expect(await fit(page), `at ${size.width}`).toMatchObject({ over: 0, aside: 0 });
+        await page.goto(`/admin/forms/${long}/ready`);
+        await press(preview(page)).scrollIntoViewIfNeeded();
+        await expect(press(preview(page)), `at ${size.width}`).toBeInViewport({ ratio: 1 });
+      }
+    });
+  });
+
   test('it changes with the device where it is as the visitor has it', async ({ page }) => {
     await signIn(page);
     const id = await readyForm(page);
@@ -529,6 +625,19 @@ test.describe('ACT-AC27, form.embed.copied: "Copy the code"', () => {
     await page.goto(site.url);
     await frameOf(page, id);
     await expect(formIn(page).getByRole('heading', { name: 'Ask for a quote' })).toBeVisible();
+  });
+
+  test('S8: the button stands beside the code where there is room, and under it on a phone', async ({ page }) => {
+    await signIn(page);
+    const id = await readyForm(page);
+    await page.goto(`/admin/forms/${id}/ready`);
+    for (const [size, beside] of [[wide, true], [phone, false]] as const) {
+      await page.setViewportSize(size);
+      const [code, press] = [(await page.locator('#embed-line').boundingBox())!, (await page.getByRole('button', { name: 'Copy the code', exact: true }).boundingBox())!];
+      const where = `at ${size.width} the code is at ${JSON.stringify(code)} and the button at ${JSON.stringify(press)}`;
+      if (beside) expect([press.x >= code.x + code.width, press.y < code.y + code.height], where).toEqual([true, true]);
+      else expect(press.y >= code.y + code.height, where).toBe(true);
+    }
   });
 
   test('on plain http, where a browser lets no page copy, it is selected and says what to press', async ({ page, ownApp }) => {

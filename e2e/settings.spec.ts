@@ -5,7 +5,7 @@ import { field, fills, main } from './support/parts.ts';
 import { focused, scrolling } from './support/read.ts';
 import { letIn } from './support/letin.ts';
 import { withoutMarks } from './support/naming.ts';
-import { seed } from './support/seed.ts';
+import { seed, type Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -160,6 +160,26 @@ test('GRD-AC27: blank is the same for the question before an email as for the pa
   expect(other).toEqual([]);
   for (const c of ['\ufeff', '\u0085', '\u00a0', '\u3000']) expect(asks.chars[all.indexOf(c)], `asked with U+${c.charCodeAt(0).toString(16)} alone`).toBe(false);
 });
+
+for (const [name, path, lines] of [
+  ['form.freebie.file: the text of the email', (d) => `/admin/forms/${d.form.id}/freebie?add`, 5],
+  ['waitlist.new.empty: the text of the confirmation', () => '/admin/waitlists/new', 5],
+  ['waitlist.settings.saved: the text of the confirmation', (d) => `/admin/waitlists/${d.waitlist.id}/edit`, 5],
+  ['waitlist.write.empty: the text of the email', (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, 9],
+] as [string, (d: Seeded) => string, number][]) {
+  test(`S2: ${name} has the ${lines} lines that are drawn`, async ({ page, seeded }) => {
+    await signIn(page);
+    await page.goto(path(seeded));
+    for (const size of [wide, phone]) {
+      await page.setViewportSize(size);
+      const shows = await main(page).getByLabel('Text', { exact: true }).evaluate((box) => {
+        const style = getComputedStyle(box);
+        return (box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight);
+      });
+      expect(shows, `lines at ${size.width}`).toBeGreaterThan(lines - 0.1);
+    }
+  });
+}
 
 test('GRD-AC27: signs of direction in a typed subject do not break out of the question', async ({ page, seeded }) => {
   const signs = '\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';

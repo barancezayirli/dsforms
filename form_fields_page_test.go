@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/postbox"
 	senders "github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -599,5 +600,93 @@ func TestANameHasAtMost200Characters(t *testing.T) { // ACT-AC23
 		} else {
 			saysWhy(t, "ACT-AC23 "+what+" of 201 characters", a, map[string]string{tc.at: why})
 		}
+	}
+}
+
+// notTheirs is said at a field that holds an address, of a form without one named "email" (not drawn).
+const notTheirs = `Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.`
+
+// saidAt are the fields of the page at which something is said, from 1. What waits hidden for a script is
+// not said yet.
+func saidAt(t *testing.T, a answer, words string) (at []int) {
+	t.Helper()
+	page, err := postbox.Parse(a.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := map[*postbox.Page]bool{}
+	for _, el := range page.All() {
+		if _, is := el.Attrs["hidden"]; is {
+			for _, in := range el.All() { // itself too
+				hidden[in] = true
+			}
+		}
+	}
+	says := func(el *postbox.Page) bool { return strings.Contains(bare(el.Text()), words) }
+	n := 0
+	for _, row := range page.All("div") {
+		if !slices.Contains(strings.Fields(row.Attrs["class"]), "line") {
+			continue
+		}
+		n++
+		if slices.ContainsFunc(row.All(), func(el *postbox.Page) bool {
+			return says(el) && !hidden[el] && !slices.ContainsFunc(el.All()[1:], says)
+		}) {
+			at = append(at, n)
+		}
+	}
+	return at
+}
+
+// TestAnAddressThatIsNotTheirsIsSaidAtItsField: only a field named "email", in any letters, is the address
+// of whoever wrote. Where fields are chosen, one of them holds an address and none has that name, its
+// row says so: once it is saved, and before that on each page that shows what was typed.
+func TestAnAddressThatIsNotTheirsIsSaidAtItsField(t *testing.T) { // ACT-AC23, ACT-AC32, ACT-R11, Q1 of the QA round
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	email, text := string(fields.Email), string(fields.Text)
+	for _, tc := range []struct {
+		name  string // of the first field
+		kind  string
+		named string // the name of another one of the kind Email, or ""
+		said  bool
+	}{
+		{"work", email, "", true},
+		{"e-mail", email, "", true},
+		{"email address", email, "", true},
+		{"emails", email, "", true},
+		{`<b>email</b>`, email, "", true},
+		{"email", email, "", false},
+		{"EMAIL", email, "", false},
+		{" eMail ", email, "", false},
+		{"work", text, "", false},
+		{"e-mail", text, "", false},
+		{"work", email, "Email", false},
+		{"work", email, "home", true},
+	} {
+		where := fmt.Sprintf("Q1 of %q of the kind %s beside %q", tc.name, tc.kind, tc.named)
+		if _, theirs := senders.EmailField(map[string]string{strings.TrimSpace(tc.name): "ada@b.example", tc.named: "ada@b.example"}); tc.kind == email && theirs == tc.said {
+			t.Fatalf("%s the address of whoever wrote is found: %v, so this asks for the wrong thing", where, theirs)
+		}
+		rows := []aRow{{tc.name, tc.kind, true}, {"message", string(fields.Long), false}}
+		if tc.named != "" {
+			rows = append(rows, aRow{tc.named, email, false})
+		}
+		says := func(when string, a answer) {
+			t.Helper()
+			at := saidAt(t, must(t, a, http.StatusOK), notTheirs)
+			// Of two that hold an address the first is enough.
+			if tc.said != slices.Contains(at, 1) || !tc.said && len(at) > 0 || slices.Contains(at, 2) {
+				t.Errorf("%s %s it is said at the fields %v, want at the first: %v", where, when, at, tc.said)
+			}
+		}
+		typed := typedFields(acceptsList, "website", rows...)
+		says("before it is saved, once another is added,", v.post(theFields, merged(typed, url.Values{"do": {"add"}})))
+		wrong := typedFields(acceptsList, "website", append(slices.Clone(rows), aRow{"size", text, false}, aRow{"size", text, false})...)
+		says("before it is saved, as another field is wrong,", v.post(theFields, wrong))
+		must(t, v.post(theFields, typed), http.StatusFound)
+		says("once it is saved", v.get(theFields))
 	}
 }

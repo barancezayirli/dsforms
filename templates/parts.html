@@ -61,12 +61,13 @@
      direction. Readonly, for one that is shown and not typed into. Autosubmit sends a form as soon as another is
      chosen. Strength, the least number of letters of a new password, draws
      how strong it is under the field. ID, where the name can't be one; Waits,
-     for an error that a script fills in. */}}
+     for an error that a script fills in. Rows, of a text area: how many lines
+     it has; it grows with its text where the browser can. */}}
 {{define "field"}}{{$id := or .ID .Name}}
 <div {{if ne (print .Type) "tick"}}class="field"{{end}}>
   {{if ne (print .Type) "tick"}}<label for="{{$id}}">{{.Label}}</label>{{end}}
   {{if eq (print .Type) "textarea"}}
-  <textarea id="{{$id}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+  <textarea id="{{$id}}" name="{{.Name}}" dir="auto" {{with .Rows}}rows="{{.}}" style="--rows: {{.}}"{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
             {{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>{{.Value}}</textarea>
   {{else if eq (print .Type) "tick"}}
   <label class="field-pick">

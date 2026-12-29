@@ -9,7 +9,7 @@ import { getsOne, gives } from './made.ts';
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
-import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
+import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, steps, switcher } from './parts.ts';
 import { acceptsTheTerms, asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
 import { adds, atStripe, leaves as leavesUnpaid, pays, paysWith, picks, sold, type AtStripe, type Sold } from './stripe.ts';
@@ -1363,6 +1363,13 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(at(`/admin/forms/${form.id}/edit`)(here.hosted));
     await notice(here.page, `${stranger} said no to these emails.`);
     await expect(button(here.page, 'Send the link')).toBeVisible();
+  } },
+  { name: 'form after a submit, an address that said no', template: 'form_edit.html', who: owner, drawn: { not: '"form.actions.failing" with "said no to these emails" in the row, and no notice' }, act: async (here) => {
+    await endsThem({ ...here, page: await here.as() });
+    await here.page.goto(at(`/admin/forms/${form.id}/after`)(here.hosted));
+    const row = steps(here.page).filter({ hasText: stranger });
+    await expect(row).toContainText(`${stranger} said no to these emails`);
+    await expect(row).toContainText('failing');
   } },
   { name: 'a link to the messages that was used', template: 'account_state.html', drawn: words('auth.verify.old'), act: async (here) => {
     const link = await opensItsLink(here);

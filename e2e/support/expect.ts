@@ -210,6 +210,36 @@ export const cutInHeight = (part: Locator) =>
       return says?.includes(text) ? [] : [`"${text.slice(0, 60)}", ${box.scrollHeight} px high, in a box of ${box.clientHeight}`];
     }));
 
+/** The letter of the drawings (form.freebie.file), whose long line wraps on a phone. */
+export const aLetter = 'Hi {{name}},\n\nhere is the price list you asked for. Write back if you have a question.\n\nAda, Boxworks';
+
+/**
+ * The boxes for a text and the frames in a part of the page that show less than what is in them, and scroll by themselves.
+ * Each box holds `text` while this looks, since what a test types is shorter, or much longer; its own is put back at once.
+ * A frame becomes as high as its page only once that is there, so it is given the time.
+ */
+export const cutInside = (part: Locator, text = aLetter) =>
+  part.evaluate(async (el, text) => {
+    const boxes = [...el.querySelectorAll('textarea')].filter((box) => box.checkVisibility()).flatMap((box) => {
+      const was = box.value;
+      box.value = text;
+      const [needs, has] = [box.scrollHeight, box.clientHeight];
+      box.value = was;
+      const line = parseFloat(getComputedStyle(box).lineHeight);
+      return needs > has + 1 ? [`the box "${(box.labels?.[0]?.textContent ?? box.name).trim()}" is ${Math.ceil((needs - has) / line)} lines too low for a letter, ${needs} px in ${has}`] : [];
+    });
+    const frames = () => [...el.querySelectorAll('iframe')].filter((frame) => frame.checkVisibility()).flatMap((frame) => {
+      const root = frame.contentDocument?.scrollingElement;
+      const named = `the frame "${frame.title}"`;
+      if (!root) return [`${named} has a page that can't be looked at`];
+      const [down, across] = [root.scrollHeight - frame.clientHeight, root.scrollWidth - frame.clientWidth];
+      return down > 1 || across > 1 ? [`${named} is ${frame.clientWidth} by ${frame.clientHeight}, and its page ${root.scrollWidth} by ${root.scrollHeight}`] : [];
+    });
+    const until = performance.now() + 5_000;
+    while (frames().length && performance.now() < until) await new Promise((next) => requestAnimationFrame(next));
+    return [...boxes, ...frames()];
+  }, text);
+
 /** The heads of the tables in a part of the page that lie on each other, or leave the column they stand over. */
 export const crowdedHeads = (part: Locator) =>
   part.evaluate((el) =>

@@ -614,6 +614,7 @@ export const notFromAPage: Record<string, string> = {
  * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
  */
 export const hooks: Record<string, string> = {
+  'not-theirs': 'shows at once which address is not named "email"; without a script the page says it after each button of the list and after Save (form_fields_page_test.go)',
   'sorted-handle': 'the buttons "Move up" and "Move down" of the same row: choose the fields of a form, and put the actions in another order',
   'sorted-saves': 'put the actions in another order: a drop is sent at once, as a press of "Move up" or "Move down" is',
   'sorted-place': 'put the actions in another order: the place of a drop, which a script fills in; the two buttons say up or down in its place',
@@ -651,6 +652,7 @@ export const hooks: Record<string, string> = {
  */
 export const readyHooks: Record<string, string> = {
   form: 'on the website the line shows nothing, and no frame: "Open it" gives a page to link to (ready.spec.ts, "without scripts")',
+  preview: 'on the settings page, makes the preview as high as its form; without the script it has a height of its own and scrolls (ready.spec.ts, "S1")',
   formward: 'marks the frame, so that there are never two for one line; without the script there is none (ready.spec.ts)',
   ready: 'the page as it came, with its title, its fields and its button', 'ready-asks': 'as the one before; what follows is another page, so nothing is hidden',
   'ready-thanks': 'the thank-you page that any form has; the words of its owner are not shown there',

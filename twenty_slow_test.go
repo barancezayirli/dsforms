@@ -171,3 +171,40 @@ func TestAPageThatIsToldToWaitHasTheMessagesWait(t *testing.T) { // ACT-AC20, E1
 		})
 	}
 }
+
+// weGoOn is said of a run that waits because Twenty asked for a pause (not drawn).
+const weGoOn = "Twenty asked us to wait. We go on by ourselves."
+
+// TestAMessageInAPauseSaysWhyItWaits: as long as Twenty wants its pause, and of no run that waits for
+// another reason, nor of one that is over.
+func TestAMessageInAPauseSaysWhyItWaits(t *testing.T) { // ACT-AC20, ACT-AC11, E17, S10 of the QA round
+	t.Parallel()
+	onAClockThatStands(t, func(t *testing.T) {
+		tw := twentytest.New(t)
+		tw.Wait = "600"
+		c := startCRM(t, tw, withItsRounds, serverDeps{})
+		c.aConnected()
+		says := func(when, id, title string, waits bool) {
+			t.Helper()
+			if one := c.line(id); !strings.Contains(one.reads(), title) || strings.Contains(one.reads(), weGoOn) != waits || one.again != nil {
+				t.Errorf("S10 %s the page says %q (a button: %v), want %q (with %q: %v)", when, one.reads(), one.again != nil, title, weGoOn, waits)
+			}
+		}
+		tw.Left(0)
+		first := c.comes("f1", "name=Ada Lovelace", "email=ada@example.com", "message=Hello.")
+		time.Sleep(5 * time.Second)
+		says("of one that Twenty put off", first, "On its way to Twenty", true)
+		second := c.comes("f1", "name=Grace Hopper", "email=grace@example.com", "message=Hello.")
+		time.Sleep(5 * time.Second)
+		says("of the next one, which waits for the same pause,", second, "On its way to Twenty", true)
+		if _, err := c.s.DB().Exec("UPDATE runs SET why = '', ended_at = '' WHERE submission_id = ?", second); err != nil {
+			t.Fatal(err)
+		}
+		says("of one that waits, and nobody asked for it,", second, "On its way to Twenty", false)
+		tw.Left(-1)
+		for _, id := range []string{first, second} {
+			c.inTime(12*time.Minute, "the person to be saved", func() (string, bool) { return c.stood(id), c.stood(id) == "done 1" })
+			says("once the pause is over", id, "Saved in Twenty", false)
+		}
+	})
+}

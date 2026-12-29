@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
-import { aHook, emailsEnded, fiveSteps, happened, saysAllFive, sendsAgain } from './happened.ts';
+import { aHook, beside, emailsEnded, fiveSteps, happened, notSoon, saysAllFive, sendsAgain, steps as whatHappened } from './happened.ts';
 import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, write } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
@@ -482,6 +482,13 @@ export const states: State[] = [
     await expect(main(page).getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
     await expect(page.frameLocator('iframe[title=Preview]').locator('body'), 'the preview').toHaveCSS('background-color', 'rgb(18, 35, 46)');
   } },
+  { name: 'form ready-made, with our name', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await showsName(page, true);
+    await choose(page, d.form.id, drawnFields);
+    await setUp(page, d.form.id, drawn);
+    await page.goto(`/admin/forms/${d.form.id}/ready`);
+    await expect(page.frameLocator('iframe[title=Preview]').getByText('Made with Formward')).toBeVisible();
+  } },
   { name: 'form ready-made, its code copied', template: 'form_edit.html', path: (d) => `${inbox(d)}/ready`, data: 'full', act: async ({ page, app }) => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url });
     await stays(page);
@@ -549,6 +556,7 @@ export const states: State[] = [
     await page.goto(`/admin/forms/${d.form.id}/after`);
     await expect(main(page).locator('li.step').filter({ hasText: 'Add to a waitlist' })).toHaveCount(2);
     await says(page, 'waitlist is gone');
+    await expect(steps(page).filter({ hasText: 'waitlist is gone' }), 'S9 of the QA round: it looks like one that fails').toContainText('failing');
   } },
   { name: 'an action, with a mistake', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/slack`, data: 'seeded', act: send({ 'Webhook address': `hooks.example.com/${'w'.repeat(200)}` }, 'Save action', /Start the address with https:\/\//) },
   { name: 'an action, tested and not saved', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: send({ Address: `http://127.0.0.1:9/${'w'.repeat(200)}` }, 'Send a test', /The test did not arrive\./) },
@@ -622,6 +630,10 @@ export const states: State[] = [
     await asks('Remove')(at);
   } },
   { name: 'form fields, chosen', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: accepts(someFields) },
+  { name: 'form fields, an address that is not named so', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts([['name', 'text', true], ['work_email', 'email', true], ['message', 'long', false]])(at);
+    await says(at.page, 'Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.');
+  } },
   { name: 'form fields, with mistakes', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await accepts(someFields)(at);
     await fieldNames(at.page).nth(2).fill('name');
@@ -767,6 +779,17 @@ export const states: State[] = [
     fiveSteps(join(app.folder, 'app.db'), d.form.id, d.message.id);
     await page.reload();
     await saysAllFive(page);
+  } },
+  { name: 'message, on its way to Twenty, which asked for a pause', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async ({ page, app, d }) => {
+    // As the program notes a pause (RunFailed), and one of six hours.
+    beside(join(app.folder, 'app.db'), (db) => {
+      db.prepare('DELETE FROM runs WHERE submission_id = ?').run(d.message.id);
+      db.prepare("INSERT INTO steps (id, form_id, place, kind, is_on, target) VALUES ('zz-twenty', ?, 9, 'twenty', 1, '')").run(d.form.id);
+      db.prepare("INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, not_before, ended_at) VALUES ('zz-put-off', ?, 'zz-twenty', 'twenty', 9, 'waits', 'put_off', ?, datetime('now'))").run(d.message.id, notSoon());
+    });
+    await page.reload();
+    await expect(whatHappened(page)).toContainText(/On its way to Twenty/);
+    await expect(whatHappened(page)).toContainText('Twenty asked us to wait. We go on by ourselves.');
   } },
   { name: 'message, what its steps did can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
     await breaks('runs')(at);

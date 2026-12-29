@@ -342,6 +342,75 @@ func TestAMemberEndsNothingByAnOldLink(t *testing.T) { // ACT-R22
 	w.hasSaid("once its member left", id, omar.Username, true, false)
 }
 
+// TestAllAddressesStandAsEachDoes: the one question for many addresses says of each what the question
+// for that one says. One that it leaves out is one of which nothing is kept.
+func TestAllAddressesStandAsEachDoes(t *testing.T) { // ACT-R22, ORG-AC36
+	t.Parallel()
+	// Who says yes or no here is asked before they join, so that a member has a row too.
+	w, id, ada := ofLind(t, "yes@lind.example", "no@lind.example", "asked-again@lind.example", "mia@x.example", "omar@x.example", "lea@x.example", "gone@x.example")
+	for _, address := range []string{"no@lind.example", "asked-again@lind.example", "omar@x.example"} {
+		w.saysNo(w.endsAt(id, address))
+	}
+	asks := func(address string, life time.Duration) {
+		t.Helper()
+		link, err := w.NewNoticeLink(id, address, w.now.Add(life), true, oneMore)
+		w.must(err)
+		w.must(link.Sent())
+	}
+	asks("expired@lind.example", time.Hour)
+	w.now = w.now.Add(2 * time.Hour)
+	asks("out@lind.example", time.Hour)
+	asks("asked-again@lind.example", time.Hour)
+	gone, mia, omar, lea := w.account("gone"), w.account("mia"), w.account("omar"), w.account("lea")
+	w.joins(id, ada, gone, service.Member)
+	w.must(w.RemoveMember(id, gone.ID, gone.ID))
+	for _, who := range []access.User{mia, omar, lea} {
+		w.joins(id, ada, who, service.Member)
+	}
+	w.must(w.moves(lea, "lea2"))
+	elsewhere := w.organization("Elsewhere", w.account("ben"))
+	w.saysYes(elsewhere, "never@lind.example")
+
+	own := service.NoticeAddress{Own: true}
+	for address, want := range map[string]struct {
+		stands service.NoticeAddress // but when a yes was said
+		yes    bool
+	}{
+		"yes@lind.example":         {yes: true},
+		"no@lind.example":          {stands: service.NoticeAddress{SaidNo: true}},
+		"asked-again@lind.example": {stands: service.NoticeAddress{SaidNo: true, LinkOut: true}},
+		"out@lind.example":         {stands: service.NoticeAddress{LinkOut: true}},
+		"expired@lind.example":     {},
+		"never@lind.example":       {},
+		"gone@x.example":           {},
+		ada.Username:               {stands: own}, // of whom nothing is kept
+		mia.Username:               {stands: own}, // who had said yes
+		omar.Username:              {stands: own}, // who had said no
+		lea.Username:               {stands: own}, // who has another address now
+	} {
+		one, err := w.NoticeAddress(id, address)
+		w.must(err)
+		but := one
+		but.SaidYes = time.Time{}
+		if but != want.stands || one.SaidYes.IsZero() == want.yes {
+			t.Fatalf("ACT-R22 %s stands as %+v, want %+v and a yes: %v", address, one, want.stands, want.yes)
+		}
+		all, err := w.NoticeAddresses(id, []string{"no@lind.example", address, "yes@lind.example", address})
+		w.must(err)
+		if got, in := all[address]; in && got != one {
+			t.Errorf("ACT-R22 among others %s stands as %+v, and alone as %+v", address, got, one)
+		} else if !in && one != (service.NoticeAddress{Own: one.Own}) {
+			t.Errorf("ACT-R22 %s is left out among others, and alone it stands as %+v", address, one)
+		}
+		if !all["no@lind.example"].SaidNo || all["yes@lind.example"].SaidYes.IsZero() {
+			t.Errorf("ACT-R22 beside %s the others stand as %+v", address, all)
+		}
+	}
+	if all, err := w.NoticeAddresses(id, nil); err != nil || len(all) > 0 {
+		t.Errorf("ACT-R22 of no address it says %+v, %v", all, err)
+	}
+}
+
 // TestTheLinkOfAnOldEmailOutlivesItsMember: somebody who said yes joins, leaves and says yes again. What
 // they said before ends as they leave, and the link in their first emails ends the new ones too.
 func TestTheLinkOfAnOldEmailOutlivesItsMember(t *testing.T) { // ACT-R22, ORG-AC36, ORG-AC31

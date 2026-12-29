@@ -95,7 +95,57 @@ func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
 	if err != nil {
 		return c, err
 	}
-	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed}, nil
+	return consentOf(to, stands, onItsWay, failed), nil
+}
+
+// consentOf is how an address stands, as a page says it.
+func consentOf(to string, stands service.NoticeAddress, onItsWay, failed bool) handler.Consent {
+	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed}
+}
+
+// EndedAmong is handler.AdminHandler.EndedAmong for one organization.
+func (a *Accounts) EndedAmong(b *Background, organization string) func([]string) (map[string]handler.Consent, error) {
+	return noticeAsks{a, b, organization}.ended
+}
+
+// ended is Of for each of these that ended the emails, by one question for all of them.
+func (n noticeAsks) ended(addresses []string) (map[string]handler.Consent, error) {
+	if _, err := n.b.mayMail(n.organization); err != nil {
+		if errors.Is(err, handler.ErrLeftOut) {
+			err = nil
+		}
+		return nil, err
+	}
+	type asked struct {
+		to, key  string
+		onItsWay bool
+	}
+	of := map[string]asked{}
+	var keys []string
+	for _, address := range addresses {
+		to, key, ok := askable(address)
+		if !ok {
+			continue
+		}
+		// As in Of, asked before the rows are read.
+		onItsWay, _ := n.a.howALinkGoes(noticeKey(n.organization, key))
+		of[address] = asked{to, key, onItsWay}
+		keys = append(keys, key)
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	kept, err := n.a.Store.NoticeAddresses(n.organization, keys)
+	if err != nil {
+		return nil, err
+	}
+	ended := map[string]handler.Consent{}
+	for address, one := range of {
+		if c := consentOf(one.to, kept[one.key], one.onItsWay, false); c.Ended() {
+			ended[address] = c
+		}
+	}
+	return ended, nil
 }
 
 // Gets says whether an address gets a message that came then, by the rule of mayGet.

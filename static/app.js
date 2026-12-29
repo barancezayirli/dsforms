@@ -212,3 +212,38 @@
     if (/[0-9]/.test(v) || /[^A-Za-z0-9]/.test(v)) score++;
     return Math.min(score, 4);
   }
+
+  /* — an address that is not named as the address ————————————————————————
+     Each row of the fields has the words, hidden. They show where its kind is Email and no row
+     has the name that data-not-theirs gives, as the server draws them. A screen reader is told
+     when they come at a field, and not again while they stay. */
+
+  // Where it is told. It is on the page from the start, since a status that is new says
+  // nothing, and outside what the page is of, so that the words stand there once.
+  var hintStatus = null;
+  if ($('[data-not-theirs]')) {
+    hintStatus = document.createElement('p');
+    hintStatus.className = 'unseen';
+    hintStatus.setAttribute('role', 'status');
+    document.body.appendChild(hintStatus);
+  }
+
+  document.addEventListener('input', function (e) {
+    var form = closest(e.target, 'form');
+    var notes = form ? $$('[data-not-theirs]', form) : [];
+    if (!notes.length) return;
+    var named = $$('.line-name input', form).some(function (box) {
+      return withoutBlankEnds(box.value).toLowerCase() === notes[0].getAttribute('data-not-theirs');
+    });
+    var come = null;
+    notes.forEach(function (note) {
+      var kind = $('select', note.parentNode);
+      var was = note.hidden;
+      note.hidden = named || kind.value !== 'email';
+      if (was && !note.hidden) come = note;
+      if (note.hidden) kind.removeAttribute('aria-describedby');
+      else kind.setAttribute('aria-describedby', note.id);
+    });
+    if (come) hintStatus.textContent = come.textContent;
+    else if (notes.every(function (note) { return note.hidden; })) hintStatus.textContent = '';
+  });
