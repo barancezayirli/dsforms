@@ -21,6 +21,12 @@ import (
 var aLimit = regexp.MustCompile(`(?i)\b(?:in|within|over|for|than) (?:your|the|its|their|this) plan\b|\bin its plan\b|\bbigger plan\b|\bmore room\b|\bfor room\b|\bin your plan\b|` +
 	`\bfree (?:place|organization)\b|\bplaces for people\b|\bno place is\b|\b(?:email|emails|submissions?|messages?) left this month\b|^ left this month|\bmore emails\b|\bthe limit of\b|\bof this month reach\b`)
 
+// ofWhoLeft is what is said of somebody who left a waitlist, which no plan changes (ACT-R21).
+var ofWhoLeft = regexp.MustCompile(`(?i)\bgets? no more emails\b`)
+
+// namesALimit says that a text names a limit of a plan.
+func namesALimit(text string) bool { return aLimit.MatchString(ofWhoLeft.ReplaceAllString(text, "")) }
+
 // inTheirPlace are the places that name a limit and are proven beside the list of the pages, each
 // with the test that does.
 var inTheirPlace = map[string]string{
@@ -61,8 +67,10 @@ func TestEveryPlaceThatNamesALimitSaysWhatToDo(t *testing.T) { // PAY-R23, PAY-A
 		"This feature is not in your plan": true, "the limit of %s is reached": true, " left this month": true,
 		"Plan": false, "list plans: %w": false, "Everything, the plan too": false, "waiting: the plan": false, "This link works for 7 days.": false,
 		"SELECT id FROM plans WHERE first = 1": false, "Submissions this month": false,
+		"get no more emails": false, " gets no more emails about ": false, "You get no more emails about ": false,
+		"No more emails this month": true, "For more emails, add Email.": true, "They get no more emails. There is no more room in your plan": true,
 	} {
-		if aLimit.MatchString(text) != is {
+		if namesALimit(text) != is {
 			t.Errorf("that %q names a limit is %v", text, !is)
 		}
 	}
@@ -76,14 +84,14 @@ func TestEveryPlaceThatNamesALimitSaysWhatToDo(t *testing.T) { // PAY-R23, PAY-A
 	for path, f := range everyFile(t) {
 		for name, texts := range textsOf(f) {
 			for _, text := range texts {
-				if aLimit.MatchString(text) {
+				if namesALimit(text) {
 					found[path+" "+name] = text
 				}
 			}
 		}
 	}
 	for text, name := range templateTexts(t) {
-		if aLimit.MatchString(text) {
+		if namesALimit(text) {
 			found["templates/"+name] = text
 		}
 	}
