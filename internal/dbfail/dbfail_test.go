@@ -863,11 +863,21 @@ func TestADatabaseGoesBackPastItsOwnRules(t *testing.T) { // ORG-AC13
 // noted is a test that only notes what is wrong.
 type noted struct {
 	testing.TB
+	mu   sync.Mutex
 	said []string
 }
 
 func (n *noted) Errorf(format string, args ...any) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	n.said = append(n.said, fmt.Sprintf(format, args...))
+}
+
+// all is for a test beside which something else is looked at.
+func (n *noted) all() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.said)
 }
 
 // asker has methods that do well, and some that hide trouble.

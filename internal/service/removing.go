@@ -74,9 +74,7 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if !asks.Can(roles.DeleteOrganization) {
 			return ErrMayNot
 		}
-		// Read beside this write: whoever settles how it stands waits for the turn that this
-		// one has.
-		stands, err := m.Standing(id)
+		stands, err := m.standingBy(tx.QueryRow, id)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@ package orgs_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The work behind, the round of a night and the emails, has places of its own beside those of
@@ -408,18 +410,28 @@ func TestAVisitorWaitsForNoClosingOfTheWorkBehind(t *testing.T) { // ORG-AC30, E
 }
 
 // TestAPlaceOfTheWorkBehindIsKeptUntilItsDatabaseIsClosed, and not given to the next as the
-// closing begins: that would be one more than both may have.
+// closing begins, nor once its work has stopped: that would be one more than both may have. A
+// connection that somebody still has keeps the closing from its end.
 func TestAPlaceOfTheWorkBehindIsKeptUntilItsDatabaseIsClosed(t *testing.T) { // ORG-AC30, E12
 	t.Parallel()
 	w, _ := full(t, 1, 2, 1)
-	g := newGate()
-	defer g.letGo()
-	w.must(w.UseBehind(t.Context(), "b0", func(o *orgs.Org) error { o.Work.AtStop("", g.wait); return nil }))
-	happens(t, "the closing to begin", g.came)
+	var db *sql.DB
+	var conn *sql.Conn
+	w.must(w.UseBehind(t.Context(), "b0", func(o *orgs.Org) (err error) {
+		db = o.Store.DB()
+		if conn, err = db.Conn(context.Background()); err == nil {
+			t.Cleanup(func() { conn.Close() }) // also where the test fails; a second time it does nothing
+		}
+		return err
+	}))
+	support.Comes(t, "the closing of the database to begin (E12)", func() (any, bool) {
+		err := db.Ping()
+		return err, err != nil
+	})
 	next := w.stays(w.UseBehind, "b1")
 	next.waits(t, "while the one place of the work behind is being closed")
 	w.isOpen("with the one of the work behind being closed", 3)
-	g.letGo()
+	w.must(conn.Close())
 	happens(t, "the next to have the place once it is closed", next.in)
 	w.isOpen("with the next in that place", 3)
 	next.ends(t)

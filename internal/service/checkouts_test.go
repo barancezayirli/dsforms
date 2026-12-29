@@ -69,10 +69,7 @@ func TestThereIsOneWayToThePaymentPage(t *testing.T) { // PAY-AC15, design §2, 
 	w.keepsCheckout(one, second)
 	w.isKept("after another choice", one, second)
 
-	beside, err := service.Open(w.dir) // as after a restart
-	w.must(err)
-	defer beside.Close()
-	again, err := beside.Checkout(one)
+	again, err := w.opened().Checkout(one) // as after a restart
 	if err != nil || again.Key != "key-3" || !reflect.DeepEqual(again.Extras, second.Extras) {
 		t.Errorf("design E5 after a restart it is %+v, %v; want that of key-3", again, err)
 	}

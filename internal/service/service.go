@@ -70,6 +70,15 @@ type Main struct {
 // has no number there, and an organization's has another.
 const mainID = 0x46776453 // "FwdS"
 
+// mostConnections is how many the main database has at a time. Whoever finds none free waits for
+// one: a thousand who ask in the same moment would each open one, with its own schema and pages,
+// and SQLite gives little of that back.
+//
+// So nobody who has one may ask for a second, which with all of them taken would never come: not
+// inside a write or a transaction, not while rows are open, and not in what a method is handed to
+// call there. Ask on the one you have. Who waits to write has none yet: the turn comes first.
+const mostConnections = 64
+
 // Open opens the main database in the folder of the hosted service, service.db, and makes
 // it when the service is new. Where it is missing or empty and organizations have databases
 // (orgs/<id>.db), or it can't be seen whether they do, that is an error and nothing is made.
@@ -101,6 +110,7 @@ func Open(dir string) (*Main, error) {
 	if err := prepare(db); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the main database %s: %w", name, err), db.Close())
 	}
+	db.SetMaxOpenConns(mostConnections)
 	return &Main{Accounts: access.Shared(db), db: dbconn.Queued(db)}, nil
 }
 

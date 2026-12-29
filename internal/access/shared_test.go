@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/dbfail"
 )
 
 // sharedDB is a database where the people of many organizations are. Who is a member of
@@ -23,6 +24,8 @@ func sharedDB(t *testing.T) *Accounts {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	// Whoever holds it and asks for a second is found at once.
+	dbfail.OneConnection(t, db)
 	for range 2 { // every start migrates
 		if err := MigrateShared(db); err != nil {
 			t.Fatal(err)
