@@ -89,7 +89,9 @@ func (m *Main) NoticeAddresses(organization string, keys []string) (map[string]N
 	err = dbconn.Each(m.db, func(row dbconn.RowScanner) (o one, err error) {
 		var own bool
 		o.stands, _, err = scanNotice(row.Scan, now, &o.key, &own)
-		o.stands.Own = own
+		if own { // as NoticeAddress says it: what they answered counts for nothing here
+			o.stands = NoticeAddress{Own: true}
+		}
 		return o, err
 	}, func(o one) error {
 		out[o.key] = o.stands
