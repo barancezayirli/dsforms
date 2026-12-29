@@ -24,6 +24,7 @@ All in a data file: an install's one, and each organization's own. The main data
 | `gifts` | who got a freebie: form, message, name, address, a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run, of the kind `freebie`: written with the gift in the same write that lets the message in, not in the list of steps and not one of the ten |
 | `waitlist_entries` (more columns) | `left_at`, `leave_key` (random, 128 bits, made with the first email to that person) |
 | `left_people` | list and a hash of the address of somebody who left and was then removed by the owner, so that no step adds them again |
+| `runs_taken_off` | a run and the id of a waitlist: the owner took off the person that this run's step had put there, so that a later try doesn't add them again. Goes with its run |
 | `submissions.sent_key` | the random key of one filled-in ready-made form, so that a second try after a lost answer is not a second message |
 | `settings` | name and value; the first is `show_name` |
 | `plans`, `exceptions` (main database) | `twenty`, `freebie`, `own_name`: yes or no; an exception may say either for one organization |
