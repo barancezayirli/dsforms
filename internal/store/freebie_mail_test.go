@@ -73,7 +73,7 @@ func TestOneBoxGetsAFreebieOnceWhileItsKeyWorks(t *testing.T) { // ACT-AC36
 	if !b.claimsGift("fourth") {
 		t.Error("ACT-AC36 one asks again after the key's end, and is sent nothing")
 	}
-	if lines := b.lines(); len(lines) != 1 || lines[0].Run.State != RunIsDone || lines[0].Again {
+	if lines := b.lines(); len(lines) != 1 || lines[0].Run.State != RunIsDone || lines[0].Again != "" {
 		t.Errorf("ACT-AC38 of one box the lines are %+v, want one, that was sent", lines)
 	}
 }
@@ -98,7 +98,7 @@ func TestSendAgainIsOneTryOfWhatDidNotGo(t *testing.T) { // ACT-AC38, E33
 	first, err := b.EmailKey("m1")
 	b.must(err)
 	b.must(b.RunFailed(run, WhyRefused, "", b.now, time.Time{}))
-	if lines := b.lines(); len(lines) != 1 || !lines[0].Again || lines[0].Run.State != RunFails {
+	if lines := b.lines(); len(lines) != 1 || lines[0].Again == "" || lines[0].Run.State != RunFails {
 		t.Fatalf("ACT-AC38 the line of what failed is %+v, want one with its button", lines)
 	}
 	b.now = b.now.Add(GiftFor + time.Hour)
@@ -154,7 +154,7 @@ func TestSendAgainSendsNothingToABoxThatHasItSince(t *testing.T) { // ACT-AC36, 
 	if _, ok, err := b.SendFreebieAgain("f1", "m1", b.now); err != nil || ok {
 		t.Errorf("ACT-AC38 the one that failed is sent again: %v, %v", ok, err)
 	}
-	if lines := b.lines(); len(lines) != 1 || lines[0].Run.SubmissionID != "m2" || lines[0].Again {
+	if lines := b.lines(); len(lines) != 1 || lines[0].Run.SubmissionID != "m2" || lines[0].Again != "" {
 		t.Errorf("ACT-AC38 the lines are %+v, want one, of the email that went", lines)
 	}
 }
@@ -185,10 +185,7 @@ func (b *box) button() string {
 	if len(lines) != 1 {
 		b.t.Fatalf("ACT-AC38 one person has the lines %+v, want one", lines)
 	}
-	if !lines[0].Again {
-		return ""
-	}
-	return lines[0].Run.SubmissionID
+	return lines[0].Again
 }
 
 func TestOneMailboxAtGmailGetsAFreebieOnce(t *testing.T) { // ACT-AC36
@@ -431,12 +428,12 @@ func TestTheButtonIsThereExactlyWhereItSends(t *testing.T) { // ACT-AC36, ACT-AC
 	buttons := 0
 	for _, line := range lines {
 		who := people[line.Email]
-		if line.Again {
+		if line.Again != "" {
 			buttons++
 			if line.Run.Why == WhyHasIt {
 				t.Errorf("ACT-AC38 %s: beside the button it says that they have it", who.name)
 			}
-			if !b.again(line.Run.SubmissionID) {
+			if !b.again(line.Again) {
 				t.Errorf("ACT-AC38 %s: there is a button, and it sends nothing", who.name)
 			}
 			continue

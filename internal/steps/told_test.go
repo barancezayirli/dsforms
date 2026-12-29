@@ -42,7 +42,7 @@ func TestWhoCanBeSentItAgainIsNotSaidToHaveIt(t *testing.T) { // ACT-AC36, ACT-A
 		}
 		lines, _, err := b.GiftLines("f1", 0, 9, b.now().Add(time.Second))
 		b.must(err)
-		if len(lines) != 1 || !lines[0].Again {
+		if len(lines) != 1 || lines[0].Again == "" {
 			t.Fatalf("ACT-AC38 the lines are %+v, want one with its button", lines)
 		}
 		title := steps.Title(store.StepFreebie, steps.StandsOf(lines[0].Run, false))
