@@ -98,6 +98,8 @@ func TestEverySubmissionReadUsesTheSharedColumnList(t *testing.T) {
 						strings.HasPrefix(lower, "select id, rowid from submissions where") ||
 						strings.HasPrefix(lower, "select cast(quarantinedsinceexpr as text), id, count(*) over () from submissions") ||
 						strings.Contains(lower, "select is_held") ||
+						// The names of the fields that messages have, which are no messages (fields.go).
+						strings.HasPrefix(lower, "select distinct j.key from submissions") ||
 						strings.Contains(lower, "submissions_fts") && !strings.Contains(norm, "heldColumns") && strings.Contains(lower, "rowid") {
 						continue
 					}

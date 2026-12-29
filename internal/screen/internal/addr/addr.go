@@ -198,7 +198,7 @@ func shaped(v string) (string, bool) {
 // first. Under one name the first counts: an address followed by an empty one is
 // taken, while an empty one followed by anything says false, and takes nothing.
 func DropEmptySender(fields map[string]string, posted map[string][]string) bool {
-	if value, state := SenderAddress(fields); state != SenderOne || strings.TrimSpace(value) != "" {
+	if value, state := SenderAddress(fields); state != SenderOne || !sender.Blank(value) {
 		return true
 	}
 	for k := range fields {
@@ -231,7 +231,7 @@ func SenderValid(fields map[string]string) bool {
 	case SenderNone:
 		return true
 	case SenderOne:
-		if strings.TrimSpace(value) == "" {
+		if sender.Blank(value) {
 			return true
 		}
 		_, err := mail.ParseAddress(value)

@@ -112,7 +112,7 @@ func TestTheOldSettingsAreSteps(t *testing.T) { // ACT-AC8, ACT-R4
 			for name, one := range settingsBefore {
 				f, err := b.GetForm(name)
 				b.must(err)
-				want := Form{ID: name, Name: name, EmailTo: strings.TrimSuffix(one.email, "."), WebhookURL: one.url, Redirect: one.page}
+				want := Form{ID: name, Name: name, EmailTo: strings.TrimSuffix(one.email, "."), WebhookURL: one.url, Redirect: one.page, Trap: UsualTrap}
 				if one.url != "" {
 					want.WebhookFormat = f.WebhookFormat // one of three, asked with SentAs
 				}
@@ -479,7 +479,9 @@ func TestAFormIsSavedAsAnOldPageDoes(t *testing.T) { // ACT-R4, E8
 		{"no page", func(f *Form) { f.Redirect = "" }, "email new@example.com, discord https://discord.example/a" + others, false},
 	} {
 		tc.change(&is)
-		b.must(b.UpdateForm(is))
+		b.must(b.SaveBasics(is.ID, is.Name, is.EmailTo))
+		b.must(b.SaveStrictness(is.ID, is.SpamThreshold))
+		b.must(b.SaveAfterSubmit(is.ID, is.Redirect, is.WebhookURL, is.WebhookFormat))
 		b.want("ACT-R4 "+tc.what+", the steps", b.listed("f3"), tc.steps)
 		if tc.same {
 			b.want("ACT-R4 "+tc.what+", their ids", idsNow(), ids)

@@ -232,7 +232,7 @@ func TestNotSpamPromisesNoEmailThatDoesNotGo(t *testing.T) { // ORG-AC36, ORG-R1
 			f, err := s.GetForm(p.form)
 			if err == nil {
 				f.WebhookURL, f.WebhookFormat = chat, "slack"
-				err = s.UpdateForm(f)
+				err = updateForm(s, f)
 			}
 			if err != nil {
 				t.Fatal(err)

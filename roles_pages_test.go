@@ -477,8 +477,8 @@ func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Sto
 	aForm(t, s, "zz-acme-f", "Contact")
 	form, err := s.GetForm("zz-acme-f")
 	if err == nil {
-		form.EmailTo, form.WebhookURL = notifies, chatAddress
-		err = s.UpdateForm(form)
+		form.EmailTo, form.WebhookURL, form.WebhookFormat = notifies, chatAddress, "slack"
+		err = updateForm(s, form)
 	}
 	if err == nil {
 		err = s.CreateUser("jonas", theirPassphrase)
@@ -490,6 +490,7 @@ func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Sto
 		accepted(t, s, "zz-acme-f", "zz-acme-"+n, time.Hour, map[string]string{"name": "Jane", "email": "zz@visitors.example", "message": "About zz-acme"})
 		held(t, s, "zz-acme-f", "zz-acme-h"+n, time.Hour, map[string]string{"name": "Joe", "message": "Offer"})
 	}
+	hasFailed(t, s, "zz-acme-1", "zz-acme-r1") // which has the button that tries it again
 	aWaitlist(t, s, "zz-acme-w", "Launch", 2)
 	jonas, err := s.GetUserByUsername("jonas")
 	if err == nil {

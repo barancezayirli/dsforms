@@ -73,8 +73,9 @@ func (h *hosted) later(d time.Duration) { h.clock.Add(int64(d)) }
 
 var beforeAMark = regexp.MustCompile(`\s+([.,?!:])`)
 
-// reads is what a page says, without the blanks that a tag before a full stop leaves.
-func (a answer) reads() string { return beforeAMark.ReplaceAllString(a.words, "$1") }
+// reads is what a page says, without the blanks that a tag before a full stop leaves and without
+// the marks around a typed name, which nobody sees.
+func (a answer) reads() string { return beforeAMark.ReplaceAllString(bare(a.words), "$1") }
 
 // saysAll fails unless a page says each of these.
 func (a answer) saysAll(t *testing.T, item string, all ...string) {

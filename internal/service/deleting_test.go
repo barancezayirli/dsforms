@@ -337,7 +337,7 @@ var ofNobody = map[string]string{
 	"deleted_organizations": "id deleted_at",
 	"email_links":           "link_hash purpose until",
 	"emails_used":           "organization_id month emails",
-	"exceptions":            "organization_id forms users messages held_days agents why last_day emails",
+	"exceptions":            "organization_id forms users messages held_days agents why last_day emails twenty freebie own_name",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
 	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due asked_at",
@@ -355,7 +355,7 @@ var ofNobody = map[string]string{
 	"oauth_looks":           "client_id until",
 	"oauth_refresh_tokens":  "token_hash grant_id expires_at used_at",
 	"organizations":         "id name plan made_at as_made to_make leaving_at",
-	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale",
+	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale twenty freebie own_name",
 	"rounds":                "id done_at",
 	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed tried due", // the customer is the organization, and owed has sums by the invoices of Stripe
 	"sessions":              "token_hash created_at expires_at",

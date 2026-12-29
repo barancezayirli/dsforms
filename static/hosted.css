@@ -65,8 +65,9 @@
 /* — the plan — */
 /* More than there is place for: the bar is the dark one, and its number is bold. */
 .meter-over > i { background: var(--chart-held); }
-.has, .plan-has { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; font-size: 14px; }
+.has, .plan-has, .stops { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; font-size: 14px; }
 .has li { display: flex; align-items: center; gap: 8px; }
+.question .has { padding: 0; } /* the rows of what stops, in a question */
 .has li > span { min-width: 0; overflow-wrap: anywhere; }
 .extra-rows li > span { flex: 1; }
 .has li > .i { flex: none; }

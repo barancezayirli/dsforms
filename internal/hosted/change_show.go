@@ -201,12 +201,15 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 			d.Notes = o.notes(t, chosen, turn)
 			d.Offer = o.sealOffer(t, chosen.ID, priceOf(chosen), uuid.NewString(), o.Behind.now())
 		}
-		// Said also while something is to go first.
-		if d.Stops, err = o.stops(t, chosen, turn); err != nil {
-			o.Broke(w, err)
-			return false
-		}
 	}
+	// Said also while something is to go first, and for a bigger plan, which can lack something.
+	at, staying := o.holdsFrom(t, more)
+	stops, err := o.stops(chosen, idsOf(staying), at)
+	if err != nil {
+		o.Broke(w, err)
+		return false
+	}
+	d.Stops = stops
 	if !more || len(unfit) > 0 {
 		o.Render(w, "plan_down.html", d)
 		return true
@@ -216,7 +219,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	c := handler.ChangeData{PageData: d.PageData, Plan: name, Action: action, Cancel: cancel,
 		Every: every.Shown(), Next: handler.FullDay(turn),
 		Card:  handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4),
-		Notes: o.notes(t, chosen, turn), CardAction: action + "/card", Confirm: forBank(t.change) && t.change.Plan == chosen.ID}
+		Notes: o.notes(t, chosen, turn), Stops: stops, CardAction: action + "/card", Confirm: forBank(t.change) && t.change.Plan == chosen.ID}
 	if c.Confirm {
 		c.ConfirmBy = confirmBy(t.change)
 	}
@@ -310,12 +313,19 @@ func (o *Organization) notes(t terms, chosen service.Plan, turn time.Time) (all 
 	return all
 }
 
+// holdsFrom is when a choice of another plan holds, and with which extras: a bigger one at once,
+// with all that run now, a smaller one from the 1st with those that stay.
+func (o *Organization) holdsFrom(t terms, more bool) (time.Time, []bought) {
+	if now := o.Behind.now(); !more {
+		return pay.MonthBegins(t.standing.Turn(now)), t.staying()
+	} else {
+		return now, t.extras
+	}
+}
+
 // unfit is what the organization has more of than the plan allows from the day it begins.
 func (o *Organization) unfit(t terms, chosen service.Plan, more bool) ([]handler.Unfit, error) {
-	at, extras := o.Behind.now(), t.extras
-	if !more {
-		at, extras = pay.MonthBegins(t.standing.Turn(at)), t.staying()
-	}
+	at, extras := o.holdsFrom(t, more)
 	may, err := o.then(chosen, extras, at)
 	if err != nil {
 		return nil, err
@@ -351,20 +361,27 @@ func (o *Organization) unfit(t terms, chosen service.Plan, more bool) ([]handler
 }
 
 func (o *Organization) then(chosen service.Plan, extras []bought, at time.Time) (plan.InForce, error) {
-	var ids []string
+	return o.Main.ThenInForce(o.ID, chosen.ID, idsOf(extras), at)
+}
+
+func idsOf(extras []bought) (ids []string) {
 	for _, one := range extras {
 		ids = append(ids, one.extra.ID)
 	}
-	return o.Main.ThenInForce(o.ID, chosen.ID, ids, at)
+	return ids
 }
 
-// stops is what is less with a smaller plan from the 1st than it is now.
-func (o *Organization) stops(t terms, chosen service.Plan, turn time.Time) ([]handler.Stops, error) {
+// emailsStop is the head of the row that says that no email is sent any more.
+const emailsStop = "Emails stop"
+
+// stops is what is less with this plan and these extras, at the time at, than holds now: the one
+// list of what stops, for every page on which a plan is chosen or cancelled.
+func (o *Organization) stops(chosen service.Plan, extras []string, at time.Time) ([]handler.Stops, error) {
 	now, err := o.Main.InForce(o.ID)
 	if err != nil {
 		return nil, err
 	}
-	then, err := o.then(chosen, t.staying(), pay.MonthBegins(turn))
+	then, err := o.Main.ThenInForce(o.ID, chosen.ID, extras, at)
 	if err != nil {
 		return nil, err
 	}
@@ -381,12 +398,15 @@ func (o *Organization) stops(t terms, chosen service.Plan, turn time.Time) ([]ha
 		s := handler.Stops{Icon: "envelope-simple", Head: "Fewer emails",
 			Says: handler.Counted(then.Emails, "email", "emails") + " a month instead of " + sender.Count(now.Emails) + "."}
 		if then.Emails == 0 {
-			s.Head, s.Says = "Emails stop", "No emails are sent any more, about new messages or to your waitlists."
+			s.Head, s.Says = emailsStop, "No emails are sent any more, about new messages or to your waitlists."
 		}
 		out = append(out, s)
 	}
-	if now.Agents && !then.Agents {
-		out = append(out, handler.Stops{Icon: "robot", Head: "Agents stop", Says: "Agents can no longer connect."})
+	for _, f := range plan.AllFeatures {
+		if now.Has(f) && !then.Has(f) {
+			words := features[f]
+			out = append(out, handler.Stops{Icon: words.icon, Head: words.stops, Says: words.says})
+		}
 	}
 	return out, nil
 }

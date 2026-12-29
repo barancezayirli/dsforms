@@ -14,8 +14,9 @@ const askField = "ask"
 // Question is what is asked, in the box and on the page alike.
 type Question struct {
 	Title, Text string
-	Yes         string // the button that does it
-	No          string // the other one, "" for "Cancel"
+	Yes         string  // the button that does it
+	No          string  // the other one, "" for "Cancel"
+	Stops       []Stops // what stops with a yes, in rows below the text
 }
 
 // AskData is ask.html.

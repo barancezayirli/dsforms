@@ -527,6 +527,9 @@ func TestREADMEDocumentsOnlyFieldsThatExist(t *testing.T) {
 
 	for _, m := range documented {
 		field := m[1]
+		if field == store.UsualTrap {
+			continue // read by the name that the form gives it: TestARenamedTrapCatchesUnderItsNewNameAlone
+		}
 		if !regexp.MustCompile(`FormValue\("` + field + `"\)`).MatchString(handlers) {
 			t.Errorf("README documents %q but no handler reads it.\n"+
 				"A user who follows the documentation gets no error and no effect — "+

@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/parser"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -20,9 +21,16 @@ import (
 var aLimit = regexp.MustCompile(`(?i)\b(?:in|within|over|for|than) (?:your|the|its|their|this) plan\b|\bin its plan\b|\bbigger plan\b|\bmore room\b|\bfor room\b|\bin your plan\b|` +
 	`\bfree (?:place|organization)\b|\bplaces for people\b|\bno place is\b|\b(?:email|emails|submissions?|messages?) left this month\b|^ left this month|\bmore emails\b|\bthe limit of\b|\bof this month reach\b`)
 
+// ofWhoLeft is what is said of somebody who left a waitlist, which no plan changes (ACT-R21).
+var ofWhoLeft = regexp.MustCompile(`(?i)\bgets? no more emails\b`)
+
+// namesALimit says that a text names a limit of a plan.
+func namesALimit(text string) bool { return aLimit.MatchString(ofWhoLeft.ReplaceAllString(text, "")) }
+
 // inTheirPlace are the places that name a limit and are proven beside the list of the pages, each
 // with the test that does.
 var inTheirPlace = map[string]string{
+	"internal/handler/limits_features.go notInPlan":     "TestEachLimitLeadsAnOwnerToThePlans",
 	"internal/hosted/organizations.go freeOne":          "TestASecondFreeOrganizationLeadsToThePlansOfTheFirst",
 	"internal/hosted/limit_mail.go nearEmail":           "TestTheEmailsOfALimitLeadToThePlans",
 	"internal/hosted/limit_mail.go nearEmailsEmail":     "TestTheEmailsOfALimitLeadToThePlans",
@@ -40,6 +48,7 @@ var namesNoWay = map[string]string{
 	"internal/hosted/invites.go joined":                   "to somebody who isn't in the organization, and learns of none who owns it: they are sent to who invited them",
 	"internal/plan/plan.go Error":                         "for whoever wrote the code: a page says it in the box",
 	"internal/config/hosted.go loadHosted":                "to whoever starts the service",
+	"internal/steps/told.go leftOut":                      "what became of the step of one message then, whatever the plan is now: for an email the settings of its form have the box (\"the settings of a form\" of limitPlaces), and a step that comes later brings its own",
 	"internal/takeout/takeout.go about":                   "in the file that is taken along, which is read without the service",
 	"internal/store/schema.go schema":                     "a note in the source of the database",
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",
@@ -59,8 +68,10 @@ func TestEveryPlaceThatNamesALimitSaysWhatToDo(t *testing.T) { // PAY-R23, PAY-A
 		"This feature is not in your plan": true, "the limit of %s is reached": true, " left this month": true,
 		"Plan": false, "list plans: %w": false, "Everything, the plan too": false, "waiting: the plan": false, "This link works for 7 days.": false,
 		"SELECT id FROM plans WHERE first = 1": false, "Submissions this month": false,
+		"get no more emails": false, " gets no more emails about ": false, "You get no more emails about ": false,
+		"No more emails this month": true, "For more emails, add Email.": true, "They get no more emails. There is no more room in your plan": true,
 	} {
-		if aLimit.MatchString(text) != is {
+		if namesALimit(text) != is {
 			t.Errorf("that %q names a limit is %v", text, !is)
 		}
 	}
@@ -74,14 +85,14 @@ func TestEveryPlaceThatNamesALimitSaysWhatToDo(t *testing.T) { // PAY-R23, PAY-A
 	for path, f := range everyFile(t) {
 		for name, texts := range textsOf(f) {
 			for _, text := range texts {
-				if aLimit.MatchString(text) {
+				if namesALimit(text) {
 					found[path+" "+name] = text
 				}
 			}
 		}
 	}
 	for text, name := range templateTexts(t) {
-		if aLimit.MatchString(text) {
+		if namesALimit(text) {
 			found["templates/"+name] = text
 		}
 	}
@@ -108,21 +119,35 @@ func TestEveryPlaceThatNamesALimitSaysWhatToDo(t *testing.T) { // PAY-R23, PAY-A
 }
 
 // meetsALimit is what the program asks to learn that a limit is met: whether there is room, what
-// refused one more, and the words that are made for that.
+// refused one more, whether the plan has a feature (ACT-R23), and the words that are made for that.
 func meetsALimit(n ast.Node) bool {
 	switch n := n.(type) {
 	case *ast.Ident:
 		return slices.Contains([]string{"FullError", "HiddenWhy", "AgentsNotInPlan"}, n.Name)
 	case *ast.CallExpr:
 		of, ok := n.Fun.(*ast.SelectorExpr)
-		return ok && slices.Contains([]string{"Full", "Near", "Agents"}, of.Sel.Name)
+		return ok && (slices.Contains([]string{"Full", "Near", "Agents", "NotInPlan"}, of.Sel.Name) || of.Sel.Name == "Has" && asksForAFeature(n))
 	}
 	return false
+}
+
+// asksForAFeature says that a call of Has is given one of plan's: may.Has(plan.Twenty).
+func asksForAFeature(n *ast.CallExpr) bool {
+	if len(n.Args) != 1 {
+		return false
+	}
+	of, ok := n.Args[0].(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	from, ok := of.X.(*ast.Ident)
+	return ok && from.Name == "plan"
 }
 
 // learnsOfALimit are the functions that ask so and name no limit by words of their own, each with
 // what they do with the answer.
 var learnsOfALimit = map[string]string{
+	"internal/hosted/agents.go Agents":           "gives whom to ask with the answer, to agentsBox and planOfAgents: TestAnAgentIsToldWhoCanChangeThePlan",
 	"mcp.go planOfAgents":                        "refuses with AgentsNotInPlan: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/mcpserver/tools.go withHidden":     "tells HiddenWhy: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/handler/limits_mail.go later":      "asks before an email goes out: on namesNoWay",
@@ -145,8 +170,20 @@ var learnsOfALimit = map[string]string{
 
 // TestWhoeverLearnsOfALimitIsKnown: one that says it in words nobody thought of is found by what
 // it asks.
-func TestWhoeverLearnsOfALimitIsKnown(t *testing.T) { // PAY-R23, PAY-AC40
+func TestWhoeverLearnsOfALimitIsKnown(t *testing.T) { // PAY-R23, PAY-AC40, ACT-R23
 	t.Parallel()
+	for text, is := range map[string]bool{
+		"room.Full()": true, "plan.Agents()": true, "b.NotInPlan(r, f)": true, "may.Has(plan.OwnName)": true,
+		"may.Has(f)": false, "names.Has(other.Twenty)": false, "may.Has()": false,
+	} {
+		n, err := parser.ParseExpr(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if meetsALimit(n) != is {
+			t.Errorf("that %s asks whether a limit is met is %v", text, !is)
+		}
+	}
 	proven := map[string]bool{}
 	for _, one := range limitPlaces() {
 		for _, name := range one.from {

@@ -40,11 +40,14 @@ var theTable = []struct {
 }{
 	{"Read messages, held ones and waitlists", true, []string{"GET /admin", "GET /admin/forms", "GET /admin/forms/{id}", "GET /admin/forms/{formID}/submissions/{subID}",
 		"GET /admin/search", "GET /admin/quarantine", "GET /admin/waitlists", "GET /admin/waitlists/{id}"}},
-	{`mark; "Not spam"`, true, []string{"POST /admin/forms/{id}/read-all", "POST /admin/quarantine/{id}/restore", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/picked"}},
+	{`mark; "Not spam"`, true, []string{"POST /admin/forms/{id}/read-all", "POST /admin/quarantine/{id}/restore", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/picked",
+		"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again"}},
 	{"Delete", false, []string{"POST /admin/forms/{id}/submissions/bulk-delete", "POST /admin/submissions/{id}/delete", "POST /admin/quarantine/delete",
 		"POST /admin/quarantine/empty", "POST /admin/waitlists/{id}/entries/{entryID}/delete"}},
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
 	{"forms", false, []string{"GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit",
+		"GET /admin/forms/{id}/connect", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam",
+		"GET /admin/forms/{id}/after", "POST /admin/forms/{id}/after",
 		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/test-webhook", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
@@ -142,7 +145,7 @@ func withForms(t *testing.T, more ...func(*hostedDeps)) *hosted {
 		f, err := s.GetForm("zz-acme-f")
 		if err == nil {
 			f.EmailTo, f.WebhookURL, f.WebhookFormat = notifies, chatAddress, "slack"
-			err = s.UpdateForm(f)
+			err = updateForm(s, f)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -276,6 +279,11 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 				if fields.Has("name") {
 					fields.Set("name", "") // settings that are sent as they stand change nothing
 				}
+				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "webhook_url": "https://zz-new.example/x"} {
+					if fields.Has(name) {
+						fields.Set(name, other) // so do the other sections of a form
+					}
+				}
 				for name, values := range fillIns {
 					if fields.Has(name) && fields.Get(name) == "" {
 						fields[name] = values
@@ -400,6 +408,13 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 				}
 			}
 		}
+		// Every role there is may read and mark, so the table can't tell those two apart: whoever may
+		// nothing but read changes nothing, apart from which organizations are theirs.
+		for name, asks := range all {
+			if asks.action == roles.Read && !strings.HasPrefix(name, "GET ") && name != "POST /admin/organization/leave" && name != "POST /admin/organizations/new" {
+				t.Errorf("ORG-AC12 %s: %s asks only for %q, and changes something", tc.what, name, asks.action)
+			}
+		}
 		if tc.what != "an organization" {
 			continue
 		}
@@ -432,6 +447,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			h.becomes(h.mia, h.acme, roles.Owner)
 			invite := h.hasPeople()
 			h.hasItsFile(h.mia, h.acme)
+			h.in(h.acme, func(s *store.Store) { hasFailed(t, s, "zz-acme-1", "zz-acme-r1") })
 			offers := offersOf(t, mia, table, func(string, answer) {})
 			for name, id := range map[string]string{"/admin/members/{id}/role": h.jon.ID, "/admin/members/{id}/remove": h.jon.ID,
 				"/admin/members/invites/{id}/again": invite.ID, "/admin/members/invites/{id}/back": invite.ID} {

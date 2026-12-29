@@ -27,9 +27,24 @@ const jobsThatRun = (command: RegExp) =>
 /** The Go tests, by the script that runs a part of them or by a command of its own. */
 const goTests = /\bgo-part\.sh\b|\bgo test\b|\bmake test(-full)?\b/;
 
+/** The jobs that run the Go tests: the ordinary parts, and the long ones, which a push to a phase branch leaves out. */
+const [ordinary, long] = [/\$P1\b/, /\$SLOW1\b/].map((first) => {
+  const [name, ...more] = jobsThatRun(goTests).filter((name) => file.jobs[name].strategy?.matrix.tests.some((part) => first.test(part)));
+  if (!name || more.length) throw new Error(`not one job has the parts of ${first}`);
+  return name;
+});
+
+/** Whether GitHub starts a job in a run of that ref. It knows one kind of condition, so that no other gets past this. */
+function startsAt({ if: when }: Job, ref: string): boolean {
+  if (when === undefined) return true;
+  const but = /^\$\{\{ !startsWith\(github\.ref, '(refs\/heads\/[^']+\/)'\) \}\}$/.exec(when)?.[1];
+  if (!but) throw new Error(`nobody here knows when this is so: ${when}`);
+  return !ref.toLowerCase().startsWith(but.toLowerCase()); // as GitHub compares
+}
+
 const linesOf = (run: string) => run.trim().split('\n').map((line) => line.trim());
 
-for (const branch of ['main', 'release/formward', 'feature/phase-1', 'feature/phase-12']) {
+for (const branch of ['main', 'release/formward', 'feature/phase-1', 'feature/phase-12', 'phase-end/3', 'phase-end/phase-4']) {
   test(`T2-AC2: a push to ${branch} runs the tests`, () => {
     expect(covers(file.on.push.branches ?? ['**'], branch)).toBe(true);
     expect(file.on.push.paths ?? file.on.push['paths-ignore']).toBeUndefined();
@@ -45,22 +60,35 @@ test('T2-AC2: every pull request runs them, whatever branch it goes to', () => {
   for (const narrowed of ['branches-ignore', 'paths', 'paths-ignore']) expect(others).not.toHaveProperty(narrowed);
 });
 
-test('T2-AC2: the Go tests and the browser tests are two jobs that do not wait for each other', () => {
+test('T32: the long tests run wherever a phase or a release is judged, and a push to a phase branch starts none of them', () => {
+  const starts = (ref: string) => Object.keys(file.jobs).filter((name) => file.jobs[name].if === undefined || name === long).filter((name) => startsAt(file.jobs[name], ref));
+  const everywhere = [ordinary, ...jobsThatRun(/\bmake e2e\b(?!-)/)];
+  // A pull request is a ref of its own, whatever branch it comes from.
+  for (const ref of ['refs/heads/main', 'refs/heads/release/formward', 'refs/heads/phase-end/3', 'refs/heads/phase-end/phase-4', 'refs/pull/7/merge']) {
+    expect(starts(ref).sort(), ref).toEqual([...everywhere, long].sort());
+  }
+  for (const ref of ['refs/heads/feature/phase-4', 'refs/heads/feature/phase-12']) expect(starts(ref).sort(), ref).toEqual(everywhere.sort());
+  // A branch that begins a run is one of those, so that no new one leaves them out unnoticed.
+  expect(file.on.push.branches!.filter((branch) => !startsAt(file.jobs[long], `refs/heads/${branch}`))).toEqual(['feature/**']);
+  expect(file.on, 'nothing but a push and a pull request begins one').toEqual({ push: { branches: expect.any(Array) }, pull_request: null });
+});
+
+test('T2-AC2: the Go tests and the browser tests are jobs that do not wait for each other', () => {
   const go = jobsThatRun(goTests);
   const browser = jobsThatRun(/\bmake e2e\b(?!-)/);
-  expect(go).toHaveLength(1);
+  expect(go).toEqual([ordinary, long]);
   expect(browser).toHaveLength(1);
-  expect(browser).not.toEqual(go);
+  expect(go).not.toContain(browser[0]);
   for (const name of [...go, ...browser]) expect(file.jobs[name].needs, `${name} waits for`).toBeUndefined();
 });
 
-test('T2-AC2: either of the two failing fails the run', () => {
-  const both = [...jobsThatRun(goTests), ...jobsThatRun(/\bmake e2e\b(?!-)/)];
-  expect(both).toHaveLength(2);
-  for (const name of both) {
+test('T2-AC2: any of them failing fails the run', () => {
+  const all = [...jobsThatRun(goTests), ...jobsThatRun(/\bmake e2e\b(?!-)/)];
+  expect(all).toHaveLength(3);
+  for (const name of all) {
     const job = file.jobs[name];
     expect(job['continue-on-error'], `${name} may fail unnoticed`).toBeUndefined();
-    expect(job.if, `${name} may be left out`).toBeUndefined();
+    if (name !== long) expect(job.if, `${name} may be left out`).toBeUndefined();
     for (const step of job.steps.filter((s) => goTests.test(s.run ?? '') || /\bmake e2e\b/.test(s.run ?? ''))) {
       expect(step['continue-on-error']).toBeUndefined();
       expect(step.if).toBeUndefined();
@@ -78,7 +106,7 @@ test('T13: when browser tests fail, what each page showed is kept for three days
   // test has no such file, which is no second failure.
   expect(saves).toEqual([{
     if: 'failure()',
-    uses: file.jobs[jobsThatRun(goTests)[0]].steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!.uses,
+    uses: file.jobs[ordinary].steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!.uses,
     with: { name: 'failed-browser-tests', path: 'e2e/test-results/*/error-context.md', 'if-no-files-found': 'ignore', 'retention-days': 3 },
   }]);
   expect(steps.indexOf(saves[0])).toBeGreaterThan(steps.findIndex((s) => /\bmake e2e\b/.test(s.run ?? '')));
@@ -148,30 +176,32 @@ function testProgram(dir: string, names: string[]): string {
 }
 
 test('T2-AC2, F5: the Go tests run in sixty-four parts beside each other, and every test is in exactly one', async ({ scratch }) => {
-  const [name] = jobsThatRun(goTests);
-  const job = file.jobs[name];
-  const steps = job.steps.filter((s) => goTests.test(s.run ?? ''));
-  expect(steps.map((s) => linesOf(s.run!))).toEqual([['scripts/go-part.sh ${{ matrix.tests }}']]);
-  const { tests, ...others } = job.strategy!.matrix;
-  expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests, 'forty-five more than run at once beside the browser job').toHaveLength(64);
-  expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
+  const parts = [ordinary, long].flatMap((name) => {
+    const job = file.jobs[name];
+    const steps = job.steps.filter((s) => goTests.test(s.run ?? ''));
+    expect(steps.map((s) => linesOf(s.run!)), name).toEqual([['scripts/go-part.sh ${{ matrix.tests }}']]);
+    const { tests, ...others } = job.strategy!.matrix;
+    expect(others, 'nothing else makes parts').toEqual({});
+    expect(tests, name).toHaveLength(name === long ? 25 : 39);
+    expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
+    return tests.map((part) => ({ part, job: name, command: steps[0].run!, env: { ...file.env, ...job.env, ...steps[0].env } }));
+  });
 
   // Each part's command, run by the shell as GitHub does. This `go` only writes down what it was asked for.
   mkdirSync(join(scratch, 'bin'));
   writeFileSync(join(scratch, 'bin/go'), '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/asked"\n', { mode: 0o755 });
-  const env = { ...file.env, ...job.env, ...steps[0].env, RUNNER_TEMP: scratch, PATH: `${scratch}/bin:${process.env.PATH}` };
-  const patterns = Object.values(job.env!);
+  const patterns = [...new Set([file.env, file.jobs[ordinary].env, file.jobs[long].env].flatMap((env) => Object.values(env ?? {})))];
   expect(startsOf('^Test([B-K]|A[a-m]|No)'), 'it finds where a pattern cuts').toEqual(['Test', 'TestA', 'TestNo']);
   expect(realNames().length, 'the search finds the tests').toBeGreaterThan(4000);
   const names = [...new Set([...madeUpNames(patterns), ...realNames()])];
   const program = testProgram(scratch, names);
   const ran: string[] = [];
-  let slowParts = 0;
   const [crowds, elsewhere] = crowdsAndOthers();
   expect([crowds.length, elsewhere.length].map((n) => n > 3), 'it finds the crowds, and what they must not meet').toEqual([true, true]);
-  for (const part of tests) {
-    const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: root, env }).ended;
+  for (const { part, job, command, env: its } of parts) {
+    // Nothing of this shell is there for it: a pattern that its job lacks is an error here, as -u makes it, and no part of all.
+    const env = { ...its, HOME: process.env.HOME, RUNNER_TEMP: scratch, PATH: `${scratch}/bin:${process.env.PATH}` };
+    const asked = await run('bash', ['-e', '-u', '-c', command.replace('${{ matrix.tests }}', () => part)], { cwd: root, env }).ended;
     expect(asked.code, asked.output).toBe(0);
     const args = readFileSync(join(scratch, 'asked'), 'utf8').trim().split('\n');
     const chosen = args.splice(7, args.indexOf('./...') - 7);
@@ -183,69 +213,82 @@ test('T2-AC2, F5: the Go tests run in sixty-four parts beside each other, and ev
     expect(result.code, result.output).toBe(0);
     const here = [...result.output.matchAll(/^=== RUN +(\S+)$/gm)].map((m) => m[1]);
     expect(here, `${part} runs something`).not.toEqual([]);
-    // Beside a slow test, which has thousands of databases open, nothing else runs.
-    const slow = here.some((n) => n.startsWith('TestSlow_'));
-    if (slow) expect(here.filter((n) => !n.startsWith('TestSlow_')), `${part} runs slow tests alone`).toEqual([]);
+    // Beside a slow test, which has thousands of databases open, nothing else runs, and the job that is left out at times
+    // has no other test.
+    expect(here.filter((n) => n.startsWith('TestSlow_') !== (job === long)), `${part} has ${job === long ? 'nothing but slow tests' : 'no slow test'}`).toEqual([]);
     // The tests of one package wait for each other, and those of another run at the same time. Beside a long table of
     // internal/hosted half of the visitors of a round waited 722 ms, and in the five runs before, alone, 307 to 469.
     if (here.some((n) => crowds.includes(n))) expect(here.filter((n) => elsewhere.includes(n)), `${part} has the computer to itself`).toEqual([]);
     // What each of them took, and what it says of its files and memory, is in the log: go_part_test.go.
-    if (slow) slowParts++;
     ran.push(...here);
   }
   const all = names.flatMap((n) => (n.startsWith('Test') ? [n, `${n}/TestAA`, `${n}/TestZZ`] : [n]));
-  expect(slowParts, 'the slow tests are too long for one part').toBe(25);
   expect(ran.filter((n, i) => ran.indexOf(n) !== i), 'in two parts').toEqual([]);
   expect(all.filter((n) => !ran.includes(n)), 'in no part').toEqual([]);
 });
 
 test('F5: what is checked once stands in the first part alone', () => {
-  const [name] = jobsThatRun(goTests);
+  const name = ordinary;
   const { steps } = file.jobs[name];
   for (const once of [/\bgofmt\b/, /\bmake lint\b/, /\bself-test\.sh\b/]) {
     expect(jobsThatRun(once), `${once}`).toEqual([name]);
     expect(steps.filter((s) => once.test(s.run ?? '')).map((s) => s.if), `${once}`).toEqual(['strategy.job-index == 0']);
   }
   expect(steps.filter((s) => s.if), 'and nothing else is left out of a part').toHaveLength(3);
+  // A long part goes the same way, but for that and the name of what it counts.
+  const others = steps.filter((s) => !s.if).map((s) => (s.with?.name ? { ...s, with: { ...s.with, name: 'counts-slow-${{ strategy.job-index }}' } } : s));
+  expect(file.jobs[long].steps).toEqual(others);
 });
 
-test('T15-AC1: GitHub holds every package to its minimum, by what all parts ran', () => {
-  const [tests] = jobsThatRun(goTests);
+test('T15-AC1, T32: GitHub holds every package to its minimum by what all parts ran, and judges none where the long ones did not run', () => {
   const names = jobsThatRun(/\bcover\.sh\b|\bmake cover\b/);
   expect(names, 'one job judges').toHaveLength(1);
-  const [parts, job] = [file.jobs[tests], file.jobs[names[0]]];
+  const [parts, slow, job] = [file.jobs[ordinary], file.jobs[long], file.jobs[names[0]]];
   const step = (of: Job, action: string) => {
     const found = of.steps.filter((s) => s.uses?.startsWith(`actions/${action}@`));
     expect(found, action).toHaveLength(1);
     return found[0];
   };
 
-  // It waits for every part, which are one job, and nothing leaves it out.
-  expect([job.needs].flat()).toEqual([tests]);
+  // It waits for every part. GitHub leaves out a job that waits for one that was left out, unless it says when it runs.
+  expect(job.needs).toEqual([ordinary, long]);
+  expect(job.if).toBe('${{ !failure() && !cancelled() }}');
   expect(job.strategy).toBeUndefined();
 
   // Each part saves its counts under a name of its own, and says when it has none.
-  const saved = step(parts, 'upload-artifact');
-  expect(saved.with).toMatchObject({ name: 'counts-${{ strategy.job-index }}', path: '${{ runner.temp }}/counts', 'if-no-files-found': 'error' });
-  expect(parts.steps.indexOf(saved)).toBeGreaterThan(parts.steps.findIndex((s) => goTests.test(s.run ?? '')));
+  const saved = [parts, slow].map((of) => {
+    const save = step(of, 'upload-artifact');
+    expect(save.with).toMatchObject({ path: '${{ runner.temp }}/counts', 'if-no-files-found': 'error' });
+    expect(of.steps.indexOf(save)).toBeGreaterThan(of.steps.findIndex((s) => goTests.test(s.run ?? '')));
+    return save;
+  });
+  expect(saved.map((s) => s.with!.name)).toEqual(['counts-${{ strategy.job-index }}', 'counts-slow-${{ strategy.job-index }}']);
 
   // The job reads what every part saved. Each is in a folder of its name, so none replaces another.
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
-  const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(64);
+  const folders = (of: Job, name: string) => of.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/${name}-${part}`);
+  const [here, there] = [folders(parts, 'counts'), folders(slow, 'counts-slow')];
+  expect([here.length, there.length]).toEqual([39, 25]);
   const judge = job.steps.filter((s) => s.run);
-  expect(judge.map((s) => linesOf(s.run!))).toEqual([[
-    `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,
-    'scripts/cover.sh "$RUNNER_TEMP/percent.txt"',
-  ]]);
+  // One of the two runs, whatever became of the long tests: a part that GitHub stops at its limit of time is cancelled, which
+  // is no failure here, and with neither step this job would be green. Where they were left out, and nowhere else, the
+  // numbers are only shown, with no word on whether they are enough.
+  expect(judge.map((s) => ({ when: s.if, lines: linesOf(s.run!) }))).toEqual([
+    {
+      when: `needs.${long}.result != 'skipped'`,
+      lines: [`go tool covdata percent -i="${[...here, ...there].join(',')}" > "$RUNNER_TEMP/percent.txt"`, 'scripts/cover.sh "$RUNNER_TEMP/percent.txt"'],
+    },
+    {
+      when: `needs.${long}.result == 'skipped'`,
+      lines: ['echo "The long tests did not run here, so no package is held to its minimum. Without them:"', `go tool covdata percent -i="${here.join(',')}"`],
+    },
+  ]);
   expect(job.steps.indexOf(judge[0])).toBeGreaterThan(job.steps.indexOf(read));
 
-  // Neither can be left out or fail unnoticed. Another shell would go on after a line that failed.
-  for (const it of [job, ...job.steps, saved]) {
-    expect(it).not.toHaveProperty('if');
-    expect(it).not.toHaveProperty('continue-on-error');
-  }
-  for (const it of [file, parts, job]) expect(it).not.toHaveProperty('defaults');
-  for (const s of [...parts.steps, ...job.steps]) expect(s).not.toHaveProperty('shell');
+  // Nothing else can be left out, and nothing fails unnoticed. Another shell would go on after a line that failed.
+  for (const it of [...job.steps.filter((s) => !judge.includes(s)), ...saved]) expect(it).not.toHaveProperty('if');
+  for (const it of [job, ...job.steps, ...saved]) expect(it).not.toHaveProperty('continue-on-error');
+  for (const it of [file, parts, slow, job]) expect(it).not.toHaveProperty('defaults');
+  for (const s of [...parts.steps, ...slow.steps, ...job.steps]) expect(s).not.toHaveProperty('shell');
 });

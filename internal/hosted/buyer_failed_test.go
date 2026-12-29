@@ -66,7 +66,7 @@ func (b *buyer) fix(who string, press string) got {
 // buttons, and the notice on the other pages leads to it.
 func TestThePageOfAPaymentThatIsMissing(t *testing.T) { // PAY-AC26, PAY-R12, PAY-R13, design E11, E32, E33, T27 G1, G2
 	t.Parallel()
-	const goes = "April 15 zz-name 0 goes to the Start plan and email stops. Nothing is deleted."
+	const goes = "April 15 zz-name 0 goes to the Start plan. Email and agents stop. Nothing is deleted." // of each other plan: hosted_stops_test.go
 	for name, tc := range map[string]struct {
 		card         stripetest.Card
 		notice, says []string

@@ -63,7 +63,10 @@ func plansFor(main *service.Main, id string, now time.Time) (plans handler.Plans
 		plans.Users = plans.Users || one.Users > used.Users
 		plans.Messages = plans.Messages || one.Messages > has.Messages
 		plans.Emails = plans.Emails || one.Emails > has.Emails
-		plans.Agents = plans.Agents || one.Agents && !has.Agents
+		for _, f := range plan.AllFeatures {
+			of := plans.Of(f)
+			*of = *of || one.Has(f) && !has.Has(f)
+		}
 	}
 	plans.AddEmail, err = addsEmail(main, id, now)
 	return plans, err

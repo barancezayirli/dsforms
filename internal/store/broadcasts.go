@@ -88,7 +88,7 @@ func (s *Store) BroadcastToWaitlist(b Broadcast, shown *int) (int, error) {
 		if err := insertBroadcast(tx, b); err != nil {
 			return fmt.Errorf("broadcast to waitlist: %w", err)
 		}
-		emails, err := dbconn.All(tx, dbconn.Text, "SELECT email FROM waitlist_entries WHERE waitlist_id = ? AND "+onList+" ORDER BY rowid DESC", b.WaitlistID)
+		emails, err := dbconn.All(tx, dbconn.Text, "SELECT email FROM waitlist_entries WHERE waitlist_id = ? AND "+onList+" AND left_at = '' ORDER BY rowid DESC", b.WaitlistID)
 		if err != nil {
 			return fmt.Errorf("broadcast to waitlist: its people: %w", err)
 		}

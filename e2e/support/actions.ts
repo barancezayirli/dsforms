@@ -1,10 +1,12 @@
 // The written list of what a person can do in the app (GRD-AC35), each once, and what comes of it.
+import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
+import { aHook, beside, fiveSteps, pressesAgain, steps } from './happened.ts';
 import { letIn } from './letin.ts';
 import { newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
-import { bar, button, field, heldPanel, main, rowOf, says, senders } from './parts.ts';
+import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, standInOrder } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
@@ -70,26 +72,58 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Form created.');
       await expect(field(page, 'Name')).toHaveValue('Made here');
     } },
-    { name: "change a form's settings", post: '/admin/forms/{id}/edit', run: async ({ page, d }) => {
+    { name: "change a form's name", post: '/admin/forms/{id}/edit', run: async ({ page, d }) => {
       await page.goto(`${inbox(d)}/edit`);
       await field(page, 'Name').fill('Another name');
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(field(page, 'Name')).toHaveValue('Another name');
+    } },
+    { name: 'choose how strict a form is', post: '/admin/forms/{id}/spam', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/spam`);
       await main(page).getByText('Strict · 4', { exact: true }).first().click();
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(main(page).getByRole('radio', { name: 'Strict · 4' })).toBeChecked();
+    } },
+    { name: 'say where a form leads', post: '/admin/forms/{id}/after', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/after`);
       await field(page, 'Webhook URL').fill('https://chat.example/hook'); // without one no format is kept
       await field(page, 'Webhook format').selectOption('discord');
       await button(page, 'Save changes').click();
       await says(page, 'Saved.');
-      await expect(field(page, 'Name')).toHaveValue('Another name');
-      await expect(main(page).getByRole('radio', { name: 'Strict · 4' })).toBeChecked();
       await expect(field(page, 'Webhook format')).toHaveValue('discord');
+    } },
+    { name: 'choose the fields of a form', post: '/admin/forms/{id}/fields', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/fields`);
+      const names = fieldNames(page);
+      await main(page).getByText('Only the fields I choose', { exact: true }).click();
+      for (const [n, name] of ['size', 'topic', 'mistake'].entries()) {
+        await button(page, 'Add a field').click();
+        await expect(names).toHaveCount(n + 1);
+        await names.last().fill(name);
+      }
+      await button(page, /^Remove/).nth(2).click();
+      await expect(names).toHaveCount(2);
+      await button(page, /^Move up/).nth(1).click();
+      await standInOrder(page, ['topic', 'size']);
+      await main(page).getByRole('combobox', { name: 'Kind' }).nth(1).selectOption('number');
+      await main(page).getByText('Required', { exact: true }).nth(0).click();
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await standInOrder(page, ['topic', 'size']);
+      await expect(main(page).getByRole('combobox', { name: 'Kind' }).nth(1)).toHaveValue('number');
+      await expect(main(page).getByRole('checkbox', { name: 'Required' }).nth(0)).toBeChecked();
+      await expect(main(page).getByRole('checkbox', { name: 'Required' }).nth(1)).not.toBeChecked();
     } },
     { name: 'try the chat address of a form', post: '/admin/forms/{id}/test-webhook', run: async ({ page }) => {
       const id = await newForm(page, { name: 'With a chat', webhook_url: 'http://127.0.0.1:9/hook', webhook_format: 'slack' });
-      await page.goto(`/admin/forms/${id}/edit`);
+      await page.goto(`/admin/forms/${id}/after`);
       await button(page, 'Test webhook').click();
       await says(page, /^Failed: /); // nothing listens there; one that answers is in forms.spec.ts
     } },
     { name: 'copy the address of a form', run: async ({ page, app, d, scripts }) => {
-      await page.goto(`${inbox(d)}/edit`);
+      await page.goto(`${inbox(d)}/connect`);
       const address = `${app.url}/f/${d.form.id}`;
       const buttons = main(page).getByRole('button', { name: /^Copy/ });
       if (scripts) {
@@ -121,6 +155,23 @@ export const actions: Record<string, Action[]> = {
       await sure(button(page, 'Delete submission'));
       await says(page, /^Submission deleted\./);
       await gone(page, `${inbox(d)}/submissions/${d.message.id}`);
+    } },
+    { name: 'try a step of a message again', post: '/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again', run: async ({ page, app, d }) => {
+      const hook = await aHook();
+      try {
+        fiveSteps(join(app.folder, 'app.db'), d.form.id, d.message.id);
+        beside(join(app.folder, 'app.db'), (db) => void db.prepare("UPDATE steps SET target = ? WHERE kind = 'slack'").run(hook.url));
+        const path = `${inbox(d)}/submissions/${d.message.id}`;
+        await page.goto(path);
+        await pressesAgain(page, 1);
+        await expect.poll(async () => {
+          await page.goto(path);
+          return steps(page).nth(1).getByLabel('Done', { exact: true }).count();
+        }, 'opened again it says that it was done').toBe(1);
+        expect(hook.times(), 'it was tried once').toBe(1);
+      } finally {
+        await hook.stop();
+      }
     } },
     { name: 'delete two messages together', post: '/admin/forms/{id}/submissions/bulk-delete', run: async ({ page, d, sure }) => {
       await write(page, d.form.id, [{ name: 'Ada', message: 'One question' }, { name: 'Kenji', message: 'Another question' }]);
@@ -382,6 +433,8 @@ export const notFromAPage: Record<string, string> = {
  * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
  */
 export const hooks: Record<string, string> = {
+  'sorted-rows': 'choose the fields of a form', 'sorted-handle': 'choose the fields of a form',
+  unsaved: 'the browser asks before what was typed is lost; without a script nothing can ask (fields.spec.ts)',
   autosubmit: 'choose 50 rows a page',
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
   'bulk-all': 'ticks what can be ticked one by one', 'bulk-count': 'says how many are ticked, which can be seen',

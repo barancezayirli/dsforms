@@ -60,7 +60,10 @@ CREATE TABLE IF NOT EXISTS plans (
     cents         INTEGER NOT NULL DEFAULT 0, -- for a month, in the smallest part of the currency
     currency      TEXT NOT NULL DEFAULT '',
     place         INTEGER NOT NULL DEFAULT 0,
-    on_sale       INTEGER NOT NULL DEFAULT 0
+    on_sale       INTEGER NOT NULL DEFAULT 0,
+    twenty        INTEGER NOT NULL DEFAULT 0,
+    freebie       INTEGER NOT NULL DEFAULT 0,
+    own_name      INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS organizations (
@@ -152,7 +155,10 @@ CREATE TABLE IF NOT EXISTS exceptions (
     agents          INTEGER,
     why             TEXT NOT NULL,
     last_day        TEXT NOT NULL,
-    emails          INTEGER
+    emails          INTEGER,
+    twenty          INTEGER,
+    freebie         INTEGER,
+    own_name        INTEGER
 );
 
 -- What can be paid beside a plan, and what it adds to it (plan.Extra).
@@ -482,7 +488,7 @@ var triggers = append(append(emailTriggers(),
 	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_changed_to_look_at", "UPDATE ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_ended_to_look_at", "DELETE ON exceptions", "id = OLD.organization_id"),
-	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, agents, emails ON plans", "plan = NEW.id"),
+	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, agents, emails, twenty, freebie, own_name ON plans", "plan = NEW.id"),
 	noted("extras_had_to_look_at", "INSERT ON subscription_extras", "id = NEW.organization_id"),
 	noted("extras_had_changed_to_look_at", "UPDATE ON subscription_extras", "id = NEW.organization_id"),
 	noted("extras_had_ended_to_look_at", "DELETE ON subscription_extras", "id = OLD.organization_id"),
@@ -638,6 +644,12 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE changes ADD COLUMN asked_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE second_subscriptions ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE second_subscriptions ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN twenty INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN freebie INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN own_name INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE exceptions ADD COLUMN twenty INTEGER",
+		"ALTER TABLE exceptions ADD COLUMN freebie INTEGER",
+		"ALTER TABLE exceptions ADD COLUMN own_name INTEGER",
 	}, nil); err != nil {
 		return err
 	}

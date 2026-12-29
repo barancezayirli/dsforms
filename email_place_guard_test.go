@@ -28,7 +28,7 @@ const (
 var whoSends = map[string]heldBack{
 	"internal/handler/owed.go Do":                          notedHere, // a message, by its run
 	"internal/handler/waitlist_submit.go sendConfirmation": notedHere, // a sign-up
-	"internal/hosted/background.go confirm":                notedHere, // a look and a night: a sign-up
+	"internal/handler/confirm_owed.go Send":                notedHere, // a look, a night and the rounds of an install: a sign-up
 	"internal/handler/owed.go Confirm":                     toTheCaller,
 	"internal/hosted/plan_mail.go SendNotification":        toTheCaller,
 	"internal/hosted/plan_mail.go SendLetter":              toTheCaller,

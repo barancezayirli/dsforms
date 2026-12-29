@@ -63,8 +63,12 @@ func TestOnlyWithItsRoundsAnInstallSendsWhatIsDue(t *testing.T) { // T32, ACT-AC
 			})
 			return s
 		},
-		"routerWith": func(t *testing.T, to *chat, _ bool) *store.Store {
-			_, s := routerWith(t, serverDeps{webhook: to})
+		"routerWith": func(t *testing.T, to *chat, rounds bool) *store.Store {
+			makes := routerWith
+			if rounds {
+				makes = withItsRounds
+			}
+			_, s := makes(t, serverDeps{webhook: to})
 			return s
 		},
 	}
@@ -72,7 +76,7 @@ func TestOnlyWithItsRoundsAnInstallSendsWhatIsDue(t *testing.T) { // T32, ACT-AC
 		of     string
 		rounds bool
 		sent   int
-	}{{"testRouterWith", false, 0}, {"testRouterWith", true, 1}, {"routerWith", false, 0}} {
+	}{{"testRouterWith", false, 0}, {"testRouterWith", true, 1}, {"routerWith", false, 0}, {"routerWith", true, 1}} {
 		t.Run(fmt.Sprintf("%s, rounds %v", tt.of, tt.rounds), func(t *testing.T) {
 			onAClockThatStands(t, func(t *testing.T) {
 				to := &chat{}

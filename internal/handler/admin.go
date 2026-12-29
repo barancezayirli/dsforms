@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -33,6 +35,9 @@ type AdminStore interface {
 	Forms(forms access.FormScope) ([]store.Form, error)
 	GetForm(id string) (store.Form, error)
 	GetSubmission(id string) (store.Submission, error)
+	// RunsOf and AgainRun are what "What happened next" reads and "Try again" notes.
+	RunsOf(submissionID string) ([]store.RunNow, error)
+	AgainRun(runID string, now time.Time) (mine bool, err error)
 	HeldCountForForm(formID string) (int, error)
 	ListSubmissions(formID string) ([]store.Submission, error)
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
@@ -42,15 +47,22 @@ type AdminStore interface {
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
-	UpdateForm(f store.Form) error
+	SaveBasics(form, name, emailTo string) error
+	SaveStrictness(form string, threshold int) error
+	SaveAfterSubmit(form, redirect, webhookURL, webhookFormat string) error
+	FieldRules(form string) (fields.Rules, error)
+	SaveFields(form string, rules fields.Rules, trap string) error
 }
 
 // AdminHandler handles admin dashboard and forms management pages.
 type AdminHandler struct {
 	Base
-	Store   AdminStore
-	Limits  Limits
-	Webhook WebhookSender
+	Store  AdminStore
+	Limits Limits
+	// RetentionDays is how long held messages are kept where no plan says, as of
+	// QuarantineHandler.
+	RetentionDays int
+	Webhook       WebhookSender
 	// DefaultThreshold is the score that holds a message of a form with none of its own.
 	DefaultThreshold int
 	// MayTest says, where test messages are limited, why this one is not sent, or "". nil
@@ -59,6 +71,8 @@ type AdminHandler struct {
 	// Consents is asked, where an address outside of the organization has to say yes before
 	// messages go there. nil on an install, which writes to whomever it is told.
 	Consents Consents
+	// Runner does the steps of a message that somebody asks to be tried again.
+	Runner *runs.Runner
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

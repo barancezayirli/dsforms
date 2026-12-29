@@ -342,6 +342,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 	front, plain, s := organizations(t, nil)
 	rule, token, grant, person := fillWell(t, plain, s)
 	v := adminAt(t, front, acme)
+	hasFailed(t, s, "f1-33", "r1")
 
 	type action struct {
 		route, path string // of the app: what stands after the root
@@ -350,10 +351,14 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 	}
 	actions := []action{
 		{"/admin/forms/new", "", url.Values{"name": {"Another"}}, "/admin/forms/" + id + "/edit"},
-		{"/admin/forms/{id}/edit", "/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "webhook_url": {"https://hooks.example/a"}}, "/admin/forms/f1/edit"},
-		{"/admin/forms/{id}/test-webhook", "/admin/forms/f1/test-webhook", nil, "/admin/forms/f1/edit"},
+		{"/admin/forms/{id}/edit", "/admin/forms/f1/edit", url.Values{"name": {"Contact"}}, "/admin/forms/f1/edit"},
+		{"/admin/forms/{id}/fields", "/admin/forms/f1/fields", typedFields(acceptsAny, "website"), "/admin/forms/f1/fields"},
+		{"/admin/forms/{id}/spam", "/admin/forms/f1/spam", url.Values{"spam_threshold": {"4"}}, "/admin/forms/f1/spam"},
+		{"/admin/forms/{id}/after", "/admin/forms/f1/after", url.Values{"webhook_url": {"https://hooks.example/a"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/test-webhook", "/admin/forms/f1/test-webhook", nil, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},
+		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
 		{"/admin/forms/{id}/read-all", "/admin/forms/f1/read-all", nil, "/admin/forms/f1"},
 		{"/admin/forms/{id}/delete", "/admin/forms/f3/delete", nil, "/admin/forms"},
 		{"/admin/quarantine/{id}/restore", "/admin/quarantine/f2-1/restore", url.Values{"from": {"2"}, "focus": {"f2-30"}}, `/admin/quarantine\?.*`},
@@ -730,7 +735,7 @@ func TestWithoutAScriptEveryStepStaysInTheOrganization(t *testing.T) { // ORG-AC
 		// A chat address is tested.
 		before := len(service.sent)
 		tests := v.send(asBrowser("POST", root+"/admin/forms/f1/test-webhook"))
-		if tests.to != root+"/admin/forms/f1/edit" || len(service.sent) != before+1 {
+		if tests.to != root+"/admin/forms/f1/after" || len(service.sent) != before+1 {
 			t.Errorf("ORG-AC10 a chat address tested: %d, to %q, and %d messages sent", tests.status, tests.to, len(service.sent)-before)
 		} else if a := v.get(tests.to); !strings.Contains(notices(a), "Delivered.") {
 			t.Errorf("ORG-AC10 after the test %s says %q", a.path, notices(a))
@@ -863,7 +868,7 @@ func TestWhatIsPublicHasNoOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
 		return func(v *visitor) answer { return v.get(v.root + path) }
 	}
 	for want, ask := range map[string]func(*visitor) answer{
-		`action="https://example.com/f/f1"`: page("/admin/forms/f1/edit"),
+		`action="https://example.com/f/f1"`: page("/admin/forms/f1/connect"),
 		`action="https://example.com/w/w1"`: page("/admin/waitlists/w1/edit"),
 		"https://example.com/mcp": func(v *visitor) answer { // shown beside a new token
 			return v.get(v.post(v.root+"/admin/tokens", url.Values{"name": {"Another"}, "scopes": {"read"}, "reach": {"all"}}).to)
@@ -907,7 +912,7 @@ func TestTheButtonOfAnEmailOpensTheMessageInItsOrganization(t *testing.T) { // O
 	}
 	must(t, newVisitor(t, front).post("/f/f1", url.Values{"name": {"Ada"}, "message": {"The one I mean"}}), 302)
 	e := box.Wait(t, 1)[0].Open(t)
-	for n, says := range []string{"The one I mean", "Notify"} {
+	for n, says := range []string{"The one I mean", "Send an email to"} {
 		links := e.Page.Links()
 		if len(links) != 2 || !strings.HasPrefix(links[n], site+acme+"/admin/forms/f1/") {
 			t.Fatalf("ORG-AC10 the email has the links %q, want both in %s", links, acme)

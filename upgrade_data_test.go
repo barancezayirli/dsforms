@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -67,11 +68,24 @@ var columnsSince = map[string]string{
 	"waitlist_entries.confirm_owed":  "confirm_owed = 0",
 	"waitlist_entries.send_tries":    "send_tries = 0",
 	"waitlist_entries.sending_until": "sending_until = ''",
+	// A form of before accepts any field, and its trap is the one in every copy of the code.
+	"forms.chosen_fields": "chosen_fields = 0",
+	"forms.trap":          "trap = '_honeypot'",
+	// Nobody had left, or had a link to.
+	"waitlist_entries.left_at":   "left_at = ''",
+	"waitlist_entries.leave_key": "leave_key = ''",
 	// What waited and was let in: an install has none.
 	"forms.came_in":     "came_in = ''",
 	"waitlists.came_in": "came_in = ''",
 	// Its settings are steps (upgrade_steps_test.go).
 	"forms.steps_made": "steps_made = 1",
+}
+
+// madeByTheStart is where the first start on the old data leaves something else in such a column. A link
+// to leave is made with the first email to somebody (design §2 of phase 4): those have one to whom it
+// sent what was cut off, and nobody else.
+var madeByTheStart = map[string]string{
+	"waitlist_entries.leave_key": "(leave_key <> '') = (email IN ({pending}) AND waitlist_id = (SELECT waitlist_id FROM broadcasts WHERE id = '{email cut off}'))",
 }
 
 func inPlace(old *oldInstall, condition string) string {
@@ -242,6 +256,9 @@ func TestEveryRowIsKept(t *testing.T) { // GRD-AC3, GRD-R3
 					continue
 				}
 				want, known := columnsSince[table+"."+c]
+				if made := madeByTheStart[table+"."+c]; made != "" {
+					want = inPlace(old, made)
+				}
 				if !known {
 					t.Errorf("GRD-R3 %s.%s is new since %s: write in columnsSince what an old row has there", table, c, version)
 				} else if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE NOT ("+want+")"); n != "0" {
@@ -318,9 +335,31 @@ func TestTheSettingsAreShownAsTheyWere(t *testing.T) { // GRD-AC3
 	if len(old.Settings) != 8 { // five forms and three waitlists
 		t.Fatalf("the old version showed %d pages of settings, want 8", len(old.Settings))
 	}
-	for path, was := range old.Settings {
+	pages := map[string]url.Values{}
+	for path, fields := range old.Settings {
+		was := url.Values{}
+		for field, value := range fields {
+			was.Set(field, value)
+		}
+		id, isForm := strings.CutPrefix(path, "/admin/forms/")
+		if !isForm {
+			pages[path] = was
+			continue
+		}
+		// What was one page of a form is in sections now, each field in one of them.
+		sections, placed := inSections(strings.TrimSuffix(id, "/edit"), was), 0
+		maps.Copy(pages, sections)
+		for _, has := range sections {
+			placed += len(has)
+		}
+		if placed != len(was) {
+			t.Errorf("GRD-AC3 %s: %d of its %d settings have a section", path, placed, len(was))
+		}
+	}
+	for path, was := range pages {
 		now := filled(t, must(t, owner.get(path), http.StatusOK), path)
-		for field, value := range was {
+		for field, values := range was {
+			value := values[0]
 			// A browser sends each line of a text field with both marks, and a page may hold either.
 			if got := strings.ReplaceAll(now.Get(field), "\r\n", "\n"); !now.Has(field) || got != strings.ReplaceAll(value, "\r\n", "\n") {
 				t.Errorf("GRD-AC3 %s: %s is %q, was %q", path, field, got, value)
@@ -334,7 +373,12 @@ func TestTheSettingsAreShownAsTheyWere(t *testing.T) { // GRD-AC3
 	}
 }
 
-func TestTheDownloadsAreTheSame(t *testing.T) { // GRD-AC3
+// beforeLeaving is the start of each line of a waitlist's download, which says after it when somebody
+// left (design E57 of phase 4).
+var beforeLeaving = regexp.MustCompile(`(?m)^(?:position,email,joined_at|\d+,[^,\n]+,\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)`)
+
+// TestTheDownloadsAreTheSame, to the byte, but for the new column of a waitlist, in which nobody has left.
+func TestTheDownloadsAreTheSame(t *testing.T) { // GRD-AC3, E57
 	t.Parallel()
 	old, _, after := upgraded(t)
 	r, s := serve(t, after)
@@ -344,6 +388,14 @@ func TestTheDownloadsAreTheSame(t *testing.T) { // GRD-AC3
 	}
 	for path, was := range old.Exports {
 		got, want := must(t, owner.get(path), http.StatusOK).body, support.MoveText(was, old.by)
+		if strings.HasPrefix(path, "/admin/waitlists/") {
+			want = beforeLeaving.ReplaceAllStringFunc(want, func(start string) string {
+				if strings.HasSuffix(start, "joined_at") {
+					return start + ",left_at"
+				}
+				return start + ","
+			})
+		}
 		if at := difference(got, want); at >= 0 {
 			t.Errorf("GRD-AC3 %s is, from byte %d,\n%.200q\nwas\n%.200q", path, at, got[at:], want[at:])
 		}

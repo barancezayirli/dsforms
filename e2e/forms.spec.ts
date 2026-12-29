@@ -13,14 +13,14 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // question.spec.ts.
 
 test.describe('with mistakes in it', () => {
-  for (const [name, path, button] of [
-    ['a new form', () => '/admin/forms/new', 'Create form'],
-    ['settings', (id: string) => `/admin/forms/${id}/edit`, 'Save changes'],
+  for (const [name, path, button, named] of [
+    ['a new form', () => '/admin/forms/new', 'Create form', true],
+    ['After a submit', (id: string) => `/admin/forms/${id}/after`, 'Save changes', false],
   ] as const) {
     test(`GRD-AC26: ${name}, with mistakes in it: all are said at once, and the first has the focus`, async ({ page, seeded }) => {
       await signIn(page);
       await page.goto(path(seeded.form.id));
-      await page.getByLabel('Name').fill('Contact');
+      if (named) await page.getByLabel('Name').fill('Contact');
       await page.getByLabel('Redirect after submit').fill('shop.example/thanks');
       await page.getByLabel('Webhook URL').fill('ftp://hooks.example/x');
       await page.getByRole('button', { name: button }).click();
@@ -28,6 +28,7 @@ test.describe('with mistakes in it', () => {
       await expect(page.getByText('Webhook URL must use http or https.')).toBeVisible();
       await expect(page.getByLabel('Redirect after submit')).toHaveValue('shop.example/thanks');
       await expect(page.getByLabel('Redirect after submit'), 'the first mistake').toBeFocused();
+      if (!named) return;
       await page.getByLabel('Name').fill('   ');
       await page.getByRole('button', { name: button }).click();
       await expect(page.getByText('Form name is required.')).toBeVisible();
@@ -41,9 +42,9 @@ test.describe('on a phone', () => {
 
   test("GRD-AC26: in a form's settings the choices of strictness keep one shape, and each can be tapped", async ({ page, seeded }) => {
     await signIn(page);
-    await page.goto(`/admin/forms/${seeded.form.id}/edit`);
-    const group = page.getByRole('group', { name: 'Spam sensitivity' });
-    const names = ['Instance default', 'Lenient · 9', 'Balanced · 6', 'Strict · 4'];
+    await page.goto(`/admin/forms/${seeded.form.id}/spam`);
+    const group = page.getByRole('group', { name: 'How strict' });
+    const names = ['As for every form', 'Lenient · 9', 'Balanced · 6', 'Strict · 4'];
     const around = (await group.boundingBox())!;
     const rows = new Map<number, number>();
     const heights = new Set<number>();
@@ -62,22 +63,10 @@ test.describe('on a phone', () => {
     }
   });
 
-  test('GRD-AC26: the link to the quarantine can be told from the words around it without its colour', async ({ page, seeded }) => {
-    await signIn(page);
-    await page.goto(`/admin/forms/${seeded.form.id}/edit`);
-    const link = page.getByRole('main').getByRole('link', { name: 'Quarantine' });
-    const looks = await link.evaluate((a) => {
-      const of = (el: Element) => getComputedStyle(el);
-      const [own, around] = [of(a), of(a.parentElement!)];
-      return own.textDecorationLine.includes('underline') || parseFloat(own.borderBottomWidth) > 0 || +own.fontWeight >= +around.fontWeight + 200;
-    });
-    expect(looks, 'underlined, or clearly heavier').toBe(true);
-  });
-
   test('GRD-AC26: the address and the example code are scrolled with the keyboard', async ({ page, seeded }) => {
     await signIn(page);
-    await page.goto(`/admin/forms/${seeded.form.id}/edit`);
-    for (const [what, words] of [['the address', /^\s*POST http/], ['the example code', /<form method="POST"/]] as const) {
+    await page.goto(`/admin/forms/${seeded.form.id}/connect`);
+    for (const [what, words] of [['the address', /^\s*http\S+\/f\//], ['the example code', /<form method="POST"/]] as const) {
       const box = await scrolling(page.getByRole('main').getByText(words).last());
       if (!box) continue; // It wraps, so all of it can be read.
       // Chromium lets the keyboard into such a box by itself, and other browsers don't.
@@ -126,13 +115,13 @@ for (const javaScriptEnabled of [false, true]) {
       try {
         await signIn(page);
         const id = await newForm(page, { name: 'Contact', webhook_url: `http://127.0.0.1:${(chat.address() as AddressInfo).port}/`, webhook_format: 'slack' });
-        await page.goto(`/admin/forms/${id}/edit`);
+        await page.goto(`/admin/forms/${id}/after`);
         await page.getByRole('button', { name: 'Test webhook' }).click();
         await expect(page.getByText('Delivered.', { exact: true })).toBeVisible();
         expect(got, 'what the chat service was sent').toHaveLength(1);
         expect(got[0]).toContain('This is a test from Formward');
         status = 500;
-        await page.goto(`/admin/forms/${id}/edit`);
+        await page.goto(`/admin/forms/${id}/after`);
         await page.getByRole('button', { name: 'Test webhook' }).click();
         await expect(page.getByText(/Failed: .*500/)).toBeVisible();
         expect(got).toHaveLength(2);
@@ -212,16 +201,17 @@ test.describe('in an app of its own', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ownApp.url });
     await signIn(page);
     const id = await newForm(page, { name: 'Contact', redirect: 'https://shop.example/thanks' });
-    await page.goto(`/admin/forms/${id}/edit`);
+    await page.goto(`/admin/forms/${id}/connect`);
     const copied = async (button: string) => {
       await page.evaluate(() => navigator.clipboard.writeText(''));
       await page.getByRole('button', { name: button, exact: true }).click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), `after "${button}"`).not.toBe('');
       return page.evaluate(() => navigator.clipboard.readText());
     };
-    expect((await copied('Copy')).trim()).toBe(`POST ${ownApp.url}/f/${id}`);
+    expect((await copied('Copy')).trim()).toBe(`${ownApp.url}/f/${id}`);
+    await expect(page.getByRole('button', { name: 'Copied', exact: true }), 'and says so').toHaveCount(1);
     await page.reload();
-    const code = await copied('Copy snippet');
+    const code = await copied('Copy the form');
     expect(code.trim().startsWith(`<form method="POST" action="${ownApp.url}/f/${id}">`), code).toBe(true);
     expect(code).toContain('name="_honeypot"');
     expect(code).toContain('<input type="hidden" name="_redirect" value="https://shop.example/thanks">');
@@ -234,9 +224,9 @@ test.describe('in an app of its own', () => {
     const redirect = `https://shop.example/thanks?q="a"&copy=<b>&amp;c='d'`;
     for (const kind of ['forms', 'waitlists']) {
       const made = await page.request.post(`/admin/${kind}/new`, { form: { name: 'Contact', redirect }, maxRedirects: 0 });
-      await page.goto(made.headers()['location']);
+      await page.goto(kind === 'forms' ? made.headers()['location'].replace(/edit$/, 'connect') : made.headers()['location']);
       await page.evaluate(() => navigator.clipboard.writeText(''));
-      await page.getByRole('button', { name: 'Copy snippet', exact: true }).click();
+      await page.getByRole('button', { name: kind === 'forms' ? 'Copy the form' : 'Copy snippet', exact: true }).click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), kind).not.toBe('');
       const landings = await page.evaluate(async () => {
         const site = new DOMParser().parseFromString(await navigator.clipboard.readText(), 'text/html');
@@ -357,7 +347,6 @@ test('GRD-AC26: in the narrow side column a button that copies stands in blue un
   await signIn(page);
   const main = page.getByRole('main');
   const forms: [path: string, boxes: [name: string, words: RegExp][]][] = [
-    [`/admin/forms/${seeded.form.id}/edit`, [['Copy', /^\s*POST http/], ['Copy snippet', /<form method="POST"/]]],
     [`/admin/waitlists/${seeded.waitlist.id}/edit`, [['Copy snippet', /<form method="POST"/]]],
   ];
   for (const [path, boxes] of forms) {
@@ -392,21 +381,14 @@ test('GRD-AC26: in the narrow side column a button that copies stands in blue un
   }
 });
 
-test('GRD-AC26: in a wide card the button that copies stands beside its box', async ({ page, seeded }) => {
-  // No page has such a card yet, so the part is put into one here.
+test('GRD-AC26, form.connect.html: in a wide card the button that copies stands beside its box', async ({ page, seeded }) => {
   await signIn(page);
-  await page.setViewportSize(wide);
-  await page.goto(`/admin/forms/${seeded.form.id}/edit`);
+  await page.setViewportSize({ ...wide, width: 1440 });
+  await page.goto(`/admin/forms/${seeded.form.id}/connect`);
   const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'Copy', exact: true }).evaluate((button) => {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.append(button.parentElement!);
-    document.querySelector('main')!.append(card);
-  });
   const at = (await main.getByRole('button', { name: 'Copy', exact: true }).boundingBox())!;
-  const box = (await main.getByText(/^\s*POST http/).last().boundingBox())!;
-  expect(box.width, 'the card is wide').toBeGreaterThan(600);
+  const box = (await main.locator('#endpoint-url').boundingBox())!;
+  expect(box.width, 'the card is wide').toBeGreaterThan(400);
   expect.soft(at.x, 'at the right of its box').toBeGreaterThanOrEqual(box.x + box.width - 1);
   expect.soft(Math.abs(at.y - box.y), 'at the top of its box').toBeLessThanOrEqual(8);
 });
@@ -418,7 +400,7 @@ test.describe('a chat address with JavaScript', () => {
   test('GRD-AC26: it can be tried only while the field shows the saved one', async ({ page }) => {
     await signIn(page);
     const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
-    await page.goto(`/admin/forms/${id}/edit`);
+    await page.goto(`/admin/forms/${id}/after`);
     const button = page.getByRole('button', { name: 'Test webhook' });
     const field = page.getByLabel('Webhook URL');
     /** Gone, or there and not to be pressed, with the reason. */
@@ -443,7 +425,7 @@ test.describe('a chat address with JavaScript', () => {
     const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
     const button = page.getByRole('button', { name: 'Test webhook' });
     const field = page.getByLabel('Webhook URL');
-    await page.goto(`/admin/forms/${id}/edit`);
+    await page.goto(`/admin/forms/${id}/after`);
     await field.fill('https://hooks.example/other');
     await expect(button).toBeHidden();
     await page.goto('/admin/forms');
@@ -468,7 +450,7 @@ test.describe('a chat address with JavaScript', () => {
   test('GRD-AC26: tried after the sign-in has ended, it goes to the sign-in page and does not say "Failed"', async ({ page, context }) => {
     await signIn(page);
     const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
-    await page.goto(`/admin/forms/${id}/edit`);
+    await page.goto(`/admin/forms/${id}/after`);
     await context.clearCookies();
     await page.getByRole('button', { name: 'Test webhook' }).click();
     await expect(page.getByLabel('Password'), 'the sign-in page').toBeVisible();
@@ -491,7 +473,7 @@ for (const javaScriptEnabled of [false, true]) {
       try {
         await signIn(page);
         const id = await newForm(page, { name: 'Contact', webhook_url: `http://127.0.0.1:${(target.address() as AddressInfo).port}/take`, webhook_format: 'generic' });
-        await page.goto(`/admin/forms/${id}/edit`);
+        await page.goto(`/admin/forms/${id}/after`);
         await page.getByRole('button', { name: 'Test webhook' }).click();
         await expect(page.getByText('Delivered. The address answered by sending us on, so check that the message arrived.', { exact: true })).toBeVisible();
         expect(got).toEqual(['POST /take', 'GET /done']);

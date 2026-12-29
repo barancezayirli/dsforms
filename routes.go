@@ -76,7 +76,11 @@ type serverDeps struct {
 	member organizationMember
 	// made is where the new tokens of the whole hosted service wait; nil on an install.
 	made *handler.MadeTokens
-	owed func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
+	// from is the name of the organization, on the hosted service, and unknown the limit of
+	// its front door on what asks for what nobody has.
+	from    func() (string, error)
+	unknown *ratelimit.Limiter
+	owed    func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -267,7 +271,8 @@ func routes(d serverDeps) *chi.Mux {
 		Consents:         d.consents,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents}
+		MayTest: d.mayTest, Consents: d.consents,
+		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -296,17 +301,7 @@ func routes(d serverDeps) *chi.Mux {
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
-	submitHandler.Runner, quarantineHandler.Runner = runner, runner
-	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
-	// an install this one does, at once after a start and then again and again.
-	if !hosted && d.work != nil && !d.noRounds {
-		d.work.Whenever("", stepsEvery, nil, func() {
-			if err := runner.Due(time.Now()); err != nil {
-				log.Printf("steps that are due: %v", err)
-			}
-		})
-	}
-
+	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
@@ -316,11 +311,40 @@ func routes(d serverDeps) *chi.Mux {
 		Pages:   visitors,
 		Work:    d.work,
 	}
+	if !hosted {
+		waitlistSubmitHandler.Confirmed = ratelimit.NewDaily(3, time.Now, d.work)
+	}
 	switch {
 	case d.confirms != nil:
 		waitlistSubmitHandler.Mailer = d.confirms
 	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = d.sendMailer
+	}
+	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
+	// an install this one does, at once after a start and then again and again.
+	if !hosted && d.work != nil && !d.noRounds {
+		d.work.Whenever("", stepsEvery, nil, func() {
+			if err := runner.Due(time.Now()); err != nil {
+				log.Printf("steps that are due: %v", err)
+			}
+		})
+		// The confirmations of sign-ups that are owed, apart from the steps: a slow mail server
+		// holds up neither. What was being handed over when the program ended may have
+		// arrived, and is not sent again.
+		// None goes until that is written.
+		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Until: d.sending, Rounds: true}
+		waitlistSubmitHandler.Owed = owed
+		settled := false
+		d.work.Whenever("", stepsEvery, nil, func() {
+			if !settled {
+				if err := d.store.SettleConfirmations(); err != nil {
+					log.Printf("confirmations that were being sent: %v", err)
+					return
+				}
+				settled = true
+			}
+			owed.All(d.work.Stopped)
+		})
 	}
 
 	var waitlists handler.WaitlistStore = d.store
@@ -357,8 +381,14 @@ func routes(d serverDeps) *chi.Mux {
 	success := *adminHandler
 	success.Base = public
 	limit := func(refuse http.HandlerFunc) chi.Middlewares { return chi.Middlewares{limited(limiter, refuse)} }
+	// Links of nobody are counted apart, so that they use up none of what sign-ups have.
+	unknownLinks := d.unknown
+	if unknownLinks == nil {
+		unknownLinks = ratelimit.Running(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now, d.work)
+	}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
+		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 
@@ -467,6 +497,13 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/new", adminHandler.CreateForm)
 		may(roles.Forms).Get("/admin/forms/{id}/edit", adminHandler.EditFormPage)
 		may(roles.Forms).Post("/admin/forms/{id}/edit", adminHandler.EditForm)
+		may(roles.Forms).Get("/admin/forms/{id}/connect", adminHandler.ConnectPage)
+		may(roles.Forms).Get("/admin/forms/{id}/fields", adminHandler.FieldsPage)
+		may(roles.Forms).Post("/admin/forms/{id}/fields", adminHandler.SaveFields)
+		may(roles.Forms).Get("/admin/forms/{id}/spam", adminHandler.SpamPage)
+		may(roles.Forms).Post("/admin/forms/{id}/spam", adminHandler.SaveSpam)
+		may(roles.Forms).Get("/admin/forms/{id}/after", adminHandler.AfterPage)
+		may(roles.Forms).Post("/admin/forms/{id}/after", adminHandler.SaveAfter)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
@@ -477,6 +514,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		}
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
+		may(roles.Mark).Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", adminHandler.TryAgain)
 		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
 		may(roles.Read).Get("/admin/search", searchHandler.Page)
 		may(roles.Read).Get("/admin/quarantine", quarantineHandler.Page)

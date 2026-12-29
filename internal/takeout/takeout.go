@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sheet"
@@ -214,8 +215,18 @@ func (f *file) forms() error {
 	for i, form := range forms {
 		files[i] = fileName(i+1, form.Name, "form")
 	}
+	rules := make([]fields.Rules, len(forms))
+	var chosen [][]string
+	for i, form := range forms {
+		if rules[i], err = f.from.FieldRules(form.ID); err != nil {
+			return err
+		}
+		for place, one := range rules[i].List {
+			chosen = append(chosen, []string{form.ID, form.Name, strconv.Itoa(place + 1), one.Name, string(one.Kind), strconv.FormatBool(one.Required)})
+		}
+	}
 	i := 0
-	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold"},
+	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap"},
 		rowsOf(forms, func(form store.Form) []string {
 			// Whoever has the address of a chat writes there: the file says only that there is one.
 			webhook := ""
@@ -223,10 +234,19 @@ func (f *file) forms() error {
 				webhook = "set"
 			}
 			name := files[i]
+			accepts := "chosen fields"
+			if rules[i].Any {
+				accepts = "any field"
+			}
 			i++
 			return []string{form.ID, form.Name, stamp(form.CreatedAt), "messages/" + name, "held/" + name, form.EmailTo, form.Redirect,
-				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold)}
+				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold), accepts, form.Trap}
 		})); err != nil {
+		return err
+	}
+	// The list of a form that accepts any field is what was chosen for it before.
+	if err := f.sheet("fields.csv", []string{"form_id", "form", "place", "name", "kind", "required"},
+		rowsOf(chosen, func(row []string) []string { return row })); err != nil {
 		return err
 	}
 	data := func(s store.Submission) map[string]string { return s.Data }
@@ -287,12 +307,16 @@ func (f *file) waitlists(lists []store.Waitlist) error {
 		return err
 	}
 	for i, list := range lists {
-		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "ip"},
+		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "left_at", "ip"},
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUpsAsTheyCome(list.ID, do) },
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUps(list.ID, do) },
 			func(e store.WaitlistEntry) map[string]string { return e.Data },
 			func(e store.WaitlistEntry) ([]string, error) {
-				return []string{list.Name, strconv.Itoa(e.Position), e.Email, stamp(e.CreatedAt), e.IP}, nil
+				left := "" // for who is on the list
+				if !e.LeftAt.IsZero() {
+					left = stamp(e.LeftAt)
+				}
+				return []string{list.Name, strconv.Itoa(e.Position), e.Email, stamp(e.CreatedAt), left, e.IP}, nil
 			}); err != nil {
 			return err
 		}

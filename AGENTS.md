@@ -100,8 +100,9 @@ first.
 
 - **Every task:** failing tests first, the build, one review, the tests of what
   changed, and the browser tests of a changed page.
-- **Every merge into the phase's branch:** the full suite, once, on GitHub.
-- **Every phase:** the gap analysis, one full review, every test with `-race`,
+- **Every push of the phase's branch:** the full suite without the long tests, once,
+  on GitHub, for all tasks that were merged since the last one.
+- **Every phase:** the long tests, the gap analysis, one full review, every test with `-race`,
   the browser tests in Chromium, the QA round, the report.
 - **Before the release:** six reviews and a security review, three browsers,
   coverage minimums (90% for sensitive packages, 80% elsewhere), and an upgrade
@@ -196,6 +197,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
+        ├── fields                      what a form accepts: any field, or the chosen ones
         ├── urlsafe                     which URLs we hand out or call
         ├── reach                       calling an address that somebody typed: the guard
         ├── twenty                      the calls to Twenty, on reach and sender
@@ -217,10 +219,10 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `takeout` (the file with everything of an organization) → screen, service, sheet, store
+- `takeout` (the file with everything of an organization) → fields, screen, service, sheet, store
 - `sheet` (the one writer of CSV, for a download and for that file) → sender
 - `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
@@ -228,9 +230,10 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, underway, urlsafe
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
-- `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `store` → access, dbconn, fields, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `fields` (what a form accepts, judged from values alone) → sender
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, plan, redact, roles, screen, store
+- `mcpserver` → access, plan, redact, roles, screen, steps, store
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
@@ -679,12 +682,17 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
 one part, they are one. A screen that needs a part that is not there is a design
-question, not a new class.
+question, not a new class. A list that a person puts in order is a `lines
+lines-sorted` with its buttons in the page (`forms_sorted.go`, `static/sorted.js`): it works by
+keyboard and without a script, and the script adds dragging.
+
+**A form's settings are sections** (`handler.FormSections`), each with its own
+address and its own save, which writes its own columns alone.
 
 `static/app.css` has four sections, in this order: **Tokens** (the only place a
 colour is written; light and dark follow `prefers-color-scheme`), **Layout**,
@@ -821,6 +829,7 @@ internal/
                          used by tests only
   letter/                the layout of every email, styled and as plain text
   sender/                who wrote a submission, its text, and the cut for a list
+  fields/                what a form accepts of a message, a pure rule
   safe/                  run a func without letting a panic escape
   underway/              what goes on in the background, counted for a stop
   astcheck/ oldname/     tooling, used by tests only: the harness for the

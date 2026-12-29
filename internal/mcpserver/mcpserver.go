@@ -49,6 +49,7 @@ type Store interface {
 	// whoever remembered to filter the rows afterwards.
 	CountAllSubmissions(forms access.FormScope) (int, error)
 	GetSubmission(id string) (store.Submission, error)
+	RunsOf(submissionID string) ([]store.RunNow, error)
 	GetUserByID(id string) (access.User, error)
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListFilterRules() ([]screen.Rule, error)
@@ -126,6 +127,9 @@ type Options struct {
 	// SaysHidden is set where the text of a held message can be kept back, which the hosted
 	// service alone does: its list_quarantine has the field text_hidden.
 	SaysHidden bool
+
+	// Hosted is set on the hosted service, where an answer speaks of no server.
+	Hosted bool
 
 	// HiddenMore is what follows why a text is kept back, for whoever may or may not change the
 	// plan: "" for nothing. nil where no text is kept back.
