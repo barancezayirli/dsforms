@@ -244,6 +244,9 @@ type Input struct {
 
 // Verdict is everything the decision produced.
 type Verdict struct {
+	// What the repeat check did with this one, for Settle.
+	repeated, counted bool
+
 	Hold    bool
 	Score   int
 	Signals []Signal
@@ -281,7 +284,8 @@ type Verdict struct {
 // repeat-IP tally — so Decide is otherwise a function of its arguments.
 type Screener struct {
 	repeats interface {
-		SeenTry(formID, ip, try string) bool
+		SeenTry(formID, ip, try string) (repeated, counted bool)
+		Settle(formID, ip, try string, again, repeated, counted bool)
 	}
 }
 
@@ -315,6 +319,14 @@ func (s *Screener) DropEmptyAddress(fields map[string]string, posted map[string]
 	return addr.DropEmptySender(fields, posted)
 }
 
+// Settle tells what became of a try that Decide judged, once its message is taken: again is
+// that it was there already. An input that names no try has nothing to settle.
+func (s *Screener) Settle(in Input, v Verdict, again bool) {
+	if in.Try != "" {
+		s.repeats.Settle(in.FormID, in.IP, in.Try, again, v.repeated, v.counted)
+	}
+}
+
 // Decide screens one submission.
 //
 // Order is deliberate: an allow rule wins outright and skips scoring entirely,
@@ -328,8 +340,10 @@ func (s *Screener) Decide(in Input) Verdict {
 	// Recorded unconditionally, before any short-circuit: the tally is also the
 	// record, so skipping it behind a content check would undercount an IP
 	// whenever scoring caught the submission first.
-	repeated := s.repeats.SeenTry(in.FormID, in.IP, in.Try)
-	return decide(in, repeated)
+	repeated, counted := s.repeats.SeenTry(in.FormID, in.IP, in.Try)
+	v := decide(in, repeated)
+	v.repeated, v.counted = repeated, counted
+	return v
 }
 
 // ClampThreshold bounds a threshold into the range a verdict can sensibly be

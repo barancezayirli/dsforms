@@ -2,8 +2,10 @@
    on how high it is. It decides nothing and writes no words of its own: the server says what
    became of a message, and the page has every sentence.
 
-   A field may have any name its owner likes, "submit" and "elements" too, and a form gives its
-   fields in place of what it has of its own: so nothing here asks the form for anything. */
+   A field may have any name its owner likes, "attributes" and "submit" too, and a form gives its
+   fields in place of what it has of its own: so nothing here reads anything off the form. What the
+   form is asked is asked of the kind of element it is (Element.prototype), and its fields are
+   found from the box around it, never by their names in it. */
 (function () {
   'use strict';
   var box = document.querySelector('[data-ready]');
@@ -28,7 +30,10 @@
   var status = box.querySelector('[data-ready-status]');
   var asks = box.querySelector('[data-ready-asks]');
   var thanks = box.querySelector('[data-ready-thanks]');
-  var inputs = Array.prototype.slice.call(box.querySelectorAll('.field input, .field textarea'));
+  var asked = 0; // fields that came in since the page was opened, for ids of their own
+  // The fields as they stand now, in their order.
+  function inputs() { return Array.prototype.slice.call(box.querySelectorAll('.field input, .field textarea')); }
+  function of(element, name) { return Element.prototype.getAttribute.call(element, name); }
   var sending = null; // the one under way
   // Its own errors stand at its fields, in place of the browser's.
   Element.prototype.setAttribute.call(form, 'novalidate', '');
@@ -38,7 +43,7 @@
   function clear() {
     failed.hidden = true;
     said.textContent = '';
-    inputs.forEach(function (input) {
+    inputs().forEach(function (input) {
       input.removeAttribute('aria-invalid');
       input.removeAttribute('aria-describedby');
       errorOf(input).hidden = true;
@@ -65,7 +70,7 @@
   function lacks() {
     var why = {};
     var none = true;
-    inputs.forEach(function (input) {
+    inputs().forEach(function (input) {
       var which = input.required && input.value.trim() === '' ? 'data-needed'
         : input.type === 'email' && !input.validity.valid ? 'data-address' : null;
       if (!which) return;
@@ -77,7 +82,7 @@
 
   function noAddress() {
     var why = {};
-    inputs.forEach(function (input) {
+    inputs().forEach(function (input) {
       if (input.type === 'email') Object.defineProperty(why, input.name, { value: failed.getAttribute('data-address'), enumerable: true });
     });
     refused({ fields: why });
@@ -87,7 +92,7 @@
     var has = function (name) { return Object.prototype.hasOwnProperty.call(answer.fields, name); };
     var placed = {};
     var first = null;
-    inputs.forEach(function (input) {
+    inputs().forEach(function (input) {
       if (!has(input.name)) return;
       placed['=' + input.name] = true;
       input.setAttribute('aria-invalid', 'true');
@@ -96,7 +101,7 @@
       errorOf(input).hidden = false;
       first = first || input;
     });
-    // A field that was chosen since the page was opened has no place here.
+    // A field that was chosen since the page was opened, and could not be brought into it.
     var others = Object.keys(answer.fields).filter(function (name) { return !placed['=' + name]; }).map(function (name) {
       return ' ' + ((labels && labels.get(name)) || name) + ': ' + answer.fields[name];
     });
@@ -105,6 +110,40 @@
       failed.hidden = false;
     }
     if (first) first.focus();
+  }
+
+  // Brings in, from this page as it is now, the fields that are named and are not here: each
+  // before the next one of the new page that is here, so that they stand in the owner's order.
+  // What is here stays as it is.
+  function bringIn(names, signal) {
+    var here = {};
+    inputs().forEach(function (input) { here['=' + input.name] = input; });
+    if (names.every(function (name) { return here['=' + name]; })) return Promise.resolve();
+    return fetch(window.location.href, { signal: signal }).then(function (response) {
+      return response.text();
+    }).then(function (text) {
+      var now = new DOMParser().parseFromString(text, 'text/html');
+      var after = null; // the field of this page that the ones at hand come before
+      Array.prototype.slice.call(now.querySelectorAll('[data-ready] .field input, [data-ready] .field textarea')).reverse().forEach(function (input) {
+        var name = input.name;
+        if (here['=' + name]) {
+          after = here['=' + name].closest('.field');
+        } else if (names.indexOf(name) >= 0) {
+          var field = document.importNode(input.closest('.field'), true);
+          var one = field.querySelector('input, textarea');
+          one.id = 'new' + (asked += 1);
+          field.querySelector('label').htmlFor = one.id;
+          field.querySelector('.field-error').id = one.id + '-error';
+          var last = inputs().pop();
+          if (after) after.parentNode.insertBefore(field, after);
+          else last.closest('.field').parentNode.insertBefore(field, last.closest('.field').nextSibling);
+          after = field;
+        }
+      });
+    }).catch(function (e) {
+      // The answer is still said, above the form.
+      console.warn('Formward: the form as it is now could not be read', e);
+    });
   }
 
   function thank(next) {
@@ -130,9 +169,25 @@
     fail('other');
   }
 
-  box.addEventListener('submit', function (event) {
-    event.preventDefault();
-    if (sending) return;
+  var waited;
+
+  // Ends the sending that is under way, and says whether it still was.
+  function done(mine) {
+    if (sending !== mine) return false;
+    clearTimeout(waited);
+    rest();
+    return true;
+  }
+
+  // Something in this page itself broke: whatever it was, it is not left sending.
+  function broke(e) {
+    console.warn('Formward: the page could not send', e);
+    clearTimeout(waited);
+    rest();
+    fail('other');
+  }
+
+  function send() {
     var lacking = lacks();
     if (lacking) {
       clear();
@@ -140,30 +195,39 @@
       return;
     }
     var words = new URLSearchParams(new FormData(form));
-    var mine = sending = new AbortController();
-    var waited = setTimeout(function () { mine.abort(); }, 30000);
+    var mine = new AbortController();
+    var address = of(box.querySelector('form'), 'action');
     clear();
+    sending = mine;
+    waited = setTimeout(function () { mine.abort(); }, 30000);
     button.disabled = true;
     button.textContent = status.textContent = button.getAttribute('data-sending');
-    function done() {
-      clearTimeout(waited);
-      var still = sending === mine;
-      if (still) rest();
-      return still;
-    }
-    fetch(box.querySelector('form[action]').attributes.action.value, {
+    var answeredAtAll = false;
+    fetch(address, {
       method: 'POST', body: words, signal: mine.signal,
       headers: { Accept: 'application/json', 'Formward-Form': '1' },
     }).then(function (response) {
       return response.text().then(function (text) {
+        answeredAtAll = true;
         var answer = null;
         try { answer = JSON.parse(text); } catch (e) { console.warn('Formward: not our answer', e); }
-        if (done()) answered(response.status, function (name) { return response.headers.get(name); }, answer);
+        var header = function (name) { return response.headers.get(name); };
+        var named = response.status === 422 && answer && answer.fields ? Object.keys(answer.fields) : [];
+        return bringIn(named, mine.signal).then(function () {
+          if (done(mine)) answered(response.status, header, answer);
+        });
       });
     }).catch(function (e) {
+      if (answeredAtAll) return broke(e);
       console.warn('Formward: no answer', e);
-      if (done()) fail('offline');
+      if (done(mine)) fail('offline');
     });
+  }
+
+  box.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (sending) return;
+    try { send(); } catch (e) { broke(e); }
   });
 
   // A browser that held the page while it was left shows it as it was: never stuck at sending.

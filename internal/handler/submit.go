@@ -207,7 +207,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		log.Printf("submit: form %s: reading filter rules: %v", formID, err)
 	}
 	key := sentKey(r)
-	v := h.Screener.Decide(screen.Input{
+	in := screen.Input{
 		Try:       tryOf(key, data),
 		FormID:    formID,
 		Fields:    data,
@@ -215,7 +215,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		IP:        ip,
 		Rules:     rules,
 		Threshold: h.effectiveThreshold(form),
-	})
+	}
+	v := h.Screener.Decide(in)
 	// The threshold comes back from the verdict, not from the local: Decide
 	// clamps, and persisting the unclamped value would record a bar the
 	// submission was never judged against.
@@ -259,7 +260,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				Check: sig.Check, Field: sig.Field, Match: sig.Match, Weight: sig.Weight,
 			})
 		}
-		if _, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance()); err != nil {
+		taken, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance())
+		if err != nil {
 			// Never report success for a submission we failed to store. Logging
 			// and returning 302 would destroy it — reintroducing precisely the
 			// silent loss this quarantine exists to end, one branch away from
@@ -272,6 +274,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
+		h.Screener.Settle(in, v, taken == store.Again)
 		h.Limits.Counted()
 		respondTaken(w, r, redirectURL, next)
 		return
@@ -315,6 +318,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
+	h.Screener.Settle(in, v, where == store.Again)
 	h.Limits.Counted()
 
 	respondTaken(w, r, redirectURL, next)

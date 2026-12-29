@@ -8,14 +8,6 @@
 - Visitor page `/f/{id}/form`, `/embed.js`, the section Ready-made form, the choice on a new form, a paragraph in `docs/configuration.md`.
 - The page carries only the two icons it shows: the whole sprite has names such as slack-logo.
 
-## Red, and why (none can be met together with a test of T39 or with decision 4)
-- `ready_sent_test.go`, the keyword row: the message is held only if the second tries of the one before count.
-- `hosted_making_test.go:34` `madeAt` wants `/edit` after a new form, `ready_settings_test.go` wants `/connect`. With `(?:edit|connect|ready)` all that use it pass (tried, not kept).
-- `TestAnInstallHasNoPlan`: the drawn line "The rest can wait." matches `aboutLimits`.
-- `TestTheLastFormGoesToAColleague`: wants the old fields on a new form; the drawn one has name, email_to, start.
-
-## Red without this task too (same on 0a798d04)
-TestEveryPromiseOfAnEmailIsKnown, TestAnInstallKnowsNothingOfLostAddresses, TestAPostMeansTheSameHoweverItIsSent, TestAPageOfAnInstallAsksNoMoreThanItDid, TestAnEmailThatAnOlderVersionKnewWasSentIsNotSentAgain, TestWhatIsSaidOfAnEmailUnderWayAndOnceItIsSettled. gofmt: internal/pay/standing_test.go.
-
-## Watch
-`ready.spec.ts` "only its own frame" forbids the text "40" in a message of the frame: a height or a port with it fails by chance.
+## Fix round (G1 to G3)
+- `form.js` reads nothing off the form; what throws is "It was not sent". A needed field that came in is taken from the page as it is now.
+- The repeat check drops a try once its message is stored; a later try of it is counted, and taken back when the store had the message (`Settle`). No ten minutes needed. One gap: two equal posts at once can, by timing, count as none.

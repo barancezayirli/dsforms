@@ -46,7 +46,7 @@ type ofOne struct {
 }
 
 // SeenTry is repeat.Tracker's, for one organization.
-func (o ofOne) SeenTry(formID, ip, try string) bool {
+func (o ofOne) SeenTry(formID, ip, try string) (bool, bool) {
 	r := o.all
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -67,4 +67,13 @@ func (o ofOne) SeenTry(formID, ip, try string) bool {
 	}
 	s.written = now
 	return s.tracker.SeenTry(formID, ip, try)
+}
+
+// Settle is repeat.Tracker's, for one organization. One that was forgotten has nothing to settle.
+func (o ofOne) Settle(formID, ip, try string, again, repeated, counted bool) {
+	o.all.mu.Lock()
+	defer o.all.mu.Unlock()
+	if s := o.all.of[o.organization]; s != nil {
+		s.tracker.Settle(formID, ip, try, again, repeated, counted)
+	}
 }

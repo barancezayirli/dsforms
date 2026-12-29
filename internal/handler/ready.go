@@ -135,7 +135,16 @@ var readyIcons = regexp.MustCompile(`<symbol id="ph-(?:check|warning-circle)".*?
 // icons is a sprite of those alone, taken from the whole one.
 func (p VisitorPages) icons() template.HTML {
 	// The sprite is text alone, so it is read as it stands: page.go alone runs a template.
-	all := p.Templates["public_form.html"].Lookup("icons").Tree.Root.String()
+	var sprite *template.Template
+	if page := p.Templates["public_form.html"]; page != nil {
+		sprite = page.Lookup("icons")
+	}
+	if sprite == nil || sprite.Tree == nil {
+		// The page is broken, and sending it says so.
+		log.Print("visitor page: the ready-made form has no icons")
+		return ""
+	}
+	all := sprite.Tree.Root.String()
 	// Our own file of icons, cut: nothing of anybody's words is in it.
 	return template.HTML(`<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">` +
 		strings.Join(readyIcons.FindAllString(all, -1), "") + `</svg>`)

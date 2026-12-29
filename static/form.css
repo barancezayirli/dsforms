@@ -16,6 +16,4 @@ body { background: var(--sheet); font-size: 16px; }
 .ready .field-error[hidden] { display: none; }
 .ready .btn { min-height: 46px; padding: 0 26px; font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
 .ready .notice { margin-bottom: 16px; padding: 12px 16px; font-size: 16px; border-radius: 16px; }
-/* The words say what it is, as drawn. */
-.ready .notice .i { display: none; }
 .ready .empty { padding: 36px 0; }

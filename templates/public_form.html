@@ -17,7 +17,7 @@
          data-closed="This form is closed. It does not accept messages right now."
          data-refused="It was not sent."
          data-other="It was not sent. Something went wrong. Try again in a moment. What you wrote is still here.">
-      {{template "notice" (dict "Kind" "info")}}
+      {{template "notice" (dict "Kind" "info" "Icon" "warning-circle")}}
     </div>
     <form method="post" action="/f/{{.ID}}">
       <input type="hidden" name="{{.KeyName}}" value="{{.Key}}">
