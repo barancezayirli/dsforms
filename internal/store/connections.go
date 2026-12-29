@@ -83,3 +83,22 @@ func (s *Store) TryMissed(kind StepKind) (n int, err error) {
 	}
 	return n, nil
 }
+
+// Connected is a connection as a file that is taken along says it: that there is one, and
+// whether it has an address and a key, neither of which is read.
+type Connected struct {
+	Kind         StepKind
+	Address, Key bool
+	Since        time.Time
+}
+
+// Connections is every connection of the data file.
+func (w *Whole) Connections() ([]Connected, error) {
+	out, err := dbconn.All(w.tx, func(row dbconn.RowScanner) (c Connected, err error) {
+		return c, row.Scan((*text)(&c.Kind), &c.Address, &c.Key, (*when)(&c.Since))
+	}, "SELECT kind, address <> '', api_key <> '', since FROM connections ORDER BY kind")
+	if err != nil {
+		return nil, fmt.Errorf("connections: %w", err)
+	}
+	return out, nil
+}

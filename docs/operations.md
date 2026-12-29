@@ -81,6 +81,9 @@ to take while the server is running and it is compacted — expect it to be
 smaller than the figure the Backups page reports, which is the on-disk footprint
 including the write-ahead log.
 
+A snapshot has the keys that your forms work with: the webhook addresses, and
+the API key of Twenty when you connected it. Keep it as you keep those.
+
 Other accounts of the same machine can read the files that `backup create`
 writes. To keep them private, run the command with `umask 077`, or close the
 folder with `chmod 700`. A script that copies the files from another account
