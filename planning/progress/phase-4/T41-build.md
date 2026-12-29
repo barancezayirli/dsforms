@@ -22,6 +22,10 @@ Part 1 (what lies beneath) and part 2 (the pages) are on `phase-4/t41-freebie`.
 - "Name on the page" / "Leave it empty to show the address."; "Remove the freebie?" / "Whoever has it can no longer get it. This cannot be undone."
 - "Any size the disk has room for" (backups, for "Up to 100 MB").
 
+## Pictures
+- `planning/qa/phase-4/T41/`, light 1280 and dark 390, each looked at beside `design/batch-3`. Not as drawn: "We also sent it", "Who got it",
+  "See the email" (T42), "Made with Formward" (T44); a link also has "Name on the page" and "Remove".
+
 ## Open
 - Red, a test that can't be met: `TestALineOfTheLogNamesARealID` asks for the id of the kind "form" for the two freebie posts, while
   `hosted_apart_test.go` sends them to `<form2>`; the lines name form2.

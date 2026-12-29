@@ -279,6 +279,7 @@ func routes(d serverDeps) *chi.Mux {
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
 		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
 		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
+		Unhurried:     uploadTime,
 		SetAside:      func(file io.Reader) (*store.Aside, error) { return store.PutAsideFreebie(d.store, file) }}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
@@ -525,7 +526,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/move", adminHandler.MoveStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/remove", adminHandler.RemoveStep)
 		may(roles.Forms).Get("/admin/forms/{id}/freebie", adminHandler.FreebiePage)
-		g.base.Asking(r.With(uploadTime), roles.Forms, g.readable).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie/remove", adminHandler.RemoveFreebie)
 		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
 		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)

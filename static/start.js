@@ -187,20 +187,28 @@
     var most = Number(zone.getAttribute('data-dropzone-max'));
     var error = $('[data-dropzone-error]', zone.parentNode);
 
+    var described = input.getAttribute('aria-describedby');
+    var invalid = input.getAttribute('aria-invalid');
+    function mark(name, value) { if (value) input.setAttribute(name, value); else input.removeAttribute(name); }
     function chosen() {
       var file = input.files[0];
-      if (label) label.textContent = file ? file.name : was[0];
-      if (size) size.textContent = file ? Math.ceil(file.size / 1024) + ' KB' : was[1];
+      // A zone that was put away, as something is kept, comes back once a file is chosen.
+      if (file) zone.hidden = false;
+      var over = '';
       if (error) {
         // Rounded up, so that it never says that the limit itself is too much.
-        var over = file && file.size > most && zone.getClientRects().length
+        over = file && file.size > most && zone.getClientRects().length
           ? zone.getAttribute('data-dropzone-over').replace('{name}', file.name).replace('{size}', Math.ceil(file.size * 10 / 1048576) / 10)
           : '';
-        input.setCustomValidity(over);
+        mark('aria-invalid', over ? 'true' : invalid);
+        mark('aria-describedby', over ? error.id : described);
         error.className = 'field-error';
         error.hidden = !over;
         $('span', error).textContent = over;
       }
+      // One that is refused is named there, and the zone stays as it was.
+      if (label) label.textContent = file && !over ? file.name : was[0];
+      if (size) size.textContent = file && !over ? Math.ceil(file.size / 1024) + ' KB' : was[1];
       if (!submit) return;
       submit.disabled = !file;
       // With a file there it is the thing to do here, and says what it does.
@@ -214,7 +222,14 @@
     chosen();
     input.addEventListener('change', chosen);
     // What else is chosen on the form can put the zone away, and bring it back.
-    if (error) input.form.addEventListener('change', chosen);
+    // Held back here, with the reason already at the zone: the browser's own refusal would
+    // move to the field and open a bubble over it.
+    if (error) {
+      input.form.addEventListener('change', chosen);
+      input.form.addEventListener('submit', function (e) {
+        if (!error.hidden) e.preventDefault();
+      });
+    }
     ['dragenter', 'dragover'].forEach(function (t) {
       zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add('over'); });
     });

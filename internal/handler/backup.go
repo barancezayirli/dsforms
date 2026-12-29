@@ -102,7 +102,7 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	r.Body = &atMost{ReadCloser: r.Body, left: most}
 
-	file, err := filePart(r, "file")
+	file, err := filePart(r)
 	switch {
 	case errors.Is(err, errNoRoom):
 		back(noRoom(0))
@@ -225,9 +225,9 @@ func (a *atMost) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// filePart is the file that was sent under name, to be read as it comes in. Returns
-// http.ErrMissingFile if there is none.
-func filePart(r *http.Request, name string) (*multipart.Part, error) {
+// filePart is the file of the form, to be read as it comes in. Returns http.ErrMissingFile
+// if there is none.
+func filePart(r *http.Request) (*multipart.Part, error) {
 	parts, err := r.MultipartReader()
 	if err != nil {
 		return nil, err
@@ -241,7 +241,7 @@ func filePart(r *http.Request, name string) (*multipart.Part, error) {
 		if err != nil {
 			return nil, err
 		}
-		if part.FormName() == name && part.FileName() != "" {
+		if part.FormName() == "file" && part.FileName() != "" {
 			return part, nil
 		}
 	}

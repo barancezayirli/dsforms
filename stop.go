@@ -154,14 +154,9 @@ func noHurry(next http.Handler) http.Handler {
 	})
 }
 
-// uploadTime gives the upload of a freebie its own time. Behind the check of who is asking, as
-// noHurry is.
-func uploadTime(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		readUntil(w, time.Now().Add(howLong(uploadWithin)))
-		next.ServeHTTP(w, r)
-	})
-}
+// uploadTime gives the upload of a freebie its own time, from when its file begins to come
+// in: what sends no file has the time of any post.
+func uploadTime(w http.ResponseWriter) { readUntil(w, time.Now().Add(howLong(uploadWithin))) }
 
 func readUntil(w http.ResponseWriter, at time.Time) {
 	// A test's recorder has no connection, and so nothing to limit.
