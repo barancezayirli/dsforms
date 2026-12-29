@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -133,6 +134,28 @@ func saysItOnce(t *testing.T, item string, page answer, on bool, own ...string) 
 	if !on && anyName.MatchString(body) {
 		at := anyName.FindStringIndex(body)[0]
 		t.Errorf("%s %s has the name in its source: %q", item, page.path, body[max(0, at-120):min(len(body), at+60)])
+	}
+}
+
+// hasOurMark fails unless a page to leave a list has our mark above it and our name in the tab, or neither,
+// and the name nowhere else in its source.
+func hasOurMark(t *testing.T, item string, page answer, on bool) {
+	t.Helper()
+	stands := func(title string, marks, names int) string {
+		return fmt.Sprintf("%q in the tab, our mark %d times and the name %d times", title, marks, names)
+	}
+	want := stands("Unsubscribe", 0, 0)
+	if on {
+		want = stands("Unsubscribe — Formward", 1, 2)
+	}
+	_, title, _ := strings.Cut(page.body, "<title>")
+	title, _, _ = strings.Cut(title, "</title>")
+	source := aComment.ReplaceAllString(page.body, "")
+	if got := stands(title, strings.Count(source, `class="brand-mark"`), len(anyName.FindAllString(source, -1))); got != want {
+		t.Errorf("%s %s has %s; want %s", item, page.path, got, want)
+	}
+	if itsIcon.MatchString(source) {
+		t.Errorf("%s %s has our icon in the tab", item, page.path)
 	}
 }
 

@@ -409,10 +409,16 @@ export const states: State[] = [
     await showsName(at.page, true);
     await thanks(aFile, 'Made with Formward')(at);
   } },
-  { name: 'the ready-made form, with our name', template: 'public_form.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+  { name: 'the ready-made form, with our name', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'light', act: async ({ page, d }) => {
     await showsName(page, true);
     await page.goto(`/f/${d.form.id}/form`);
     await expect(page.getByText('Made with Formward')).toBeVisible();
+  } },
+  { name: 'leave a waitlist, with our name', template: 'leave.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await showsName(at.page, true);
+    await leaves(at);
+    await expect(at.page).toHaveTitle('Unsubscribe — Formward');
+    await expect(main(at.page).getByText('Formward', { exact: true })).toBeVisible();
   } },
 
   // The frame.
