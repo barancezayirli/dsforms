@@ -207,6 +207,19 @@
 {{end}}
 {{end}}
 
+{{/* pay-shut: Stripe's page did not open, on a page of payment. Its dot is whether a page of Stripe's
+     had been open before: where none had, it says that nothing was paid. */}}
+{{define "pay-shut"}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" (payShut (not .)))}}{{end}}
+
+{{/* card-note: where the card is typed, and who sells */}}
+{{define "card-note"}}<p class="muted">You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.</p>{{end}}
+
+{{/* cost-unknown: the sum can't be asked for, and the page tries again by itself */}}
+{{define "cost-unknown"}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}</div>{{end}}
+
+{{/* change-waits: a change that is being confirmed, in the words that are its dot */}}
+{{define "change-waits"}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
+
 {{/* plan-has: what a plan has and has not, from its lines */}}
 {{define "plan-has"}}
 <ul class="has plan-has">
@@ -273,7 +286,7 @@
      brings a tick back with "Back". */}}
 {{define "field-tick"}}
 <label class="field-tick" {{if .All}}data-js hidden{{end}}>
-  <input type="checkbox" autocomplete="off" {{if .All}}data-bulk-all{{else}}name="ids" value="{{.Value}}" form="{{.Form}}" data-bulk-item{{end}} aria-label="{{.Label}}">
+  <input type="checkbox" autocomplete="off" {{if .All}}data-bulk-all{{else}}name="ids" value="{{.Value}}" form="{{.Form}}" data-bulk-item{{if .Linked}} data-linked{{end}}{{end}} aria-label="{{.Label}}">
   <span class="field-tick-box"></span>
 </label>
 {{if .All}}<span class="count" data-bulk-count data-js hidden>0 selected</span>{{end}}

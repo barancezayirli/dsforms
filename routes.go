@@ -455,7 +455,7 @@ func routes(d serverDeps) *chi.Mux {
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
 		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
-		thanksRoutes{posted{do: thanks.Page}, downloads},
+		thanksRoutes{posted{do: thanks.Page}, downloads, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 

@@ -109,8 +109,8 @@
       text = target.innerText || target.textContent || '';
     }
     var done = function () {
+      sayOnButton(btn, 'Copied', 1500, '#ph-check');
       btn.setAttribute('aria-label', 'Copied');
-      sayOnButton(btn, 'Copied', 1500, function () { btn.removeAttribute('aria-label'); });
     };
     // navigator.clipboard is undefined on any non-secure origin except
     // localhost, and this project explicitly supports plain-http deployments.
@@ -140,14 +140,21 @@
     sayOnButton(btn, 'Press ' + (navigator.platform.indexOf('Mac') === 0 ? '⌘C' : 'Ctrl+C'), 2500);
   }
 
-  // sayOnButton has a copy button say something else for a moment, and then what it said before.
-  function sayOnButton(btn, words, ms, after) {
+  // sayOnButton has a copy button say something else for a moment, with an icon of its own where
+  // one is given, and then what it said before. Pressed again meanwhile, the moment begins anew.
+  function sayOnButton(btn, words, ms, icon) {
     var label = $('[data-copy-label], .copy-label', btn) || btn;
-    var original = label.textContent;
+    var use = $('use', btn);
+    var was = btn.said || (btn.said = { words: label.textContent, icon: use && use.getAttribute('href') });
+    clearTimeout(was.timer);
+    btn.removeAttribute('aria-label');
     label.textContent = words;
-    setTimeout(function () {
-      label.textContent = original;
-      if (after) after();
+    if (use) use.setAttribute('href', icon || was.icon);
+    was.timer = setTimeout(function () {
+      btn.said = null;
+      btn.removeAttribute('aria-label');
+      label.textContent = was.words;
+      if (use) use.setAttribute('href', was.icon);
     }, ms);
   }
 
@@ -176,9 +183,12 @@
       // The question says how many, in the words the button came with.
       var many = b.getAttribute('data-confirm-many');
       if (many) {
-        b.setAttribute('data-confirm', checked.length === 1
+        // And where the link of one of them stops working with it.
+        var linked = checked.some(function (box) { return box.hasAttribute('data-linked'); });
+        b.setAttribute('data-confirm', (checked.length === 1
           ? b.getAttribute('data-confirm-one')
-          : many.replace('{n}', checked.length));
+          : many.replace('{n}', checked.length))
+          + (linked ? b.getAttribute('data-confirm-linked') : ''));
       }
     });
   }

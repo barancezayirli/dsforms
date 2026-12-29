@@ -585,3 +585,54 @@ func swapped(s string) string {
 		return r
 	}, s)
 }
+
+// TestWhetherAHeldLinkWorksIsAskedOfTheHeldOnesAlone: each look at the quarantine asks it, so it costs
+// what the held ones do, however many others got a freebie.
+func TestWhetherAHeldLinkWorksIsAskedOfTheHeldOnesAlone(t *testing.T) { // P4-end N1, N5, ORG-AC30
+	t.Parallel()
+	const held = 3
+	costs := map[int]int{} // rows read, by how many others there are
+	for _, others := range []int{10, 400} {
+		b, path := inFile(t)
+		b.gives("f1", "list.pdf", []byte("a list"))
+		b.comes("m", 5000)
+		b.clones("submissions", "m", others+held-1, "")
+		b.must2(`INSERT INTO gifts (submission_id, form_id, freebie_id, key, until)
+			SELECT s.id, s.form_id, g.freebie_id, 'key-' || s.id, g.until FROM submissions s, gifts g WHERE g.submission_id = 'm' AND s.id != 'm'`)
+		b.must2(fmt.Sprintf("UPDATE submissions SET is_held = 1 WHERE id IN (SELECT id FROM submissions WHERE id != 'm' ORDER BY id LIMIT %d)", held))
+		w, asks := b.working(path)
+		if is, err := w.HeldLinksAtWork(b.now); err != nil || !is {
+			t.Fatalf("N1 of %d held ones beside %d others a link works: %v, %v; want that one does", held, others, is, err)
+		}
+		costs[others] = asks.rows
+		read := map[string]bool{}
+		for _, q := range asks.asked {
+			// A step names a table as the question calls it.
+			called := map[string]string{}
+			for _, m := range regexp.MustCompile(`\b(gifts|submissions)\b(?:\s+(?:AS\s+)?(\w+))?`).FindAllStringSubmatch(q.text, -1) {
+				called[m[1]], called[m[2]] = m[1], m[1]
+			}
+			for _, step := range b.steps(q) {
+				m := regexp.MustCompile(`^(?:SCAN|SEARCH) (\w+)`).FindStringSubmatch(step)
+				if m == nil || called[m[1]] == "" {
+					continue
+				}
+				table := called[m[1]]
+				read[table] = true
+				if by := map[string]string{"submissions": "is_held=?", "gifts": "(submission_id=?)"}[table]; !strings.Contains(step, by) {
+					t.Errorf("N1 the held ones come first, and what each got by its id: %q goes through more", step)
+				}
+			}
+		}
+		if len(read) != 2 {
+			t.Errorf("N1 the tables %v were read, so this looks at little", read)
+		}
+		b.must2("UPDATE gifts SET until = '2020-01-01 00:00:00' WHERE submission_id IN (SELECT id FROM submissions WHERE is_held = 1)")
+		if is, err := b.HeldLinksAtWork(b.now); err != nil || is {
+			t.Errorf("N1 with the links of the held ones over, and those of %d others not, a held one works: %v, %v", others, is, err)
+		}
+	}
+	if costs[10] != costs[400] {
+		t.Errorf("N1 with 10 others it reads %d rows, and with 400 it reads %d; want the same", costs[10], costs[400])
+	}
+}

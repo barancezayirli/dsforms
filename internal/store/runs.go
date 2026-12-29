@@ -147,12 +147,16 @@ func stamp(t time.Time) string {
 
 // Runs is what each step did of a message, in the order of the list as it was.
 func (s *Store) Runs(submissionID string) ([]Run, error) {
-	all, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (Run, error) { return scanRun(row) },
-		"SELECT "+runColumns+" FROM runs WHERE submission_id = ? ORDER BY place, rowid", submissionID)
+	all, err := runsOf(s.conn(), submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("runs: %w", err)
 	}
 	return all, nil
+}
+
+func runsOf(q dbconn.Querier, submissionID string) ([]Run, error) {
+	return dbconn.All(q, func(row dbconn.RowScanner) (Run, error) { return scanRun(row) },
+		"SELECT "+runColumns+" FROM runs WHERE submission_id = ? ORDER BY place, rowid", submissionID)
 }
 
 // DueRuns is a Piece of the runs that are to be done at a moment, those after the row after in

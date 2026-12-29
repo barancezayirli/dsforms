@@ -88,7 +88,7 @@
     refused({ fields: why });
   }
 
-  function refused(answer, labels) {
+  function refused(answer) {
     var has = function (name) { return Object.prototype.hasOwnProperty.call(answer.fields, name); };
     var placed = {};
     var first = null;
@@ -103,7 +103,9 @@
     });
     // A field that was chosen since the page was opened, and could not be brought into it.
     var others = Object.keys(answer.fields).filter(function (name) { return !placed['=' + name]; }).map(function (name) {
-      return ' ' + ((labels && labels.get(name)) || name) + ': ' + answer.fields[name];
+      // By own property alone: a field may be called anything.
+      var labelled = answer.labels && Object.prototype.hasOwnProperty.call(answer.labels, name);
+      return ' ' + ((labelled && answer.labels[name]) || name) + ': ' + answer.fields[name];
     });
     if (others.length) {
       said.textContent = failed.getAttribute('data-refused') + others.join('');
@@ -147,14 +149,17 @@
   }
 
   // A freebie of the form stands under the thank-you, as its page of thanks has it. The answer
-  // names that page, which for whoever gets nothing has no freebie.
+  // names that page, which for whoever gets nothing has no freebie. It comes after the focus is
+  // there, so whoever hears the page is told of it, by its name.
   function give(address) {
     if (typeof address !== 'string' || !/^https?:\/\//i.test(address)) return;
     fetch(new URL(address).pathname, { credentials: 'omit' }).then(function (answer) {
       return answer.ok ? answer.text() : '';
     }).then(function (page) {
       var given = new DOMParser().parseFromString(page, 'text/html').querySelector('[data-gift]');
-      if (given) thanks.appendChild(document.importNode(given, true));
+      if (!given) return;
+      thanks.appendChild(document.importNode(given, true));
+      status.textContent = given.querySelector('strong').textContent;
     }).catch(function (e) {
       // The message is taken all the same, and the email has the freebie.
       console.warn('Formward: the freebie could not be read', e);
@@ -175,7 +180,7 @@
     var why = header('Formward-Refused');
     var read = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {};
     if (status === 200 && read.success === true) return thank(header('Formward-Next'), read.thanks);
-    if (status === 422 && read.fields) return refused(read, new URLSearchParams(header('Formward-Labels') || ''));
+    if (status === 422 && read.fields) return refused(read);
     if (why === 'too-long') return fail('long');
     if (why === 'empty') return fail('empty');
     if (why === 'address') return noAddress();

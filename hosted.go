@@ -723,7 +723,7 @@ func (h *hosting) thanks() thanksRoutes {
 	whose := posted{do: h.whose("formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
 	file := posted{do: h.whoseWithin(&ratelimit.AtOnce{Most: downloadsOfOneOrganization}, "formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
 	file.through = fewAtOnce(h.visitors.ThanksTooMany)
-	return thanksRoutes{whose, file}
+	return thanksRoutes{whose, file, whose}
 }
 
 // notThere is the answer to whoever asks for what is not theirs: the same as for what

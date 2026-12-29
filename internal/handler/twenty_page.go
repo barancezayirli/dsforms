@@ -109,9 +109,7 @@ func (h *AdminHandler) TwentyPage(w http.ResponseWriter, r *http.Request) {
 	case !there:
 		data.Connect, data.Address = true, cloudOfTwenty
 	case !conn.LostAt.IsZero():
-		data.Connect, data.Again, data.Lost = true, true, twenty.KeyLost+lostNotice
-		h.shownConnected(&data, conn) // for what Disconnect asks
-		data.Connected = false
+		h.keyForm(&data, conn)
 	default:
 		h.shownConnected(&data, conn)
 		n, err := h.Store.Missed(store.StepTwenty)
@@ -153,6 +151,16 @@ func (h *AdminHandler) shownConnected(data *twentyData, conn store.Connection) {
 	}
 	data.UsedBy = strings.Join(names, ", ")
 	data.Asks = disconnectQuestion(names)
+}
+
+// keyForm is the page with the field for a new key alone: that the one before was lost, where it
+// was, and what Disconnect asks in its box. The page after a mistake is this page too.
+func (h *AdminHandler) keyForm(data *twentyData, conn store.Connection) {
+	h.shownConnected(data, conn) // for what Disconnect asks
+	data.Connect, data.Again, data.Connected = true, true, false
+	if !conn.LostAt.IsZero() {
+		data.Lost = twenty.KeyLost + lostNotice
+	}
 }
 
 // twentyAddress is an address as it is stored: without blanks around it and without a path. wrong
@@ -209,8 +217,20 @@ func (h *AdminHandler) ConnectTwenty(w http.ResponseWriter, r *http.Request) {
 		h.Render(w, "twenty.html", data)
 		return
 	}
+	// The page with the field for a new key alone, and Twenty was disconnected since it was
+	// opened: there is no address to stay, so it is the page as it is now.
+	if !there && !r.PostForm.Has("address") {
+		data.Connect, data.Address = true, cloudOfTwenty
+		data.mistakes = mistakes{{"address", goneMeanwhile}} // said at the field that has come
+		h.Render(w, "twenty.html", data)
+		return
+	}
 	// The form for a new key has no address: the one that is stored stays.
-	data.Connect, data.Again = true, !r.PostForm.Has("address")
+	if r.PostForm.Has("address") {
+		data.Connect = true
+	} else {
+		h.keyForm(&data, conn)
+	}
 	data.Address = r.PostFormValue("address")
 	typed := data.Address
 	if data.Again {
@@ -277,6 +297,21 @@ func (h *AdminHandler) connectedAt(form string) string {
 	return at + "/new/" + string(store.StepTwenty) + "?connected=1"
 }
 
+// twentyFailed is what a page says of a call to Twenty that failed: of a right that the key lacks,
+// and of an address that is not called, the words that a run keeps. A key that does not hold is
+// each caller's own to say.
+func twentyFailed(what string, err error) (words string) {
+	var slow twenty.SlowDown
+	if errors.As(err, &slow) {
+		return slowedDown
+	}
+	if errors.Is(err, twenty.ErrMayNot) || errors.Is(err, reach.ErrRefused) {
+		return twenty.Said(err) + "."
+	}
+	log.Printf("twenty: %s: %v", what, err)
+	return twentyAway
+}
+
 // checkTwenty says why an address and a key are not saved, and at which field. Nothing is written
 // to Twenty.
 func (h *AdminHandler) checkTwenty(ctx context.Context, address, key string) (field, words string) {
@@ -287,10 +322,10 @@ func (h *AdminHandler) checkTwenty(ctx context.Context, address, key string) (fi
 	switch {
 	case errors.Is(err, twenty.ErrLost):
 		return "key", keyNotTaken
-	case errors.As(err, &slow):
-		return "key", slowedDown
+	case errors.As(err, &slow), errors.Is(err, twenty.ErrMayNot):
+		return "key", twentyFailed("connect", err)
 	case errors.Is(err, reach.ErrRefused):
-		return "address", insideAddress
+		return "address", twentyFailed("connect", err)
 	case err != nil:
 		log.Printf("twenty: connect: %v", err)
 		return "address", noTwentyThere

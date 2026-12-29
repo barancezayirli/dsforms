@@ -34,6 +34,62 @@ type Freebie struct {
 	file string
 }
 
+// Gives says whether the key of a gift still gives this, the freebie that the form has now: not
+// one that came after a removed one, and no program, which nobody is given.
+func (f Freebie) Gives(g Gift) bool {
+	return f.ID == g.FreebieID && (f.Link != "" || !freebie.Program(f.Name, nil))
+}
+
+// LinksAtWork is which of the messages of ids have a key that still gives their visitor the
+// freebie: what is asked before a message is deleted says so.
+func (s *Store) LinksAtWork(ids []string, now time.Time) (map[string]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	asked, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("links at work: %w", err)
+	}
+	links := map[string]bool{}
+	if err := s.linksAtWork(now, func(message string) { links[message] = true },
+		"WITH mine(id) AS (SELECT value FROM json_each(?))", string(asked)); err != nil {
+		return nil, fmt.Errorf("links at work: %w", err)
+	}
+	return links, nil
+}
+
+// HeldLinksAtWork says whether a held message has such a key. It reads what the held ones got,
+// and nobody else's.
+func (s *Store) HeldLinksAtWork(now time.Time) (is bool, err error) {
+	if err := s.linksAtWork(now, func(string) { is = true },
+		"WITH mine(id) AS (SELECT id FROM submissions WHERE is_held = ?)", stateHeld); err != nil {
+		return false, fmt.Errorf("links of held messages: %w", err)
+	}
+	return is, nil
+}
+
+// linksAtWork tells at of each message of mine that has a key which is not over and still gives
+// its freebie. mine is the clause that names their ids, with one value: it reads no message. The
+// CROSS JOINs have mine read first, and each gift by its id, so that it costs what mine does.
+func (s *Store) linksAtWork(now time.Time, at func(message string), mine string, of any) error {
+	moment := dbconn.Timestamp(now)
+	type one struct {
+		gift Gift
+		now  Freebie
+	}
+	return dbconn.Each(s.conn(), func(row dbconn.RowScanner) (o one, err error) {
+		return o, row.Scan(&o.gift.SubmissionID, &o.gift.FreebieID, &o.now.ID, (*text)(&o.now.Name), (*text)(&o.now.Link))
+	}, func(o one) error {
+		if o.now.Gives(o.gift) {
+			at(o.gift.SubmissionID)
+		}
+		return nil
+	}, mine+" SELECT g.submission_id, g.freebie_id, f.id, f.name, coalesce(f.link, '') "+
+		"FROM mine CROSS JOIN gifts g ON g.submission_id = mine.id CROSS JOIN freebies f ON f.form_id = g.form_id "+
+		"WHERE g.until > ? OR EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?)",
+		of, moment, moment)
+}
+
 // Gift is who got a freebie, one for each message that was let in.
 type Gift struct {
 	SubmissionID string

@@ -181,7 +181,8 @@ func UserFromContext(ctx context.Context) (access.User, bool) {
 	return u, ok
 }
 
-// WithUser returns a context with the user stored. Used by middleware and tests.
+// WithUser returns a context with the user stored.
+// Exported for the tests of other packages: the program calls it nowhere.
 func WithUser(ctx context.Context, u access.User) context.Context {
 	return context.WithValue(ctx, userContextKey, u)
 }

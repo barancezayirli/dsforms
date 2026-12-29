@@ -47,7 +47,7 @@ func (b *Background) findOne(ctx context.Context, organization string, w service
 	}
 	// Bought is what has its mark on an invoice, or what holds: Stripe writes no invoice for one that
 	// was bought before under another wish.
-	made := samePrices(sub.Prices, w.Change.Prices) ||
+	made := pay.SamePrices(sub.Prices, w.Change.Prices) ||
 		slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool { return p.Change && p.Wish == wish && !pay.Gone(p) })
 	switch {
 	case waits && made:

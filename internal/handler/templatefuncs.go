@@ -53,6 +53,8 @@ func TemplateFuncs() template.FuncMap {
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,
+		"payShut":          PayShut,
+		"linkStops":        LinkStops,
 		"unmarked":         unmarked,
 		"breakBeforeAt":    breakBeforeAt,
 		// A listing row asks only whether to show a badge, so it gets the
@@ -135,4 +137,23 @@ func deleteTitle(name, noun string) string {
 		return "Delete this " + noun + "?"
 	}
 	return "Delete " + isolate(name) + "?"
+}
+
+// PayShut is said where Stripe did not open a page of its own, on a page or after a press.
+func PayShut(nothingPaid bool) string {
+	said := "The payment page does not open right now."
+	if nothingPaid {
+		said += " Nothing was paid."
+	}
+	return said + " Try again in a few minutes."
+}
+
+// LinkStops is what the question before a delete adds, where what is deleted has a link
+// to a freebie that still works: it goes with the message. One sentence is true for one and for
+// many, and where nobody ever got the key that was made for them.
+func LinkStops(some bool) string {
+	if !some {
+		return ""
+	}
+	return " Any download link they got stops working, too."
 }

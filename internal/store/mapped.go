@@ -25,6 +25,23 @@ type Mapped struct {
 	Label string `json:"label,omitempty"` // what Twenty's own pages call it, for when it is gone
 }
 
+// Called is where a row goes, as the pages and the files of the owner call it.
+func (m Mapped) Called() string {
+	switch {
+	case m.Type != "":
+		return m.Label
+	case m.To == ToName:
+		return "Name"
+	case m.To == ToEmail:
+		return "Email"
+	case m.To == ToCompany:
+		return "Company"
+	case m.To == ToNote:
+		return "Note"
+	}
+	return m.To
+}
+
 // Mapping is the rows of a step, as its column steps.fields keeps them; "" is none. It is a
 // text, so that a Step stays a value that can be compared.
 type Mapping string

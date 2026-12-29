@@ -6,6 +6,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -72,4 +73,47 @@ func TestACopyIsPutBackWhereTheRoomIsNotKnown(t *testing.T) { // ORG-AC31
 	s := newStory(t)
 	aDiskWith(t, 0, errors.New("zz-not-known"))
 	works(t, "org", "restore", s.box, s.given)
+}
+
+// TestTheCopyOfWhatIsThereNeedsRoomToo: what is there now is copied into the folder of the copies before it is
+// replaced, which can be another disk. Where that has no room the command says so as "backup create" does: how much is
+// missing, and in which folder.
+func TestTheCopyOfWhatIsThereNeedsRoomToo(t *testing.T) { // P4-end N8, ORG-AC31, ACT-AC39
+	const mega = 1 << 20
+	s := newStory(t)
+	// So much larger than the copy that how much is missing says whose size was asked for.
+	at := s.file(s.box)
+	s.puts(at, "submissions", record{"id": "m-big", "form_id": "f-stays", "data": strings.Repeat("zz ", 1_000_000)})
+	s.does(at, "PRAGMA wal_checkpoint(TRUNCATE)")
+	info, err := os.Stat(at)
+	s.must(err)
+	names, before, copies := s.orgsFolder(), s.everything(), dirstate.Of(t, s.backups)
+	aDiskWith(t, 0, nil) // which puts the real one back
+	for _, free := range []uint64{0, 40 * mega} {
+		freeRoom = func(dir string) (uint64, error) {
+			if strings.HasPrefix(dir, s.backups) {
+				return free, nil
+			}
+			return 1 << 40, nil
+		}
+		out, errOut, code := run("org", "restore", s.box, s.given)
+		if code != 1 || out != "" || strings.Count(errOut, "\n") != 1 || !regexp.MustCompile(`(?i)\b(room|space)\b`).MatchString(errOut) ||
+			!strings.Contains(errOut, s.backups) || !strings.Contains(errOut, "othing was changed") || strings.Contains(errOut, "restore this copy") {
+			t.Errorf("N8 with %d bytes free for what is there now it ended with %d, %q and %q; want one line that there is not enough room in %s, and that nothing was changed", free, code, out, errOut, s.backups)
+		}
+		var is float64
+		if m := regexp.MustCompile(`Free at least (\d+(?:\.\d+)?) MB\b`).FindStringSubmatch(errOut); m != nil {
+			is, err = strconv.ParseFloat(m[1], 64)
+			s.must(err)
+		}
+		if missing := float64(sqlfile.CopyTimes*info.Size()+sqlfile.RoomToSpare-int64(free)) / mega; is < missing || is > missing+1 {
+			t.Errorf("N8 %.1f MB are missing, and it says %q", missing, errOut)
+		}
+		if got := s.orgsFolder(); !slices.Equal(got, names) || s.noted() {
+			t.Errorf("N8 refused it leaves %q, want %q, and is noted: %v", got, names, s.noted())
+		}
+		if diff := s.changedSince(before); diff != "" || dirstate.Of(t, s.backups) != copies {
+			t.Errorf("N8 refused it left something in %q, and changed:\n%s", s.inBackups(), diff)
+		}
+	}
 }

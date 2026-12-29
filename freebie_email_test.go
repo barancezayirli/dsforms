@@ -72,6 +72,49 @@ func TestTheEmailGivesTheFreebieThroughOurOwnAddress(t *testing.T) { // ACT-AC34
 	}
 }
 
+// TestAPageOpenedFromTheEmailTellsNobodyWhoseItIs: an email is sent on, and its link with it. Whoever filled in
+// the form is still told where it goes.
+func TestAPageOpenedFromTheEmailTellsNobodyWhoseItIs(t *testing.T) { // ACT-AC34, design E69
+	t.Parallel()
+	const who = "elif@example.com"
+	for name, gives := range map[string]store.Freebie{
+		"a file": {Name: "Price list 2027.pdf"}, "a link": {Link: "https://elsewhere.example/guide", Name: "the guide"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := newGiving(t)
+			g.gives(gives, priceList)
+			first := g.asks("Elif", who)
+			for _, how := range []string{"sent once", "asked for again", "sent again by hand"} {
+				where, second := "ACT-AC34 "+name+", "+how, first
+				emails := 1
+				switch how {
+				case "asked for again":
+					second = g.asks("Elif", who)
+				case "sent again by hand":
+					theEmailIs(t, g.s.DB(), "failed", "tries")
+					g.sendsAgain("ACT-AC38", who)
+					emails = 2
+				}
+				for n, e := range g.got("ACT-AC34", who, emails) {
+					page := opensGift(t, g.r, where, e)
+					page.saysAll(t, where, came, hereItIs, gives.Name)
+					for _, never := range []string{"@", "elif", "email", "also send"} {
+						if strings.Contains(strings.ToLower(page.body), never) {
+							t.Errorf("%s: the page of email %d has %q in it, and whoever it was sent on to reads it: %q", where, n+1, never, page.words)
+						}
+					}
+				}
+				if how == "sent again by hand" {
+					continue // whether the page then speaks of it is ACT-AC33
+				}
+				own := newVisitor(t, g.r).get("/f/f1/thanks/" + value(t, g.s.DB(), "SELECT key FROM gifts WHERE submission_id = ?", second))
+				own.saysAll(t, where+", on the page after sending", hereItIs, alsoSent+who)
+			}
+		})
+	}
+}
+
 // TestTheBlanksOfTheEmailAreFilledIn. A subject that comes to nothing is the form's name (default).
 func TestTheBlanksOfTheEmailAreFilledIn(t *testing.T) { // ACT-AC34
 	t.Parallel()

@@ -87,7 +87,7 @@ func (b *Background) linesStay(ctx context.Context, organization string, sub pay
 	if read != nil {
 		return read
 	}
-	if !now.Loose || !samePrices(now.Prices, prices) {
+	if !now.Loose || !pay.SamePrices(now.Prices, prices) {
 		return err
 	}
 	b.once(linesLeft(organization, now), func() bool {

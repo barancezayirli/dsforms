@@ -41,7 +41,7 @@ arrow-bend-up-left arrow-right arrow-u-up-left arrow-u-up-right arrow-up-right
 book-open brackets-curly bug
 caret-double-left caret-double-right caret-down caret-left caret-right caret-up
 chart-line-up chat-circle-dots check check-circle clipboard-text cloud-arrow-up copy
-database discord-logo dots-six-vertical dots-three download-simple
+database discord-logo dots-six-vertical dots-three download-simple gift file
 envelope envelope-open envelope-simple eye
 file-csv file-html fingerprint flag funnel
 gauge gear-six github-logo hard-drives
@@ -58,7 +58,7 @@ warning warning-circle webhooks-logo x
 
 # The icons of the hosted service's own pages that the others do not have. They are a
 # sprite of their own, so that a page of an install does not carry them.
-HOSTED_ICONS="hourglass-medium clock buildings users user-plus robot receipt handshake credit-card paint-brush"
+HOSTED_ICONS="hourglass-medium clock buildings users robot receipt handshake credit-card paint-brush"
 
 check_mode=0
 [ "${1:-}" = "--check" ] && check_mode=1

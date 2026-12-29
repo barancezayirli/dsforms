@@ -24,6 +24,7 @@ type ThanksStore interface {
 	GetForm(id string) (store.Form, error)
 	Freebie(form string) (store.Freebie, error)
 	Gift(form, key string) (store.Gift, error)
+	GiftOf(submissionID string) (store.Gift, error)
 	Runs(submissionID string) ([]store.Run, error)
 	HasByAnother(submissionID string, now time.Time) (bool, error)
 	FreebieFile(f store.Freebie, into io.Writer) error
@@ -146,7 +147,7 @@ func (h *ThanksHandler) open(form, key string) (is opened, g store.Gift, f store
 		return takenBack, g, f, nil
 	case err != nil:
 		return 0, g, f, err
-	case f.ID != g.FreebieID || f.Link == "" && freebie.Program(f.Name, nil):
+	case !f.Gives(g):
 		return takenBack, g, f, nil
 	}
 	return given, g, f, nil
@@ -198,10 +199,16 @@ func (h *ThanksHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// emailed says whether an email with the freebie is on its way or went out. Where that can't
-// be told, nothing is said of one.
+// emailed says whether an email with the freebie is on its way or went out, on the page after
+// sending. Where that can't be told, nothing is said of one.
 func (h *ThanksHandler) emailed(g store.Gift) bool {
 	if !h.Mails || g.Email == "" {
+		return false
+	}
+	// The key of an email goes with it to whoever it is sent on to, so its page names nobody
+	// (design E69).
+	page, err := h.Store.GiftOf(g.SubmissionID)
+	if logged("thanks page: the key of the page", err) || page.Key != g.Key {
 		return false
 	}
 	if !isNil(h.Plan) {
@@ -278,7 +285,11 @@ func (h *ThanksHandler) File(w http.ResponseWriter, r *http.Request) {
 	if err == nil && is == given && f.Link == "" {
 		until, over := h.bounded(w)
 		defer over()
-		err = sendFile(w, f, h.Store.FreebieFile, until)
+		write := h.Store.FreebieFile
+		if r.Method == http.MethodHead {
+			write = firstPiece(write)
+		}
+		err = sendFile(w, f, write, until)
 		if err == nil {
 			return
 		}
@@ -289,4 +300,30 @@ func (h *ThanksHandler) File(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Pages.page(w, http.StatusNotFound, "question", "There is no file here", "Fill in the form again to get it.")
+}
+
+// errAsked ends the reading of a file that is only asked about.
+var errAsked = errors.New("only asked about")
+
+// firstPiece reads of a file what tells the heads of its answer, and no more: whoever asks with
+// HEAD is told them, and no file is read through for that.
+func firstPiece(read func(store.Freebie, io.Writer) error) func(store.Freebie, io.Writer) error {
+	return func(f store.Freebie, into io.Writer) error {
+		err := read(f, askedAbout{into})
+		if errors.Is(err, errAsked) {
+			return nil
+		}
+		return err
+	}
+}
+
+// askedAbout takes one piece of a file.
+type askedAbout struct{ into io.Writer }
+
+func (a askedAbout) Write(p []byte) (int, error) {
+	n, err := a.into.Write(p)
+	if err == nil {
+		err = errAsked
+	}
+	return n, err
 }

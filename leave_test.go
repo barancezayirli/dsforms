@@ -5,10 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -292,7 +294,7 @@ func noOnesLinks(t *testing.T, s *store.Store) map[string]string {
 }
 
 // TestALinkOfNobodySaysTheSameWhateverIsWrong, or it would tell who is on a list.
-func TestALinkOfNobodySaysTheSameWhateverIsWrong(t *testing.T) { // ACT-AC43, E40
+func TestALinkOfNobodySaysTheSameWhateverIsWrong(t *testing.T) { // ACT-AC43, E40, D18
 	t.Parallel()
 	r, s, _ := public(t, nil)
 	links := noOnesLinks(t, s)
@@ -310,7 +312,7 @@ func TestALinkOfNobodySaysTheSameWhateverIsWrong(t *testing.T) { // ACT-AC43, E4
 		if got := buttonsOf(first); len(got) != 0 {
 			t.Errorf("ACT-AC43 %s, a link of nobody has the buttons %q", how, got)
 		}
-		first.saysAll(t, "ACT-AC43 "+how, noLink, "Open it again from the newest email. If it still fails, answer that email and ask to be taken off.")
+		first.saysAll(t, "ACT-AC43 "+how, noLink, "Open it again from the newest email. If it still fails, ask the people who sent it to take you off.")
 		for what, path := range links {
 			if is := sameAnswer(first, ask(path)); is != "" {
 				t.Errorf("ACT-AC43 %s, a link %s and one that was never made: %s", how, what, is)
@@ -431,4 +433,77 @@ func wayOut(t *testing.T, item string, e postbox.Email) string {
 		t.Fatalf("%s the email %q has no link to leave by", item, e.Subject)
 	}
 	return path
+}
+
+// leavesInEveryWay asks for each answer that there is at the link of somebody, and gives them by what they are.
+func leavesInEveryWay(t *testing.T, r http.Handler, link string) map[string]answer {
+	t.Helper()
+	list := link[:strings.LastIndex(link, "/")+1]
+	posts := func(field, value string) answer {
+		return newVisitor(t, r).post(link, url.Values{field: {value}})
+	}
+	all := map[string]answer{
+		"the question":              newVisitor(t, r).get(link),
+		"a link of nobody":          newVisitor(t, r).get(link + "x"),
+		"a list that never was":     newVisitor(t, r).get("/w/zz-never/leave/key"),
+		"a post that says nothing":  posts("zz", "x"),
+		"a post that is too long":   posts("zz", strings.Repeat("x", 5<<10)),
+		"who left by the button":    posts(handler.LeaveField, handler.LeaveGo),
+		"a link of who has left":    newVisitor(t, r).get(link),
+		"who joined again":          posts(handler.LeaveField, handler.LeaveJoin),
+		"who left by their program": programSends(t, r, link, urlencoded, oneClick, nil),
+	}
+	for range 2000 {
+		if a := newVisitor(t, r).get(list + "zz-guess"); a.status == http.StatusTooManyRequests {
+			all["too many tries"] = a
+			break
+		}
+	}
+	return all
+}
+
+// TestAPageToLeaveIsFramedByNobody: a website that shows it in a frame could have its visitors press the button. So
+// it is for every answer at the link, also for those whose page can't be made and are a few words.
+func TestAPageToLeaveIsFramedByNobody(t *testing.T) { // T14-6, ACT-AC43
+	t.Parallel()
+	statuses := map[string]int{"the question": 200, "a link of nobody": 404, "a list that never was": 404, "a post that says nothing": 400, "a post that is too long": 400,
+		"who left by the button": 200, "a link of who has left": 200, "who joined again": 200, "who left by their program": 200, "too many tries": 429}
+	look := func(t *testing.T, where string, r http.Handler, link string, whole bool) {
+		t.Helper()
+		all := leavesInEveryWay(t, r, link)
+		for what, want := range statuses {
+			a, there := all[what]
+			if !there || whole && a.status != want {
+				t.Errorf("T14-6 %s: %s is answered %d, want %d", where, what, a.status, want)
+				continue
+			}
+			framed(t, where+": "+what, a, false)
+			if !whole && (strings.Contains(a.body, "/admin") || strings.Contains(strings.ToLower(a.body), "formward")) {
+				t.Errorf("GRD-R17 %s: %s names the app: %.300q", where, what, a.body)
+			}
+		}
+	}
+	eachWorld(t, func(t *testing.T, w *aWorld) { look(t, "as it is", w.r, w.linkToLeave(), true) })
+	for _, gone := range [][]string{nil, {"form_gone.html"}, {"leave.html"}, {"form_gone.html", "leave.html"}, {"form_gone.html", "leave.html", "500.html"}} {
+		t.Run(fmt.Sprintf("without %q", gone), func(t *testing.T) {
+			t.Parallel()
+			r, s, _ := public(t, func(d *serverDeps) {
+				d.cfg.RateBurst, d.cfg.RatePerMinute = 5, 5
+				for _, file := range gone {
+					delete(d.templates, file)
+				}
+			})
+			aWaitlist(t, s, "w2", "Workshop places", 1)
+			link := leaveLink(t, s, "w2", "p1@example.com")
+			look(t, "without its page", r, link, len(gone) == 0)
+			if err := s.DB().Close(); err != nil {
+				t.Fatal(err)
+			}
+			a := newVisitor(t, r).get(link)
+			framed(t, "without its data", a, false)
+			if a.status != http.StatusServiceUnavailable || !strings.Contains(a.body, "Nothing changed.") {
+				t.Errorf("ACT-AC44 without its data the link is answered %d, %.200q", a.status, a.body)
+			}
+		})
+	}
 }

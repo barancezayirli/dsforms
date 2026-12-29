@@ -93,7 +93,7 @@ func (p LeavePage) Words() []Piece {
 		// Nothing is drawn for this one: the list is named, and no sentence is made up.
 		return []Piece{{Text: Isolate(p.List), Strong: true}}
 	}
-	return []Piece{{Text: "Open it again from the newest email. If it still fails, answer that email and ask to be taken off."}}
+	return []Piece{{Text: "Open it again from the newest email. If it still fails, ask the people who sent it to take you off."}}
 }
 
 // LeaveHandler answers GET, HEAD and POST at /w/{waitlistID}/leave/{key}.
@@ -234,12 +234,7 @@ func (h *LeaveHandler) Unavailable(w http.ResponseWriter, _ *http.Request) {
 // say sends what went wrong on the page of a form that is gone, which unlike there goes in
 // no frame.
 func (h *LeaveHandler) say(w http.ResponseWriter, status int, title, text string) {
-	err := WritePage(w, h.Pages.Templates["form_gone.html"], "form_gone.html", status,
-		map[string]any{"AssetVer": h.Pages.AssetVer, "Icon": "question", "Title": title, "Text": text})
-	if err != nil {
-		log.Printf("visitor page: %v", err)
-		http.Error(w, title+". "+text, status)
-	}
+	h.Pages.show(w, visitorPage{Status: status, Icon: "question", Title: title, Text: text, Unframed: true})
 }
 
 // leaveHeaders keeps the address, which has the key, with its person.
@@ -264,7 +259,8 @@ func (h *LeaveHandler) show(w http.ResponseWriter, id string, status int, page L
 		page.From = from
 	}
 	if err := WritePage(w, h.Pages.Templates["leave.html"], "leave.html", status, page); err != nil {
+		// Not 500.html, which leads to the admin.
 		log.Printf("visitor page: %v", err)
-		ErrorPage(w, h.Pages.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", h.Pages.AssetVer, "")
+		h.say(w, http.StatusInternalServerError, "Something went wrong", "Try again in a moment.")
 	}
 }

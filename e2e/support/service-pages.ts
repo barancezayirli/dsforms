@@ -20,7 +20,7 @@ import type { Allows } from './test.ts';
 // addresses that the program registers, to the titles in its code and to the drawings. A new page or state goes in here.
 
 /** What a state has to work with, on a service of its own. */
-export interface Here extends Allows {
+export interface Here extends Pick<Allows, 'allowStatus'> {
   /** Signed in as whoever the state is for. */
   page: Page;
   hosted: Hosted;

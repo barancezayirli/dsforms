@@ -68,6 +68,7 @@ const (
 const (
 	twentyTitle     = "Twenty"
 	connectedNow    = "Connected to Twenty."
+	goneMeanwhile   = "Twenty was disconnected meanwhile. Connect it again."
 	cloudOfTwenty   = "https://api.twenty.com"
 	disconnected    = "Twenty is disconnected."                                                          // not drawn
 	disconnectTitle = "Disconnect Twenty?"                                                               // not drawn

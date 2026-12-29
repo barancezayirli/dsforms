@@ -200,7 +200,7 @@ test('T2-AC2, F5: the Go tests run in sixty-four parts beside each other, and ev
   expect([crowds.length, elsewhere.length].map((n) => n > 3), 'it finds the crowds, and what they must not meet').toEqual([true, true]);
   for (const { part, job, command, env: its } of parts) {
     // Nothing of this shell is there for it: a pattern that its job lacks is an error here, as -u makes it, and no part of all.
-    const env = { ...its, HOME: process.env.HOME, RUNNER_TEMP: scratch, PATH: `${scratch}/bin:${process.env.PATH}` };
+    const env = { ...its, HOME: process.env.HOME!, RUNNER_TEMP: scratch, PATH: `${scratch}/bin:${process.env.PATH}` };
     const asked = await run('bash', ['-e', '-u', '-c', command.replace('${{ matrix.tests }}', () => part)], { cwd: root, env }).ended;
     expect(asked.code, asked.output).toBe(0);
     const args = readFileSync(join(scratch, 'asked'), 'utf8').trim().split('\n');

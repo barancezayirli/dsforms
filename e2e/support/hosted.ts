@@ -257,7 +257,9 @@ export const ofPaying: OnlyThere = {
   pages: ['/admin/plan/choose', '/admin/plan/choose/{plan}'],
   posts: ['/admin/plan/choose/{plan}'],
   templates: ['plan_choose.html', 'plan_pay.html'],
-  partsOf: { 'plan.html': { says: ['See plans', 'Change plan', 'Next payment on', 'Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.', 'Your payment is still being confirmed. This goes on by itself, and you can leave this page.'] } },
+  partsOf: { 'plan.html': { says: ['See plans', 'Change plan', 'Next payment on', 'Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.', 'Your payment is still being confirmed. This goes on by itself, and you can leave this page.'] },
+    // What two pages say of the card is written once.
+    'parts.html': { says: ['You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.'] } },
   sentences: (file) => /\/pay\w*\.go$/.test(file),
 };
 
@@ -284,7 +286,8 @@ export const ofChanging: OnlyThere = {
   pages: [],
   posts: ['/admin/plan/choose/{plan}/card'],
   templates: ['plan_change.html', 'plan_down.html'],
-  partsOf: { 'plan.html': { says: ['Keep my plan'] }, 'base.html': { says: ['Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
+  partsOf: { 'plan.html': { says: ['Keep my plan'] }, 'base.html': { says: ['Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] },
+    'parts.html': { says: ['We cannot say what it costs right now. Try again in a few minutes.'] } }, // two pages say it
   sentences: (file) => /\/(change\w*|press|keep)\.go$/.test(file),
 };
 

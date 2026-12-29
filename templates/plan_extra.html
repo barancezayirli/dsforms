@@ -6,10 +6,8 @@
 {{with .Said}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
 {{if .Closed}}
 {{if .New}}
-{{$said := "The payment page does not open right now."}}
-{{if not .WasOpen}}{{$said = print $said " Nothing was paid."}}{{end}}
-{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" (print $said " Try again in a few minutes."))}}
-{{else}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}</div>{{end}}
+{{template "pay-shut" .WasOpen}}
+{{else}}{{template "cost-unknown"}}{{end}}
 {{end}}
 {{if .Confirm}}{{template "bank-waits" (dict "ConfirmBy" .ConfirmBy)}}{{end}}
 
@@ -23,7 +21,7 @@
       {{with .Next}}<div class="field-key">Next payment</div><div class="field-val">{{.}}</div>{{end}}
       {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
     </div>
-    {{if and .New (not .Closed)}}<p class="muted">You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.</p>{{end}}
+    {{if and .New (not .Closed)}}{{template "card-note"}}{{end}}
   </div>
   {{end}}
   <div class="cluster">

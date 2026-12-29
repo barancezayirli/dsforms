@@ -246,16 +246,29 @@ const PutAside = "formward-freebie-*"
 
 // FreeRoom is how many bytes are free for us on the disk that holds dir.
 func FreeRoom(dir string) (uint64, error) {
-	var s syscall.Statfs_t
-	if err := syscall.Statfs(dir, &s); err != nil {
-		return 0, err
-	}
-	return uint64(s.Bavail) * uint64(s.Bsize), nil
+	_, free, err := sizeAndFree(dir)
+	return free, err
 }
 
-// Rooms is what the files that are being written on a disk still take, so that two don't both
+// sizeAndFree is how large the disk that holds dir is in all, and how much of it is free for us.
+func sizeAndFree(dir string) (size, free uint64, err error) {
+	var s syscall.Statfs_t
+	if err := syscall.Statfs(dir, &s); err != nil {
+		return 0, 0, err
+	}
+	return uint64(s.Blocks) * uint64(s.Bsize), uint64(s.Bavail) * uint64(s.Bsize), nil
+}
+
+// Volume is what holds a folder, as the system tells of it: the number of its device, how large it
+// is in all, and how much of it is free.
+type Volume struct{ Device, Size, Free uint64 }
+
+// Rooms is what the files that are being written still take, so that two on one disk don't both
 // count the same free bytes. The zero Rooms is ready.
 type Rooms struct {
+	// Disk is what holds a folder; nil asks the system.
+	Disk func(dir string) (Volume, error)
+
 	mu    sync.Mutex
 	needs map[string]int64 // what each takes in all, by the file that is being written
 }
@@ -277,6 +290,9 @@ func (r *Rooms) take(free func(dir string) (uint64, error), file string, of func
 	}
 	owed := int64(0)
 	for other, all := range r.needs {
+		if !r.sharesDisk(file, other) {
+			continue
+		}
 		// What is written is gone from what is free. It is read first: a byte that is written
 		// between the two is then counted twice, not missed.
 		if written, err := os.Stat(other); err == nil {
@@ -301,6 +317,37 @@ func (r *Rooms) take(free func(dir string) (uint64, error), file string, of func
 		defer r.mu.Unlock()
 		delete(r.needs, file)
 	}, 0, nil
+}
+
+// sharesDisk says whether two files are written on one disk, by their folders. Two devices are
+// no proof of two disks: a container's own files beside a volume, or two volumes of one pool,
+// share one. So they are taken to be one unless the device, the whole size and the free room all
+// differ, and also where one of them can't be read: what is counted for nothing refuses a copy
+// that can be tried again, and what is missed fills the disk that the messages come to.
+func (r *Rooms) sharesDisk(a, b string) bool {
+	disk := r.Disk
+	if disk == nil {
+		disk = volumeOf
+	}
+	of, errOf := disk(filepath.Dir(a))
+	other, errOther := disk(filepath.Dir(b))
+	// The two are read one after the other, and a disk that is written to meanwhile has not the
+	// same free room twice.
+	apart := max(of.Free, other.Free) - min(of.Free, other.Free)
+	return errOf != nil || errOther != nil || of.Device == other.Device || of.Size == other.Size || apart < RoomToSpare
+}
+
+// volumeOf is what holds dir, as the system tells it.
+func volumeOf(dir string) (Volume, error) {
+	var s syscall.Stat_t
+	if err := syscall.Stat(dir, &s); err != nil {
+		return Volume{}, err
+	}
+	size, free, err := sizeAndFree(dir)
+	if err != nil {
+		return Volume{}, err
+	}
+	return Volume{Device: uint64(s.Dev), Size: size, Free: free}, nil
 }
 
 // TakeRest takes for file all that Left has, by one reading of the free room: for what does not

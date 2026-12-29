@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -189,7 +191,7 @@ func TestNothingSaysThatACopyMayHaveAHundredMegabytes(t *testing.T) { // ACT-AC3
 // free, so that messages still find room while it is put back.
 func TestACopyWithoutRoomIsRefusedBeforeItIsRead(t *testing.T) { // ACT-AC39, design §2
 	t.Parallel()
-	var free uint64
+	free := uint64(1 << 40) // while the copy is made, which takes room too
 	var trouble error
 	var asked []string
 	r, s := testRouterWith(t, func(d *serverDeps) {
@@ -202,6 +204,7 @@ func TestACopyWithoutRoomIsRefusedBeforeItIsRead(t *testing.T) { // ACT-AC39, de
 	givesFile(t, s, "f1", "list.pdf", someBytes(tenMegabytes))
 	owner := admin(t, r)
 	copied := []byte(must(t, owner.get("/admin/backups/export"), http.StatusOK).body)
+	asked = nil
 	folder := filepath.Dir(value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
 	was, before := everything(t, s), under(t, folder)
 	const mega = 1 << 20
@@ -419,4 +422,124 @@ func TestAStartRemovesAFileThatWasPutAside(t *testing.T) { // ACT-AC32, F6
 			}
 		})
 	}
+}
+
+// fillsTheCopy has the disk be full while a copy of this database is made, and only then: a copy is stripped of who is
+// signed in, and what that sets off has no number left, which SQLite says as it says a full disk (SQLITE_FULL).
+func fillsTheCopy(t *testing.T, s *store.Store) {
+	t.Helper()
+	for _, does := range []string{
+		"CREATE TABLE zz_full (id INTEGER PRIMARY KEY AUTOINCREMENT)", "INSERT INTO zz_full VALUES (9223372036854775807)",
+		"CREATE TRIGGER zz_fills BEFORE DELETE ON sessions BEGIN INSERT INTO zz_full (id) VALUES (NULL); END",
+	} {
+		if _, err := s.DB().Exec(does); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// copiesWith are the snapshots in the temporary folder, which every test here shares, that have these words.
+func copiesWith(t *testing.T, words string) (all []string) {
+	t.Helper()
+	made, err := filepath.Glob(filepath.Join(os.TempDir(), "formward-backup-*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range made {
+		if content, err := os.ReadFile(path); err == nil && bytes.Contains(content, []byte(words)) { // another test may have removed its own
+			all = append(all, path)
+		}
+	}
+	return all
+}
+
+// TestACopyIsNotBegunWithoutRoom: to make one takes three times the data in the temporary folder, and what stays free for
+// the messages is what stays when one is put back. The page says how much is missing, and where.
+func TestACopyIsNotBegunWithoutRoom(t *testing.T) { // ACT-AC39, planning/progress/phase-4/T41-copies.md
+	t.Parallel()
+	const mega = 1 << 20
+	var free uint64
+	var trouble error
+	var asked []string
+	r, s := testRouterWith(t, func(d *serverDeps) {
+		d.room = func(dir string) (uint64, error) {
+			asked = append(asked, dir)
+			return free, trouble
+		}
+	})
+	const ours = "zz-the-form-of-this-copy"
+	aForm(t, s, "f1", ours)
+	givesFile(t, s, "f1", "list.pdf", someBytes(tenMegabytes))
+	owner := admin(t, r)
+	if _, err := s.DB().Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil { // all of the data is in the one file
+		t.Fatal(err)
+	}
+	var size int64
+	if err := s.DB().QueryRow("SELECT page_count * page_size FROM pragma_page_count, pragma_page_size").Scan(&size); err != nil {
+		t.Fatal(err)
+	}
+	needs := uint64(3*size + 100*mega)
+	refused := func(where string) (says string) {
+		t.Helper()
+		a := owner.get("/admin/backups/export")
+		if a.status != http.StatusFound || a.to != "/admin/backups" || a.header.Get("Content-Disposition") != "" {
+			t.Errorf("ACT-AC39 %s: %d to %q, as the file %q; want the page of the backups", where, a.status, a.to, a.header.Get("Content-Disposition"))
+		}
+		page := must(t, owner.get("/admin/backups"), http.StatusOK)
+		says = notices(page)
+		if !strings.Contains(page.body, "notice-error") || !regexp.MustCompile(`(?i)\b(room|space)\b`).MatchString(says) || !strings.Contains(says, "temporary folder") ||
+			regexp.MustCompile(`(?i)something went wrong|\bfull\b|restore`).MatchString(says) {
+			t.Errorf("ACT-AC39 %s: the page says %q, want that there is not enough room for a copy in the temporary folder", where, says)
+		}
+		if left := copiesWith(t, ours); len(left) > 0 {
+			t.Errorf("ACT-AC39 %s: it left %q", where, left)
+		}
+		return says
+	}
+	for what, room := range map[string]uint64{"no room at all": 0, "room for the copy alone": uint64(size) + mega, "room for three times it": uint64(3*size) + mega, "nearly enough": needs - mega} {
+		free = room
+		says := refused(what)
+		var is float64
+		if m := regexp.MustCompile(`Free at least (\d+(?:\.\d+)?) MB\b`).FindStringSubmatch(says); m != nil {
+			is, _ = strconv.ParseFloat(m[1], 64)
+		}
+		if missing := float64(needs-room) / mega; is < missing || is > missing+1 {
+			t.Errorf("ACT-AC39 %s: %.1f MB are missing, and the page says %q", what, missing, says)
+		}
+	}
+	real := func(dir string) string { // on a Mac that folder has two names
+		is, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	for _, dir := range asked {
+		// Of a folder in it that was made for the copy too, which is gone by now.
+		if dir != os.TempDir() && filepath.Dir(dir) != filepath.Clean(os.TempDir()) && real(dir) != real(os.TempDir()) {
+			t.Errorf("ACT-AC39 the room is asked of %q, want of the temporary folder", dir)
+		}
+	}
+	if len(asked) == 0 {
+		t.Error("ACT-AC39 nobody asked how much room there is")
+	}
+
+	isMade := func(where string) {
+		t.Helper()
+		a := owner.get("/admin/backups/export")
+		if a.status != http.StatusOK || !strings.Contains(a.header.Get("Content-Disposition"), ".db") || !strings.Contains(a.body, ours) {
+			t.Errorf("ACT-AC39 %s: %d to %q with %d bytes, want the copy", where, a.status, a.to, len(a.body))
+		}
+	}
+	free = needs + mega
+	isMade("with room enough")
+	free, trouble = 0, errors.New("zz-disk")
+	isMade("where nobody can say how much there is")
+
+	// The disk fills while the copy is made.
+	free, trouble = needs+mega, nil
+	fillsTheCopy(t, s)
+	refused("full meanwhile")
+	trouble = errors.New("zz-disk")
+	refused("full meanwhile, and nobody could say it before")
 }

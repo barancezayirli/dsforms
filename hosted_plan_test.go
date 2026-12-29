@@ -510,9 +510,10 @@ func TestAFormAsksForItsNewsAlone(t *testing.T) { // ORG-AC20
 		a.saysAll(t, "ORG-AC20", "1 message moved to your inbox. The email you missed is on its way.")
 		usual, _, _ := asks(forms) // who asks and what they may do, as on every page
 		usually := main.Who()
-		// Its own: the form, its messages, three counts, how many wait, the menu, and what came in.
-		if ofMain, ofOwn, _ := asks(form); ofMain != usual || ofOwn > 8 {
-			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 8 at most\nthe main database is asked by\n%s\nas usual by\n%s\nand its own by\n%s",
+		// Its own: the form, its messages, three counts, how many wait, the menu, whose link of a freebie
+		// works (E11), and what came in.
+		if ofMain, ofOwn, _ := asks(form); ofMain != usual || ofOwn > 9 {
+			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 9 at most\nthe main database is asked by\n%s\nas usual by\n%s\nand its own by\n%s",
 				ofMain, ofOwn, usual, strings.Join(main.Who(), "\n"), strings.Join(usually, "\n"), strings.Join(own.Who(), "\n"))
 		}
 	})

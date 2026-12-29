@@ -43,7 +43,13 @@ type BackupHandler struct {
 
 // Export streams the database as a downloadable backup file.
 func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
-	tmpPath, err := backup.Export(h.Store.DB())
+	tmpPath, err := backup.Export(h.Store.DB(), backup.Disk{Free: h.Room, Rooms: h.Rooms})
+	if short, out := backup.OutOfRoom(err); out {
+		log.Printf("backup export: %v", err)
+		h.tell(w, "error", store.NoRoomToCopy("the temporary folder", short))
+		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
+		return
+	}
 	if err != nil {
 		h.Broke(w, fmt.Errorf("backup export: %w", err))
 		return
@@ -94,19 +100,21 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(tmpPath)
 	defer tmp.Close() // closed below, where its error counts
 
+	body := r.Body
+	tooLarge := func(short int64) { heardOut(w, body, func() { back(noRoom(short)) }) }
 	// Asked before anything is read.
 	release, most, short := h.takeCopy(tmpPath, r.ContentLength)
 	if short > 0 {
-		back(noRoom(short))
+		tooLarge(short)
 		return
 	}
 	defer release()
-	r.Body = &atMost{ReadCloser: r.Body, left: most}
+	r.Body = &atMost{ReadCloser: body, left: most}
 
 	file, err := filePart(r)
 	switch {
-	case errors.Is(err, errNoRoom):
-		back(noRoom(0))
+	case noneLeft(err):
+		tooLarge(0)
 		return
 	case errors.Is(err, http.ErrMissingFile):
 		log.Printf("backup import: get form file: %v", err)
@@ -121,8 +129,8 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	_, err = io.Copy(tmp, file)
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		log.Printf("backup import: write temp file: %v", err)
-		if errors.Is(err, errNoRoom) {
-			back(noRoom(0))
+		if noneLeft(err) {
+			tooLarge(0)
 			return
 		}
 		back("The uploaded file could not be taken over whole. Your database is unchanged.")
@@ -133,6 +141,10 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		// Whose fault it was decides what is said: one message for all told an
 		// operator whose file was fine that it was corrupt.
 		log.Printf("backup import error: %v", err)
+		if noneLeft(err) {
+			tooLarge(0)
+			return
+		}
 		switch {
 		case errors.Is(err, backup.ErrNotAttempted):
 			// Before ErrRejected, which this also is. The obstacle is on this side —
@@ -165,6 +177,35 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, auth.ClearSessionCookie())
 	h.tell(w, restored, "")
 	http.Redirect(w, r, h.Root+"/admin/login", http.StatusFound)
+}
+
+// unwantedFor is how long the rest of a body is read that is refused for want of room.
+const unwantedFor = time.Minute
+
+// heardOut gives the answer to somebody who is still sending body, and then reads on and keeps
+// none of it: a browser whose rest nobody takes shows an error of its own, and never what it was
+// answered. It is for whoever may send that much, and nobody else.
+func heardOut(w http.ResponseWriter, body io.Reader, answer func()) {
+	to := http.NewResponseController(w)
+	// Or net/http reads some of the body itself before it lets a word out. Where an answer
+	// can't go out before the rest is read, nothing is read on: it would only hold it back.
+	if err := to.EnableFullDuplex(); err != nil {
+		if !errors.Is(err, http.ErrNotSupported) {
+			log.Printf("backup import: answer while it is sent: %v", err)
+		}
+		answer()
+		return
+	}
+	w.Header().Set("Connection", "close") // where the rest is left, nothing more is heard on it
+	answer()
+	if err := to.Flush(); err != nil {
+		log.Printf("backup import: send the answer: %v", err)
+	}
+	if err := to.SetReadDeadline(time.Now().Add(unwantedFor)); err != nil {
+		log.Printf("backup import: limit the rest: %v", err)
+	}
+	// One that stops, or takes longer, is left: the answer is with it.
+	_, _ = io.Copy(io.Discard, body)
 }
 
 // copyTimes is how many times its own size a copy needs free while it is put back.
@@ -206,6 +247,13 @@ func noRoom(short int64) string {
 }
 
 var errNoRoom = errors.New("there is no room for more of it")
+
+// noneLeft says that err is for want of room: more was sent than there is room for, or the disk
+// filled while the copy was put aside or put back.
+func noneLeft(err error) bool {
+	_, full := backup.OutOfRoom(err)
+	return full || errors.Is(err, errNoRoom)
+}
 
 // atMost is a body of which no more than left bytes are read.
 type atMost struct {

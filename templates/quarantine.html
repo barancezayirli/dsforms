@@ -84,7 +84,7 @@
     </form>
     {{- if $.Can "delete"}}
     <form method="POST" action="{{$.Root}}/admin/quarantine/delete{{$.ListPlace}}"
-          data-confirm="Delete this submission permanently?">
+          data-confirm="Delete this submission permanently?{{linkStops (index $.Links .ID)}}">
       <input type="hidden" name="ids" value="{{.ID}}">
       <button class="btn btn-danger btn-block" type="submit">
         <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
@@ -177,7 +177,8 @@
           <button class="btn btn-danger" type="submit" form="held-bulk" name="do" value="delete" data-bulk-action
                   data-confirm="Delete the ticked submissions? This cannot be undone."
                   data-confirm-one="Delete 1 held submission? This cannot be undone."
-                  data-confirm-many="Delete {n} held submissions? This cannot be undone.">
+                  data-confirm-many="Delete {n} held submissions? This cannot be undone."
+                  data-confirm-linked="{{linkStops true}}">
             <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete
           </button>
           {{- end}}
@@ -200,7 +201,7 @@
             {{range .Rows}}
             <tr id="held-{{.ID}}" class="row-link {{if eq .ID $sel}}on{{end}}" data-row-open data-held-row>
               <td class="cell-tick">
-                {{template "field-tick" (dict "Value" .ID "Form" "held-bulk" "Label" (print "Select this submission from " .From))}}
+                {{template "field-tick" (dict "Value" .ID "Form" "held-bulk" "Linked" (index $.Links .ID) "Label" (print "Select this submission from " .From))}}
               </td>
               <td class="cell-from">
                 {{template "person" (dict "Name" .From "Email" .IP "Plain" true "InPlace" true "Href" ($.Open .ID) "Current" (eq .ID $sel) "Focus" (eq .ID $.Focus))}}

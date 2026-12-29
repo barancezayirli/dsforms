@@ -26,6 +26,7 @@ func noteDeleted(tx *sql.Tx, organization string, at time.Time) error {
 }
 
 // NoteDeleted is noteDeleted in a write of its own.
+// Exported for the tests of other packages: the program calls it nowhere.
 func (m *Main) NoteDeleted(organization string) error {
 	if err := m.write(func(tx *sql.Tx) error { return noteDeleted(tx, organization, m.now()) }); err != nil {
 		return fmt.Errorf("note that an organization was deleted: %w", err)

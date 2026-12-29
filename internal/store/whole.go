@@ -74,6 +74,24 @@ func (w *Whole) Gifts(do func(Gift) error) error {
 	return dbconn.Each(w.tx, scanGift, do, "SELECT "+giftColumns+" FROM gifts ORDER BY form_id, rowid")
 }
 
+// Steps is the steps of a form from top to bottom, those that are off too.
+func (w *Whole) Steps(formID string) ([]Step, error) {
+	out, err := stepsOf(w.tx, formID)
+	if err != nil {
+		return nil, fmt.Errorf("steps: %w", err)
+	}
+	return out, nil
+}
+
+// Runs is what each step did of a message, from top to bottom.
+func (w *Whole) Runs(messageID string) ([]Run, error) {
+	out, err := runsOf(w.tx, messageID)
+	if err != nil {
+		return nil, fmt.Errorf("runs: %w", err)
+	}
+	return out, nil
+}
+
 // Waitlists is every waitlist, newest first.
 func (w *Whole) Waitlists() ([]Waitlist, error) {
 	out, err := dbconn.All(w.tx, func(row dbconn.RowScanner) (l Waitlist, err error) {
@@ -220,7 +238,7 @@ func (w *Whole) Recipients(do func(SentTo) error) error {
 
 // Size is how many bytes the database takes, with what its log still holds.
 func Size(s *Store) (size int64, err error) {
-	if err := s.db.QueryRow("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()").Scan(&size); err != nil {
+	if size, err = dbconn.Size(s.db); err != nil {
 		return 0, fmt.Errorf("size of the database: %w", err)
 	}
 	return size, nil

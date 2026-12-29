@@ -318,6 +318,125 @@ func TestTheButtonTriesEachOnce(t *testing.T) { // ACT-AC19, E59
 	})
 }
 
+// TestConnectAgainAfterSomebodyDisconnectedAsksForTheAddress: the page that was open has no field for it. It
+// says what happened, once, and from there it can be connected.
+func TestConnectAgainAfterSomebodyDisconnectedAsksForTheAddress(t *testing.T) { // ACT-R9, ACT-AC19, connect.twenty.lost
+	t.Parallel()
+	const says = "Twenty was disconnected meanwhile. Connect it again."
+	for what, typed := range map[string]func(c *crm) string{
+		"a key that holds": func(c *crm) string { return c.KeyWithout() },
+		"a key of nobody":  func(*crm) string { return "zz-of-nobody" },
+		"no key":           func(*crm) string { return "" },
+		"what is no key":   func(*crm) string { return "zz two words" },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			onAClockThatStands(t, func(t *testing.T) {
+				c := newCRM(t).aConnected()
+				c.EndKey(c.Key)
+				c.failed("ACT-AC19", c.tried("f1", "name=Ada Lovelace", "email=ada@example.com", "message=Hello."), noLongerTaken)
+				open := plainly(must(t, c.v.get("/admin/twenty?form=f1"), http.StatusOK))
+				if open.buttonOf(connectItAgain) == nil {
+					t.Fatalf("connect.twenty.lost the page has the buttons %q", buttonsOf(mainOf(open)))
+				}
+				c.disconnects() // in another window
+				c.Forget()
+
+				key := typed(c)
+				page := c.types(open, "", key)
+				where := "ACT-AC19 connected again with " + what + " after it was disconnected"
+				c.is(where, "nothing is saved", "none")
+				if n := len(c.Requests()); n != 0 {
+					t.Errorf("%s, Twenty was asked %d times, want none before it is known where it is", where, n)
+				}
+				if n := strings.Count(page.words, says); n != 1 || page.status != http.StatusOK {
+					t.Errorf("%s, it is answered %d, and says %d times %q: %.600q", where, page.status, n, says, mainOf(page).words)
+				}
+				page.saysNone(t, where, "Type the address of your Twenty.", noLongerTaken, "Paste a new one")
+				if key != "" && strings.Contains(page.body, key) {
+					t.Errorf("%s, the page has the key that was typed", where)
+				}
+				f := page.buttonOf(connectIt)
+				if f == nil || page.buttonOf(connectItAgain) != nil {
+					t.Fatalf("%s, the page has the buttons %q, want %q as where nothing is connected", where, buttonsOf(mainOf(page)), connectIt)
+				}
+				if at := f.values.Get(f.fields[addressOfTwenty]); f.fields[addressOfTwenty] == "" || at != cloudOfTwenty {
+					t.Errorf("%s, the field for the address has %q, want it with %q as the page has it", where, at, cloudOfTwenty)
+				}
+				if from := f.values.Get("form"); from != "f1" {
+					t.Errorf("%s, the page has forgotten the form that one came from: %q", where, from)
+				}
+				next := c.KeyWithout()
+				after := c.types(page, c.address, next)
+				c.holds(where, "and then connected", next)
+				after.saysNone(t, where, says)
+			})
+		})
+	}
+}
+
+// TestThePageAfterAMistakeIsTheSamePageWithTheMistake: that the key is lost is still true, and
+// Disconnect asks in its box as before.
+func TestThePageAfterAMistakeIsTheSamePageWithTheMistake(t *testing.T) { // P4-end N2, ACT-R10, connect.twenty.lost
+	t.Parallel()
+	const refused = `CREATE TRIGGER zz_refused BEFORE %s ON connections BEGIN SELECT RAISE(ABORT, 'zz'); END`
+	for what, tc := range map[string]struct {
+		key    func(c *crm) string
+		before func(c *crm) // what has happened since the page was opened
+		status int
+		lost   bool
+	}{
+		"a key of nobody":               {key: func(*crm) string { return "zz-of-nobody" }, status: http.StatusOK, lost: true},
+		"no key":                        {key: func(*crm) string { return "" }, status: http.StatusOK, lost: true},
+		"what is no key":                {key: func(*crm) string { return "zz two words" }, status: http.StatusOK, lost: true},
+		"a key that may not see people": {key: func(c *crm) string { return c.KeyWithout("see people") }, status: http.StatusOK, lost: true},
+		"a key that can't be saved": {key: func(c *crm) string { return c.KeyWithout() }, status: http.StatusInternalServerError, lost: true,
+			before: func(c *crm) {
+				for _, write := range []string{"INSERT", "UPDATE"} {
+					if _, err := c.s.DB().Exec(strings.Replace(fmt.Sprintf(refused, write), "zz_refused", "zz_refused_"+write, 1)); err != nil {
+						c.t.Fatal(err)
+					}
+				}
+			}},
+		// Then it is not lost any more, and nothing says that it is.
+		"a key of nobody, after a colleague's that holds": {key: func(*crm) string { return "zz-of-nobody" }, status: http.StatusOK,
+			before: func(c *crm) { c.types(c.page(), "", c.KeyWithout()) }},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			onAClockThatStands(t, func(t *testing.T) {
+				c := newCRM(t).aConnected()
+				c.EndKey(c.Key)
+				c.failed("ACT-AC19", c.tried("f1", "name=Ada Lovelace", "email=ada@example.com", "message=Hello."), noLongerTaken)
+				open := c.page()
+				if tc.before != nil {
+					tc.before(c)
+				}
+				page := plainly(must(t, c.v.press(open, connectItAgain, typing{keyOfTwenty: tc.key(c)}), tc.status))
+
+				const says = noLongerTaken + ". New people are not saved until you connect again."
+				open.saysAll(t, "connect.twenty.lost", says)
+				if n := strings.Count(page.words, says); n != 1 && tc.lost || n != 0 && !tc.lost {
+					t.Errorf("N2 the page says %d times that the key is lost (it is: %v): %.600q", n, tc.lost, mainOf(page).words)
+				}
+				if reasonAt(page) == "" && tc.status == http.StatusOK {
+					t.Errorf("N2 the page does not say what is wrong: %.600q", mainOf(page).words)
+				}
+				title, text := questionBefore(open, "/admin/twenty/disconnect")
+				if title == "" || !strings.Contains(text, "Quote request") {
+					t.Fatalf("connect.twenty.lost before it, Disconnect asks %q, %q; want a question that names the form", title, text)
+				}
+				if gotTitle, gotText := questionBefore(page, "/admin/twenty/disconnect"); gotTitle != title || gotText != text {
+					t.Errorf("N2 Disconnect asks %q, %q in its box; want %q, %q as on the page before", gotTitle, gotText, title, text)
+				}
+				if was, is := buttonsOf(mainOf(open)), buttonsOf(mainOf(page)); !slices.Equal(was, is) {
+					t.Errorf("N2 the page has the buttons %q, want %q as before", is, was)
+				}
+			})
+		})
+	}
+}
+
 // anotherWorkspace is a second Twenty, with a workspace of its own, in the network of the first.
 func anotherWorkspace(t *testing.T, first *twentytest.Twenty) (second *twentytest.Twenty, address string) {
 	t.Helper()

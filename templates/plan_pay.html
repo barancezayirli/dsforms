@@ -5,9 +5,7 @@
 
 {{with .Withdrawn}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
 {{if .Closed}}
-{{$said := "The payment page does not open right now."}}
-{{if not .WasOpen}}{{$said = print $said " Nothing was paid."}}{{end}}
-{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" (print $said " Try again in a few minutes."))}}
+{{template "pay-shut" .WasOpen}}
 {{end}}
 
 <form method="post" action="{{.Action}}" class="stack narrow">
@@ -35,7 +33,7 @@
     </label>
     {{end}}
     {{end}}
-    <p class="muted">You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.</p>
+    {{template "card-note"}}
     {{end}}
   </div>
   <div class="cluster">

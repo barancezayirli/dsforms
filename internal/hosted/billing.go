@@ -236,7 +236,7 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 	}
 	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
 	d.Next = handler.FullDay(turn)
-	if len(t.note) > 0 && !t.begun && !samePrices(t.note, t.current()) {
+	if len(t.note) > 0 && !t.begun && !pay.SamePrices(t.note, t.current()) {
 		then, cost := t.named(t.note)
 		d.Then = sqlfile.List(then) + " from " + handler.Day(turn) + ", " + cost.Shown() + " every month."
 		d.Next += ", " + cost.Shown()
@@ -375,7 +375,7 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 }
 
 // pageShut is said where Stripe didn't open a page of its own.
-const pageShut = "The payment page does not open right now. Try again in a few minutes."
+var pageShut = handler.PayShut(false)
 
 // SendReceipts has the receipts go to whoever presses, and nowhere that a form names.
 func (o *Organization) SendReceipts(w http.ResponseWriter, r *http.Request) {

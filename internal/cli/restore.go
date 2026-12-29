@@ -580,6 +580,10 @@ func (w *write) before() error {
 		return nil
 	}
 	if err := w.keep(); err != nil {
+		// The folder of the copies can be on a disk of its own, which has to be named.
+		if short, out := backup.OutOfRoom(err); out {
+			return refuse("what is there now could not be copied first. %s Nothing was changed.", store.NoRoomToCopy(w.backups, short))
+		}
 		return fmt.Errorf("what is there now could not be copied first: %w", err)
 	}
 	return nil
@@ -628,7 +632,7 @@ func (w *write) keep() (err error) {
 			}
 		}
 	}()
-	if err := backup.CopyTo(w.store.DB(), unfinishedCopy); err != nil {
+	if err := backup.CopyTo(w.store.DB(), unfinishedCopy, backup.Disk{Free: freeRoom}); err != nil {
 		return err
 	}
 	if err := store.SetLabel(unfinishedCopy, store.Label{Organization: w.organization, Made: now()}); err != nil {

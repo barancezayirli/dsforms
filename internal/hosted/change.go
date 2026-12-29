@@ -224,9 +224,6 @@ func priceOf(p service.Plan) *pay.Price {
 	return &pay.Price{ID: p.Price, Product: p.Product, Sum: p.Sum}
 }
 
-// samePrices says whether two lists are for the same prices.
-func samePrices(a, b []pay.Price) bool { return pay.SameIDs(pay.IDs(a), pay.IDs(b)) }
-
 // offer is what a page that named something sends back, signed: which plan it was, when, and
 // the key it is chosen with. Mark stands for all that the page named.
 type offer struct {
@@ -424,7 +421,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	if change.Kind == service.ChangeLate {
 		// Once what was noted for the next 1st has begun there is nothing left to tell.
-		if change.After != nil && samePrices(sub.Prices, change.After) {
+		if change.After != nil && pay.SamePrices(sub.Prices, change.After) {
 			return over()
 		}
 		return b.tellAndForget(change, organization, sub)
@@ -463,13 +460,13 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		want = change.Before
 	}
 	// What was bought is there also where what was noted beside it has begun since.
-	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
+	bought := pay.SamePrices(sub.Prices, change.Prices) || change.After != nil && pay.SamePrices(sub.Prices, change.After)
 	bought = bought || made
 	// Nothing but what the row knows is ever taken away for a purchase: anything else that is
 	// noted stays, by hand at Stripe or out of a copy, and so does the same noted since it was paid.
 	// The prices of before the purchase, on a schedule from before it, are no choice: a refusal
 	// leaves such a one, of which only this month moves with a purchase. It goes with that.
-	leftOver := samePrices(has, change.Held) && !newer(sub.NotedAsked, asked)
+	leftOver := pay.SamePrices(has, change.Held) && !newer(sub.NotedAsked, asked)
 	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, want) && !leftOver &&
 		(!sameNote(has, change.Before) || newer(sub.NotedAsked, asked)) {
 		// What is newer stays. One that was chosen before the purchase was there, and keeps the
@@ -481,7 +478,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		want, ctx = moved, pay.AskedAt(ctx, sub.NotedAsked)
 	}
 	if change.Kind == service.ChangeMore && !bought {
-		if sub.Waiting != nil && samePrices(sub.Waiting.Prices, change.Prices) {
+		if sub.Waiting != nil && pay.SamePrices(sub.Waiting.Prices, change.Prices) {
 			if until := endsBy(sub.Waiting.Until, change.Until); b.now().Before(until) {
 				if change.Page == "" {
 					change.Page, change.Until = sub.Waiting.Page, until
@@ -519,11 +516,11 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		if sub.State == pay.Ended {
 			has = nil
 		}
-		if samePrices(wish, has) {
+		if pay.SamePrices(wish, has) {
 			return over()
 		}
 		want = less(terms{plans: plans}, has, wish)
-		if samePrices(want, has) {
+		if pay.SamePrices(want, has) {
 			want = nil
 		}
 		back = false
@@ -551,7 +548,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		if waits || again || has == nil || len(has) > 0 {
 			wrote, err = true, b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
 		}
-	case waits || again || has == nil || !samePrices(has, want):
+	case waits || again || has == nil || !pay.SamePrices(has, want):
 		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, pay.IDs(want))
 	}
 	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
@@ -749,7 +746,7 @@ func less(t terms, has, wish []pay.Price) []pay.Price {
 
 // isIn says that the bigger plan or the extra of a change is what is there.
 func isIn(c service.PaidChange, has []pay.Price) bool {
-	return c.Kind == service.ChangeMore && samePrices(has, c.Prices)
+	return c.Kind == service.ChangeMore && pay.SamePrices(has, c.Prices)
 }
 
 // boughtSince is the purchase that was chosen after a choice, and paid: more is paid than what was
@@ -789,7 +786,7 @@ func (b *Background) carried(prices, before, held []pay.Price) ([]pay.Price, err
 	}
 	// An extra that is bought beside a smaller plan leaves that one noted.
 	if !plan && slices.ContainsFunc(before, isPlan) {
-		if samePrices(stays, prices) {
+		if pay.SamePrices(stays, prices) {
 			return nil, nil
 		}
 		return stays, nil
@@ -852,7 +849,7 @@ func begun(c service.PaidChange, kept pay.Standing, now time.Time) bool {
 // done says that Stripe has noted what was wanted, or has it already where its month is just
 // beginning.
 func (t terms) done(want []pay.Price) bool {
-	return sameNote(t.stripes, want) || want != nil && t.stripes == nil && samePrices(t.current(), want)
+	return sameNote(t.stripes, want) || want != nil && t.stripes == nil && pay.SamePrices(t.current(), want)
 }
 
 // putBack has Stripe take what was there before a change that was paid back, and gives back the

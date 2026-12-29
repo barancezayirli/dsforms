@@ -11,11 +11,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -244,7 +248,6 @@ func TestWhoeverIsRefusedUnreadHearsItAtOnce(t *testing.T) { // PAY-AC31, PAY-R1
 			if _, err := s.DB().Exec("INSERT INTO forms (id, name) VALUES ('often', 'Often')"); err != nil {
 				t.Fatal(err)
 			}
-			owner := admin(t, r)
 			// often leaves the sender no post for the next minute, whether this is their first or not.
 			often := func() {
 				_ = newVisitor(t, r).sendsFrom("203.0.113.9", "/f/often", chrome, urlencoded, strings.NewReader("message=zz"))
@@ -255,8 +258,6 @@ func TestWhoeverIsRefusedUnreadHearsItAtOnce(t *testing.T) { // PAY-AC31, PAY-R1
 				"an address that never was":                    {"/no/such/page", nil, http.StatusNotFound, "", nil},
 				"an address that takes no post":                {"/success", nil, http.StatusMethodNotAllowed, "", nil},
 				"a restore by whoever isn't signed in":         {"/admin/backups/import", nil, http.StatusFound, "", nil},
-				// Behind the sign-in the time for a body is lifted, and this one has no file.
-				"a restore that is none": {"/admin/backups/import", []string{owner.cookies()}, http.StatusFound, "text/plain", nil},
 			})
 		})
 	})
@@ -420,4 +421,170 @@ func isServed(t *testing.T, routes http.Handler) (site string, stops func(), end
 		t.Fatalf("the server ended instead of serving: %s", said)
 	}
 	return site, stops, ended
+}
+
+// heardOut is what came of a post whose answer is there before its body was.
+type heardOut struct {
+	status     int
+	to, cookie string
+	answered   time.Duration // since it was begun
+	taken      int           // so many pieces of the body were read
+	ended      time.Duration // the connection, and 0 where all of the body went out
+}
+
+// sendsOn sends a body in so many pieces of 64 KB, one a second, whatever is answered meanwhile, as a browser does: it
+// hears the answer once its body is out. After stopsAt pieces it sends no more, and waits. The body begins with first.
+func sendsOn(t *testing.T, conn net.Conn, path string, says []string, pieces, stopsAt int, at func(piece int), first ...string) (got heardOut) {
+	t.Helper()
+	defer conn.Close()
+	const large = 64 << 10
+	began := time.Now()
+	head := append([]string{"POST " + path + " HTTP/1.1", "Host: example.com", "Content-Type: multipart/form-data; boundary=zz", fmt.Sprint("Content-Length: ", pieces*large)}, says...)
+	answer, over := make(chan heardOut, 1), make(chan time.Duration, 1)
+	go func() {
+		in := bufio.NewReader(conn)
+		var a heardOut
+		if resp, err := http.ReadResponse(in, nil); err == nil {
+			a = heardOut{status: resp.StatusCode, to: resp.Header.Get("Location"), cookie: resp.Header.Get("Set-Cookie"), answered: time.Since(began)}
+		}
+		answer <- a
+		_, _ = io.Copy(io.Discard, in)
+		over <- time.Since(began)
+	}()
+	piece := strings.Repeat("x", large)
+	taken := 0
+	begin := strings.Join(first, "")
+	_, err := io.WriteString(conn, strings.Join(head, "\r\n")+"\r\n\r\n"+begin)
+	for err == nil && taken < min(pieces, stopsAt) {
+		if _, err = io.WriteString(conn, piece[len(begin):]); err == nil {
+			begin = ""
+			taken++
+			at(taken)
+			time.Sleep(time.Second)
+		}
+	}
+	got = <-answer
+	got.taken = taken
+	if taken < pieces { // it broke off, or stopped
+		select {
+		case got.ended = <-over:
+		case <-time.After(never):
+			got.ended = never
+		}
+	}
+	return got
+}
+
+// TestWhoeverRestoresWithoutRoomIsHeardOut: a browser that is still sending a copy shows an error of its own once nobody
+// takes the rest, and never the page that says how much room is missing. So whoever may restore is answered at once, and
+// what still comes is read for a minute and kept nowhere. Everybody else is refused as ever.
+func TestWhoeverRestoresWithoutRoomIsHeardOut(t *testing.T) { // ACT-AC39, planning/progress/phase-4/T41-copies.md
+	t.Parallel()
+	const aMinute = time.Minute + 5*time.Second // and what net/http takes to end it
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s := testRouterWith(t, func(d *serverDeps) { d.room = func(string) (uint64, error) { return 0, nil } })
+		folder := filepath.Dir(value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
+		owner := admin(t, r)
+		nobody, _ := testRouterWith(t, func(d *serverDeps) {
+			d.room = func(string) (uint64, error) { return 0, nil }
+			d.everyone = roles.Who{} // who signs in may not restore
+		})
+		keptOut := admin(t, nobody)
+		connect, theirs := overPipes(t, r), overPipes(t, nobody)
+		before := under(t, folder)
+		keepsNothing := func(piece int) {
+			for _, path := range under(t, folder) {
+				if of, err := os.Stat(path); err == nil && !slices.Contains(before, path) && of.Size() > 0 {
+					t.Errorf("ACT-AC39 with %d pieces read %s beside the database has %d bytes", piece, filepath.Base(path), of.Size())
+				}
+			}
+		}
+		none := func(int) {}
+
+		got := sendsOn(t, connect(), putBackAt, []string{owner.cookies()}, 40, 40, keepsNothing)
+		if got.status != http.StatusFound || got.to != "/admin/backups" || got.cookie == "" || got.answered > refusedWithin {
+			t.Errorf("ACT-AC39 a restore without room is answered %d to %q after %v, and what to say goes with it: %v; want the page of the backups at once", got.status, got.to, got.answered, got.cookie != "")
+		}
+		if got.taken != 40 {
+			t.Errorf("ACT-AC39 of a copy that takes 40 s to send %d of 40 pieces are taken, so a browser never sees the answer", got.taken)
+		}
+		if now := under(t, folder); !slices.Equal(now, before) {
+			t.Errorf("ACT-AC39 after a restore without room there is %q beside the database, and before %q", now, before)
+		}
+		for what, stopsAt := range map[string]int{"goes on for five minutes": 300, "stops in the middle": 5} {
+			got := sendsOn(t, connect(), putBackAt, []string{owner.cookies()}, 300, stopsAt, none)
+			if got.status != http.StatusFound || got.answered > refusedWithin || got.ended < 50*time.Second || got.ended > aMinute {
+				t.Errorf("ACT-AC39 one that %s is answered %d after %v, and its connection ends after %v; want at once, and about a minute", what, got.status, got.answered, got.ended)
+			}
+		}
+		for who, one := range map[string]struct {
+			connect func() net.Conn
+			says    []string
+		}{
+			"a stranger":                           {connect, nil},
+			"somebody with a session that is none": {connect, []string{"Cookie: session=zz"}},
+			"somebody who may not restore":         {theirs, []string{keptOut.cookies()}},
+		} {
+			got := sendsOn(t, one.connect(), putBackAt, one.says, 300, 300, none)
+			if got.status == 0 || got.to == "/admin/backups" || got.answered > refusedWithin || got.ended > endedWithin || got.taken > 5 {
+				t.Errorf("F7 %s is answered %d to %q after %v, %d pieces are read and the connection ends after %v; want a refusal, and the end within about a second", who, got.status, got.to, got.answered, got.taken, got.ended)
+			}
+		}
+		// A restore that is none has no file to be read on for, and may be read for as long as the other.
+		conn := connect()
+		is := <-slowPost{path: putBackAt, kind: "text/plain", says: []string{owner.cookies()}, body: []string{"x"}, stops: true}.sends(conn)
+		if is.status != http.StatusFound || is.err != nil || is.ended > aMinute {
+			t.Errorf("F7 a restore that is none is answered %d, %v, and its connection ends after %v; want 302, and a minute at most", is.status, is.err, is.ended)
+		}
+	})
+}
+
+// fillsUp is a body that says once, after so many bytes, what the system says of a full disk, and then goes on. No disk
+// is full for a test; what is read of a copy is written in one go, so that comes to who restores as it would from there.
+type fillsUp struct {
+	io.ReadCloser
+	left int
+	said bool
+}
+
+func (b *fillsUp) Read(p []byte) (int, error) {
+	if b.left <= 0 && !b.said {
+		b.said = true
+		return 0, syscall.ENOSPC
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.left -= n
+	return n, err
+}
+
+// TestWhoeverRestoresWhileTheDiskFillsIsHeardOut, as whoever is refused before it began: the browser is still sending.
+func TestWhoeverRestoresWhileTheDiskFillsIsHeardOut(t *testing.T) { // P4-end N7, ACT-AC39
+	t.Parallel()
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s := testRouter(t)
+		folder := filepath.Dir(value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
+		owner := admin(t, r)
+		before := under(t, folder)
+		connect := overPipes(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			req.Body = &fillsUp{ReadCloser: req.Body, left: 5 * 64 << 10}
+			r.ServeHTTP(w, req)
+		}))
+		const aPart = "--zz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"copy.db\"\r\n\r\n"
+		got := sendsOn(t, connect(), putBackAt, []string{owner.cookies()}, 40, 40, func(piece int) {
+			for _, path := range under(t, folder) {
+				if of, err := os.Stat(path); err == nil && !slices.Contains(before, path) && of.Size() > 6*64<<10 {
+					t.Errorf("N7 with %d pieces sent %s beside the database has %d bytes: what comes after is kept", piece, filepath.Base(path), of.Size())
+				}
+			}
+		}, aPart)
+		if got.status != http.StatusFound || got.to != "/admin/backups" || got.cookie == "" || got.answered < 4*time.Second || got.answered > 5*time.Second+refusedWithin {
+			t.Errorf("N7 a restore whose disk fills after 5 s is answered %d to %q after %v, and what to say goes with it: %v; want the page of the backups at once", got.status, got.to, got.answered, got.cookie != "")
+		}
+		if got.taken != 40 {
+			t.Errorf("N7 of a copy that takes 40 s to send %d of 40 pieces are taken, so a browser never sees the answer", got.taken)
+		}
+		if now := under(t, folder); !slices.Equal(now, before) {
+			t.Errorf("N7 after it there is %q beside the database, and before %q", now, before)
+		}
+	})
 }
