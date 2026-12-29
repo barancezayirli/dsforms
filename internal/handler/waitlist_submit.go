@@ -104,13 +104,11 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, isFile := files["email"]
-	addr, err := netmail.ParseAddress(sender.WithoutDot(email))
-	// The list shows the address that gets the email, or it isn't taken.
-	if err != nil || !sender.ReadsAsItself(addr.Address) || isFile {
+	email, ok := listAddress(email)
+	if !ok || isFile {
 		h.Pages.refuse(w, r, aSignup, badAddress)
 		return
 	}
-	email = addr.Address
 
 	// Somebody caught is told what a new sign-up would be. The address is never
 	// looked up, or this would say who is on the list, and leave no trace.
@@ -155,6 +153,16 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
+}
+
+// listAddress is what was typed as the address that a waitlist takes, and false where it takes
+// none: the list shows the address that gets the email, or it isn't taken.
+func listAddress(typed string) (string, bool) {
+	addr, err := netmail.ParseAddress(sender.WithoutDot(typed))
+	if err != nil || !sender.ReadsAsItself(addr.Address) {
+		return "", false
+	}
+	return addr.Address, true
 }
 
 // respondJoined answers a sign-up that is taken, and one that only looks it.

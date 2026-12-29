@@ -54,18 +54,35 @@ type anAction struct {
 	tried bool   // it has a test
 }
 
-// theKinds are those of this version, in the order in which they are drawn. Twenty and the
-// waitlist come with their own tasks.
+// theKinds are those of this version, in the order in which they are drawn. Twenty comes with its
+// own task. A waitlist is chosen, by its id: a test that chooses one makes it (hasPlaces).
 var theKinds = []anAction{
 	{store.StepEmail, "Send an email", "to you or a colleague", "To", "sales@example.com", true},
 	{store.StepSlack, "Post to Slack", "in a channel", "Webhook address", "https://hooks.slack.example/services/T0/zzslack1", true},
 	{store.StepDiscord, "Post to Discord", "in a channel", "Webhook address", "https://discord.example/api/webhooks/1/zzdisco2", true},
+	{store.StepWaitlist, "Add to a waitlist", "one of yours", "Waitlist", "zz-places", false},
 	{store.StepWebhook, "Send to a webhook", "as JSON, to any address", "Address", "https://crm.example/in?key=zzcrm3&a=1", true},
 	{store.StepPage, "Show a page", "where the visitor lands", "Address", "https://shop.example/thanks?a=1&b=2", false},
 }
 
 func kindNamed(kind store.StepKind) anAction {
 	return theKinds[slices.IndexFunc(theKinds, func(k anAction) bool { return k.kind == kind })]
+}
+
+// goOut are the kinds that send a message away and have a test, and toAddresses those of them that
+// send it to the address of a chat or a webhook.
+func goOut() []anAction {
+	return slices.DeleteFunc(slices.Clone(theKinds), func(k anAction) bool { return !k.tried })
+}
+
+func toAddresses() []anAction {
+	return slices.DeleteFunc(goOut(), func(k anAction) bool { return k.kind == store.StepEmail })
+}
+
+// hasPlaces makes the waitlist that the step of theKinds chooses.
+func hasPlaces(t *testing.T, s *store.Store) {
+	t.Helper()
+	aWaitlist(t, s, kindNamed(store.StepWaitlist).good, "Workshop places", 0)
 }
 
 // onList is a step as the list shows it.
@@ -242,9 +259,16 @@ func stands(t *testing.T, page answer, label string) (value string, wrong bool) 
 	if f == nil || f.fields[label] == "" {
 		t.Fatalf("%s (%d) has no field %q to save: %.600s", page.path, page.status, label, page.reads())
 	}
-	for _, el := range page.elements {
-		if el.name == "input" && el.attr("name") == f.fields[label] {
+	for i, el := range page.elements {
+		if el.attr("name") != f.fields[label] {
+			continue
+		}
+		switch el.name {
+		case "input":
 			return el.attr("value"), el.attr("aria-invalid") == "true"
+		case "select":
+			value, _ = chosenIn(page.elements[i+1:])
+			return value, el.attr("aria-invalid") == "true"
 		}
 	}
 	t.Fatalf("%s has no field %q", page.path, label)

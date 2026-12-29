@@ -120,6 +120,15 @@ export const actions: Record<string, Action[]> = {
       await expect(steps(page)).toHaveCount(1);
       await expect(steps(page)).toContainText('chat.example');
     } },
+    { name: 'put whoever writes on a waitlist', post: '/admin/forms/{id}/after/new/{kind}', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/after/new`);
+      await main(page).getByRole('link', { name: /^Add to a waitlist/ }).click();
+      await field(page, 'Waitlist').selectOption({ label: d.emptyWaitlist.name });
+      await button(page, 'Save action').click();
+      await says(page, 'Saved.');
+      await expect(steps(page)).toHaveCount(1);
+      await expect(steps(page)).toContainText(d.emptyWaitlist.name);
+    } },
     { name: 'change what happens after a submit', post: '/admin/forms/{id}/after/{step}', run: async ({ page, d }) => {
       await addStep(page, d.form.id, 'page', '/thanks');
       await page.goto(`${inbox(d)}/after`);

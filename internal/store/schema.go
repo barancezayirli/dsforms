@@ -154,6 +154,14 @@ CREATE TABLE IF NOT EXISTS gifts (
     until         DATETIME NOT NULL
 );
 
+-- runs_taken_off notes that the person a run's step put on a waitlist was taken off it by
+-- whoever owns the list. It is written in the write that takes them off.
+CREATE TABLE IF NOT EXISTS runs_taken_off (
+    run_id      TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    waitlist_id TEXT NOT NULL,
+    PRIMARY KEY (run_id, waitlist_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_read ON submissions(read);
 CREATE INDEX IF NOT EXISTS idx_submissions_created_at ON submissions(created_at);

@@ -50,7 +50,7 @@ func TestAnOrganizationSendsSoManyTestMessages(t *testing.T) { // ORG-AC30, ORG-
 		return n + strings.Count(said(), testWords)
 	}
 	// Each test is of another kind than the one before, and of a new step or of one that is there.
-	kinds, asked := theKinds[:4], 0
+	kinds, asked := goOut(), 0
 	tries := func(v *visitor, form string) (page answer, kind anAction, typed string) {
 		t.Helper()
 		kind = kinds[asked%len(kinds)]

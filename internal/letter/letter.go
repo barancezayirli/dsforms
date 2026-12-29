@@ -28,10 +28,11 @@ type Letter struct {
 	After     string // the quiet lines under the button
 	Foot      string // below the card
 	FootLink  *Link  // after the foot
-	Leave     string // the whole address at which its reader leaves a waitlist, after all else; "" in any other email
+	Leave     string // the whole address at which its reader leaves a waitlist, or ends these emails, after all else; "" in any other email
 
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
+	Ends   bool // Leave is where an address outside ends the emails about messages, which are no list
 }
 
 // Fact is one field and what was filled in.
@@ -56,8 +57,23 @@ func LeaveAt(site, waitlistID, key string) string {
 	return strings.TrimRight(site, "/") + "/w/" + waitlistID + "/leave/" + key
 }
 
-// leaveIt is what the link is called.
-const leaveIt = "Leave the list"
+// What the link after all else is called: of a waitlist email, and of one about a message to an
+// address outside.
+const (
+	leaveIt = "Leave the list"
+	endThem = "End these emails"
+)
+
+// last is the link after all else, or nil.
+func (l Letter) last() *Link {
+	switch {
+	case l.Leave == "":
+		return nil
+	case l.Ends:
+		return &Link{Text: endThem, URL: l.Leave}
+	}
+	return &Link{Text: leaveIt, URL: l.Leave}
+}
 
 // Person is who a waitlist email goes to.
 type Person struct {

@@ -444,7 +444,8 @@ var dataTables = []string{
 	"tally",                              // it goes with the messages it counts
 	"freebies", "freebie_files", "gifts", // a key opens one freebie, and goes on working (ACT-AC39)
 	"steps", "runs", // what waits in a copy is ended as it is restored (E44 of phase 4)
-	"waitlist_left", // who left a waitlist, or a restore would have them written to again (E54)
+	"runs_taken_off", // goes with runs: whom the owner took off, or a later try would add them (T37)
+	"waitlist_left",  // who left a waitlist, or a restore would have them written to again (E54)
 }
 
 // TestEverySchemaTableIsClassified closes the gap the test above admits to: a

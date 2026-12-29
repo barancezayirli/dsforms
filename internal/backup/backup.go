@@ -66,7 +66,8 @@ var credentialTables = []string{
 var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
-// yes of an address is kept, and no copy can say one.
+// yes of an address is kept, and no copy can say one. So is its end_key, the key of the link that
+// ends its emails, which works on: whoever reads a copy can end emails on the live service.
 var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL, sent_hash = NULL",
 	// What was chosen of a plan is done after a restore too, without the page of the bank.
 	"changes": "page = ''"}

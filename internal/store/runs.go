@@ -30,12 +30,16 @@ const (
 	WhyPlan       Why = "plan"        // the plan has none of it
 	WhyUsedUp     Why = "used_up"     // the emails of the month are used up
 	WhyNotAgreed  Why = "not_agreed"  // the address has not said yes
+	WhySaidNo     Why = "said_no"     // the address ended these emails itself
 	WhyNoServer   Why = "no_server"   // an install without a mail server
 	WhyTries      Why = "tries"       // each try failed
 	WhyRefused    Why = "refused"     // no try will change the answer
 	WhyOld        Why = "old"         // of a message from before the update, more than a day old
 	WhyCopy       Why = "copy"        // it waited in a copy that was put back
 	WhyNobodyDoes Why = "nobody_does" // nobody here does a step of this kind
+	WhyNoAddress  Why = "no_address"  // the message has no address that a waitlist takes
+	WhyLeft       Why = "left"        // they left the waitlist
+	WhyTakenOff   Why = "taken_off"   // the owner removed them from the waitlist
 )
 
 // Run is one step of one message. Kind and Place are as they were when the message was let in.

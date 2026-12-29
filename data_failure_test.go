@@ -43,7 +43,9 @@ func TestTheStepsOfAMessageAreNoQueryOfWhoeverLetItIn(t *testing.T) { // GRD-AC2
 			t.Errorf("the email is %s, want done", got)
 		}
 	})
-	beside := slices.DeleteFunc(q.Who(), func(one string) bool { return !strings.Contains(one, "beside the request") })
+	beside := slices.DeleteFunc(q.Who(), func(one string) bool {
+		return !strings.Contains(one, "beside the request") && !strings.Contains(one, "internal/steps.") // a step that is taken for the request's own
+	})
 	if asked == 0 || whereIs(t, f.s, "m1") != "inbox, unread" || len(beside) > 0 {
 		t.Errorf("the message is %s, and with the request is counted what goes on beside it: %q", whereIs(t, f.s, "m1"), beside)
 	}

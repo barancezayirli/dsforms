@@ -74,8 +74,8 @@
     <span><strong>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</strong></span>
   </label>
   {{else if eq (print .Type) "select"}}
-  <select id="{{$id}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
-    {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
+  <select id="{{$id}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Autofocus}}autofocus {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
+    {{range .Options}}<option value="{{.Value}}" dir="auto" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}
   <input id="{{$id}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}

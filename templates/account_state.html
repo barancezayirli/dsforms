@@ -12,6 +12,7 @@
   {{else if eq .Do "verify"}}<form method="POST" action="/verify/{{.Secret}}">
   {{else if eq .Do "address"}}<form method="POST" action="/address/{{.Secret}}">
   {{else if eq .Do "notify"}}<form method="POST" action="/notify/{{.Secret}}">
+  {{else if eq .Do "end"}}<form method="POST" action="/notify/end/{{.Secret}}">
   {{else}}<form method="POST" action="{{$.Root}}/admin/logout">{{end}}
     {{if .AskPassword}}{{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" true "Autocomplete" "current-password" "Error" (.At "password"))}}{{end}}
     <button class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" type="submit" {{if .Disabled}}disabled{{end}}>{{.Button}}</button>

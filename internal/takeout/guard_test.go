@@ -126,6 +126,7 @@ var notInTheFile = map[string]string{
 	"runs.tries": onItsWay, "runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.said": onItsWay, "runs.ended_at": onItsWay,
 	"freebies.id": "nobody ever sees it", "freebies.file": itsBytes, "freebie_files.freebie_id": itsBytes, "freebie_files.file": itsBytes, "freebie_files.piece": itsBytes, "freebie_files.bytes": itsBytes,
 	"gifts.key": "it opens the page with the freebie", "gifts.until": "until when that opens it", "gifts.on_page": onItsWay, "gifts.freebie_id": "nobody ever sees it",
+	"runs_taken_off.run_id": onItsWay, "runs_taken_off.waitlist_id": onItsWay, // that a step is not to put them back (T37)
 	"submissions.is_held":     "which of the files a message stands in",
 	"submissions.unread_text": "of a held one over the plan the file has the number alone",
 	"submissions.waits_until": forWaits, "waitlist_entries.waits_until": forWaits,

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
@@ -173,6 +174,45 @@ func TestWhoTellsOfAnExportReadsInTheTurnOfItsFile(t *testing.T) { // PAY-AC33, 
 			t.Errorf("E12 %d read the main database at one moment, want no more than the %d turns, and one at least", got, turns)
 		}
 		f.hasTold("PAY-AC33 an hour later", slices.Repeat(toEach(itIsReady, "zz-ada"), many)...)
+		z.stops()
+	})
+}
+
+// TestAStartReadsInATurnWhomAnExportIsToldTo: the program before had no mail server, so that the
+// next start owes the email of every file at one moment. No more of them read than may be made,
+// and each is sent once, also while the first of them hang.
+func TestAStartReadsInATurnWhomAnExportIsToldTo(t *testing.T) { // PAY-AC33, E12, E20
+	t.Parallel()
+	const turns, many = 2, 3
+	synctest.Test(t, func(t *testing.T) {
+		f := newFolder(t, many)
+		f.from(night)
+		z := f.zips(new(numbered), func(o *hosted.ExportOptions) { o.Accounts = &hosted.Accounts{} })
+		for n := range many {
+			z.makes(n)
+		}
+		z.stops()
+		f.hasTold("PAY-AC33 without a mail server")
+		hangs := make(chan struct{})
+		let := sync.OnceFunc(func() { close(hangs) })
+		defer let()
+		f.answers(func(string) error { <-hangs; return nil })
+		z = f.zips(new(numbered), nil)
+		most := dbfail.Watch(t, z.base.DB()).Slowly(time.Second)
+		z.zips.Recover()
+		support.Passes(time.Hour)
+		if got := most(); got > turns || got == 0 {
+			t.Errorf("E12 at a start %d read the main database at one moment, want no more than the %d turns, and one at least", got, turns)
+		}
+		f.outside.mu.Lock()
+		under := f.busy["owner"]
+		f.outside.mu.Unlock()
+		if under != many {
+			t.Errorf("E20 while no email is taken %d are under way, want all %d: one that hangs keeps no other from its turn", under, many)
+		}
+		let()
+		support.Passes(time.Minute)
+		f.hasTold("PAY-AC33 after the start", slices.Repeat(toEach(itIsReady, "zz-ada"), many)...)
 		z.stops()
 	})
 }

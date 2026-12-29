@@ -26,9 +26,9 @@ func Render(l Letter) (text, html string, err error) {
 	var b strings.Builder
 	if err := page.Execute(&b, struct {
 		Letter
-		Pieces  []piece
-		LeaveIt string
-	}{l, pieces(l.Body), leaveIt}); err != nil {
+		Pieces []piece
+		Last   *Link
+	}{l, pieces(l.Body), l.last()}); err != nil {
 		return "", "", fmt.Errorf("render the email: %w", err)
 	}
 	return plain(l), b.String(), nil
@@ -109,8 +109,8 @@ func plain(l Letter) string {
 	if l.FootLink != nil {
 		foot = append(foot, l.FootLink.Text+": "+l.FootLink.URL)
 	}
-	if l.Leave != "" {
-		foot = append(foot, leaveIt+": "+l.Leave)
+	if last := l.last(); last != nil {
+		foot = append(foot, last.Text+": "+last.URL)
 	}
 	add(foot...)
 	return strings.Join(parts, "\n\n") + "\n"
