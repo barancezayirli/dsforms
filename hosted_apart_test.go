@@ -96,6 +96,8 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/{id}/spam":     {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
 	"GET /admin/forms/{id}/after":     {{path: "/admin/forms/<form>/after"}},
 	"POST /admin/forms/{id}/after":    {{path: "/admin/forms/<form>/after", fields: fieldsWith("redirect", "https://zz-new.example")}},
+	"GET /admin/forms/{id}/ready":     {{path: "/admin/forms/<form>/ready"}},
+	"POST /admin/forms/{id}/ready":    {{path: "/admin/forms/<form>/ready", fields: fieldsWith("title", "zz-new", "button", "zz-new", "thanks", "zz-new", "colours", "dark")}},
 	"GET /admin/forms/{id}/export":    {{path: "/admin/forms/<form>/export"}},
 	"POST /admin/forms/{id}/delete":   {{path: "/admin/forms/<form>/delete"}},
 	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
@@ -167,12 +169,14 @@ var callsOf = map[string][]call{
 	"POST /admin/organization/delete":        {{fields: fieldsWith("name", "zz-new"), no: noID}}, // which is not its name
 	"GET /organization/deleted":              {{no: ofTheDoor}},
 
-	"* /f/{formID}":     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
-	"* /w/{waitlistID}": {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
-	"* /static/*":       {{path: "/static/app.css", no: "a file that everybody may have"}},
-	"GET /success":      {{no: ofVisitors}},
-	"GET /healthz":      {{no: noID}},
-	"* /mcp":            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
+	"* /f/{formID}":        {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
+	"* /w/{waitlistID}":    {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
+	"GET /f/{formID}/form": {{path: "/f/<own form>/form", no: ofVisitors}},
+	"GET /embed.js":        {{no: "a file that everybody may have"}},
+	"* /static/*":          {{path: "/static/app.css", no: "a file that everybody may have"}},
+	"GET /success":         {{no: ofVisitors}},
+	"GET /healthz":         {{no: noID}},
+	"* /mcp":               {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
 
 	"GET /signup":            {{no: ofTheDoor}},
 	"POST /signup":           {{no: ofTheDoor}},
@@ -230,7 +234,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after|/delete|/export|/test-webhook|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after|/ready|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},

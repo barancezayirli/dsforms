@@ -25,14 +25,15 @@ type aSection struct {
 	columns    []string // that a save changes
 }
 
-// theSections are those of this version, in the order of the tabs. The ready-made form and the
-// freebie come with their own tasks.
+// theSections are those of this version, in the order of the tabs. The freebie comes with its own
+// task.
 var theSections = []aSection{
 	{"Basics", "/edit", url.Values{"name": {"zz-new"}, "email_to": {"new@example.com"}}, []string{"email_to", "name"}},
 	{"Connect", "/connect", nil, nil},
 	{"Fields", "/fields", typedFields(acceptsList, "zz-new", aRow{"address", "email", false}, aRow{"size", "number", true}), []string{"chosen_fields", "form_fields", "trap"}},
 	{"Spam", "/spam", url.Values{"spam_threshold": {"4"}}, []string{"spam_threshold"}},
 	{"After a submit", "/after", url.Values{"redirect": {"https://new.example/thanks"}, "webhook_url": {"https://new.example/hook"}, "webhook_format": {"discord"}}, []string{"redirect", "webhook_format", "webhook_url"}},
+	{"Ready-made form", "/ready", readyWords("zz-title", "zz-button", "zz-thanks", colourDark), []string{"ready_button", "ready_colours", "ready_thanks", "ready_title"}},
 }
 
 // inSections is what was typed about a form, by the address of the section that saves it.
@@ -77,11 +78,12 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 	many(t, s, "f1", 3)
 	v := admin(t, r)
 	says := map[string][]string{ // as drawn
-		"Basics":         {"Name", "Send an email to", "Leave it empty to only keep messages here.", "Delete this form", "Its 3 messages go with it, and the address stops working.", "Export messages", "Delete form"},
-		"Connect":        {"Address", "Put it in the action of any HTML form.", "https://example.com/f/f1", "Or start from this form", "It works", "Last message", "In all"},
-		"Fields":         {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has."},
-		"Spam":           {"How strict", "Messages at or over this score wait in quarantine for 30 days. Nothing is thrown away.", "As for every form", "Lenient · 9", "Balanced · 6", "Strict · 4", "One suspicious link gets through.", "One suspicious link is held. One spam word is not.", "One spam word is enough to be held."},
-		"After a submit": {},
+		"Basics":          {"Name", "Send an email to", "Leave it empty to only keep messages here.", "Delete this form", "Its 3 messages go with it, and the address stops working.", "Export messages", "Delete form"},
+		"Connect":         {"Address", "Put it in the action of any HTML form.", "https://example.com/f/f1", "Or start from this form", "It works", "Last message", "In all"},
+		"Fields":          {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has."},
+		"Spam":            {"How strict", "Messages at or over this score wait in quarantine for 30 days. Nothing is thrown away.", "As for every form", "Lenient · 9", "Balanced · 6", "Strict · 4", "One suspicious link gets through.", "One suspicious link is held. One spam word is not.", "One spam word is enough to be held."},
+		"After a submit":  {},
+		"Ready-made form": {"Your form", "Put it on your site", "Paste this where the form should be.", "Preview"}, // more in ready_settings_test.go
 	}
 	for _, one := range theSections {
 		at := "/admin/forms/f1" + one.path
@@ -233,7 +235,8 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 		t.Fatal(err)
 	}
 	theirsAre := map[string]string{"name": "zz-theirs", "email_to": "theirs@example.com", "trap": "zz-theirs", "chosen_fields": "0", "form_fields": "1 theirs number 0",
-		"spam_threshold": "6", "redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic"}
+		"spam_threshold": "6", "redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic",
+		"ready_title": "zz-theirs", "ready_button": "zz-theirs", "ready_thanks": "zz-theirs", "ready_colours": colourLight}
 	saves := map[string]func() error{ // by another person, in each section
 		"Basics": func() error { return colleague.SaveBasics("f1", "zz-theirs", "theirs@example.com") },
 		"Fields": func() error {
@@ -241,6 +244,10 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 		},
 		"Spam":           func() error { return colleague.SaveStrictness("f1", 6) },
 		"After a submit": func() error { return colleague.SaveAfterSubmit("f1", "/theirs", "https://theirs.example/x", "generic") },
+		"Ready-made form": func() error {
+			_, err := colleague.DB().Exec("UPDATE forms SET ready_title = 'zz-theirs', ready_button = 'zz-theirs', ready_thanks = 'zz-theirs', ready_colours = ? WHERE id = 'f1'", colourLight)
+			return err
+		},
 	}
 	var again []string
 	for _, table := range []string{"forms", "form_fields", "steps"} {

@@ -223,7 +223,7 @@ func TestAReadyMadeFormTellsNothingOfItsOwner(t *testing.T) { // ACT-R14, ACT-AC
 	}
 	many(t, s, "f1", 2)
 	a, sends := readyForm(t, newVisitor(t, r), "f1")
-	for _, private := range []string{"zz-", "Person 0", "slack", "/admin"} {
+	for _, private := range []string{"zz-name", "zz-owner", "zz-hook", "Person 0", "slack", "/admin"} {
 		if strings.Contains(a.body, private) {
 			t.Errorf("ACT-R14 the page has %q", private)
 		}

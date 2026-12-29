@@ -263,6 +263,8 @@ func TestAFormSentInPartsIsReadLikeAnyOther(t *testing.T) { // GRD-AC42
 			"SELECT trap || ', ' || a.name || ', ' || kind || ', ' || required FROM forms JOIN form_fields a ON form_id = id", "Straße, Größe, number, 1"},
 		{"where a form leads", "/admin/forms/f1/after", url.Values{"redirect": {"https://example.com/thanks"}, "webhook_url": {"https://chat.example.com/x"}, "webhook_format": {"slack"}},
 			"SELECT redirect || ', ' || webhook_url || ', ' || webhook_format FROM forms WHERE id = 'f1'", "https://example.com/thanks, https://chat.example.com/x, slack"},
+		{"a ready-made form", "/admin/forms/f1/ready", readyWords("Größe?", "Senden", "Schön", asVisitor),
+			"SELECT ready_title || ', ' || ready_button || ', ' || ready_thanks || ', ' || ready_colours FROM forms WHERE id = 'f1'", "Größe?, Senden, Schön, visitor"},
 		{"a new waitlist", "/admin/waitlists/new", url.Values{"name": {"Beta"}, "redirect": {"https://example.com/beta"}},
 			"SELECT name || ', ' || redirect FROM waitlists WHERE id <> 'w1'", "Beta, https://example.com/beta"},
 		{"a waitlist's settings", "/admin/waitlists/w1/edit", url.Values{"name": {"Spring"}, "confirm_subject": {"You are in"}, "confirm_body": {"Line 1\r\nLine 2"}},

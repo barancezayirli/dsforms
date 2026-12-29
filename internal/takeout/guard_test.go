@@ -32,6 +32,10 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 
 	"forms.chosen_fields": {"forms.csv", "accepts", "1", "chosen fields"},
 	"forms.trap":          {"forms.csv", "trap", "zz_trap", "zz_trap"},
+	"forms.ready_title":   {"forms.csv", "ready_title", "zz title", "zz title"},
+	"forms.ready_button":  {"forms.csv", "ready_button", "zz button", "zz button"},
+	"forms.ready_thanks":  {"forms.csv", "ready_thanks", "zz thanks", "zz thanks"},
+	"forms.ready_colours": {"forms.csv", "ready_colours", "dark", "dark"},
 
 	"form_fields.form_id":  {"fields.csv", "form_id", "", "zz-form"},
 	"form_fields.place":    {"fields.csv", "place", "1", "1"},
@@ -108,6 +112,7 @@ var notInTheFile = map[string]string{
 	"submissions.waits_until": forWaits, "waitlist_entries.waits_until": forWaits,
 	"submissions.held_until": "until when a held one is kept follows from the plan",
 	"submissions.notified":   onItsWay, "submissions.chat_notice": onItsWay, "submissions.send_tries": onItsWay, "submissions.sending_until": onItsWay,
+	"submissions.sent_key":   "whether a message is a second try, and it says nothing of who sent it",
 	"submissions.chat_tries": onItsWay, "submissions.chat_until": onItsWay,
 	"waitlist_entries.confirm_owed": onItsWay, "waitlist_entries.send_tries": onItsWay, "waitlist_entries.sending_until": onItsWay,
 	"waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",

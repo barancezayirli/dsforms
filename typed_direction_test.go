@@ -128,8 +128,8 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 	t.Parallel()
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
-	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {rtl + "form"}}), `^/admin/forms/([^/]+)/edit$`)
-	second := newID(t, v.post("/admin/forms/new", url.Values{"name": {rtl + "second"}}), `^/admin/forms/([^/]+)/edit$`)
+	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {rtl + "form"}}), `^/admin/forms/([^/]+)/connect$`)
+	second := newID(t, v.post("/admin/forms/new", url.Values{"name": {rtl + "second"}}), `^/admin/forms/([^/]+)/connect$`)
 	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {rtl + "waitlist"}, "confirm_subject": {rtl + "confirmation"}, "confirm_body": {rtl + "text"}}), `^/admin/waitlists/([^/]+)/edit$`)
 	stranger := newVisitor(t, r)
 	for _, message := range []string{rtl + "message", rtl + `held <a href="http://example.com/offer">look</a>`} {
@@ -276,7 +276,7 @@ func TestNoTypedNameBreaksOutOfTheSentenceItIsIn(t *testing.T) { // GRD-AC27, GR
 	name := func(what string) string { return "a" + all + what + "\u2069\u202Ez" }
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
-	newID(t, v.post("/admin/forms/new", url.Values{"name": {name("form")}}), `^/admin/forms/([^/]+)/edit$`)
+	newID(t, v.post("/admin/forms/new", url.Values{"name": {name("form")}}), `^/admin/forms/([^/]+)/connect$`)
 	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {name("waitlist")}}), `^/admin/waitlists/([^/]+)/edit$`)
 	must(t, newVisitor(t, r).post("/w/"+list, url.Values{"email": {"dana@example.com"}, "name": {name("person")}}), 302)
 	must(t, said(t, v, v.post(addToken, url.Values{"name": {name("token")}, "scopes": {"read"}, "reach": {"all"}})), 200)

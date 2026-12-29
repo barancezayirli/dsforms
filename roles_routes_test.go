@@ -46,7 +46,7 @@ var theTable = []struct {
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
 	{"forms", false, []string{"GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit",
 		"GET /admin/forms/{id}/connect", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam",
-		"GET /admin/forms/{id}/after", "POST /admin/forms/{id}/after",
+		"GET /admin/forms/{id}/after", "POST /admin/forms/{id}/after", "GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready",
 		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/test-webhook", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},

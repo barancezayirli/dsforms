@@ -208,7 +208,7 @@ func TestAfterAMistakeAWaitlistsSettingsShowWhatIsSaved(t *testing.T) { // T7, d
 func TestAllMistakesAreSaidAtOnce(t *testing.T) { // GRD-AC26
 	t.Parallel()
 	mistakes := []struct{ field, value, says string }{
-		{"name", "   ", "Form name is required."},
+		{"name", "   ", noNameOfAForm},
 		{"email_to", "a@x.example,b@x.example", oneAddress},
 		{"redirect", "shop.example/thanks", "Redirect must be a full http(s) URL or a path starting with /."},
 		{"webhook_url", "ftp://hooks.example/x", "Webhook URL must use http or https."},
@@ -220,7 +220,7 @@ func TestAllMistakesAreSaidAtOnce(t *testing.T) { // GRD-AC26
 	before := onlyForm(t, s)
 	v := admin(t, r)
 	pages := inSections("f1", typed())
-	pages["/admin/forms/new"] = typed()
+	pages["/admin/forms/new"] = typedNew()
 	for path, fields := range pages {
 		for which := 1; which < 1<<len(mistakes); which++ {
 			sent, wrong := maps.Clone(fields), map[string]string{}

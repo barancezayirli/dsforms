@@ -28,6 +28,7 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/fields":                  8, // the same
 	"/admin/forms/{id}/spam":                    6,
 	"/admin/forms/{id}/after":                   6,
+	"/admin/forms/{id}/ready":                   6, // T39: as the others
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,
 	"/admin/quarantine":                         34,

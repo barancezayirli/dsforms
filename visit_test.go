@@ -260,7 +260,7 @@ func must(t *testing.T, a answer, status int) answer {
 // it, a rule, a token, a second person and an app that is connected.
 func fill(t *testing.T, v *visitor, s *store.Store) {
 	t.Helper()
-	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/edit$`)
+	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/connect$`)
 	must(t, v.post("/admin/forms/new", url.Values{"name": {"Quiet"}}), 302)
 	stranger := newVisitor(t, v.r)
 	write := func(n int, message string) {
@@ -688,6 +688,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
+		"public_form.html":       {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/form"), page("/f/gone/form")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
 		"signup.html":            {page(service + "/signup")},
 		"forgot.html":            {page(service + "/forgot")},
@@ -736,6 +737,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 				status, words = http.StatusNotFound, "Page not found"
 			case "form_gone.html": // the page for it names the product
 				status, words = http.StatusNotFound, "not sent"
+			case "public_form.html": // the same, in the frame of a website
+				words = notShownNow
 			case "500.html":
 				templates["home.html"], words = broken("home.html"), "internal error"
 			}
@@ -761,7 +764,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			maps.Copy(templates, whole)
 
 			where := fmt.Sprintf("GRD-AC25 %s broken, %s %s (a piece: %v)", p.File, method, one.path, one.piece)
-			framed(t, where, a, p.File == "form_gone.html") // the page for what went wrong is ours
+			framed(t, where, a, p.File == "form_gone.html" || p.File == "public_form.html") // the page for what went wrong is ours
 			if a.status != status {
 				t.Errorf("%s: status %d, want %d", where, a.status, status)
 			}

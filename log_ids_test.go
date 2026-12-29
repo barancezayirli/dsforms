@@ -468,6 +468,7 @@ var namedInLines = map[string][]string{
 	"POST /admin/forms/{id}/fields":                       {"form"},
 	"POST /admin/forms/{id}/spam":                         {"form"},
 	"POST /admin/forms/{id}/after":                        {"form"},
+	"POST /admin/forms/{id}/ready":                        {"form"},
 	"POST /admin/forms/{id}/delete":                       {"form"},
 	"POST /admin/forms/{id}/test-webhook":                 {"form"},
 	"POST /admin/quarantine/picked":                       {"held"},

@@ -30,6 +30,8 @@ var needNoQuestion = map[string]string{
 	"/admin/forms/*/fields do=down-*":     "gives the page again with the row moved, and saves nothing",
 	"/admin/forms/*/spam":                 "saves what was picked, which can be picked again",
 	"/admin/forms/*/after":                "saves what was typed, which can be typed again",
+	"/admin/forms/*/ready":                "saves what was typed, which can be typed again",
+	"public_form.html *":                  "a visitor sends what they typed, as with any form of a website",
 	"/admin/forms/*/test-webhook":         "sends a test message to the chat address, and changes nothing here",
 	"/admin/forms/*/read-all":             "marks messages as read, and loses none",
 	"/admin/waitlists/new":                "adds a waitlist, which can be deleted",
