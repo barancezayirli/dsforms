@@ -110,8 +110,15 @@ func (s *Store) ClaimEntry(id string, now time.Time, tried int) (e WaitlistEntry
 
 // OweConfirmation has a sign-up that was stored as told of owed its confirmation after all:
 // whether one may go out could not be said when it was to be sent.
-func (s *Store) OweConfirmation(id string) error {
-	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = ? AND left_at = '' AND "+onList, id); err != nil {
+func (s *Store) OweConfirmation(id string) error { return s.oweEntry(id, 0) }
+
+// OweTried has a sign-up owed its confirmation after a first try that was not taken. It is
+// one write: a claim in between would have a start take it for one that may have arrived.
+func (s *Store) OweTried(id string) error { return s.oweEntry(id, 1) }
+
+// oweEntry claims nothing, and owes nothing to who has left.
+func (s *Store) oweEntry(id string, tries int) error {
+	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 1, send_tries = ? WHERE id = ? AND left_at = '' AND "+onList, tries, id); err != nil {
 		return fmt.Errorf("owe a confirmation: %w", err)
 	}
 	return nil

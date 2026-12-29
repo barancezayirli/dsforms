@@ -24,6 +24,7 @@ type OwedStore interface {
 	EntrySent(id string) error
 	UnclaimEntry(id string) error
 	EntryFailed(id string) (int, error)
+	OweTried(id string) error
 }
 
 // Confirmations sends what sign-ups are owed. Site is where the link to leave leads.
@@ -100,19 +101,10 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 }
 
 // NotTaken has a sign-up whose first confirmation was not taken, though it may be later,
-// owed it with that try counted. owe notes that it is owed.
-func (c *Confirmations) NotTaken(id string, owe func() error) error {
-	c.hold(id, 0, time.Now()) // before it is owed, so that no round takes it first
-	if err := owe(); err != nil {
-		return err
-	}
-	at := time.Now()
-	_, mine, err := c.Store.ClaimEntry(id, at, 0)
-	if err != nil || !mine {
-		return err
-	}
-	_, err = c.failed(id, at, time.Now)
-	return err
+// owed it with that try counted.
+func (c *Confirmations) NotTaken(id string) error {
+	c.hold(id, 1, time.Now()) // before it is owed, so that no round takes it first
+	return c.Store.OweTried(id)
 }
 
 // failed counts a try of one that was claimed at a time, and says how many ways it gave up.
@@ -134,8 +126,7 @@ func (c *Confirmations) failed(id string, claimed time.Time, now func() time.Tim
 	return givenUp, err
 }
 
-// hold has All leave one alone that failed so often, as long as a step would wait. With
-// none it is held as after the first.
+// hold has All leave one alone that failed so often, as long as a step would wait.
 func (c *Confirmations) hold(id string, failed int, at time.Time) {
 	if !c.Rounds {
 		return
@@ -145,7 +136,7 @@ func (c *Confirmations) hold(id string, failed int, at time.Time) {
 	if c.left == nil {
 		c.left = map[string]leftTill{}
 	}
-	c.left[id] = leftTill{failed: failed, until: at.Add(runs.After(max(failed, 1)))}
+	c.left[id] = leftTill{failed: failed, until: at.Add(runs.After(failed))}
 }
 
 func (c *Confirmations) held(id string) bool {

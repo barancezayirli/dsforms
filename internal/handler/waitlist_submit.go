@@ -238,7 +238,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 				if owed == nil {
 					owed = &Confirmations{Store: h.Store, Work: h.Work}
 				}
-				if err := owed.NotTaken(id, func() error { return h.Store.OweConfirmation(id) }); err != nil {
+				if err := owed.NotTaken(id); err != nil {
 					log.Printf("waitlist submit: the confirmation of sign-up %s: %s", id, h.Work.Cleaned(err))
 				}
 			}
