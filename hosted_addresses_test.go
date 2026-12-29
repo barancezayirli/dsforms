@@ -152,6 +152,13 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 			begin()
 			writes(t, b, 1, "/w/w1", chrome, url.Values{"email": {vi}}.Encode())
 		}, idsInAcme("SELECT id FROM waitlist_entries WHERE waitlist_id = 'w1'")},
+		{"the confirmation of whom a step puts on a waitlist", []string{vi}, anyOfThese, func(t *testing.T, b *breaking, begin func()) { // T37, ACT-R11
+			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+			b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact"})
+			b.hosted.in(b.acme, func(s *store.Store) { ofSteps(t, s, "f1", "waitlist w1") })
+			begin()
+			thanked(t, "a message", writes(t, b, 1, "/f/f1", chrome, url.Values{"email": {vi}, "message": {"Hello"}}.Encode()))
+		}, idsInAcme("SELECT id FROM submissions WHERE form_id = 'f1'")},
 		{"the confirmation of a sign-up in other letters", []string{"zoë.vàn@bücher.example"}, []string{refused}, func(t *testing.T, b *breaking, begin func()) {
 			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
 			begin()
