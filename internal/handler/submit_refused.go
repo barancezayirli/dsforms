@@ -149,6 +149,7 @@ type visitorPage struct {
 	Icon, Title, Text string
 	Told              []toldField // the fields that are not right, one by one
 	Then              string      // what to do, where that comes after them
+	Unframed          bool        // no website may show it in a frame
 }
 
 // page sends the page with a title and a sentence.
@@ -158,11 +159,16 @@ func (p VisitorPages) page(w http.ResponseWriter, status int, icon, title, text 
 
 // show sends it, or its words as plain text when it can't be made.
 func (p VisitorPages) show(w http.ResponseWriter, v visitorPage) {
-	err := writeVisitorPage(w, p.Templates, "form_gone.html", v.Status,
-		map[string]any{"AssetVer": p.AssetVer, "Icon": v.Icon, "Title": v.Title, "Text": v.Text, "Told": v.Told, "Then": v.Then})
+	frame := func() {
+		if !v.Unframed {
+			mayBeFramed(w)
+		}
+	}
+	err := writePage(w, p.Templates["form_gone.html"], "form_gone.html", v.Status,
+		map[string]any{"AssetVer": p.AssetVer, "Icon": v.Icon, "Title": v.Title, "Text": v.Text, "Told": v.Told, "Then": v.Then}, frame)
 	if err != nil {
 		log.Printf("visitor page: %v", err)
-		mayBeFramed(w)
+		frame()
 		words := []string{v.Title + ".", v.Text}
 		for _, one := range v.Told {
 			words = append(words, one.Label+": "+string(one.Why))

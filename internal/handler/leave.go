@@ -234,12 +234,7 @@ func (h *LeaveHandler) Unavailable(w http.ResponseWriter, _ *http.Request) {
 // say sends what went wrong on the page of a form that is gone, which unlike there goes in
 // no frame.
 func (h *LeaveHandler) say(w http.ResponseWriter, status int, title, text string) {
-	err := WritePage(w, h.Pages.Templates["form_gone.html"], "form_gone.html", status,
-		map[string]any{"AssetVer": h.Pages.AssetVer, "Icon": "question", "Title": title, "Text": text})
-	if err != nil {
-		log.Printf("visitor page: %v", err)
-		http.Error(w, title+". "+text, status)
-	}
+	h.Pages.show(w, visitorPage{Status: status, Icon: "question", Title: title, Text: text, Unframed: true})
 }
 
 // leaveHeaders keeps the address, which has the key, with its person.
