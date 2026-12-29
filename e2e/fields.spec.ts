@@ -143,7 +143,7 @@ test.describe('in an app of its own', () => {
     const kind = (n: number) => main(page).getByRole('combobox', { name: 'Kind' }).nth(n);
     const shown = async (n: number) => {
       await expect(main(page).locator('.line').getByText(notTheirs).filter({ visible: true })).toHaveCount(n);
-      if (!n) await expect(main(page).getByRole('status').filter({ hasText: notTheirs }), 'nor is it left where it was told').toHaveCount(0);
+      if (!n) await expect(page.getByRole('status').filter({ hasText: notTheirs }), 'nor is it left where it was told').toHaveCount(0);
     };
     // Letter by letter, as somebody types.
     const types = async (n: number, name: string) => {
