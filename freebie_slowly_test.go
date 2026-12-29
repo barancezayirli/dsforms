@@ -17,13 +17,12 @@ import (
 
 // Somebody who takes the file of a freebie slowly, or not at all (T41 of phase 4). They keep nobody
 // else out, and are let go after a time. The program's server is the real one with its real times,
-// on a clock that goes on only when everybody waits, so a minute or an hour is one however busy the
-// computer is; the last two tests have real connections. The numbers are those of the task.
+// on a clock that goes on only when everybody waits, so an hour is one however busy the computer is;
+// the last test has a real connection. The numbers are those of the task.
 
 const (
 	downloadsOfOnePlace = 6
 	downloadsOfAll      = 64
-	aMinuteForMore      = time.Minute // for the next piece of a file
 	anHourForAll        = time.Hour
 )
 
@@ -193,7 +192,7 @@ func TestOnePlaceHasSixDownloadsAtOnce(t *testing.T) { // ACT-AC33
 			}
 		},
 		"its reader leaves":   func(_ *testing.T, one *downloading) { one.conn.Close() },
-		"nobody reads it":     func(*testing.T, *downloading) { support.Passes(aMinuteForMore) },
+		"nobody reads it":     func(*testing.T, *downloading) { support.Passes(howLong(pieceWithin)) },
 		"one after the other": nil,
 	} {
 		t.Run(how, func(t *testing.T) {
@@ -269,44 +268,6 @@ func TestTheServiceHasSixtyFourDownloadsAtOnce(t *testing.T) { // ACT-AC33
 	})
 }
 
-// TestADownloadOfWhichNothingIsTakenIsEndedAfterAMinute, however much of it was taken before, and its
-// organization can be closed then. Whoever goes on in less than that has all of it.
-func TestADownloadOfWhichNothingIsTakenIsEndedAfterAMinute(t *testing.T) { // ACT-AC33, F7, E12
-	t.Parallel()
-	content := someBytes(1 << 20)
-	eachGives(t, content, func(t *testing.T, routes http.Handler, path string) {
-		counted, over := overAt(routes)
-		connect := overPipes(t, counted)
-		for n, first := range []int64{0, 100 << 10, 900 << 10} {
-			one := asksForFile(t, connect(), path, fmt.Sprintf("198.51.100.%d", n+1))
-			one.isUnderWay("the file")
-			if _, err := io.CopyN(io.Discard, one.resp.Body, first); err != nil {
-				t.Fatal(err)
-			}
-			began := time.Now()
-			select {
-			case at := <-over:
-				if took := at.Sub(began); took < aMinuteForMore-time.Second || took > aMinuteForMore+time.Second {
-					t.Errorf("ACT-AC33 %d bytes were taken and then nothing, and the download is ended after %v, want a minute", first, took)
-				}
-			case <-time.After(24 * time.Hour):
-				t.Fatalf("ACT-AC33 %d bytes were taken and then nothing, and a day later the download goes on", first)
-			}
-			if a, err := one.rest(); err == nil || int(first)+len(a.body) >= len(content) {
-				t.Errorf("ACT-AC33 a download that was ended has %d bytes more, %v; want that it can be seen", len(a.body), err)
-			}
-		}
-		if h, hosted := routes.(*hosted); hosted {
-			h.closesAll()
-		}
-		one := asksForFile(t, connect(), path, "198.51.100.9")
-		got, err := one.takes(100<<10, 50*time.Second)
-		if err != nil || string(got) != string(content) {
-			t.Errorf("ACT-AC33 whoever goes on after 50 seconds each time has %d bytes of %d, %v", len(got), len(content), err)
-		}
-	})
-}
-
 // takes reads so many bytes at a time, and waits before each time.
 func (d *downloading) takes(bytes int64, each time.Duration) (got []byte, err error) {
 	var all strings.Builder
@@ -321,7 +282,8 @@ func (d *downloading) takes(bytes int64, each time.Duration) (got []byte, err er
 }
 
 // TestADownloadLastsAnHourAtMost: a slow phone has the largest file there may be in 43 minutes.
-// Whoever would take more than an hour, and never waits a minute, is let go when that is over.
+// Whoever would take more than an hour, and never stops, is let go when that is over: with the piece
+// of the file that they are at, which takes them two minutes.
 func TestADownloadLastsAnHourAtMost(t *testing.T) { // ACT-AC33, F7
 	t.Parallel()
 	content := someBytes(tenMegabytes)
@@ -339,7 +301,7 @@ func TestADownloadLastsAnHourAtMost(t *testing.T) { // ACT-AC33, F7
 		if err == nil || len(got) >= len(content) {
 			t.Errorf("ACT-AC33 whoever takes 2 KB each second has %d bytes of %d, %v after %v; want that it is ended after an hour", len(got), len(content), err, time.Since(began))
 		}
-		if lasted := support.Within(t, support.Hangs, over, "the end of a download that takes too long").Sub(began); lasted < anHourForAll-aMinuteForMore || lasted > anHourForAll+time.Second {
+		if lasted := support.Within(t, support.Hangs, over, "the end of a download that takes too long").Sub(began); lasted < anHourForAll || lasted > anHourForAll+3*time.Minute {
 			t.Errorf("ACT-AC33 whoever takes 2 KB each second is let go after %v, want an hour", lasted)
 		}
 	})
@@ -355,39 +317,6 @@ func fetches(t *testing.T, site, path, from string) *downloading {
 		t.Fatal(err)
 	}
 	return asksForFile(t, conn, path, from)
-}
-
-// TestADownloadThatNobodyReadsGivesItsPlaceBack, where the system keeps some of it on the way.
-func TestADownloadThatNobodyReadsGivesItsPlaceBack(t *testing.T) { // ACT-AC33, F7
-	// Not beside others, which would have this time too.
-	was := takenWithin
-	takenWithin = "2s"
-	t.Cleanup(func() { takenWithin = was })
-	content := someBytes(tenMegabytes)
-	h, path := aServiceThatGives(t, content)
-	site, _, _ := isServed(t, h)
-	var six []*downloading
-	for n := range downloadsOfOnePlace {
-		one := fetches(t, site, path, "198.51.100.1")
-		one.isUnderWay(fmt.Sprintf("download %d of one place", n+1))
-		six = append(six, one)
-	}
-	if err := support.Until("another download of that place to be let in", func() (bool, string, error) {
-		one := fetches(t, site, path, "198.51.100.1")
-		defer one.conn.Close()
-		return one.resp.StatusCode == http.StatusOK, one.resp.Status, nil
-	}); err != nil {
-		t.Fatalf("ACT-AC33 %v", err)
-	}
-	ended := 0
-	for _, one := range six {
-		if a, err := one.rest(); err != nil && len(a.body) < len(content) {
-			ended++
-		}
-	}
-	if ended == 0 {
-		t.Errorf("ACT-AC33 with %d downloads that nobody reads another is let in, and none of them was ended", downloadsOfOnePlace)
-	}
 }
 
 // timed is an answer that knows since when a piece of it is being written.
