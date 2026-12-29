@@ -8,8 +8,8 @@ those beyond the program at a moment.
 | Case | Test | Stands |
 |------|------|--------|
 | 1, 2, 4: the plan loses the three and has them again | `TestThreeThingsThatAPlanLosesAndHasAgain` | green |
-| 2: what is left out is said, of the freebie too | `TestAFreebieThatThePlanDoesNotHaveIsSaid` | **red** |
-| 2: the Formward name | `TestTheFormwardNameGoesByThePlanToo` | red, `until T44` |
+| 2: what is left out is said, of the freebie too | `TestAFreebieThatThePlanDoesNotHaveIsSaid` | green since 78747073 |
+| 2: the Formward name | `TestTheFormwardNameGoesByThePlanToo` | green since T44 |
 | 3: the plan loses them at each request to Twenty | `TestNothingIsHalfDoneWhenThePlanLosesTheThree` | green |
 | 3: while an email and a download are under way | `TestAnEmailAndADownloadAreWholeWhenThePlanLosesTheThree` | green |
 | 5: two organizations, the same visitor | `TestTwoOrganizationsWithTheSameVisitor` | green |
@@ -17,7 +17,7 @@ those beyond the program at a moment.
 | 7: one side away, then leaving the waitlist | `TestOneSideIsAwayWhileAllElseIsDone` (Slack, Discord, webhook, Twenty) | green |
 | 8: the update with the data of phase 3 | `TestTheServiceIsUpdatedWithWhatTheVersionBeforeLeft` | green |
 
-**The red one.** A message that comes while the plan has no freebie has no line of it, on its page or to an
+**What was red, and is mended.** A message that comes while the plan has no freebie has no line of it, on its page or to an
 agent. Twenty has one. E12 wants what is left out said. The store is told that there is no freebie, so it
 notes no run (`allows` in `internal/hosted/limits.go`).
 
@@ -65,10 +65,10 @@ has the name, and each caller says so.
 | 4: an install is updated | `TestAnUpdatedInstallTellsAndAnswersAsBefore`, from 1.1.0 and 1.3.0 | green |
 | 5: the update is killed, an old backup is put back | `TestAnUpdateThatIsKilledIsDoneOnce`, `TestAnOldBackupPutBackHasEachSettingOnce` | green |
 | 6: stopped at random | `TestAnInstallIsStoppedAtRandom` (4 numbers), `TestSlow_AnInstallIsStoppedAtRandom` (12 numbers) | green |
-| 6: what waited over a stop | `TestWhatWaitedOverAStopDoesNotWaitForTwenty` | **red** |
+| 6: what waited over a stop | `TestWhatWaitedOverAStopDoesNotWaitForTwenty` | green since 99422ee0 |
 | 7: hostile text | `TestWhateverIsTypedStaysTextAllTheWay` | green |
 
-**The red one.** Thirty messages wait as the program starts, and the form has an email, Twenty and a waitlist.
+**What was red, and is mended.** Thirty messages wait as the program starts, and the form has an email, Twenty and a waitlist.
 The last email goes after 20 s: the emails of a message wait for all emails of the one before, and one of
 those stands behind Twenty, which has no turn left (`inLine` in `internal/steps/steps.go`). ACT-AC20 and E17
 want no other step to wait for it. The order of the waitlist's numbers has to stay.
