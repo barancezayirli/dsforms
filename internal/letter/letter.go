@@ -30,6 +30,11 @@ type Letter struct {
 	FootLink  *Link  // after the foot
 	Leave     string // the whole address at which its reader leaves a waitlist, or ends these emails, after all else; "" in any other email
 
+	// MadeWith has our name stand at the very end, in an email to a visitor who may see it.
+	MadeWith bool
+	// Sender is the name that the sender has in place of the configured one, "" for that one.
+	Sender string
+
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
 	Ends   bool // Leave is where an address outside ends the emails about messages, which are no list
@@ -63,6 +68,9 @@ const (
 	leaveIt = "Leave the list"
 	endThem = "End these emails"
 )
+
+// madeWith is what names us.
+const madeWith = "Made with Formward"
 
 // last is the link after all else, or nil.
 func (l Letter) last() *Link {

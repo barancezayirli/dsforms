@@ -88,7 +88,7 @@ func atEveryLimit(t *testing.T, is whose, emails int) *hosted {
 	if is == noStripe {
 		h = theService(t, func(d *hostedDeps) { withAppsAndContact(d); d.sendsTo(box) })
 		h.clock.Store(aMarchDay.UnixNano())
-		h.allows(plan.Change{Forms: number(1), Users: number(2), Messages: number(1), HeldDays: number(14), Emails: number(emails), Agents: ptrTo(false), Twenty: ptrTo(false), Freebie: ptrTo(false)})
+		h.allows(plan.Change{Forms: number(1), Users: number(2), Messages: number(1), HeldDays: number(14), Emails: number(emails), Agents: ptrTo(false), Twenty: ptrTo(false), Freebie: ptrTo(false), OwnName: ptrTo(false)})
 	} else {
 		c := aCounter(t, aMarchDay, withApps, func(d *hostedDeps) { d.sendsTo(box) })
 		small := []string{"start"}
@@ -102,7 +102,8 @@ func atEveryLimit(t *testing.T, is whose, emails int) *hosted {
 			}
 			c.inStripe("POST", "products/"+c.product[short], form...)
 		}
-		if is == aBiggerOne { // which has Twenty and the freebie
+		if is == aBiggerOne { // which has the name to take off, Twenty and the freebie
+			c.inStripe("POST", "products/"+c.product["big"], "metadata[own_name]", "yes")
 			for _, short := range []string{"small", "big"} {
 				c.inStripe("POST", "products/"+c.product[short], "metadata[twenty]", "yes", "metadata[freebie]", "yes")
 			}
@@ -201,6 +202,7 @@ func limitPlaces() []aPlace {
 
 		{"the page of Twenty", noTwenty, onPage("/twenty"), onlyMembers, -1, nil},
 		{"a new step to Twenty", noTwenty, onPage("/forms/zz-acme-f/after/new/twenty"), onlyMembers, -1, nil},
+		{"the name before visitors", offIsNotIn, onPage("/settings/branding"), onlyMembers, -1, []string{"internal/handler/admin_branding.go may"}},
 	}
 }
 

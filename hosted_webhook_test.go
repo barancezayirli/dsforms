@@ -110,7 +110,7 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 					}
 					says = notices(a) + reasonAt(a)
 				case "a message":
-					if a.status != http.StatusFound || !strings.HasSuffix(a.to, "/success") {
+					if a.status != http.StatusFound || !strings.HasSuffix(a.to, "/f/"+form+"/thanks") {
 						t.Errorf("ORG-AC28 %s, %s: the visitor is answered %d, to %q, want thanks", address, format, a.status, a.to)
 					}
 				case "let in at night": // nobody is answered

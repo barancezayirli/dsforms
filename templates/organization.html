@@ -10,11 +10,9 @@
 {{template "page-head" (dict "Title" .Name "Text" .You)}}
 
 <div class="stack narrow" {{if .Delete}}inert{{end}}>
-  {{if .Tabs}}
-  <nav class="field-choice field-choice-bar" aria-label="Settings">
-    <a class="field-choice-opt" href="{{$.Root}}/admin/organization" {{if not (or .Export .Delete)}}aria-current="true"{{end}}>General</a>
-    <a class="field-choice-opt" href="{{$.Root}}/admin/organization/data" {{if or .Export .Delete}}aria-current="true"{{end}}>Data</a>
-  </nav>
+  {{if or .Edits .Tabs}}
+  {{$at := "general"}}{{if or .Export .Delete}}{{$at = "data"}}{{end}}
+  {{template "settings-tabs" (dict "Root" $.Root "At" $at "Organization" true "Data" .Tabs)}}
   {{end}}
   {{with .Export}}
   <div class="card">

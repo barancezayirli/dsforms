@@ -46,6 +46,7 @@ var beforeLimits = map[string]int{
 	"/admin/quarantine?sel":                     34,
 	"/admin/rules":                              4,
 	"/admin/search":                             3,
+	"/admin/settings/branding":                  4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
 	"/admin/tokens":                             6,
 	"/admin/tokens/new":                         4,
 	"/admin/twenty":                             8, // T36: the connection, the forms with a step to it, and what was missed
@@ -75,8 +76,9 @@ func kindOf(r chi.Routes, address string) string {
 }
 
 // TestWhatIsAskedDoesNotGrowWithWhatIsThere: the page of a message asks the same however many steps the
-// message has, and that of a waitlist however many are on it and have left it.
-func TestWhatIsAskedDoesNotGrowWithWhatIsThere(t *testing.T) { // ORG-AC29, ACT-AC11, ACT-AC42
+// message has, that of a waitlist however many are on it and have left it, and "Who got it" however many
+// there have no email.
+func TestWhatIsAskedDoesNotGrowWithWhatIsThere(t *testing.T) { // ORG-AC29, ACT-AC11, ACT-AC42, ACT-AC38
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
@@ -97,8 +99,23 @@ func TestWhatIsAskedDoesNotGrowWithWhatIsThere(t *testing.T) { // ORG-AC29, ACT-
 	if _, err := s.DB().Exec("UPDATE waitlist_entries SET left_at = '2027-01-02 03:04:05' WHERE waitlist_id = 'many' AND rowid % 2 = 0"); err != nil {
 		t.Fatal(err)
 	}
+	for form, people := range map[string]int{"few": 1, "many": 30} {
+		if err := s.SaveFreebie(store.Freebie{FormID: form, Link: "https://boxworks.example/guide", Name: "The box guide", Subject: "Your guide", Text: "Here it is"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		for n := range people {
+			id := form + fmt.Sprint("-", n)
+			accepted(t, s, form, id, time.Hour, map[string]string{"email": id + "@example.com"})
+		}
+		if _, err := s.DB().Exec("UPDATE runs SET state = 'failed', why = 'tries', tries = 5 WHERE step_id = ? AND submission_id LIKE ? || '-%'", store.StepFreebie, form); err != nil {
+			t.Fatal(err)
+		}
+		if page := v.get("/admin/forms/" + form + "/freebie/recipients").body; strings.Count(page, "Send again") < people {
+			t.Fatalf("on \"Who got it\" of %s %d of %d have \"Send again\", so this tests nothing", form, strings.Count(page, "Send again"), people)
+		}
+	}
 	q := watchQueries(t, s)
-	for _, at := range []string{"/admin/forms/%[1]s/submissions/%[1]s", "/admin/waitlists/%s"} {
+	for _, at := range []string{"/admin/forms/%[1]s/submissions/%[1]s", "/admin/waitlists/%s", "/admin/forms/%s/freebie/recipients"} {
 		asks := map[string]int{}
 		for _, of := range []string{"few", "many"} {
 			page := fmt.Sprintf(at, of)

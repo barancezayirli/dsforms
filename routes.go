@@ -98,7 +98,10 @@ type serverDeps struct {
 	whole *underway.Work
 	// from is the name of the organization, on the hosted service, and unknown the limit of
 	// its front door on what asks for what nobody has.
-	from    func() (string, error)
+	from func() (string, error)
+	// named is whether the visitors of an organization see our name. Its zero value is an
+	// install, which goes by the switch in store alone.
+	named   handler.MadeWith
 	unknown *ratelimit.Limiter
 	owed    func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
 	// screener is given where what it remembers is to outlive these routes; nil makes
@@ -119,6 +122,8 @@ type organizationPages struct {
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
 	data, prepare, file                                        http.HandlerFunc
+	// head is what stands over the pages of settings that both kinds of service have.
+	head func(*http.Request) (handler.SettingsHead, error)
 	// paying says that Stripe is set up: only then are the pages of paying registered.
 	paying                                       bool
 	choose, payPage, pay, card, keep, noPage     http.HandlerFunc
@@ -338,7 +343,12 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	backupHandler := &handler.BackupHandler{Room: d.room, Rooms: rooms, Base: base, Store: d.store, Counts: d.store}
 
-	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
+	// What visitors see and are sent names us as the switch stands then.
+	named := d.named
+	if named.Kept == nil {
+		named.Kept = d.store
+	}
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
@@ -349,9 +359,9 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	switch {
 	case d.confirms != nil:
-		waitlistSubmitHandler.Mailer = d.confirms
+		waitlistSubmitHandler.Mailer = handler.Signed(d.confirms, named.Sign)
 	case d.sendMailer != nil:
-		waitlistSubmitHandler.Mailer = d.sendMailer
+		waitlistSubmitHandler.Mailer = handler.Signed(d.sendMailer, named.Sign)
 	}
 	// On an install an address that somebody typed gets a few of these emails a day, whoever
 	// sends them by this mailer. The mailer of a plan counts its own. It is wrapped before anyone
@@ -366,7 +376,7 @@ func routes(d serverDeps) *chi.Mux {
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	handler.SendsFreebies(runner, waitlistSubmitHandler.Mailer, d.store, d.cfg.BaseURL, hosted)
-	adminHandler.Letters = waitlistSubmitHandler.Mailer
+	adminHandler.Letters, adminHandler.Sign = waitlistSubmitHandler.Mailer, named.Sign
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {
@@ -474,6 +484,7 @@ func routes(d serverDeps) *chi.Mux {
 			users:      usersHandler,
 			tokens:     tokensHandler,
 			backup:     backupHandler,
+			branding:   &handler.BrandingHandler{Base: base, Store: d.store, Head: organization.head},
 			account:    account,
 
 			organization: organization,
@@ -522,6 +533,7 @@ type pageHandlers struct {
 	users      *handler.UsersHandler
 	tokens     *handler.TokensHandler
 	backup     *handler.BackupHandler
+	branding   *handler.BrandingHandler
 	account    accountPages
 
 	organization organizationPages
@@ -534,6 +546,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 	// finds the handler behind each address.
 	overviewHandler, adminHandler, searchHandler, quarantineHandler := p.overview, p.admin, p.search, p.quarantine
 	waitlistHandler, usersHandler, tokensHandler, backupHandler := p.waitlist, p.users, p.tokens, p.backup
+	brandingHandler := p.branding
 
 	handler.Open(r, signingIn).Get("/", g.home)
 	handler.Open(r, signingIn).Get("/admin/login", g.loginPage)
@@ -614,6 +627,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Send).Get("/admin/waitlists/{id}/broadcast", waitlistHandler.BroadcastPage)
 		may(roles.Send).Post("/admin/waitlists/{id}/broadcast", waitlistHandler.CreateBroadcast)
 		may(roles.Send).Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
+		may(roles.Name).Get("/admin/settings/branding", brandingHandler.Page)
+		may(roles.Name).Post("/admin/settings/branding", brandingHandler.Save)
 		may(roles.OwnTokens).Get("/admin/tokens", tokensHandler.Page)
 		may(roles.OwnTokens).Get("/admin/tokens/new", tokensHandler.NewPage)
 		may(roles.OwnTokens).Post("/admin/tokens", tokensHandler.Create)

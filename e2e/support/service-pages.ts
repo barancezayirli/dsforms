@@ -94,6 +94,7 @@ const givesOne = (words: string) => async ({ page, hosted }: Here) => {
   await page.goto(section);
   await says(page, words);
 };
+const nameSwitch = (page: Page) => main(page).getByRole('switch', { name: /Made with Formward/ });
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
 
@@ -1376,6 +1377,19 @@ export const ofTheService: ServiceState[] = [
     await here.page.reload();
     await says(here.page, /A freebie is not in your plan/);
     await says(here.page, 'Price list 2027.pdf');
+  } },
+  // The name before visitors (T44 of phase 4).
+  { name: 'the name before visitors, shown', template: 'branding.html', who: owner, path: at('/admin/settings/branding'), drawn: 'settings.branding.hosted', act: ({ page }) => expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'true') },
+  { name: 'the name before visitors, for an admin', template: 'branding.html', who: admin, path: at('/admin/settings/branding'), drawn: { not: '"settings.branding.hosted" without the tab "Data", which an owner alone has' }, act: ({ page }) => expect(nameSwitch(page)).toBeEnabled() },
+  { name: 'the name before visitors, taken off', template: 'branding.html', who: owner, path: at('/admin/settings/branding'), drawn: { not: '"settings.branding.hosted" with the switch and the words of "settings.branding.off"' }, act: async ({ page }) => {
+    await nameSwitch(page).click();
+    await expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'false');
+    await says(page, 'You can close this page.');
+  } },
+  { name: 'the name before visitors, that the plan does not let go', template: 'branding.html', who: owner, path: at('/admin/settings/branding'), drawn: 'settings.branding.plan', holds: with_({ ownName: false }), act: async ({ page }) => {
+    await says(page, 'Taking the name off is not in your plan');
+    await expect(nameSwitch(page)).toBeDisabled();
+    await expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'true');
   } },
   // Who got it (T42 of phase 4). It is drawn as at an install, and the service has a reason more why nothing goes out.
   { name: 'who got the freebie, sent again when the plan has none', template: 'recipients.html', who: owner, path: at('/admin/forms'), drawn: { not: '"form.recipients.failed" with "Not in your plan" on the line' }, act: async (here) => {

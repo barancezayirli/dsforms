@@ -294,9 +294,9 @@ func TestWhoeverSendsTheirBodySlowlyIsServed(t *testing.T) { // PAY-R14, F7
 			return out
 		}
 		message := slowPost{path: "/f/slow", kind: urlencoded, says: []string{"Accept: text/html"}, body: pieces("message=slowly", 14), pause: 10 * time.Second}
-		served("a message that takes two minutes", message, "/success", 130*time.Second)
+		served("a message that takes two minutes", message, "/f/slow/thanks", 130*time.Second)
 		message.chunked = true
-		served("one that doesn't say how long it is", message, "/success", 130*time.Second)
+		served("one that doesn't say how long it is", message, "/f/slow/thanks", 130*time.Second)
 		restore := slowPost{path: "/admin/backups/import", kind: kind, says: []string{owner.cookies()}, body: pieces(upload.String(), 40), pause: time.Minute}
 		served("a restore that takes 39 minutes", restore, "", 39*time.Minute)
 		var n int

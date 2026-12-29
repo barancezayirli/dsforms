@@ -829,7 +829,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	var notifier handler.Notifier
 	var confirms handler.ConfirmationMailer
 	if mail != nil {
-		notifier, confirms = mail, mail
+		notifier, confirms = mail, handler.Signed(mail, b.MadeWith(o).Sign)
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
@@ -1180,7 +1180,7 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
-	owed := handler.Confirmations{Store: o.Store, Mail: mail, Work: o.Work, Site: b.o.Site, Until: b.o.Until,
+	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Until: b.o.Until,
 		Halted: func() bool { return b.o.Orgs.Removing(o.ID) }}
 	return owed.Send(id, b.now, tried, count)
 }
@@ -1455,6 +1455,7 @@ func (b *Background) wake(organization string) {
 func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	id := o.ID
 	w.Turns, w.Store = b.turns, noting{w.Store, b, o}
+	w.Mailer = handler.Signed(w.Mailer, b.MadeWith(o).Sign)
 	o.WhenUsual(w.Notify)
 	// Of the one email that May let through: one goroutine sends, one after another.
 	var went func(handed bool)
@@ -1489,6 +1490,17 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 		}
 	})
 	w.Start()
+}
+
+// MadeWith is whether the visitors of o see our name: by its switch, and by its plan, which
+// says who may switch it off.
+func (b *Background) MadeWith(o *orgs.Org) handler.MadeWith {
+	return handler.MadeWith{Kept: o.Store,
+		InForce: func() (plan.InForce, error) { return b.o.Main.InForce(o.ID) },
+		Of: func() (string, error) {
+			of, err := b.o.Main.Organization(o.ID)
+			return of.Name, err
+		}}
 }
 
 // noting is the store of a sender, which tells the main database when there is nothing

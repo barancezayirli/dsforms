@@ -188,6 +188,8 @@ var callsOf = map[string][]call{
 	"GET /admin/organization/data/file":      {{no: noID}},
 	"GET /admin/organization/delete":         {{no: noID}},
 	"POST /admin/organization/delete":        {{fields: fieldsWith("name", "zz-new"), no: noID}}, // which is not its name
+	"GET /admin/settings/branding":           {{no: noID}},
+	"POST /admin/settings/branding":          {{fields: fieldsWith("show", "off"), no: noID}},
 	"GET /organization/deleted":              {{no: ofTheDoor}},
 
 	"* /f/{formID}":                    {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
@@ -273,7 +275,7 @@ var theShares = []struct {
 	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
-	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan)\b`)},
+	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan|settings)\b`)},
 	{"tokens", regexp.MustCompile(`^/admin/tokens\b`)},
 	{"apps", regexp.MustCompile(`^/(oauth|\.well-known|mcp)\b`)},
 	{"the door", regexp.MustCompile(``)},

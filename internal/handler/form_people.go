@@ -212,6 +212,9 @@ func (h *AdminHandler) FreebieEmail(w http.ResponseWriter, r *http.Request) {
 	_, l := letter.ForFreebie(brand, form.Name, given.Subject, given.Text,
 		letter.Link{Text: giftButton(given), URL: strings.TrimSuffix(letter.GiftAt(h.BaseURL, form.ID, ""), "/")},
 		letter.Person{Name: seenName, Email: seenEmail})
+	if h.Sign != nil {
+		h.Sign(&l)
+	}
 	_, page, err := letter.Render(l)
 	if err != nil {
 		h.Broke(w, err)
