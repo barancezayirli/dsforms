@@ -147,6 +147,7 @@ func TestNoFailedQueryLosesThePersonOrWritesTwice(t *testing.T) { // ACT-AC21, E
 		aForm(t, s, "f1", "Quote request")
 		ofSteps(t, s, "f1", "waitlist w1")
 		q, want, n := watchQueries(t, s), map[string]int{}, 1
+		q.WithWhatIsLeft() // the step goes on beside the answer
 		for ; ; n++ {
 			if n > 40 {
 				t.Fatal("more than 40 queries")
@@ -164,6 +165,7 @@ func TestNoFailedQueryLosesThePersonOrWritesTwice(t *testing.T) { // ACT-AC21, E
 				break
 			}
 		}
+		q.reachedTheStep(t)
 		if len(want) < 5 {
 			t.Fatalf("of %d messages only %d were taken, so this does not reach the step", n, len(want))
 		}

@@ -113,6 +113,15 @@ func TestACrowdOfTheSamePersonIsOnTheWaitlistOnce(t *testing.T) { // ACT-AC21, d
 // aList is a waitlist, a form whose step puts people on it, and somebody who writes there.
 type aList struct{ list, form, who string }
 
+// reachedTheStep ends a test about each query of a step where the last time had none of the step's: they
+// go on beside the request, whose own may be many enough to hide it.
+func (q *queries) reachedTheStep(t *testing.T) {
+	t.Helper()
+	if who := q.Who(); !slices.ContainsFunc(who, func(one string) bool { return strings.Contains(one, "beside the request") }) {
+		t.Fatalf("none of the %d queries is the step's, so this does not reach it: %q", len(who), who)
+	}
+}
+
 // TestWhatHappensToThePersonJustWhileTheStepIsAtIt, before each query of the program in turn.
 func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC21, ACT-AC22, ACT-R11, E24, E38, default
 	t.Parallel()
@@ -205,7 +214,8 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 			if !strings.HasSuffix(c.stands, " 1") || strings.HasPrefix(c.stands, "waits") || c.row != "0" || c.letters > 1 {
 				t.Errorf("ACT-R11 %s: the step is %q, %s lines are left and %d confirmations went out; want it to end at its one try", where, c.stands, c.row, c.letters)
 			}
-			if c.first && (!strings.HasPrefix(c.stands, "failed ") || c.letters != 0 || !stepIsGone.MatchString(c.reads)) {
+			done := strings.HasPrefix(c.stands, "done ") // just before
+			if c.first && (done || c.letters != 0) || !done && (!strings.HasPrefix(c.stands, "failed ") || !strings.Contains(c.reads, listIsGone)) || strings.Contains(c.reads, ownerRemoved) {
 				t.Errorf("ACT-R11 %s: the step is %q, reads %q and sent %d confirmations; want it failed, as the list is gone", where, c.stands, c.reads, c.letters)
 			}
 		}},
@@ -232,6 +242,7 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 				t.Fatal(err)
 			}
 			q := watchQueries(t, f.s)
+			q.WithWhatIsLeft() // the step goes on beside the answer
 			first := true
 			for n := 1; ; n++ {
 				if n > rounds {
@@ -255,9 +266,7 @@ func TestWhatHappensToThePersonJustWhileTheStepIsAtIt(t *testing.T) { // ACT-AC2
 					t.Fatalf("before query %d: %v", n, broken)
 				}
 				if asked < n {
-					if n < 6 {
-						t.Fatalf("only %d queries: this does not reach the step", asked)
-					}
+					q.reachedTheStep(t)
 					return
 				}
 				c.first = c.did && first
