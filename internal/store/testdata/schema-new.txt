@@ -115,6 +115,9 @@ index sqlite_autoindex_runs_1 ON runs
 index sqlite_autoindex_runs_2 ON runs
 (made by SQLite)
 
+index sqlite_autoindex_runs_taken_off_1 ON runs_taken_off
+(made by SQLite)
+
 index sqlite_autoindex_sessions_1 ON sessions
 (made by SQLite)
 
@@ -291,6 +294,13 @@ CREATE TABLE runs (
     said          TEXT NOT NULL DEFAULT '',
     ended_at      DATETIME NOT NULL DEFAULT '',
     UNIQUE(submission_id, step_id)
+)
+
+table runs_taken_off ON runs_taken_off
+CREATE TABLE runs_taken_off (
+    run_id      TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    waitlist_id TEXT NOT NULL,
+    PRIMARY KEY (run_id, waitlist_id)
 )
 
 table sessions ON sessions

@@ -288,7 +288,7 @@ func TestAfterANoOnlyTheButtonSendsALink(t *testing.T) { // ACT-R22, E41, ORG-AC
 	none("taking the address off", w.saves(ada, "quotes", ""))
 	none("putting it back", w.saves(ada, "quotes", stranger))
 	none("on another form", w.saves(ada, w.form(w.acme, "more"), stranger))
-	none("on a new form", plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made now", "Notify address": stranger}))))
+	none("on a new form", plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made now", "Send an email to": stranger}))))
 	w.form(w.acme, "stepped")
 	none("as a new step", plainly(ada.lands(ada.press(ada.adds("stepped", kindNamed(store.StepEmail)), saveAction, typing{"To": stranger}))))
 	w.later(30 * 24 * time.Hour)

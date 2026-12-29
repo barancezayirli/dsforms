@@ -306,7 +306,7 @@ func TestAnInstallKnowsNothingOfLostAddresses(t *testing.T) { // ORG-AC29, ORG-R
 		"/admin/forms/zz-f":          {9, "/f/zz-f"},
 		"/admin/forms/zz-f/edit":     {6, "/f/zz-f"},
 		"/admin/waitlists/zz-w":      {7, "/w/zz-w"}, // one more since: how many left the list (ACT-AC42)
-		"/admin/waitlists/zz-w/edit": {6, "/w/zz-w"},
+		"/admin/waitlists/zz-w/edit": {7, "/w/zz-w"}, // one more since: the forms that add to it, which the question before it is deleted names (ACT-R11)
 		"/admin/waitlists":           {4, "/w/zz-w"},
 	} {
 		must(t, v.get(page), http.StatusOK) // the first time marks as seen

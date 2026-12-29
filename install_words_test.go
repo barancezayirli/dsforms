@@ -292,6 +292,7 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
 		"forms.came_in", "forms.chosen_fields", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
+		"runs_taken_off.run_id", "runs_taken_off.waitlist_id", // design §2: whom the owner took off, so that no later try adds them
 		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
 		"submissions.send_tries", "submissions.sending_until", "submissions.sent_key", "submissions.unread_text", "submissions.waits_until",
