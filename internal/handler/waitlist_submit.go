@@ -13,7 +13,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/logline"
-	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
@@ -49,9 +48,6 @@ type WaitlistSubmitHandler struct {
 	BaseURL string
 	Pages   VisitorPages
 	Work    *underway.Work // counts what goes out
-	// Confirmed counts the confirmations each address got, so that nobody who signs it up
-	// again and again floods it. Nil where whoever sends counts them.
-	Confirmed *ratelimit.Daily
 	// Owed is what sends the owed confirmations of an install; nil where the service does.
 	Owed *Confirmations
 }
@@ -216,13 +212,9 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			later(err)
 			return
 		}
-		if back && h.Confirmed != nil {
-			if _, ok := h.Confirmed.Try(sender.CountedBox(entry.Email)); !ok {
-				log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
-				return
-			}
-		}
 		switch err := Confirm(h.Mailer, wl, entry.Email, sender.NameTyped(entry.Data), entry.Position, letter.LeaveAt(h.BaseURL, wl.ID, key)); {
+		case errors.Is(err, OutOfDay):
+			log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
 		case err == nil, errors.Is(err, ErrLeftOut):
 		case errors.Is(err, ErrHeldBack):
 			later(err)

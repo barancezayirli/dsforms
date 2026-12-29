@@ -316,16 +316,18 @@ func routes(d serverDeps) *chi.Mux {
 		Pages:   visitors,
 		Work:    d.work,
 	}
-	if !hosted {
-		waitlistSubmitHandler.Confirmed = ratelimit.NewDaily(3, time.Now, d.work)
-	}
 	switch {
 	case d.confirms != nil:
 		waitlistSubmitHandler.Mailer = d.confirms
 	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
-	handler.SendsFreebies(runner, handler.FewADay(waitlistSubmitHandler.Mailer, waitlistSubmitHandler.Confirmed), d.store, d.cfg.BaseURL, hosted)
+	// On an install an address that somebody typed gets a few of these emails a day, whoever
+	// sends them by this mailer. The mailer of a plan counts its own.
+	if !hosted {
+		waitlistSubmitHandler.Mailer = handler.FewADay(waitlistSubmitHandler.Mailer, ratelimit.NewDaily(3, time.Now, d.work))
+	}
+	handler.SendsFreebies(runner, waitlistSubmitHandler.Mailer, d.store, d.cfg.BaseURL, hosted)
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {
