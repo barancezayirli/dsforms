@@ -209,6 +209,14 @@ func (h *AdminHandler) ConnectTwenty(w http.ResponseWriter, r *http.Request) {
 		h.Render(w, "twenty.html", data)
 		return
 	}
+	// The page with the field for a new key alone, and Twenty was disconnected since it was
+	// opened: there is no address to stay, so it is the page as it is now.
+	if !there && !r.PostForm.Has("address") {
+		data.Connect, data.Address = true, cloudOfTwenty
+		data.mistakes = mistakes{{"address", goneMeanwhile}} // said at the field that has come
+		h.Render(w, "twenty.html", data)
+		return
+	}
 	// The form for a new key has no address: the one that is stored stays.
 	data.Connect, data.Again = true, !r.PostForm.Has("address")
 	data.Address = r.PostFormValue("address")
