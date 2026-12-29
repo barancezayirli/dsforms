@@ -43,7 +43,7 @@ type giftLine struct {
 	Name, Under, When string
 	Tags              []giftTag
 	Why               string // why the email did not go, or waits
-	Again             string // where "Send again" sends to, "" where there is none
+	Again             string // the message that "Send again" sends for, "" where there is none
 }
 
 // giftPeopleData is recipients.html.
@@ -65,7 +65,7 @@ func giftButton(f store.Freebie) string {
 
 // lineOf is how a line reads.
 func (h *AdminHandler) lineOf(one store.GiftLine) giftLine {
-	line := giftLine{Name: one.Name, Under: one.Email, When: one.At.UTC().Format(lineTime)}
+	line := giftLine{Name: one.Name, Under: one.Email, When: one.At.UTC().Format(lineTime), Again: one.Again}
 	switch {
 	case one.Email == "" && one.Name == "":
 		line.Name = runs.NoAddress
@@ -122,13 +122,8 @@ func (h *AdminHandler) FreebiePeople(w http.ResponseWriter, r *http.Request) {
 	if given.Name == "" && given.Link != "" {
 		data.Given = linkSays(given.Link)
 	}
-	at := h.Root + "/admin/forms/" + form.ID + freebieSection + "/recipients/"
 	for _, one := range lines {
-		line := h.lineOf(one)
-		if one.Again != "" {
-			line.Again = at + one.Again + "/again"
-		}
-		data.Lines = append(data.Lines, line)
+		data.Lines = append(data.Lines, h.lineOf(one))
 	}
 	h.Render(w, "recipients.html", data)
 }

@@ -28,7 +28,7 @@
           <td class="nowrap" data-label="When">{{.When}}</td>
           <td data-label="How"><span class="cluster">{{range .Tags}}<span class="tag tag-sm nowrap">{{if .Warning}}<svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>{{end}}{{.Text}}</span> {{end}}</span>{{with .Why}}<small class="muted">{{.}}</small>{{end}}</td>
           <td class="list-end">{{with .Again}}
-            <form method="POST" action="{{.}}">
+            <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/recipients/{{.}}/again">
               <button class="btn btn-secondary" type="submit">Send again</button>
             </form>{{end}}
           </td>

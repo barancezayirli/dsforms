@@ -198,7 +198,7 @@ func populatedPageDataAt(root string) map[string]any {
 			Rows: []mapRow{{N: 1, From: []Option{{Value: "name", Label: "name", Picked: true}}, To: []Option{{Value: "name", Label: "Name", Picked: true}}, Wrong: true}}},
 		"twenty.html": twentyData{PageData: shell, Connect: true, Again: true, Connected: true, Since: "May 1", UsedBy: "Contact", Missed: "m", Try: "Try 2 messages again", Asks: disconnectQuestion(nil), Lost: "l"},
 		"recipients.html": giftPeopleData{PageData: shell, Form: form, Given: "list.pdf", Pager: Pagination{Page: 2, HasPrev: true, PrevPage: 1},
-			Lines: []giftLine{{Name: "Elif", Under: "elif@example.com", When: "Dec 17, 16:28", Tags: []giftTag{{Text: "page"}, {Text: emailFailed, Warning: true}}, Why: "w", Again: root + "/admin/forms/f1/freebie/recipients/m1/again"}}},
+			Lines: []giftLine{{Name: "Elif", Under: "elif@example.com", When: "Dec 17, 16:28", Tags: []giftTag{{Text: "page"}, {Text: emailFailed, Warning: true}}, Why: "w", Again: "m1"}}},
 		"organization.html":     OrganizationData{PageData: shell, Name: "Acme", You: "You are a member.", Owners: []string{"ben@example.com"}, Role: "r"},
 		"organization_new.html": NewOrganizationData{PageData: shell, Typed: "t"},
 		"members.html": MembersData{PageData: shell, Name: "Acme", Facts: []RoleFact{{Role: "Owner", Can: "c"}},
