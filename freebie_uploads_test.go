@@ -353,6 +353,50 @@ func TestAFileWithoutRoomIsRefusedAndMessagesStillComeIn(t *testing.T) { // ACT-
 	}
 }
 
+// TestAFileThatIsPutOffSaysWhyHoweverLargeItIs: also where it is so large that it is not read to its end.
+func TestAFileThatIsPutOffSaysWhyHoweverLargeItIs(t *testing.T) { // ACT-AC32, design E34, N2
+	t.Parallel()
+	saysWhy := func(t *testing.T, g giver, why string) {
+		t.Helper()
+		before, aside := g.gives(), lieAside(t, g.folder)
+		for _, mega := range []int64{5, 39, 45} {
+			a := g.twin().saves(g.at, inPartsType, asOnThePage(t, "file", "big.pdf", mega<<20, "", "", "My words", "My text"))
+			said := mainOf(a).words
+			if a.to != "" || !strings.Contains(a.body, "</html>") {
+				t.Errorf("ACT-AC32 N2 a file of %d MB is answered %d to %q, want the page", mega, a.status, a.to)
+				continue
+			}
+			if !regexp.MustCompile(why).MatchString(said) || regexp.MustCompile(brokeOff).MatchString(said) {
+				t.Errorf("ACT-AC32 N2 a file of %d MB is put off, and the page does not say %s alone: %q", mega, why, said)
+			}
+			if now, n := g.gives(), lieAside(t, g.folder); now != before || n != aside {
+				t.Errorf("ACT-AC32 N2 a file of %d MB is put off, %d more lie aside, and the form gives %.100q", mega, n-aside, now)
+			}
+		}
+	}
+	for where, made := range givers(t) {
+		t.Run(where+", without room", func(t *testing.T) {
+			t.Parallel()
+			g := made(t)
+			g.free.Store(spare)
+			saysWhy(t, g, noRoom)
+		})
+	}
+	t.Run("the service, beside two others", func(t *testing.T) {
+		t.Parallel()
+		g := givers(t)["the service"](t)
+		g.free.Store(1 << 40)
+		var both []*partSent
+		for n := range uploadsOfOne {
+			both = append(both, g.uploads(g.at, "one.pdf", someBytes(aFile+n)))
+		}
+		saysWhy(t, g, noPlace)
+		for _, one := range both {
+			isSaved(t, "one of the two others", one.ends(nil))
+		}
+	})
+}
+
 // TestAnUploadAndACopyThatIsPutBackCountTheRoomOnce, on an install whose disk has enough for either
 // and not for both. The second is refused, whichever it is, until the first is over.
 func TestAnUploadAndACopyThatIsPutBackCountTheRoomOnce(t *testing.T) { // ACT-AC32, ACT-AC39, design §2
