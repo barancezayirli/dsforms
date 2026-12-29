@@ -463,8 +463,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 					offers["POST "+name] = o
 				}
 			}
-			// With Twenty connected its page has nothing to type.
-			offers["POST /admin/twenty"] = offer{method: "POST", path: mia.root + "/admin/twenty", on: mia.root + "/admin/twenty", fields: url.Values{}}
+			offers["POST /admin/twenty"] = connectsNothing(mia.root)
 			h.in(h.acme, func(s *store.Store) { // what is typed on the page of a step, and a step that can go down
 				all, err := s.Steps("zz-acme-f")
 				if err != nil || len(all) < 2 {
