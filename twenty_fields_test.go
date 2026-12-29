@@ -466,6 +466,108 @@ func TestATestAsksWhetherTheKeyAndTheFieldsHold(t *testing.T) { // ACT-R3, ACT-A
 	})
 }
 
+// TestThePagesOfTwentySayWhatTheRunSays: a message that is not saved has why beside it. Whoever then looks at
+// the step, tests it or connects again is told the same, and not that Twenty did not answer when it did.
+func TestThePagesOfTwentySayWhatTheRunSays(t *testing.T) { // ACT-R10, ACT-AC3, ACT-AC15, E14, E16, E61
+	t.Parallel()
+	for what, tc := range map[string]struct {
+		before func(twentytest.Request) http.HandlerFunc
+		wrong  func(c *crm)
+		says   *regexp.Regexp // beside what the run says
+		at     string         // the field that is marked where one connects, "" where it can be connected all the same
+	}{
+		"the key may not read the fields": {before: func(r twentytest.Request) http.HandlerFunc {
+			if r.Path != "/metadata" {
+				return nil
+			}
+			return twentytest.Page(http.StatusOK, "application/json; charset=utf-8", `{"errors":[{"message":"Entity performing the request does not have permission","extensions":{"code":"FORBIDDEN","subCode":"PERMISSION_DENIED"}}],"data":null}`)
+		}, says: regexp.MustCompile(`(?i)\bmay not\b.*\bfields\b`)},
+		"its address is one inside by now": {wrong: func(c *crm) { c.Net.Name("crm.example.com", "10.0.0.5") }, says: regexp.MustCompile(`(?i)\baddress\b`), at: addressOfTwenty},
+		"the key ended":                    {wrong: func(c *crm) { c.EndKey(c.Key) }, says: regexp.MustCompile(noLongerTaken), at: keyOfTwenty},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			onAClockThatStands(t, func(t *testing.T) {
+				var goesWrong atomic.Bool
+				tw := twentytest.New(t)
+				tw.Before = func(r twentytest.Request) http.HandlerFunc {
+					if goesWrong.Load() && tc.before != nil {
+						return tc.before(r)
+					}
+					return nil
+				}
+				c := startCRM(t, tw, routerWith, serverDeps{})
+				c.AddField(twentytest.Field{Name: "budget", Label: "Budget", Type: "TEXT"})
+				c.accepts("f1", "name", "email", "sum", "message")
+				off := c.page()
+				c.aConnected("sum to Budget")
+				step, stored := c.opensPeople("f1"), flow(t, c.s, "f1")
+				goesWrong.Store(true)
+				if tc.wrong != nil {
+					tc.wrong(c)
+				}
+				places := []struct {
+					name string
+					asks func() string
+				}{
+					{"a test", func() string {
+						a := plainly(c.v.lands(c.v.post(c.maps(step, sendATest))))
+						return notices(a)
+					}},
+					{"the step opened", func() string { return mainOf(c.opensPeople("f1")).reads() }},
+				}
+				if tc.at != "" {
+					places = append(places, struct {
+						name string
+						asks func() string
+					}{"connected on a page from before", func() string {
+						a := c.types(off, twentytest.Address, c.Key)
+						if at := wrongAt(a); at != tc.at {
+							t.Errorf("ACT-AC15 connected while %s, the page marks %q, want %q", what, at, tc.at)
+						}
+						return reasonAt(a)
+					}})
+				}
+				// The pages first: what the run learns of the key is told to all.
+				said := map[string]string{}
+				for _, place := range places {
+					said[place.name] = strings.Join(strings.Fields(place.asks()), " ")
+				}
+				id := c.tried("f1", "name=Ada Lovelace", "email=ada@example.com", "sum=40", "message=Hello.")
+				c.failed("ACT-R10", id)
+				run := value(t, c.s.DB(), "SELECT said FROM runs WHERE submission_id = ? AND kind = 'twenty'", id)
+				if !tc.says.MatchString(run) || didNotAnswer.MatchString(run) {
+					t.Fatalf("ACT-R10 while %s the run says %q, want %v", what, run, tc.says)
+				}
+				for _, place := range places {
+					says := said[place.name]
+					if didNotAnswer.MatchString(says) {
+						t.Errorf("E61 while %s, %s says that Twenty did not answer: %.400s", what, place.name, says)
+					}
+					if tc.at == keyOfTwenty && place.name == "connected on a page from before" {
+						// There it is a key that somebody just typed (TestAConnectionThatDoesNotComeAboutChangesNothing).
+						if says == "" {
+							t.Errorf("ACT-AC15 while %s, %s says nothing", what, place.name)
+						}
+						continue
+					}
+					if !strings.Contains(strings.ToLower(says), strings.ToLower(run)) {
+						t.Errorf("ACT-R10 while %s, %s says %.400q, want what the run says: %q", what, place.name, says, run)
+					}
+				}
+				if got := flow(t, c.s, "f1"); got != stored {
+					t.Errorf("ACT-AC3 while %s the steps are %q, want %q", what, got, stored)
+				}
+				if tc.at == keyOfTwenty {
+					c.isLost("ACT-AC19", "after "+what, c.Key)
+				} else {
+					c.holds("ACT-AC19", "after "+what, c.Key)
+				}
+			})
+		})
+	}
+}
+
 // TestTheStepIsSwitchedMovedAndRemovedAsAnyOther, and its page is of its own form alone.
 func TestTheStepIsSwitchedMovedAndRemovedAsAnyOther(t *testing.T) { // ACT-R3, ACT-AC4
 	t.Parallel()
