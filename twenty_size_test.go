@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -90,22 +92,7 @@ func TestThePageOfWhatGoesWhereHasABound(t *testing.T) { // ACT-R9, ACT-AC3
 		does     func(*crm)
 		from, to []string // that are offered all the same
 	}{
-		"messages with very many fields": {func(c *crm) {
-			// Fifty messages with a few of their own each: a visitor can send thousands.
-			for n := range 50 {
-				data := map[string]string{"email": "ada@example.com"}
-				for _, name := range manyNames(fmt.Sprintf("zz-%d-%%d-%s", n, strings.Repeat("x", 40)), 10) {
-					data[name] = "x"
-				}
-				text, err := json.Marshal(data)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := c.s.TakeSubmission(store.Submission{ID: fmt.Sprint("m", n), FormID: "f1", RawData: string(text), CreatedAt: time.Now().Add(time.Duration(n-60) * time.Second)}, store.NoLimit()); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}, usual, everyPlace},
+		"messages with very many fields": {(*crm).manyInMessages, usual, everyPlace},
 		"a message with very long names": {func(c *crm) {
 			c.comes("f1", strings.Repeat("a", 30_000)+"=x", strings.Repeat("é", 5_000)+"=x", "email=ada@example.com")
 		}, usual, everyPlace},
@@ -175,6 +162,89 @@ func TestThePageOfWhatGoesWhereHasABound(t *testing.T) { // ACT-R9, ACT-AC3
 				t.Fatal(err)
 			}
 			offersOnly(t, what+", saved", fits(t, what+", saved", c.v.at("/forms/f1/after/"+steps[0].ID)), fields.Most, tt.from, tt.to)
+		})
+	}
+}
+
+// manyInMessages has fifty messages with ten fields of their own each: a visitor can send thousands.
+func (c *crm) manyInMessages() {
+	c.t.Helper()
+	for n := range 50 {
+		data := map[string]string{"email": "ada@example.com"}
+		for _, name := range manyNames(fmt.Sprintf("zz-%d-%%d-%s", n, strings.Repeat("x", 40)), 10) {
+			data[name] = "x"
+		}
+		text, err := json.Marshal(data)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		if _, err := c.s.TakeSubmission(store.Submission{ID: fmt.Sprint("m", n), FormID: "f1", RawData: string(text), CreatedAt: time.Now().Add(time.Duration(n-60) * time.Second)}, store.NoLimit()); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+}
+
+var (
+	twentyHasMore = regexp.MustCompile(`Your Twenty has more fields than fit here\. The first (\d+) are shown\.`)
+	someHasMore   = regexp.MustCompile(`(?i)more \w+ than fit`)
+)
+
+// TestThePageSaysThatSomeAreLeftOut: whoever looks for a field that is not offered reads at the choices
+// that there are more, and whose. Where all are there, nothing says so.
+func TestThePageSaysThatSomeAreLeftOut(t *testing.T) { // ACT-R9, ACT-AC3
+	t.Parallel()
+	for what, tt := range map[string]struct {
+		does         func(*crm)
+		twenty, form bool // has more
+	}{
+		"a Twenty with very many fields": {func(c *crm) {
+			for _, name := range manyNames("zzField%d", 300) {
+				c.AddField(twentytest.Field{Name: name, Label: name, Type: "TEXT"})
+			}
+		}, true, false},
+		"a Twenty with a field of a very long name": {func(c *crm) {
+			c.AddField(twentytest.Field{Name: "zz", Label: strings.Repeat("z", 100_000), Type: "TEXT"})
+		}, true, false},
+		"messages with very many fields": {(*crm).manyInMessages, false, true},
+		"a message with a very long name": {func(c *crm) {
+			c.comes("f1", strings.Repeat("a", 5_000)+"=x", "email=ada@example.com")
+		}, false, true},
+		"both": {func(c *crm) {
+			c.manyInMessages()
+			for _, name := range manyNames("zzField%d", 300) {
+				c.AddField(twentytest.Field{Name: name, Label: name, Type: "TEXT"})
+			}
+		}, true, true},
+		"as many as are usual": {func(c *crm) {
+			c.accepts("f1", append([]string{"name", "email"}, manyNames("field %d", 20)...)...)
+			for _, name := range manyNames("own%d", 40) {
+				c.AddField(twentytest.Field{Name: name, Label: name, Type: "TEXT"})
+			}
+			c.AddField(twentytest.Field{Name: "zzNumber", Label: "A number, which takes no text", Type: "NUMBER"})
+		}, false, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := newCRM(t)
+			c.t = t
+			c.connects(c.Key)
+			tt.does(c)
+			page := c.newStep()
+			c.sets(page)
+			for when, page := range map[string]answer{"new": page, "saved": c.stepOfF1("saved")} {
+				_, after, _ := strings.Cut(page.body, `<div class="map">`)
+				at, _, _ := strings.Cut(after, "</form>") // where the choices are
+				words := strings.Join(strings.Fields(bare(html.UnescapeString(at))), " ")
+				says := twentyHasMore.FindStringSubmatch(words)
+				own := len(rowsOn(t, plainly(page))[0].to.of) - 5 // beside those of every Twenty, and not to save it
+				if (says != nil) != tt.twenty || says != nil && says[1] != fmt.Sprint(own) {
+					t.Errorf("ACT-R9 %s, %s: that Twenty has more fields is said: %q, want %v, and with %d", what, when, says, tt.twenty, own)
+				}
+				rest := someHasMore.FindString(twentyHasMore.ReplaceAllString(words, ""))
+				if (rest != "") != tt.form {
+					t.Errorf("ACT-R9 %s, %s: that the form has more fields is said: %q, want %v", what, when, rest, tt.form)
+				}
+			}
 		})
 	}
 }
