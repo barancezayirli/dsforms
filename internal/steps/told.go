@@ -133,7 +133,7 @@ func leftOut(why store.Why, hosted bool) string {
 	case store.WhyLeft:
 		return "Left the list"
 	case store.WhyTakenOff:
-		return "Removed from the waitlist"
+		return "Removed from the list"
 	}
 	return "Nothing here does this step"
 }
