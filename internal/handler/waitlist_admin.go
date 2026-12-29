@@ -50,6 +50,7 @@ type WaitlistStore interface {
 	ListWaitlists() ([]store.WaitlistSummary, error)
 	UpdateWaitlist(wl store.Waitlist) error
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
+	FormsOfWaitlist(waitlistID string) ([]string, error)
 }
 
 // WaitlistHandler handles admin waitlist pages.
@@ -99,6 +100,7 @@ type waitlistFormData struct {
 	Waiting int
 	// MailBox says that the plan has no emails to waitlists, nil where it has them.
 	MailBox map[string]any
+	Forms   []string // those with a step for it
 	mistakes
 	unsaved
 }
@@ -166,7 +168,15 @@ func (d waitlistFormData) DeleteTitle() string { return deleteTitle(d.Kept().Nam
 func (d waitlistFormData) DeleteQuestion() string {
 	return d.withWaiting(whatGoes(d.People, "No signups are on it.", "Its signups and their positions are deleted.",
 		"Its 1 signup and its position are deleted.", "Its %s signups and their positions are deleted."),
-		"is deleted", "are deleted") + " This can't be undone."
+		"is deleted", "are deleted") + d.usedBy() + " This can't be undone."
+}
+
+// usedBy names the forms that have a step for the waitlist.
+func (d waitlistFormData) usedBy() string {
+	if len(d.Forms) == 0 {
+		return ""
+	}
+	return " Forms that add people to it: " + strings.Join(d.Forms, ", ") + "."
 }
 
 // List renders all waitlists.
@@ -266,6 +276,11 @@ func (h *WaitlistHandler) settings(w http.ResponseWriter, r *http.Request, typed
 		data.People = unknownFigure
 	}
 	data.Waiting = waiting
+	data.Forms, err = h.Store.FormsOfWaitlist(typed.ID)
+	if err != nil {
+		log.Printf("waitlist %s: the forms that add to it: %v", typed.ID, err)
+		data.Degraded = true
+	}
 	box, degraded := h.noEmailOr(r, noConfirmation, confirmationsAdded)
 	data.MailBox = box
 	data.Degraded = data.Degraded || degraded || data.People == unknownFigure

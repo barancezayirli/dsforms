@@ -43,7 +43,7 @@ func TestATestSendsWhatIsTyped(t *testing.T) { // ACT-R3, E64, form.action.worke
 	aForm(t, s, "new", "Quote request")
 	aForm(t, s, "there", "Quote request")
 	body := map[store.StepKind]string{store.StepSlack: `"blocks"`, store.StepDiscord: `"embeds"`, store.StepWebhook: `"form_name"`}
-	for i, kind := range typedKinds()[1:4] {
+	for i, kind := range toAddresses() {
 		ofSteps(t, s, "there", string(kind.kind)+" "+at+"/saved/"+string(kind.kind))
 		before := flow(t, s, "there")
 		for what, page := range map[string]answer{"a new step": v.adds("new", kind), "a step that is there": v.opensStep("there", i+1)} {

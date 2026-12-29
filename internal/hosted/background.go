@@ -53,8 +53,8 @@ type BackgroundOptions struct {
 	// server is set.
 	Emails  func(organization string) Emails
 	Webhook handler.WebhookSender
-	// Twenty is how the steps to Twenty call it. nil is one that reaches nobody.
-	Twenty *twenty.Turns
+	// Turns is how the steps to Twenty call it. nil is one that reaches nobody.
+	Turns *twenty.Turns
 	// Until ends every step that is under way, as the program must end. nil never does.
 	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
@@ -198,8 +198,8 @@ func NewBackground(o BackgroundOptions) *Background {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	if o.Twenty == nil {
-		o.Twenty = &twenty.Turns{}
+	if o.Turns == nil {
+		o.Turns = &twenty.Turns{}
 	}
 	if o.AtOnce <= 0 {
 		o.AtOnce = usualAtOnce
@@ -815,14 +815,16 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	// organization open.
 	limits := NewLimits(b.o.Main, o.ID, o.Store, b.o.Work, b.o.Now)
 	var notifier handler.Notifier
+	var confirms handler.ConfirmationMailer
 	if mail != nil {
-		notifier = mail
+		notifier, confirms = mail, mail
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
-	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
+	r := handler.NewStepRunner(notifier, b.o.Webhook, handler.Doing{
+		Waitlists: o.Store, Confirms: confirms, Site: b.o.Site,
+		Twenty: o.Store, Turns: b.o.Turns}, o.Store, limits, o.Work, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
-	handler.SavesToTwenty(r, b.o.Twenty, o.Store, limits)
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
 	r.Trouble = func(err error) {
 		mu.Lock()

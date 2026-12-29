@@ -152,6 +152,13 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 			begin()
 			writes(t, b, 1, "/w/w1", chrome, url.Values{"email": {vi}}.Encode())
 		}, idsInAcme("SELECT id FROM waitlist_entries WHERE waitlist_id = 'w1'")},
+		{"the confirmation of whom a step puts on a waitlist", []string{vi}, anyOfThese, func(t *testing.T, b *breaking, begin func()) { // T37, ACT-R11
+			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+			b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact"})
+			b.hosted.in(b.acme, func(s *store.Store) { ofSteps(t, s, "f1", "waitlist w1") })
+			begin()
+			thanked(t, "a message", writes(t, b, 1, "/f/f1", chrome, url.Values{"email": {vi}, "message": {"Hello"}}.Encode()))
+		}, idsInAcme("SELECT id FROM submissions WHERE form_id = 'f1'")},
 		{"the confirmation of a sign-up in other letters", []string{"zoë.vàn@bücher.example"}, []string{refused}, func(t *testing.T, b *breaking, begin func()) {
 			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
 			begin()
@@ -465,6 +472,9 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/broadcaster/broadcaster.go sendOne":          held,
 		"internal/handler/waitlist_submit.go sendConfirmation": held,
 		"internal/handler/owed.go Do":                          held,
+		"internal/handler/form_step_waitlist.go Do":            held,                                                                                  // T37
+		"internal/handler/form_step_waitlist.go handOver":      held,                                                                                  // T37
+		"internal/store/quarantine.go scanHeldExtra":           "by the id of the message, and what JSON says of its data; the step writes such data", // T37
 		"internal/handler/confirm_owed.go Send":                "the panic alone and its type, by the id of the sign-up",
 		"internal/handler/confirm_owed.go All":                 install + ", by the id of the sign-up and with what its mail server answered",
 		"internal/handler/form_step_edit.go tryMail":           "by the id of the form; the service takes the addresses out of the answer, TestTheServiceLogsNoAddress",

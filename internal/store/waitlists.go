@@ -207,6 +207,12 @@ func (s *Store) DeleteEntry(waitlistID, id string) error {
 		if err != nil {
 			return fmt.Errorf("its waiting emails: %w", err)
 		}
+		// Of who left, the step says that they left, and finds it so by itself.
+		if left == "" {
+			if err := takenOff(tx, id, waitlistID, time.Now()); err != nil {
+				return fmt.Errorf("the step that put them on it: %w", err)
+			}
+		}
 		res, err := tx.Exec("DELETE FROM waitlist_entries WHERE id = ? AND waitlist_id = ? AND "+onList, id, waitlistID)
 		return dbconn.Reached(res, err, ErrNotFound)
 	})

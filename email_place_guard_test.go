@@ -28,6 +28,7 @@ const (
 // whoSends is each function of the program that hands an email on, by its file.
 var whoSends = map[string]heldBack{
 	"internal/handler/owed.go Do":                          notedHere, // a message, by its run
+	"internal/handler/form_step_waitlist.go handOver":      notedHere, // a sign-up of a step, by its run (T37)
 	"internal/handler/waitlist_submit.go sendConfirmation": notedHere, // a sign-up
 	"internal/handler/confirm_owed.go Send":                notedHere, // a look, a night and the rounds of an install: a sign-up
 	"internal/handler/form_step_edit.go tryMail":           saidAtOnce,

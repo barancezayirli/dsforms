@@ -10,7 +10,7 @@ import (
 // stepOut is what one step did of a submission. It has no address: nobody is told where a step
 // goes.
 type stepOut struct {
-	Kind    string `json:"kind" jsonschema:"email, slack, discord or webhook"`
+	Kind    string `json:"kind" jsonschema:"email, slack, discord, waitlist or webhook"`
 	Result  string `json:"result" jsonschema:"done, failed, waits or left_out"`
 	At      string `json:"at,omitempty" jsonschema:"when it ended"`
 	NextTry string `json:"next_try,omitempty" jsonschema:"when one that waits is tried again"`

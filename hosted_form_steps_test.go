@@ -172,7 +172,7 @@ func TestAnAddressInsideIsRefusedAtItsField(t *testing.T) { // ACT-AC3, ACT-AC49
 	}
 	before, made := steps("f1"), forms()
 	why := map[string]bool{}
-	for _, kind := range typedKinds()[1:4] {
+	for _, kind := range toAddresses() {
 		open := ada.adds("f2", kind)
 		for what, inside := range insideAddresses {
 			for _, button := range []string{saveAction, sendATest} {

@@ -2,9 +2,8 @@ package handler
 
 import (
 	"github.com/barancezayirli/formward/internal/plan"
-	runs "github.com/barancezayirli/formward/internal/steps"
-	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // Featured is a Limits that says whether a plan has a feature, and known is false where that
@@ -13,12 +12,14 @@ type Featured interface {
 	Feature(f plan.Feature) (has, known bool)
 }
 
-// SavesToTwenty has r do the steps to Twenty of a data file, as the plan of limits lets it. It
-// takes the clock that r has by now.
-func SavesToTwenty(r *runs.Runner, turns *twenty.Turns, data twenty.Connections, limits Limits) {
-	does := &twenty.Doer{Of: data, Turns: turns, Now: r.Now, Stopping: r.Work.Stopping()}
+// twentyDoer does the steps to Twenty, as the plan of limits lets it.
+func twentyDoer(with Doing, limits Limits, work *underway.Work) *twenty.Doer {
+	does := &twenty.Doer{Of: with.Twenty, Turns: with.Turns, Now: limits.Now, Stopping: work.Stopping()}
+	if does.Turns == nil {
+		does.Turns = new(twenty.Turns)
+	}
 	if of, is := limits.(Featured); is {
 		does.Plan = func() (bool, bool) { return of.Feature(plan.Twenty) }
 	}
-	r.Do[string(store.StepTwenty)] = does
+	return does
 }

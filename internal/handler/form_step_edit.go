@@ -53,8 +53,14 @@ type stepFormData struct {
 	Hint               template.HTML
 	Notice             map[string]any // how a test went, or why nothing was added
 	AsksYes            map[string]any
-	Differs            bool // what is typed is not what is stored
-	NotYet             string
+	// Choosing is set where the kind's target is picked: Choices are what there is, Options what
+	// the field offers, and Gone that the step's own one is none of them.
+	Choosing *stepChoosing
+	Choices  []stepChoice
+	Options  []map[string]any
+	Gone     bool
+	Differs  bool // what is typed is not what is stored
+	NotYet   string
 }
 
 // StepPath is what of the address of the page's form stands after "after/".
@@ -195,6 +201,9 @@ func (h *AdminHandler) NewStep(w http.ResponseWriter, r *http.Request) {
 	if kind.Kind == store.StepEmail {
 		data.Type = addressType("", !h.Hosted)
 	}
+	if !h.chooses(w, &data, "") {
+		return
+	}
 	h.Render(w, "form_step.html", data)
 }
 
@@ -211,6 +220,9 @@ func (h *AdminHandler) StepPageOf(w http.ResponseWriter, r *http.Request) {
 	}
 	data := h.stepData(w, r, form, kind, step.ID, step.Target, step.Target != "")
 	h.shows(&data, step.Target)
+	if !h.chooses(w, &data, step.Target) {
+		return
+	}
 	h.Render(w, "form_step.html", data)
 }
 
@@ -258,9 +270,17 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 	typed := r.PostFormValue("target")
 	own := r.PostFormValue("show") != "ours"
 	testing := r.PostFormValue("do") == "test" // never saves, also of a kind that offers none
-	target, wrong := h.checkStep(kind.Kind, typed, own, testing && kind.Tested, stored)
 	data := h.stepData(w, r, form, kind, stored.ID, typed, own)
 	h.shows(&data, stored.Target)
+	if !h.chooses(w, &data, stored.Target) {
+		return
+	}
+	var target, wrong string
+	if data.Choosing != nil {
+		target, wrong = data.chosen(typed)
+	} else {
+		target, wrong = h.checkStep(kind.Kind, typed, own, testing && kind.Tested, stored)
+	}
 	// What is on the page and not stored is asked about before it is lost.
 	data.Differs = typed != "" && target != stored.Target || kind.Kind == store.StepPage && !own && stored.Target != ""
 	if wrong != "" {

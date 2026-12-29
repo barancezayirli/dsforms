@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -59,6 +60,7 @@ func TestAnAgentReadsWhatEachStepDid(t *testing.T) { // ACT-R6, ACT-R5, E8, E14
 	h.has(t, "f1", store.StepDiscord, "https://hooks.example/zz-discord")
 	h.has(t, "f1", store.StepWebhook, "https://hooks.example/zz-hook?key=zz-key")
 	h.has(t, "f1", store.StepEmail, "zz-other@people.example")
+	h.has(t, "f1", store.StepWaitlist, "zz-list")
 	for _, id := range []string{"m1", "m0"} {
 		if _, err := h.store.TakeSubmission(store.Submission{ID: id, FormID: "f1", RawData: `{"message":"Tea boxes"}`, CreatedAt: time.Now()}, store.NoLimit()); err != nil {
 			t.Fatal(err)
@@ -68,15 +70,16 @@ func TestAnAgentReadsWhatEachStepDid(t *testing.T) { // ACT-R6, ACT-R5, E8, E14
 		"UPDATE runs SET state = 'done', tries = 1, said = 'Sent', ended_at = '2026-12-21 04:19:07' WHERE place = 1",
 		"UPDATE runs SET state = 'failed', why = 'refused', tries = 1, said = 'send webhook: status 404', ended_at = '2026-12-21 04:20:00' WHERE place = 2",
 		"UPDATE runs SET tries = 2, said = 'send webhook: status 503', not_before = '2031-01-02 03:04:05' WHERE place = 4",
-		"UPDATE runs SET state = 'left_out', why = 'no_server', said = 'No mail server is set up', ended_at = '2026-12-21 04:22:00' WHERE place = 5")
+		"UPDATE runs SET state = 'left_out', why = 'no_server', said = 'No mail server is set up', ended_at = '2026-12-21 04:22:00' WHERE place = 5",
+		"UPDATE runs SET state = 'done', tries = 1, said = 'Number 41 on the list', ended_at = '2026-12-21 04:23:00' WHERE place = 6")
 	if err := h.store.RemoveStep(gone); err != nil {
 		t.Fatal(err)
 	}
 	session := h.connect(t)
 	res := call(t, session, "get_submission", map[string]any{"submission_id": "m1"})
 	got := decode[withSteps](t, res)
-	if got.Steps == nil || len(*got.Steps) != 5 {
-		t.Fatalf("ACT-R6 an agent is told of these steps: %+v, want 5 (%s)", got.Steps, resultText(res))
+	if got.Steps == nil || len(*got.Steps) != 6 {
+		t.Fatalf("ACT-R6 an agent is told of these steps: %+v, want 6 (%s)", got.Steps, resultText(res))
 	}
 	for i, want := range []struct {
 		is   didStep // its reason is why
@@ -87,6 +90,7 @@ func TestAnAgentReadsWhatEachStepDid(t *testing.T) { // ACT-R6, ACT-R5, E8, E14
 		{didStep{Kind: "discord", Result: "waits"}, `^$`},
 		{didStep{Kind: "webhook", Result: "waits", Next: "2031-01-02T03:04:05Z"}, `503`},
 		{didStep{Kind: "email", Result: "left_out", At: "2026-12-21T04:22:00Z"}, `(?i)mail server`},
+		{didStep{Kind: "waitlist", Result: "done", At: "2026-12-21T04:23:00Z"}, `^Number 41 on the list$`},
 	} {
 		one := (*got.Steps)[i]
 		if !regexp.MustCompile(want.says).MatchString(one.Reason) {
@@ -173,4 +177,30 @@ func TestAnAgentIsToldWhenTheStepsCanNotBeRead(t *testing.T) { // ACT-R6, GRD-D2
 	if said := resultText(res); !res.IsError || strings.Contains(said, "Ada") {
 		t.Errorf("ACT-R6 when the steps can't be read an agent is told (an error: %v) %q, want an error alone", res.IsError, said)
 	}
+}
+
+// TestAnAgentIsToldWhichKindsOfStepsThereAre: each that can do something of a message.
+func TestAnAgentIsToldWhichKindsOfStepsThereAre(t *testing.T) { // ACT-R6, ACT-R11
+	t.Parallel()
+	h := newHarness(t, "read")
+	tools, err := h.connect(t).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if tool.Name != "get_submission" {
+			continue
+		}
+		schema, err := json.Marshal(tool.OutputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range store.StepKinds {
+			if kind != store.StepPage && !regexp.MustCompile(`"description":"[^"]*\b`+string(kind)+`\b[^"]*\bor\b|\bor `+string(kind)+`"`).Match(schema) {
+				t.Errorf("ACT-R6 what an agent is told of the kinds of steps has no %q: %s", kind, schema)
+			}
+		}
+		return
+	}
+	t.Fatal("there is no get_submission")
 }

@@ -206,6 +206,7 @@ type Joined struct {
 // that differ only in A to Z and a to z are one person's, and the one that was typed first
 // is kept. It gives the position of that person, the oldest where the list has both
 // spellings. It counts like a message, and over the limit it has its position and waits.
+// Who a step adds takes nothing of the allowance: their message was let in and counted.
 func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	if e.Email == "" {
 		return Joined{}, fmt.Errorf("take entry: email must not be empty")
@@ -245,9 +246,11 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 				}
 			}
 			now := orNow(a.now)
-			in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
-			if err != nil {
-				return err
+			in := e.By == AStep
+			if !in {
+				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
+					return err
+				}
 			}
 			waitsUntil := ""
 			if !in {

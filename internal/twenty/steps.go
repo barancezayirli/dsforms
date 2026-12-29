@@ -109,7 +109,11 @@ func (d *Doer) Do(ctx context.Context, run store.Run, m steps.Message) steps.Out
 // connection is the one that the run is done with. ok is false where there is nothing to ask,
 // and out says what becomes of the run.
 func (d *Doer) connection(run store.Run) (conn store.Connection, out steps.Outcome, ok bool) {
-	conn, there, err := d.Of.Connection(store.StepTwenty)
+	var there bool
+	var err error
+	if d.Of != nil {
+		conn, there, err = d.Of.Connection(store.StepTwenty)
+	}
 	switch {
 	case err != nil:
 		return conn, steps.Outcome{Is: steps.NotYet, Err: err}, false
