@@ -89,7 +89,10 @@ func TestTheMainDatabaseHasAMostOfConnections(t *testing.T) { // T32, E12
 // handed are the methods of the main database that call what somebody else gave them. Each has a
 // test that this takes no connection beside the one that the method holds: TestWhatIsAskedOfALostAddress
 // here, those of internal/hosted (TestAnAddressThatIsLostIsLookedAtWithOneConnection and
-// TestALinkIsMadeWithOneConnection), and of internal/handler, whose database has one alone.
+// TestALinkIsMadeWithOneConnection), and of internal/handler, whose database has one alone. Only what is
+// handed straight to a method is seen here: not a function in a struct or behind an interface, nor one that
+// a function of a package takes, as access.CreateUserWith does, whose callback has the tx and which the
+// tests of this package run with one connection.
 var handed = []string{"AddressLost", "ExchangeAuthCode", "NewNoticeLink"}
 
 func TestWhoIsHandedWorkIsKnown(t *testing.T) { // T32, E12
