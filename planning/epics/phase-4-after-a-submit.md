@@ -251,7 +251,7 @@ Produces: nothing
 - ACT-AC21: two messages of one person at the same moment, with other capitals; or the person signs up on the list itself just then → on it once, one number, one confirmation (default)
 - ACT-AC21: the plan's month is full, but this message was let in → the person is on the list at once, doesn't wait, and the month's number stays as it is (design E25)
 - ACT-AC22: on it already → number, name and what the list knows stay; no second confirmation; "Already on the list" (design E24)
-- ACT-AC22: the person's own sign-up waits for room in the plan → "Already on the list", and it goes on waiting (default)
+- ACT-AC22: the person's own sign-up waits for room in the plan → their message puts them on the list at once, with a number and the confirmation, as it does with anybody (AC21); nothing waits any more (default, changed at the phase's end: before, they were told "Already on the list" and could be dropped with what waited)
 - ACT-AC22: the person left, in other capitals too, or leaves just while the run is at it → left out, "Left the list"; nothing is sent, and "Try again" changes nothing (design E24, E38)
 - ACT-AC22: somebody was removed from the list by an owner and writes again → at the end of the list anew, with a confirmation, as if they signed up (default)
 - ACT-R11: no address, one that can't be read, or one that the list itself would refuse → left out, "No email address" (design E24; default for the last)
