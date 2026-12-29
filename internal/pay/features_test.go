@@ -138,3 +138,20 @@ func TestWhereOneOfTheThreeIsWrongNothingIsTaken(t *testing.T) { // ACT-R23, PAY
 		t.Errorf("ACT-R23 the mistakes are %q, want %q", got, want)
 	}
 }
+
+// TestAFeatureThatIsLeftOutIsNeverPassedOver, also one that is added later: it is a mistake, or it is
+// named as not set.
+func TestAFeatureThatIsLeftOutIsNeverPassedOver(t *testing.T) { // ACT-R23, design §3
+	t.Parallel()
+	for _, f := range plan.AllFeatures {
+		s := newShop()
+		for _, one := range plan.AllFeatures {
+			s["small"].Settings[string(one)] = "yes"
+		}
+		delete(s["small"].Settings, string(f))
+		_, mistakes := pay.ReadCatalogue(s.list())
+		if !slices.ContainsFunc(append(mistakes, pay.NotSet(s.list())...), func(one pay.Mistake) bool { return one.Product == "small" && one.Setting == string(f) }) {
+			t.Errorf("ACT-R23 a plan leaves out %q, and nobody is told", f)
+		}
+	}
+}
