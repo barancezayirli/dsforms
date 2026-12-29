@@ -99,18 +99,16 @@ type DueNote struct {
 // DueMail is the note of an email to a waitlist.
 type DueMail = DueNote
 
-// noteDue notes it, with a number that no other note of the organization has had, so that
-// whoever takes a note away takes the one that was read and no later one. When one that is
-// due earlier is there, that moment stays.
-func (m *Main) noteDue(table, organization string, at time.Time) error {
-	return noteDueTo(m.db, table, organization, at)
-}
-
-func noteDueTo(to dbconn.ExecQuerier, table, organization string, at time.Time) error {
-	res, err := to.Exec("INSERT INTO "+table+" (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
-		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
-		dbconn.Timestamp(at), organization)
-	return dbconn.Reached(res, err, noOrganization(organization))
+// noteDue is the write of a note, with a number that no other note of the organization has had,
+// so that whoever takes a note away takes the one that was read and no later one. When one
+// that is due earlier is there, that moment stays.
+func noteDue(table, organization string, at time.Time) func(tx *sql.Tx) error {
+	return func(tx *sql.Tx) error {
+		res, err := tx.Exec("INSERT INTO "+table+" (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
+			"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
+			dbconn.Timestamp(at), organization)
+		return dbconn.Reached(res, err, noOrganization(organization))
+	}
 }
 
 // dueNow is the notes whose moment has come, the longest due first.
@@ -121,7 +119,7 @@ func (m *Main) dueNow(table string) ([]DueNote, error) {
 
 // MailDue notes that an organization has an email to a waitlist to send at a moment.
 func (m *Main) MailDue(organization string, at time.Time) error {
-	if err := m.noteDue("mail_due", organization, at); err != nil {
+	if err := m.writeNotes(noteDue("mail_due", organization, at))[0]; err != nil {
 		return fmt.Errorf("note an email that is due: %w", err)
 	}
 	return nil
@@ -129,35 +127,27 @@ func (m *Main) MailDue(organization string, at time.Time) error {
 
 // StepsDue notes that an organization has a step of a message to be done at a moment.
 func (m *Main) StepsDue(organization string, at time.Time) error {
-	if err := m.noteDue("steps_due", organization, at); err != nil {
+	if err := m.writeNotes(noteDue("steps_due", organization, at))[0]; err != nil {
 		return fmt.Errorf("note a step that is due: %w", err)
 	}
 	return nil
 }
 
 // StepsDueOfMany is StepsDue of many in one write, for a round that waits until they are
-// written. One that can't be noted keeps no other out. A write that fails as a whole, as one
-// does that got no turn, is tried once more. The answer has why, by organization, and is empty
-// when all are noted.
+// written. One that can't be noted keeps no other out. The answer has why, by organization,
+// and is empty when all are noted.
 func (m *Main) StepsDueOfMany(organizations []string, at time.Time) (failed map[string]error) {
-	note := func() error {
-		failed = map[string]error{}
-		return m.write(func(tx *sql.Tx) error {
-			for _, organization := range organizations {
-				if err := noteDueTo(tx, "steps_due", organization, at); err != nil {
-					failed[organization] = fmt.Errorf("note a step that is due: %w", err)
-				}
-			}
-			return nil
-		})
+	failed = map[string]error{}
+	if len(organizations) == 0 {
+		return failed
 	}
-	err := note()
-	if err != nil {
-		err = note()
+	notes := make([]func(tx *sql.Tx) error, len(organizations))
+	for i, organization := range organizations {
+		notes[i] = noteDue("steps_due", organization, at)
 	}
-	if err != nil { // none of them is written
-		for _, organization := range organizations {
-			failed[organization] = fmt.Errorf("note a step that is due: %w", err)
+	for i, err := range m.writeNotes(notes...) {
+		if err != nil {
+			failed[organizations[i]] = fmt.Errorf("note a step that is due: %w", err)
 		}
 	}
 	return failed
@@ -175,12 +165,14 @@ func (m *Main) StepsToDo() ([]DueNote, error) {
 // StepsNext has a note say when the next is due, and takes it away for the zero time. One
 // that was noted again since stays as it is.
 func (m *Main) StepsNext(d DueNote, at time.Time) error {
-	var err error
-	if at.IsZero() {
-		_, err = m.db.Exec("DELETE FROM steps_due WHERE organization_id = ? AND note = ?", d.Organization, d.Note)
-	} else {
-		_, err = m.db.Exec("UPDATE steps_due SET due = ? WHERE organization_id = ? AND note = ?", dbconn.Timestamp(at), d.Organization, d.Note)
-	}
+	err := m.writeNotes(func(tx *sql.Tx) (err error) {
+		if at.IsZero() {
+			_, err = tx.Exec("DELETE FROM steps_due WHERE organization_id = ? AND note = ?", d.Organization, d.Note)
+		} else {
+			_, err = tx.Exec("UPDATE steps_due SET due = ? WHERE organization_id = ? AND note = ?", dbconn.Timestamp(at), d.Organization, d.Note)
+		}
+		return err
+	})[0]
 	if err != nil {
 		return fmt.Errorf("note when a step is due next: %w", err)
 	}
@@ -231,7 +223,11 @@ func (m *Main) noteOf(table, organization string) (DueNote, bool, error) {
 
 // MailSent takes a note away. When it was noted again since, it stays.
 func (m *Main) MailSent(d DueMail) error {
-	if _, err := m.db.Exec("DELETE FROM mail_due WHERE organization_id = ? AND note = ?", d.Organization, d.Note); err != nil {
+	err := m.writeNotes(func(tx *sql.Tx) error {
+		_, err := tx.Exec("DELETE FROM mail_due WHERE organization_id = ? AND note = ?", d.Organization, d.Note)
+		return err
+	})[0]
+	if err != nil {
 		return fmt.Errorf("take a note of an email away: %w", err)
 	}
 	return nil

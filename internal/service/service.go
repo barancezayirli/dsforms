@@ -62,6 +62,8 @@ type Main struct {
 	// write at a time: the organization each person used last, and the tallies.
 	lastUses underway.Gathered[string, string]
 	tallies  underway.Gathered[MonthOf, Tally]
+
+	notes notesTogether // of steps and emails that are due
 }
 
 // mainID is what the main database carries in PRAGMA application_id. An install's file
