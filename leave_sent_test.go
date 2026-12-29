@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -275,4 +277,74 @@ func TestAStartBetweenTwoTriesLosesNoConfirmation(t *testing.T) { // D2 with D1;
 			t.Errorf("D2 hours later %s confirmations are still owed", n)
 		}
 	})
+}
+
+// saysOf is what a send answers by what the mail server says to it, as internal/mail puts it, and how often a
+// confirmation is handed over: where the answer stays the same, and where it is taken from half a minute on.
+var saysOf = map[string]struct {
+	err         error
+	stays, back int
+}{
+	"451":                           {fmt.Errorf("the mail server refused the email: %w", &textproto.Error{Code: 451, Msg: "zz-later"}), store.SendTries, 2},
+	"550":                           {fmt.Errorf("the mail server refused the email: %w", &textproto.Error{Code: 550, Msg: "zz-nobody"}), 1, 1},
+	"no connection":                 {fmt.Errorf("connect: %w", syscall.ECONNREFUSED), store.SendTries, 2},
+	"cut off after the whole email": {mayBeThere{}, 1, 1},
+}
+
+// TestAFirstConfirmationThatIsNotTakenIsOwed: somebody has just signed up. What may be taken later goes
+// again, by the times of those that are owed and no more often in all; what no try will change, or what
+// may have arrived, does not. A kill between two tries changes nothing of that.
+func TestAFirstConfirmationThatIsNotTakenIsOwed(t *testing.T) { // F1; ACT-R20, ACT-AC12, E4, E5
+	t.Parallel()
+	const soon = 30 * time.Second
+	for what, tc := range saysOf {
+		for _, stays := range []bool{true, false} {
+			for _, killed := range []bool{false, true} {
+				name, want := what+", then it is taken", tc.back
+				if stays {
+					name, want = what+", each time", tc.stays
+				}
+				if killed {
+					name += ", and it is killed between"
+				}
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					onAClockThatStands(t, func(t *testing.T) {
+						began, k, path := time.Now(), &thanks{}, owing(t, "DELETE FROM waitlist_entries")
+						var at []time.Duration
+						k.says = func(string, int) error {
+							at = append(at, time.Since(began))
+							if stays || time.Since(began) < soon {
+								return tc.err
+							}
+							return nil
+						}
+						r, s, ends := startsOn(t, path, k)
+						if a := writes(t, r, 1, "/w/w1", asJSON, url.Values{"email": {adaO}}.Encode()); a.status != http.StatusOK {
+							t.Fatalf("the sign-up is answered %d", a.status)
+						}
+						time.Sleep(soon)
+						if killed { // the file as it is now is what a kill leaves
+							left := filepath.Join(t.TempDir(), "own.db")
+							does(t, s, "VACUUM INTO '"+left+"'")
+							ends()
+							_, s, _ = startsOn(t, left, k)
+						}
+						time.Sleep(someHours)
+						k.went(t, "F1 of a first confirmation", map[string]int{adaO: want})
+						if n := value(t, s.DB(), owedNow); n != "0" {
+							t.Errorf("F1 hours later %s confirmations are still owed", n)
+						}
+						k.Lock()
+						defer k.Unlock()
+						for i := 1; i < len(at) && !killed; i++ {
+							if wait, after := at[i]-at[i-1], []time.Duration{time.Minute, 10 * time.Minute}[min(i, 2)-1]; wait < after || wait > after+time.Minute {
+								t.Errorf("F1 try %d was %v after the one before, want %v and at most a minute more", i+1, wait, after)
+							}
+						}
+					})
+				})
+			}
+		}
+	}
 }
