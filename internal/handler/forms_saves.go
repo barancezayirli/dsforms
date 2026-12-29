@@ -2,10 +2,13 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -35,7 +38,15 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 	}
 	// FormValue above has read the post.
 	if r.PostForm.Has("redirect") || r.PostForm.Has("webhook_url") || r.PostForm.Has("spam_threshold") {
-		h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { keep(data); data.NotSaved = oldPage })
+		h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) {
+			keep(data)
+			data.NotSaved = oldPage
+			// Such a page does not say which address it showed: one that differs is pointed out,
+			// before another press saves it over the one that is stored.
+			if !data.Unread && data.Kept().EmailTo != sender.WithoutDot(strings.TrimSpace(typed.EmailTo)) {
+				data.mistakes = addressMeanwhile(data)
+			}
+		})
 		return
 	}
 	f, wrong, err := checkBasics(typed, !h.Hosted, func() (string, error) {
@@ -67,11 +78,34 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.Is(err, store.ErrAddressChanged):
 			// Now the page shows the address as it is, so that another press saves knowingly.
-			h.refuse(w, r, basicsSection, id, lay, mistakes{{"email_to", addressChanged}}, "", nil)
+			h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { data.mistakes = addressMeanwhile(data) })
 			return
 		}
-		h.told(w, r, basicsSection, id, f.EmailTo, err, func(failed string) { refuse(nil, failed) })
+		// A link is asked for only where the address was really saved: a save of the name alone
+		// leaves the steps as they are, whatever they have by now.
+		address := f.EmailTo
+		if err == nil && saw && address != "" {
+			stored, readErr := h.Store.GetForm(id)
+			if logged("edit form: the address of "+logline.ID(id), readErr) || stored.EmailTo != sender.WithoutDot(address) {
+				address = ""
+			}
+		}
+		h.told(w, r, basicsSection, id, address, err, func(failed string) { refuse(nil, failed) })
 	}
+}
+
+// addressMeanwhile says of the address that it is another by now than the page showed, and
+// which: nothing of that where it can't be read.
+func addressMeanwhile(data *formEditData) mistakes {
+	now := ""
+	switch stored := data.Kept().EmailTo; {
+	case data.Unread:
+	case stored == "":
+		now = addressGone
+	default:
+		now = fmt.Sprintf(addressNow, isolate(stored))
+	}
+	return mistakes{{"email_to", fmt.Sprintf(addressChanged, now)}}
 }
 
 // SaveSpam saves how strict a form is.

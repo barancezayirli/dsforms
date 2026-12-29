@@ -297,6 +297,10 @@ func newMailer(cfg config.Config, until context.Context, root string) *mail.Mail
 	}
 }
 
+// An install's emails are sent by the mail server's sender, which the time limit of a send
+// must reach.
+var _ handler.SendEnder = (*mail.Mailer)(nil)
+
 // startWorker is newWorker, started.
 func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
 	worker := newWorker(cfg, s, work, mailer)
