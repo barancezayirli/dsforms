@@ -186,6 +186,10 @@ const givesOne = (what: Freebie, words: string | RegExp) => async ({ page, d }: 
   await page.goto(`/admin/forms/${d.form.id}/freebie`);
   await says(page, words);
 };
+const removes = async (page: Page, form: string) => {
+  const removed = await page.request.post(`/admin/forms/${form}/freebie/remove`, { maxRedirects: 0 });
+  expect(removed.status(), 'it is removed').toBe(302);
+};
 /** Has it give this to somebody, and opens the page of thanks that they come to, after what is done meanwhile. */
 const thanks = (what: Freebie, words: string | RegExp, meanwhile?: (at: At) => Promise<unknown>) => async (at: At) => {
   await gives(at.page, at.d.form.id, what);
@@ -387,8 +391,7 @@ export const states: State[] = [
   }) },
   { name: 'thanks, what was given is removed', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, 'This is no longer given', async ({ page, d, allowStatus }) => {
     [404, 410].forEach(allowStatus);
-    const removed = await page.request.post(`/admin/forms/${d.form.id}/freebie/remove`, { maxRedirects: 0 });
-    expect(removed.status(), 'it is removed').toBe(302);
+    await removes(page, d.form.id);
   }) },
 
   // The frame.
@@ -648,6 +651,14 @@ export const states: State[] = [
     for (let n = 0; n <= 100; n++) await getsOne(page, d.form.id, { name: `Visitor ${n}`, email: `visitor-${n}@example.com`, message: `Question ${n} about boxes` });
     await page.goto(`/admin/forms/${d.form.id}/freebie/recipients?page=2`);
     await says(page, /^Visitor \d+$/);
+  } },
+  { name: 'form freebie, removed, and somebody got it', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await gives(page, d.form.id, aFile);
+    await getsOne(page, d.form.id);
+    await removes(page, d.form.id);
+    await page.goto(`/admin/forms/${d.form.id}/freebie`);
+    await expect(main(page).getByRole('link', { name: 'Add a freebie' })).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Who got it' })).toBeVisible();
   } },
   { name: 'form freebie, the question before it is removed', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await givesOne(aFile, 'The freebie')(at);
