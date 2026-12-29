@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
 )
 
@@ -605,4 +606,30 @@ func TestWhatIsOverIsNotOwedToAVersionOfBefore(t *testing.T) { // T32, ACT-AC8, 
 			b.want("ORG-AC20 once that is so of both", owed(b), fmt.Sprintf("email %v, chat %v", still, still))
 		})
 	}
+}
+
+// TestWhatIsPutBackLeavesAPauseAsItIs: nothing was asked, so the other program still wants its pause until
+// then, and still since then. Of a run that it never put off the moment is the one that is given.
+func TestWhatIsPutBackLeavesAPauseAsItIs(t *testing.T) { // ACT-AC20, ACT-R10, E17, M2 of the end of phase 4
+	t.Parallel()
+	b := inMemoryBox(t)
+	b.has("f1", mailTo, chatTo)
+	b.comes("m1", 9)
+	const row = "SELECT why || ', since ' || ended_at || ', until ' || not_before || ', ' || tries || ' tries, claimed ' || claimed_until FROM runs WHERE id = ?"
+	is := func(id string) (all string) {
+		t.Helper()
+		b.must(b.DB().QueryRow(row, id).Scan(&all))
+		return all
+	}
+	paused, never := b.claims("m1", StepEmail).ID, b.claims("m1", StepSlack).ID
+	b.must(b.RunFailed(paused, WhyPutOff, "", b.now, b.now.Add(10*time.Minute)))
+	was := is(paused)
+	b.now = b.now.Add(11 * time.Minute)
+	b.claims("m1", StepEmail)
+	b.must(b.RunPutBack(paused, time.Time{}))
+	b.want("E17 the pause", is(paused), was)
+
+	at := b.now.Add(3 * time.Minute)
+	b.must(b.RunPutBack(never, at))
+	b.want("ACT-AC14 one that was never put off", is(never), ", since , until "+dbconn.Timestamp(at)+", 0 tries, claimed ")
 }

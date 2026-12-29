@@ -1009,3 +1009,32 @@ func TestNothingIsRememberedOfADeletedOrganization(t *testing.T) { // PAY-AC37, 
 		t.Errorf("PAY-AC37 after the next look something of it is kept in %q, want nothing", still)
 	}
 }
+
+// TestNoFailureAtStripeIsRememberedOfADeletedOrganization: news of it came, and Stripe did not say how it
+// stands. That is kept, so that the others are asked first the next time, until it is deleted.
+func TestNoFailureAtStripeIsRememberedOfADeletedOrganization(t *testing.T) { // PAY-AC37
+	t.Parallel()
+	s, r := opensAt(t, 2, march)
+	for n := range 2 {
+		s.buys(n, "small")
+	}
+	mended := s.stripe.Breaks("GET /v1/subscriptions*", stripetest.Fails)
+	s.hears(r)
+	r.catchesUp()
+	for n := range 2 {
+		if !slices.Contains(r.remembersOf(s.ids[n]), "till.failedAt") {
+			t.Fatalf("it is not kept that asking about number %d failed, so this tests nothing: %q", n, r.remembersOf(s.ids[n]))
+		}
+	}
+	beside := r.remembersOf(s.ids[1])
+	mended()
+	s.must(r.deletes(0))
+	r.settled()
+	r.nobodyFinds("once it is deleted", 0)
+	if still := r.remembersOf(s.ids[0]); len(still) > 0 {
+		t.Errorf("PAY-AC37 of a deleted organization something is kept in %q, want nothing", still)
+	}
+	if now := r.remembersOf(s.ids[1]); !slices.Equal(now, beside) {
+		t.Errorf("PAY-AC37 of the one beside it something is kept in %q, was %q", now, beside)
+	}
+}

@@ -165,7 +165,7 @@ func (b *bench) starts() {
 	dead := new(atomic.Bool)
 	until, stop := context.WithCancel(context.Background())
 	do := map[string]steps.Doer{}
-	for _, kind := range []string{"email", "slack", "discord", "webhook", "waitlist"} {
+	for _, kind := range []string{"email", "slack", "discord", "webhook", "waitlist", "freebie"} {
 		do[kind] = doer{b, kind}
 	}
 	b.Runner = &steps.Runner{Do: do, Data: mortal{b.Store, dead, &b.writing, b}, Work: new(underway.Work), Now: b.now, Until: until}
@@ -466,6 +466,7 @@ func TestADayOfPausesIsAnUnbrokenOne(t *testing.T) { // ACT-R10, ACT-AC20, E17
 	nothing := func(call) steps.Outcome { return steps.Outcome{Is: steps.NotYet} }
 	for name, tc := range map[string]struct {
 		off  bool                     // the program is
+		mid  bool                     // it ends in the middle of a try
 		says func(call) steps.Outcome // what each try gets between, else
 		long time.Duration
 		from time.Duration // when the last day of pauses begins at the latest
@@ -475,13 +476,22 @@ func TestADayOfPausesIsAnUnbrokenOne(t *testing.T) { // ACT-R10, ACT-AC20, E17
 		"its line was busy for a day":      {says: nothing, long: 24 * time.Hour, from: before + 24*time.Hour},
 		"it was away for as long as a try": {says: away, long: time.Minute, from: before + time.Minute},
 		"the program was off for a second": {off: true, long: time.Second},
+		// A pause that it asks for here is over after ten minutes, so for most of the hour nobody asked.
+		"the program was off for an hour": {off: true, long: time.Hour, from: before + time.Hour},
+		// The run is the dead program's for ten minutes more, and then it is asked again.
+		"it was killed in a try and started at once": {off: true, mid: true, long: time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			atTheBench(t, func(t *testing.T, b *bench) {
 				b.has("f1", hookTo)
 				b.comes("f1", "m1")
-				pauses := func(_ context.Context, c call) steps.Outcome {
+				var hung atomic.Bool
+				pauses := func(ctx context.Context, c call) steps.Outcome {
+					if tc.mid && c.at >= before && !hung.Swap(true) {
+						<-ctx.Done()
+						return steps.Outcome{Is: steps.NotYet, Err: ctx.Err()}
+					}
 					if tc.says != nil && c.at >= before && c.at < before+tc.long {
 						return tc.says(c)
 					}
@@ -491,6 +501,9 @@ func TestADayOfPausesIsAnUnbrokenOne(t *testing.T) { // ACT-R10, ACT-AC20, E17
 				b.Message("m1")
 				support.Passes(5 * time.Second)
 				b.passesBy(before, looks)
+				for tc.mid && !hung.Load() {
+					b.passes(20 * time.Second)
+				}
 				if tc.off {
 					b.kill()
 					support.Passes(tc.long)
@@ -802,8 +815,10 @@ func TestHowLongATryHas(t *testing.T) { // ACT-AC5, ACT-AC12, ACT-R2, E4, E5
 	t.Run("that never ends", func(t *testing.T) {
 		t.Parallel()
 		atTheBench(t, func(t *testing.T, b *bench) {
-			b.has("f1", mailTo, chatTo, "discord https://chat.example/b", hookTo)
-			b.comes("f1", "m1")
+			b.has("f1", mailTo, chatTo, "discord https://chat.example/b", hookTo, "waitlist w1")
+			b.must(b.SaveFreebie(store.Freebie{FormID: "f1", Link: "https://example.com/guide", Name: "The guide", Subject: "Yours", Text: "Here", Since: b.now()}, nil))
+			_, err := b.TakeSubmission(store.Submission{ID: "m1", FormID: "f1", RawData: `{"email":"ada@example.com"}`, CreatedAt: b.now()}, store.NoLimit())
+			b.must(err)
 			var mu sync.Mutex
 			had := map[string]time.Duration{}
 			b.answers(func(ctx context.Context, c call) steps.Outcome {
@@ -821,7 +836,8 @@ func TestHowLongATryHas(t *testing.T) { // ACT-AC5, ACT-AC12, ACT-R2, E4, E5
 			mu.Lock()
 			defer mu.Unlock()
 			b.is("ACT-AC5 how long the first try of each had", had,
-				map[string]time.Duration{"email": 8 * time.Minute, "slack": time.Minute, "discord": time.Minute, "webhook": time.Minute})
+				map[string]time.Duration{"email": 8 * time.Minute, "waitlist": 8 * time.Minute, "freebie": 8 * time.Minute,
+					"slack": time.Minute, "discord": time.Minute, "webhook": time.Minute})
 		})
 	})
 	t.Run("that is slow", func(t *testing.T) {

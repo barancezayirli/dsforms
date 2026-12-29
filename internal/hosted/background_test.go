@@ -572,7 +572,8 @@ type setup struct {
 	atOnce  int
 	keeps   int // emails that wait to be counted, one by one of an organization, 0 is as usual
 	noMail  bool
-	ends    int // the step at which it is killed, -1 for one that counts them alone
+	emails  hosted.Emails // who sends those of the organizations, nil is the folder's own
+	ends    int           // the step at which it is killed, -1 for one that counts them alone
 	letters broadcaster.Mailer
 	clock   func() time.Time // nil is the folder's
 	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
@@ -669,6 +670,9 @@ func (f *folder) starts(s setup) *running {
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
 				return nil
+			}
+			if s.emails != nil {
+				return s.emails
 			}
 			return emails{f.outside}
 		}})
