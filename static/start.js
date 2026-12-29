@@ -204,7 +204,7 @@
           : '';
         mark('aria-invalid', over ? 'true' : invalid);
         mark('aria-describedby', over ? error.id : described);
-        error.className = 'field-error';
+        error.classList.add('field-error');
         error.hidden = !over;
         $('span', error).textContent = over;
       }

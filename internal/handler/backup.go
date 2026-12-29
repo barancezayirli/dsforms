@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // restored is the kind of the message that the page to sign in reads.
@@ -201,7 +202,7 @@ func (h *BackupHandler) takeCopy(file string, length int64) (release func(), mos
 
 // noRoom says that the disk can't take a copy, on the page.
 func noRoom(short int64) string {
-	return backup.NoRoom(short) + " Your database is unchanged."
+	return store.NoRoom(short) + " Your database is unchanged."
 }
 
 var errNoRoom = errors.New("there is no room for more of it")

@@ -85,10 +85,11 @@ type serverDeps struct {
 	room func(dir string) (free uint64, err error)
 	// rooms is the count of what is being written on the disk, and place counts one more
 	// upload of this organization: of the hosted service both, and nil on an install, which
-	// counts its own and has no number. stopping ends the downloads; nil is that of work.
-	rooms    *sqlfile.Rooms
-	place    func() (done func(), ok bool)
-	stopping <-chan struct{}
+	// counts its own and has no number. whole is the program's work, whose stop ends the
+	// downloads; nil is work, which on the hosted service is one organization's.
+	rooms *sqlfile.Rooms
+	place func() (done func(), ok bool)
+	whole *underway.Work
 	// from is the name of the organization, on the hosted service, and unknown the limit of
 	// its front door on what asks for what nobody has.
 	from    func() (string, error)
@@ -289,12 +290,12 @@ func routes(d serverDeps) *chi.Mux {
 		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
 		Unhurried:     uploadTime,
 		SetAside:      func(file io.Reader) (*store.Aside, error) { return store.PutAsideFreebie(d.store, file) }}
-	rooms, stopping := d.rooms, d.stopping
+	rooms, whole := d.rooms, d.whole
 	if rooms == nil {
 		rooms = &sqlfile.Rooms{}
 	}
-	if stopping == nil {
-		stopping = d.work.Stopping()
+	if whole == nil {
+		whole = d.work
 	}
 	folder, err := store.Folder(d.store)
 	if err != nil {
@@ -418,7 +419,7 @@ func routes(d serverDeps) *chi.Mux {
 	// Looking at a ready-made form has a limit of its own, so that it takes nothing from sending.
 	looks := ratelimit.Running(lookBurst, looksPerMinute, time.Now, d.work)
 	ready := &handler.ReadyFormHandler{Store: d.store, Pages: visitors}
-	thanks := &handler.ThanksHandler{Store: d.store, Pages: visitors, Limits: d.limits, Plan: base.Plan, Mails: d.mailer != nil, Stopping: stopping}
+	thanks := &handler.ThanksHandler{Store: d.store, Pages: visitors, Limits: d.limits, Plan: base.Plan, Mails: d.mailer != nil, Work: whole}
 	downloads := posted{do: thanks.File}
 	if !hosted { // there the front door counts them, of all organizations together
 		downloads.through = fewAtOnce(visitors.ThanksTooMany)

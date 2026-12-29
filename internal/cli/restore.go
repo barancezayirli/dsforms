@@ -182,7 +182,7 @@ func (r *restoring) takeRoom(in *os.File) (release func(), err error) {
 		log.Printf("restore: %v", err)
 		return func() {}, nil
 	case short > 0:
-		return nil, refuse("%s Nothing was changed.", backup.NoRoom(short))
+		return nil, refuse("%s Nothing was changed.", store.NoRoom(short))
 	}
 	return release, nil
 }

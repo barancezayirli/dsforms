@@ -188,7 +188,7 @@
 .field [aria-invalid="true"] { border: 2px solid var(--ink); }
 .field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
-.dropzone[hidden], .field-error[hidden] { display: none; }
+.field-error[hidden] { display: none; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }
 .field-tick input, .field-choice-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .field-tick[hidden] { display: none; }

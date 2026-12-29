@@ -472,7 +472,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		return errors.New("no organization has such an id")
 	}
 	cfg := h.cfg
-	d := serverDeps{rooms: &h.rooms, room: h.room, place: h.placeFor(o.ID), stopping: h.work.Stopping(), store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
+	d := serverDeps{rooms: &h.rooms, room: h.room, place: h.placeFor(o.ID), whole: h.work, store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
 		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {

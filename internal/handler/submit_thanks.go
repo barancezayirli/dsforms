@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -29,11 +30,11 @@ type ThanksStore interface {
 
 // ThanksHandler shows it.
 type ThanksHandler struct {
-	// Stopping is closed when the program is asked to end, which ends the downloads.
-	Stopping <-chan struct{}
-	Store    ThanksStore
-	Pages    VisitorPages
-	Limits   Limits
+	// Work is the whole program's: its stop ends the downloads.
+	Work   *underway.Work
+	Store  ThanksStore
+	Pages  VisitorPages
+	Limits Limits
 	// Plan is what the plan is asked, on the hosted service: nil on an install.
 	Plan PlanAsked
 	// Mails says that there is a mail server.
@@ -230,27 +231,14 @@ var errCut = errors.New("the download is ended")
 func (h *ThanksHandler) bounded(w http.ResponseWriter) (until func() error, over func()) {
 	began := time.Now()
 	until = func() error {
-		select {
-		case <-h.Stopping:
-			return errCut
-		default:
-		}
-		if time.Since(began) >= longestDownload {
+		if h.Work.Stopped() || time.Since(began) >= longestDownload {
 			return errCut
 		}
 		return nil
 	}
-	if h.Stopping == nil {
-		return until, func() {}
-	}
 	done, gone := make(chan struct{}), make(chan struct{})
-	go func() {
+	takeBack := h.Work.AtStop("download", func() {
 		defer close(gone)
-		select {
-		case <-done:
-			return
-		case <-h.Stopping:
-		}
 		// Again and again: each new piece sets a deadline of its own.
 		to := http.NewResponseController(w)
 		for {
@@ -263,10 +251,12 @@ func (h *ThanksHandler) bounded(w http.ResponseWriter) (until func() error, over
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
-	}()
+	})
 	return until, func() {
 		close(done)
-		<-gone
+		if !takeBack() {
+			<-gone // the response is not to be touched once the request is over
+		}
 	}
 }
 

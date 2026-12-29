@@ -1,4 +1,4 @@
-package backup
+package store
 
 import (
 	"github.com/barancezayirli/formward/internal/freebie"
