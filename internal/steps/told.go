@@ -43,11 +43,12 @@ var titles = map[store.StepKind][5]string{
 	store.StepSlack:   {"Posted to Slack", "Not posted to Slack", "On its way to Slack", "On its way to Slack", "Not posted to Slack yet"},
 	store.StepDiscord: {"Posted to Discord", "Not posted to Discord", "On its way to Discord", "On its way to Discord", "Not posted to Discord yet"},
 	store.StepWebhook: {"Sent to your webhook", "Not sent to your webhook", "On its way to your webhook", "On its way to your webhook", "Not sent to your webhook yet"},
+	store.StepFreebie: {"Freebie sent", "Freebie not sent", "Freebie not sent yet", "Freebie not sent yet", "Freebie not sent yet"},
 }
 
 // Name is what a step of a kind is called.
 func Name(kind store.StepKind) string {
-	if name := map[store.StepKind]string{store.StepEmail: "Email", store.StepSlack: "Slack", store.StepDiscord: "Discord", store.StepWebhook: "Webhook"}[kind]; name != "" {
+	if name := map[store.StepKind]string{store.StepEmail: "Email", store.StepSlack: "Slack", store.StepDiscord: "Discord", store.StepWebhook: "Webhook", store.StepFreebie: "Freebie"}[kind]; name != "" {
 		return name
 	}
 	return "Step"
@@ -70,7 +71,9 @@ const (
 	// NextTry is before the time of the next try.
 	NextTry = "Next try at "
 	// SwitchedOff and NoLongerAStep are said of a step that is not on any more.
-	SwitchedOff   = "Switched off"
+	SwitchedOff = "Switched off"
+	// NoAddress is said of a freebie that no email could take to its person.
+	NoAddress     = "No address"
 	NoLongerAStep = "No longer a step of this form"
 )
 
@@ -127,6 +130,14 @@ func leftOut(why store.Why, hosted bool) string {
 		return "The address has not been confirmed yet"
 	case store.WhySpam:
 		return "It was spam"
+	case store.WhyDay:
+		return "The address has had its emails of today"
+	case store.WhyHasIt:
+		return "They have it already"
+	case store.WhyGone:
+		return "It is no longer given"
+	case store.WhyNoAddress:
+		return NoAddress
 	}
 	return "Nothing here does this step"
 }

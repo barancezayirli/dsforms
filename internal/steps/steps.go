@@ -279,8 +279,11 @@ func (r *Runner) now() time.Time {
 }
 
 // kindOf is what the log of a stop calls a step.
+// isEmail says that a step of a kind sends an email.
+func isEmail(k store.StepKind) bool { return k == store.StepEmail || k == store.StepFreebie }
+
 func kindOf(k store.StepKind) string {
-	if k == store.StepEmail {
+	if isEmail(k) {
 		return "email"
 	}
 	return "webhook"
@@ -561,7 +564,7 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	doer := r.Do[string(run.Kind)]
 	if doer == nil {
-		if run.Kind == store.StepEmail {
+		if isEmail(run.Kind) {
 			return Outcome{Is: LeftOut, Why: store.WhyNoServer, Said: "No mail server is set up"}
 		}
 		return Outcome{Is: LeftOut, Why: store.WhyNobodyDoes, Said: "Nothing here does this step"}
@@ -574,7 +577,7 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	// The context is made in here too: it asks Until, which is somebody else's code.
 	err = safe.Error(func() error {
 		has := ownTime
-		if run.Kind == store.StepEmail {
+		if isEmail(run.Kind) {
 			has = emailTime
 		}
 		ctx, cancel := context.WithTimeout(r.until(), has)

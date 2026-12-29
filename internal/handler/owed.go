@@ -256,7 +256,11 @@ type mailDoer struct{ n Notifier }
 func (d mailDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
 	form := m.Form
 	form.EmailTo = run.Target
-	err := within(ctx, d.n).SendNotification(form, m.Submission)
+	return sent(within(ctx, d.n).SendNotification(form, m.Submission), m)
+}
+
+// sent is what came of an email of a step, by what its send said.
+func sent(err error, m runs.Message) runs.Outcome {
 	var left LeftOut
 	var until *HeldBackFor
 	switch {

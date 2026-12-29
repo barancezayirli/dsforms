@@ -38,6 +38,7 @@ type AdminStore interface {
 	GetSubmission(id string) (store.Submission, error)
 	// RunsOf and AgainRun are what "What happened next" reads and "Try again" notes.
 	RunsOf(submissionID string) ([]store.RunNow, error)
+	GiftOf(submissionID string) (store.Gift, error)
 	AgainRun(runID string, now time.Time) (mine bool, err error)
 	HeldCountForForm(formID string) (int, error)
 	ListSubmissions(formID string) ([]store.Submission, error)

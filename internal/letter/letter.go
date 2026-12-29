@@ -56,6 +56,24 @@ func LeaveAt(site, waitlistID, key string) string {
 	return strings.TrimRight(site, "/") + "/w/" + waitlistID + "/leave/" + key
 }
 
+// GiftAt is the whole address at which the key of an email opens what a form gives, on the site
+// at site.
+func GiftAt(site, formID, key string) string {
+	return strings.TrimRight(site, "/") + "/f/" + formID + giftPath + key
+}
+
+// giftPath is what stands before the key in an address of GiftAt.
+const giftPath = "/thanks/"
+
+// Gift is the key in the button of an email of a freebie, "" in any other email. No log may tell it.
+func (l Letter) Gift() string {
+	if l.Button == nil {
+		return ""
+	}
+	_, key, _ := strings.Cut(l.Button.URL, giftPath)
+	return key
+}
+
 // leaveIt is what the link is called.
 const leaveIt = "Leave the list"
 
@@ -64,6 +82,8 @@ type Person struct {
 	Name     string
 	Email    string
 	Position int
+
+	noList bool // of an email that is of no waitlist, where "{{position}}" is a word as any other
 }
 
 // fill puts a person's name, email and position where an owner's text has
@@ -82,6 +102,9 @@ func fill(text string, p Person) []Span {
 		position, bare = sender.Count(p.Position), strconv.Itoa(p.Position)
 	}
 	blanks := []struct{ mark, value string }{{"{{name}}", p.Name}, {"{{email}}", p.Email}, {"{{position}}", position}}
+	if p.noList {
+		blanks = blanks[:2]
+	}
 	whole := text
 	var out []Span
 	own := func(s string) {
@@ -151,20 +174,40 @@ func endsAWord(text string) bool {
 	return text == "" || unicode.IsSpace(r) || strings.ContainsRune(".,;:!?)]", r)
 }
 
+// ForFreebie is the email that gives what a form gives: brand at the top, the owner's subject and
+// text with the person filled in, one button, and why it came. The button's address is one of
+// GiftAt. It returns the subject too, which is the form's name when nothing is left of it.
+func ForFreebie(brand, form, subject, body string, button Link, p Person) (string, Letter) {
+	p.Name, p.noList = Name(p.Name), true
+	said := filled(subject, form, p)
+	return said, Letter{
+		Brand:  brand,
+		Title:  said,
+		Body:   fill(body, p),
+		Button: &button,
+		Foot:   "You get this because you filled in " + form,
+	}
+}
+
+// filled is an owner's subject with the person filled in, or else when nothing is left of it.
+func filled(subject, or string, p Person) string {
+	var title strings.Builder
+	for _, s := range fill(subject, p) {
+		title.WriteString(s.Text)
+	}
+	if said := title.String(); !sender.Blank(said) {
+		return said
+	}
+	return or
+}
+
 // ForWaitlist is the email a waitlist sends to one person, the confirmation and
 // an email to everyone alike: the waitlist's name at the top, and the owner's
 // subject and text with the person filled in. It returns the subject too, which
 // is the waitlist's name when nothing is left of it.
 func ForWaitlist(waitlist, subject, body string, p Person) (string, Letter) {
 	p.Name = Name(p.Name)
-	var title strings.Builder
-	for _, s := range fill(subject, p) {
-		title.WriteString(s.Text)
-	}
-	said := title.String()
-	if sender.Blank(said) {
-		said = waitlist
-	}
+	said := filled(subject, waitlist, p)
 	return said, Letter{
 		Brand: waitlist,
 		Title: said,

@@ -58,8 +58,12 @@ func (m *Mailer) sendNewMessage(form store.Form, sub store.Submission, saidYesTo
 // SendLetter sends one email, styled and as plain text, to one person.
 func (m *Mailer) SendLetter(to, subject string, l letter.Letter) error {
 	if err := m.send(to, subject, l, time.Now()); err != nil {
-		if l.Leave != "" {
-			err = keyless{err, l.Leave}
+		switch key := l.Gift(); {
+		case key != "":
+			// A server may quote the key alone, and the address it was to.
+			err = keyless{err, []string{key, to}}
+		case l.Leave != "":
+			err = keyless{err, []string{l.Leave[strings.LastIndex(l.Leave, "/")+1:]}}
 		}
 		return fmt.Errorf("send mail: %w", err)
 	}
@@ -70,15 +74,17 @@ func (m *Mailer) SendLetter(to, subject string, l letter.Letter) error {
 // server may quote the link, and whoever has it takes its person off the list.
 type keyless struct {
 	error
-	leave string
+	secrets []string // what it is not to say, also outside a link
 }
 
 var leaveLinks = regexp.MustCompile(`/leave/[^\s<>"']*`)
 
 func (k keyless) Error() string {
 	said := leaveLinks.ReplaceAllString(k.error.Error(), "/leave/...")
-	if key := k.leave[strings.LastIndex(k.leave, "/")+1:]; key != "" {
-		said = strings.ReplaceAll(said, key, "...")
+	for _, secret := range k.secrets {
+		if secret != "" {
+			said = strings.ReplaceAll(said, secret, "...")
+		}
 	}
 	return said
 }
