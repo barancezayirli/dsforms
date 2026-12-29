@@ -351,8 +351,9 @@ func TestWhatTheOwnerSendsIsNotCounted(t *testing.T) { // ACT-R17
 
 // notToAStranger puts together an email of the same look that the owner sends.
 var notToAStranger = map[string]string{
-	"internal/broadcaster/broadcaster.go sendOne": "an email that the owner writes to everyone on a list",
-	"internal/handler/owed.go Confirm":            "of each confirmation, whose callers are the senders",
+	"internal/broadcaster/broadcaster.go sendOne":  "an email that the owner writes to everyone on a list",
+	"internal/handler/form_people.go FreebieEmail": "\"See the email\" shows it on a page and sends nothing: TestSeeingTheEmailDoesNothing",
+	"internal/handler/owed.go Confirm":             "of each confirmation, whose callers are the senders",
 }
 
 // writesToStrangers are the functions of a file that put such an email together, by their names.

@@ -492,7 +492,9 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	// And why a field of a form is refused, which its visitor is told.
 	ofAField := []string{"internal/handler/submit_chosen.go", "internal/handler/submit_refused.go"}
 	// Why a run of a step was left out, or failed, has the same name too.
-	ofARun := []string{"internal/handler/happened.go", "internal/handler/owed.go", "internal/steps/steps.go", "internal/steps/told.go", "internal/store/freebie_mail.go", "internal/store/happened.go", "internal/store/runs.go"}
+	// It is put into words in one place, internal/steps/told.go: the others hand it on, or go by which it is.
+	ofARun := []string{"internal/handler/form_people.go", "internal/handler/happened.go", "internal/handler/owed.go", "internal/handler/submit_thanks.go", "internal/steps/steps.go", "internal/steps/told.go",
+		"internal/store/freebie_mail.go", "internal/store/happened.go", "internal/store/runs.go"}
 	// And why a kind of step can't be added, which its card says.
 	ofAKind := []string{"internal/handler/form_step_edit.go"}
 	met := false
