@@ -52,6 +52,35 @@ func TestADamagedUploadIsRefused(t *testing.T) { // T15-AC2, F6
 	}
 }
 
+// TestAnUploadThatCanNotTakeWhoLeftIsToBlame: who left since it was made is carried into it, and what its
+// own rows or indexes refuse then is damage of the upload, whatever SQLite calls it.
+func TestAnUploadThatCanNotTakeWhoLeftIsToBlame(t *testing.T) { // T32 of phase 4, F6, E54
+	t.Parallel()
+	const list = "INSERT INTO waitlists (id, name) VALUES ('w1', 'Spring')"
+	for name, damage := range map[string][]string{
+		"an index that can't read a link": {"CREATE INDEX zz ON waitlist_entries(json_extract(leave_key, '$')) WHERE leave_key <> ''"},
+		"a person without an address": {schema("UPDATE sqlite_master SET sql = replace(sql, 'email       TEXT NOT NULL', 'email       TEXT') WHERE name = 'waitlist_entries'"),
+			"PRAGMA writable_schema = RESET", "UPDATE waitlist_entries SET email = NULL"},
+		"a rule that refuses each link": {"CREATE UNIQUE INDEX zz ON waitlist_entries(leave_key <> '') WHERE leave_key <> ''"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			before := made{word: old, messages: 5}
+			live, path, uploaded := data(t, before, made{word: restored, messages: 60})
+			change(t, uploaded, list, "INSERT INTO waitlist_entries (id, waitlist_id, email) VALUES ('e1', 'w1', 'a@example.org'), ('e2', 'w1', 'b@example.org')",
+				"INSERT INTO waitlist_left (waitlist_id, person, left_at) VALUES ('w1', 'x', '2026-01-01 00:00:00')")
+			for _, q := range []string{list, "INSERT INTO waitlist_entries (id, waitlist_id, email, leave_key) VALUES ('e1', 'w1', 'a@example.org', 'zz-one'), ('e2', 'w1', 'b@example.org', 'zz-two')"} {
+				if _, err := live.DB().Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			change(t, uploaded, damage...)
+			blamesTheUpload(t, Restore(live, uploaded))
+			before.serves(t, live, path, filepath.Base(uploaded))
+		})
+	}
+}
+
 // Somebody who reads the upload at that moment, a program that copies it, is not its
 // fault. This one is so old that there is nothing in it to be cleared: what is asked of
 // it last is its new copy.

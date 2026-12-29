@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
-import { aHook, beside, fiveSteps, pressesAgain, steps } from './happened.ts';
+import { aHook, beside, fiveSteps, pressesAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
 import { addStep, getsOne, gives, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
@@ -244,7 +244,7 @@ export const actions: Record<string, Action[]> = {
         await pressesAgain(page, 1);
         await expect.poll(async () => {
           await page.goto(path);
-          return steps(page).nth(1).getByLabel('Done', { exact: true }).count();
+          return whatHappened(page).nth(1).getByLabel('Done', { exact: true }).count();
         }, 'opened again it says that it was done').toBe(1);
         expect(hook.times(), 'it was tried once').toBe(1);
       } finally {
@@ -511,7 +511,10 @@ export const notFromAPage: Record<string, string> = {
  * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
  */
 export const hooks: Record<string, string> = {
-  'sorted-rows': 'choose the fields of a form', 'sorted-handle': 'choose the fields of a form',
+  'sorted-rows': 'choose the fields of a form, and put the actions in another order', 'sorted-handle': 'the buttons "Move up" and "Move down" of the same row: choose the fields of a form, and put the actions in another order',
+  'sorted-saves': 'put the actions in another order: a drop is sent at once, as a press of "Move up" or "Move down" is',
+  'sorted-place': 'put the actions in another order: the place of a drop, which a script fills in; the two buttons say up or down in its place',
+  'sorted-fixed': 'the row that everything starts from has no buttons, so nothing moves it without a script either',
   unsaved: 'the browser asks before what was typed is lost; without a script nothing can ask (fields.spec.ts)',
   autosubmit: 'choose 50 rows a page',
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
