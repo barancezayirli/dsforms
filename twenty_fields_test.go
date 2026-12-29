@@ -454,11 +454,11 @@ func TestATestAsksWhetherTheKeyAndTheFieldsHold(t *testing.T) { // ACT-R3, ACT-A
 		}
 		page := c.opensPeople("f1")
 		c.RemoveField("budget")
-		if says := notices(tests(page)); !strings.Contains(says, "Budget") || says == notices(works) {
-			t.Errorf("E64 with a field gone the page says %q, want its name", says)
+		if says := notices(tests(page)); !strings.Contains(says, "Budget") || !strings.Contains(says, notArrived) || testWorked.MatchString(says) {
+			t.Errorf("E64 with a field gone the page says %q, want its name, and that the test did not arrive", says)
 		}
 		c.EndKey(c.Key)
-		if says := notices(tests(page)); !strings.Contains(says, noLongerTaken) {
+		if says := notices(tests(page)); !strings.Contains(says, noLongerTaken) || testWorked.MatchString(says) {
 			t.Errorf("E64 with a key that ended the page says %q", says)
 		}
 		c.isLost("ACT-AC19", "after a test that Twenty refused", c.Key)
