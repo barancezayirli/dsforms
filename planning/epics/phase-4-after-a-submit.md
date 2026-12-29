@@ -521,7 +521,7 @@ Produces: `plan.Feature` (`Agents`, `Twenty`, `Freebie`, `OwnName`), `InForce.Ha
 - ACT-R23: an install is asked for each of the three → yes, without a look at any plan (R23)
 
 #### Criteria
-- [ ] ACT-R23, for the plan page and the commands
+- [x] ACT-R23, for the plan page and the commands
 
 ### T44 · Without the Formward name
 Status: todo
