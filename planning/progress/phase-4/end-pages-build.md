@@ -10,6 +10,8 @@ Branch `phase-4/end-pages-build`. P1 to P19 are built, each in a commit that nam
 - `hosted_plan_test.go` TestAFormAsksForItsNewsAlone: its own database 9 at most.
 - `internal/store/failing_test.go` reads: `LinksAtWork([]string{"s0"}, time.Now())`, `HeldLinksAtWork(time.Now())`.
 - `internal/store/long_lists_test.go` byIDs: `LinksAtWork`.
+- `e2e/support/hosted.ts`, a `parts.html` entry of `partsOf`: the two sentences "We cannot say what it costs right now..." and
+  "You type your card...", which moved there (P11). pages.spec GRD-R11 is the one browser test that is red without it.
 
 ## Older than this batch
 - `TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview`: `internal/handler/ready.go` (T39) is in neither list of `.claude/workflow.conf`.
