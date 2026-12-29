@@ -53,7 +53,8 @@ type beyond struct {
 
 	// near is called as something is about to be taken by one of them, and once it was, before they say so.
 	// With true they say nothing: whoever sent it is gone.
-	near func(who string, taken bool) (gone bool)
+	near   func(who string, taken bool) (gone bool)
+	isNear sync.WaitGroup // its calls that are not over
 }
 
 // newBeyond is a world in a network of the test's own, over https alone, as the service reaches it. Its mail
@@ -138,9 +139,20 @@ func (o *beyond) takes(who string) http.HandlerFunc {
 	}
 }
 
+// got is what one of them took until now.
+func (o *beyond) got(who string) []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.came[who])
+}
+
 func (o *beyond) isGone(who string, taken bool) bool {
 	o.mu.Lock()
 	near := o.near
+	if near != nil {
+		o.isNear.Add(1)
+		defer o.isNear.Done()
+	}
 	o.mu.Unlock()
 	return near != nil && near(who, taken)
 }
@@ -180,11 +192,14 @@ func (o *beyond) answersAll() {
 	clear(o.says)
 }
 
-// nears sets near, which each of them asks from then on.
+// nears sets near, which each of them asks from then on. nil ends that, and waits for the calls that are not over.
 func (o *beyond) nears(near func(who string, taken bool) (gone bool)) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	o.near = near
+	o.mu.Unlock()
+	if near == nil {
+		o.isNear.Wait()
+	}
 }
 
 // ---- what a form does ----

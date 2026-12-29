@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -483,12 +484,24 @@ func TestAPageToLeaveIsFramedByNobody(t *testing.T) { // T14-6, ACT-AC43
 			}
 		}
 	}
-	eachWorld(t, func(t *testing.T, w *aWorld) { look(t, "as it is", w.r, w.linkToLeave(), true) })
+	// What one address may try comes back more slowly than anybody could use it up, on any computer.
+	const atOnce, aMinute = 5, 1
+	t.Run("on hosted", func(t *testing.T) {
+		t.Parallel()
+		h := theService(t, func(d *hostedDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = atOnce, aMinute })
+		var link string
+		h.in(h.acme, func(s *store.Store) { aWaitlist(t, s, "w2", "Workshop places", 1) })
+		if err := h.main.AddAddress(h.acme, service.AWaitlist, "w2"); err != nil {
+			t.Fatal(err)
+		}
+		h.in(h.acme, func(s *store.Store) { link = leaveLink(t, s, "w2", "p1@example.com") })
+		look(t, "as it is", h, link, true)
+	})
 	for _, gone := range [][]string{nil, {"form_gone.html"}, {"leave.html"}, {"form_gone.html", "leave.html"}, {"form_gone.html", "leave.html", "500.html"}} {
 		t.Run(fmt.Sprintf("without %q", gone), func(t *testing.T) {
 			t.Parallel()
 			r, s, _ := public(t, func(d *serverDeps) {
-				d.cfg.RateBurst, d.cfg.RatePerMinute = 5, 5
+				d.cfg.RateBurst, d.cfg.RatePerMinute = atOnce, aMinute
 				for _, file := range gone {
 					delete(d.templates, file)
 				}

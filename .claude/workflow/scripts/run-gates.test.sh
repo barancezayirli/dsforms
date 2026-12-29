@@ -189,11 +189,12 @@ want 0 "p Test300 took 30.0s among the others and 1s beside 7 others" "300 tests
 fresh "$(many 4)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
 want 1 "a test over slow_limit" "one more slow test than are run alone fails the gate" env WORKFLOW_SLOW_ALONE=3 "$gates"
 # More than eight are timed eight at a time first: within the limit beside others is within it alone. The rest are timed alone.
-together='n=$(ls now.* 2>/dev/null | grep -c .); echo $n >> beside.log; touch now.$$; sleep 0.5; rm now.$$'
+# The first eight stay until they have met, for a minute at most: a slow computer too has them beside each other. Then each stays long enough for a ninth.
+together='others() { echo $(($(ls now.* 2>/dev/null | grep -c .) - 1)); }; touch now.$$; until [ -e met ]; do n=$(others); echo $n >> beside.log; [ $n -lt 7 ] && [ $SECONDS -lt 60 ] || touch met; sleep 0.1; done; sleep 0.5; others >> beside.log; rm now.$$'
 fresh "$(many 16)" 'slow_limit=10' 'junit=w/*.jsonl' "alone.*.jsonl=$together; echo {test} >> ran.log; echo took 1s; echo 1 test passed"
 want 0 "p Test16 took 30.0s among the others and 1s beside 7 others" "16 tests are timed beside each other" "$gates"
 [ "$(sort -u ran.log | grep -c .) $(grep -c . ran.log)" = "16 16" ] || { echo "FAIL together: $(grep -c . ran.log) runs of $(sort -u ran.log | grep -c .) tests, want 16 of 16"; fail=1; }
-[ "$(sort -n beside.log | tail -1)" -ge 3 ] && [ "$(sort -n beside.log | tail -1)" -le 7 ] || { echo "FAIL together: at most $(sort -n beside.log | tail -1) others beside one, want 3 to 7"; fail=1; }
+[ "$(sort -n beside.log | tail -1)" = 7 ] || { echo "FAIL together: at most $(sort -n beside.log | tail -1) others beside one, want 7"; fail=1; }
 fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; case {test} in *Test4) [ $(grep -c "Test4$" ran.log) = 1 ] && echo took 12s || echo took 6s ;; *) echo took 1s ;; esac; echo 1 test passed'
 want 0 "p Test4 took 30.0s among the others and 6s alone" "one that is over the limit beside others is judged alone" "$gates"
 fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *Test4) echo took 12s ;; *) echo took 1s ;; esac; echo 1 test passed'

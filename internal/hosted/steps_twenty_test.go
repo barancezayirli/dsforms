@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/twenty/twentytest"
@@ -324,9 +325,37 @@ func TestWhoWaitsForOurOwnLineIsNotGivenUp(t *testing.T) { // ACT-AC20, ACT-R8, 
 	})
 }
 
-// TestWhoFindsTheLineTakenComesAgainAtTheNextLook, and not in a row: another organization with the same
-// connection has the line for minutes, and the time of the pause that Twenty asked for has passed. Nor
-// does one that was never put off.
+// hasTheLine has somebody be at the line of a connection, without an end, until letGo is called. A run that
+// hangs is given up after seconds, and whoever looks right then finds the line free.
+func hasTheLine(turns *twenty.Turns, key string) (letGo func()) {
+	who := &staysInLine{key: key, isIn: make(chan struct{}), goes: make(chan struct{})}
+	go (&twenty.Doer{Of: who, Turns: turns}).Do(context.Background(), store.Run{}, steps.Message{})
+	<-who.isIn
+	return func() { close(who.goes) }
+}
+
+// staysInLine is the connection of a run, which is asked for it once more as soon as it has the line.
+type staysInLine struct {
+	twenty.Connections
+	key        string
+	asked      bool
+	isIn, goes chan struct{}
+}
+
+func (w *staysInLine) Connection(store.StepKind) (store.Connection, bool, error) {
+	c := store.Connection{Kind: store.StepTwenty, Address: twentytest.Address, Key: w.key}
+	if w.asked {
+		close(w.isIn)
+		<-w.goes
+		c.Key = "" // it is another one by now, so nothing is asked
+	}
+	w.asked = true
+	return c, true, nil
+}
+
+// TestWhoFindsTheLineTakenComesAgainAtTheNextLook, and not in a row: another run of the same connection
+// has the line for minutes, and the time of the pause that Twenty asked for has passed. Nor does one that
+// was never put off.
 func TestWhoFindsTheLineTakenComesAgainAtTheNextLook(t *testing.T) { // ACT-AC20, ACT-R8, E17, M2 of the end of phase 4
 	t.Parallel()
 	for name, before := range map[string]string{
@@ -336,27 +365,25 @@ func TestWhoFindsTheLineTakenComesAgainAtTheNextLook(t *testing.T) { // ACT-AC20
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				const has, wants, minutes = 0, 1, 4
-				s := newSlowTwenty(t, 2)
+				const wants, minutes = 0, 4
+				s := newSlowTwenty(t, 1)
 				key := s.KeyWithout()
-				s.hangs[key] = true
-				s.saves(has, key)
 				s.saves(wants, key)
-				s.waits(has, inTwenty, manyIDs("t", 40)...) // each ten seconds
 				s.waits(wants, inTwenty, "m1")
 				if before != "" {
 					s.sql(wants, fmt.Sprintf(before, s.now().Format(time.DateTime)))
 				}
 				s.sql(wants, "CREATE TABLE zz_claims (until)", "CREATE TRIGGER zz_claimed AFTER UPDATE OF claimed_until ON runs WHEN new.claimed_until <> '' BEGIN INSERT INTO zz_claims VALUES (new.claimed_until); END")
-				r := s.starts(setup{clock: time.Now, turns: &twenty.Turns{Guard: s.Guard()}})
-				s.must(r.base.StepsDue(s.ids[has], s.now()))
+				turns := &twenty.Turns{Guard: s.Guard()}
+				letGo := hasTheLine(turns, key)
+				r := s.starts(setup{clock: time.Now, turns: turns})
 				r.Start()
 				support.Passes(theLooks + time.Second)
-				if s.asked.Load() == 0 {
-					t.Fatal("nobody has the line, so this tests nothing")
-				}
 				s.must(r.base.StepsDue(s.ids[wants], s.now()))
 				support.Passes(minutes * time.Minute)
+				if got := s.list(wants, "SELECT state || ' ' || tries FROM runs WHERE kind = 'twenty'"); got != "waits 0" {
+					t.Errorf("E17 while another has the line the step is %q, want that it waits and had no try", got)
+				}
 				// Each claim says until when it is, which is as long for all.
 				all := strings.Split(s.list(wants, "SELECT until FROM zz_claims ORDER BY rowid"), ", ")
 				if len(all) < minutes {
@@ -371,6 +398,7 @@ func TestWhoFindsTheLineTakenComesAgainAtTheNextLook(t *testing.T) { // ACT-AC20
 					}
 					last = until
 				}
+				letGo()
 				r.stops()
 			})
 		})

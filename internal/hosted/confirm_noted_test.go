@@ -160,10 +160,10 @@ func TestADeletionDoesNotWaitForTheNoteOfWhatWasSent(t *testing.T) { // E1 of th
 	})
 }
 
-// TestAConfirmationOnHostedGoesAgainOnlyWhereItMayBeTaken: one that has just come, and one that is owed since
+// TestAfterItFailedAConfirmationOnHostedGoesOnlyWhereItMayBeTaken: one that has just come, and one that is owed since
 // before. The nights try again what may be taken later, three times in all; what no try will change,
 // or what may have arrived, is handed over once. A kill between two tries changes nothing of that.
-func TestAConfirmationOnHostedGoesAgainOnlyWhereItMayBeTaken(t *testing.T) { // F1; ACT-R20, ORG-AC20, E4
+func TestAfterItFailedAConfirmationOnHostedGoesOnlyWhereItMayBeTaken(t *testing.T) { // F1; ACT-R20, ORG-AC20, E4
 	t.Parallel()
 	for what, tc := range map[string]struct {
 		err         error

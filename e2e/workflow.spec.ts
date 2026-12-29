@@ -176,6 +176,7 @@ function testProgram(dir: string, names: string[]): string {
 }
 
 test('T2-AC2, F5: the Go tests run in sixty-four parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+  test.setTimeout(150_000); // It asks a Go program of thousands of tests once for each part: 35 s on GitHub.
   const parts = [ordinary, long].flatMap((name) => {
     const job = file.jobs[name];
     const steps = job.steps.filter((s) => goTests.test(s.run ?? ''));
