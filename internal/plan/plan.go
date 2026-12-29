@@ -246,11 +246,8 @@ type Usage struct {
 type Room struct {
 	Limit     Limit
 	Used, Of  int
-	unlimited bool // only NoLimits sets it
+	unlimited bool // only NoLimits sets it. Of says nothing then
 }
-
-// Unlimited says that there is no limit at all. Of says nothing then.
-func (r Room) Unlimited() bool { return r.unlimited }
 
 // Room is the answer for one limit. A limit it does not know has no room.
 func (p InForce) Room(l Limit, u Usage) Room {

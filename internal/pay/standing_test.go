@@ -206,8 +206,8 @@ func TestWhatGoesOnByItself(t *testing.T) { // PAY-R12, design E9, E11, E25, E30
 		"it was kept, and the end is still noted":    {change(ends, chose(pay.ChoseToGoOn)), true},
 		"it was kept, and it has ended all the same": {change(paid, func(s *pay.Standing) { s.State, s.Chosen = pay.Ended, pay.ChoseToGoOn }), false},
 		"it was kept, and there is nothing in it":    {pay.Standing{State: pay.Active, Chosen: pay.ChoseToGoOn}, false},
-		"it has ended":                               {change(paid, func(s *pay.Standing) { s.State = pay.Ended }), false},
-		"nothing was ever paid":                      {pay.Standing{}, false},
+		"it has ended":          {change(paid, func(s *pay.Standing) { s.State = pay.Ended }), false},
+		"nothing was ever paid": {pay.Standing{}, false},
 	} {
 		if got := tc.s.GoesOn(); got != tc.is {
 			t.Errorf("design E30 %s: it goes on is %v, want %v", what, got, tc.is)
