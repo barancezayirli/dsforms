@@ -117,16 +117,22 @@ func (h *AdminHandler) stepList(data *formEditData) {
 	}
 	names := h.chosenNames(all, data)
 	twentySays := h.twentyRows(data, all)
+	ended := h.endedAmong(data, all)
 	for i, one := range all {
 		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: saysOf(one), Icon: stepLooks[one.Kind].icon}
 		if kind := stepLooks[one.Kind].choices; kind != nil {
 			row.Says = ""
+			// One whose names can't be read is not said to be gone.
 			if of := names[one.Kind]; of != nil {
-				row.Says = cmp.Or(of[one.Target], kind.GoneRow)
+				name, there := of[one.Target]
+				row.Says, row.Failing = cmp.Or(name, kind.GoneRow), !there
 			}
 		}
 		if one.Kind == store.StepTwenty && twentySays != "" {
 			row.Says = twentySays
+		}
+		if c, no := ended[one.Target]; no && one.Kind == store.StepEmail {
+			row.Says, row.Failing = c.Address+saidNo, true
 		}
 		row.Up, row.Down, row.Switch = moveName("up", row.Title, row.Index), moveName("down", row.Title, row.Index), switchName(row.Title, row.Index)
 		if n := failing[one.ID]; n > 0 {
@@ -147,4 +153,26 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		}
 		list.Rows = append(list.Rows, row)
 	}
+}
+
+// endedAmong is, by the address as a step has it, how each address stands that the steps of a
+// form write to and that said no. An install writes to whomever it is told.
+func (h *AdminHandler) endedAmong(data *formEditData, all []store.Step) map[string]Consent {
+	if h.EndedAmong == nil {
+		return nil
+	}
+	var addresses []string
+	for _, one := range all {
+		if one.Kind == store.StepEmail {
+			addresses = append(addresses, one.Target)
+		}
+	}
+	if len(addresses) == 0 {
+		return nil
+	}
+	ended, err := h.EndedAmong(addresses)
+	if logged("form settings: the addresses of the steps of "+data.Form.ID, err) {
+		data.Degraded = true
+	}
+	return ended
 }

@@ -105,6 +105,9 @@ type AdminHandler struct {
 	// Consents is asked, where an address outside of the organization has to say yes before
 	// messages go there. nil on an install, which writes to whomever it is told.
 	Consents Consents
+	// EndedAmong is Consents.Of for each of these addresses that Consent.Ended says it of, by one
+	// question for all of them, as a list of steps needs it. nil where Consents is.
+	EndedAmong func(addresses []string) (map[string]Consent, error)
 	// Mailer sends the test email of a step, as it sends the email of a message. nil where no
 	// mail server is set up.
 	Mailer Notifier

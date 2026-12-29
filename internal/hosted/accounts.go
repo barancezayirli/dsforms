@@ -60,6 +60,7 @@ type Store interface {
 	LastUsed(userID string) (string, error)
 
 	NoticeAddress(organization, key string) (service.NoticeAddress, error)
+	NoticeAddresses(organization string, keys []string) (map[string]service.NoticeAddress, error)
 	NewNoticeLink(organization, key string, until time.Time, again bool, take func() (back func(), ok bool)) (service.NoticeLink, error)
 	LookAtNoticeLink(secret string) (service.NoticeQuestion, error)
 	SayYes(secret string) (organization, email string, err error)

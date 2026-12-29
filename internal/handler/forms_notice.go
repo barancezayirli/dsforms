@@ -22,6 +22,10 @@ type Consent struct {
 	Nowhere bool   // no email can be sent to what is written there
 }
 
+// Ended says that the address ended the emails itself, and that nothing has been done about it
+// since: no yes, and no link that is out.
+func (c Consent) Ended() bool { return c.Needed && c.SaidNo && !c.LinkOut }
+
 // LinkAnswer is what became of asking for a link.
 type LinkAnswer int
 
@@ -48,7 +52,8 @@ const (
 	noMoreToday = "This address got its emails for today. Try again tomorrow."
 	noMoreLinks = "Too many links were sent. Try again later."
 	nowhere     = "No email can be sent to this address. Check that it is written in full."
-	linkSentTo  = "We sent a link to " // and the address, which ends what is said
+	linkSentTo  = "We sent a link to "       // and the address, which ends what is said
+	saidNo      = " said no to these emails" // after the address; not drawn
 )
 
 // yesBox is the notice of a form's address that gets no emails yet, or nil. degraded says
@@ -65,8 +70,8 @@ func (h *AdminHandler) yesBox(formID, address string) (box map[string]any, degra
 		return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": []Piece{{Text: nowhere}}}, false
 	}
 	stands := " gets no emails yet."
-	if c.SaidNo && !c.LinkOut {
-		stands = " said no to these emails." // not drawn
+	if c.Ended() {
+		stands = saidNo + "."
 	}
 	words := []Piece{{Text: c.Address + stands, Strong: true}}
 	button, failed := "Send the link", false

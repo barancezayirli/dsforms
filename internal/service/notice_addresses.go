@@ -5,6 +5,7 @@ package service
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -40,16 +41,22 @@ func (a NoticeAddress) Gets(came time.Time) bool {
 // Needs says whether a yes is still needed.
 func (a NoticeAddress) Needs() bool { return !a.Own && a.SaidYes.IsZero() }
 
-const ofTheOrganization = `SELECT EXISTS (
+// ownedBy is SQL that says whether address, itself SQL, is one of the organization ?1: that of
+// a member, now or from before.
+func ownedBy(address string) string {
+	return `EXISTS (
     SELECT 1 FROM members m JOIN users u ON u.id = m.user_id
-        WHERE m.organization_id = ?1 AND u.username = ?2 COLLATE NOCASE
+        WHERE m.organization_id = ?1 AND u.username = ` + address + ` COLLATE NOCASE
     UNION ALL
     SELECT 1 FROM former_emails f JOIN members m ON m.organization_id = f.organization_id AND m.user_id = f.user_id
-        WHERE f.organization_id = ?1 AND f.email = ?2 COLLATE NOCASE
+        WHERE f.organization_id = ?1 AND f.email = ` + address + ` COLLATE NOCASE
         -- but one that somebody else has by now, who is no member and has shown that the
         -- address is theirs: a sign-up that waits showed nothing
-        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.username = ?2 COLLATE NOCASE AND u.waits = 0
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.username = ` + address + ` COLLATE NOCASE AND u.waits = 0
             AND u.id NOT IN (SELECT user_id FROM members WHERE organization_id = ?1)))`
+}
+
+var ofTheOrganization = "SELECT " + ownedBy("?2")
 
 // NoticeAddress says how an address, as Written gives it, stands with an organization.
 func (m *Main) NoticeAddress(organization, key string) (a NoticeAddress, err error) {
@@ -66,24 +73,62 @@ func (m *Main) NoticeAddress(organization, key string) (a NoticeAddress, err err
 	return a, nil
 }
 
+// NoticeAddresses is NoticeAddress of each of these, as Written gives them, by one question.
+// One of which nothing is kept is not in it.
+func (m *Main) NoticeAddresses(organization string, keys []string) (map[string]NoticeAddress, error) {
+	asked, err := json.Marshal(keys)
+	if err != nil {
+		return nil, failed("read notice addresses", err)
+	}
+	now := m.now()
+	type one struct {
+		key    string
+		stands NoticeAddress
+	}
+	out := map[string]NoticeAddress{}
+	err = dbconn.Each(m.db, func(row dbconn.RowScanner) (o one, err error) {
+		var own bool
+		o.stands, _, err = scanNotice(row.Scan, now, &o.key, &own)
+		o.stands.Own = own
+		return o, err
+	}, func(o one) error {
+		out[o.key] = o.stands
+		return nil
+	}, "SELECT n.email, "+ownedBy("n.email")+", "+noticeColumns+" FROM json_each(?2) asked "+
+		"CROSS JOIN notice_addresses n ON n.organization_id = ?1 AND n.email = asked.value", organization, string(asked))
+	if err != nil {
+		return nil, failed("read notice addresses", err)
+	}
+	return out, nil
+}
+
 // keptLink is the newest link as its row has it.
 type keptLink struct {
 	hash  sql.NullString
 	until sql.NullTime
 }
 
-// noticeRow reads the row of an address. A link is out that still works and was handed over,
-// or may have been.
-func noticeRow(row func(query string, args ...any) *sql.Row, organization, key string, now time.Time) (a NoticeAddress, link keptLink, err error) {
+// noticeColumns are what scanNotice reads of a row.
+const noticeColumns = "said_yes, link_hash, until, sent_hash, said_no"
+
+// scanNotice reads a row of an address, after what stands before those columns. A link is out
+// that still works and was handed over, or may have been. No row is an address of which nothing
+// is kept.
+func scanNotice(scan func(into ...any) error, now time.Time, before ...any) (a NoticeAddress, link keptLink, err error) {
 	var said, no sql.NullTime
 	var sent sql.NullString // the hash of the link that was handed over
-	err = row("SELECT said_yes, link_hash, until, sent_hash, said_no FROM notice_addresses WHERE organization_id = ? AND email = ?",
-		organization, key).Scan(&said, &link.hash, &link.until, &sent, &no)
+	err = scan(append(before, &said, &link.hash, &link.until, &sent, &no)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, keptLink{}, nil
 	}
 	a.SaidYes, a.SaidNo, a.LinkOut = said.Time, no.Valid, link.hash.String != "" && link.hash == sent && link.until.Time.After(now)
 	return a, link, err
+}
+
+// noticeRow reads the row of an address.
+func noticeRow(row func(query string, args ...any) *sql.Row, organization, key string, now time.Time) (a NoticeAddress, link keptLink, err error) {
+	return scanNotice(row("SELECT "+noticeColumns+" FROM notice_addresses WHERE organization_id = ? AND email = ?",
+		organization, key).Scan, now)
 }
 
 // NoticeLink is a link that was just kept and has still to be sent.
