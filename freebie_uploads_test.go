@@ -160,6 +160,8 @@ func TestAnOrganizationUploadsTwoFilesAtOnce(t *testing.T) { // ACT-AC32, E3
 	if now := h.givesNow(h.acme, "f3"); !strings.HasPrefix(now, "old.pdf||Your price list|") {
 		t.Errorf("ACT-AC32 the words alone were saved, and the form gives %.100q", now)
 	}
+	isSaved(t, "a link, with a file still chosen, beside two uploads", ada.twin().saves(at("f3"), inPartsType, asOnThePage(t, "link", "big.pdf", aFile, "https://boxworks.example/guide", "", "S", "T")))
+	h.gives(h.acme, "f3", "old.pdf", []byte("the old one"))
 	isSaved(t, "an upload to another organization", ben.uploadsWhole(ben.root+ofForm("f9"), "guide.pdf", someBytes(aFile)))
 	if _, a := fillsIn(t, h, 1, "f3", chrome, elif); a.status != http.StatusFound {
 		t.Errorf("ACT-AC32 beside two uploads a message is answered %d", a.status)
