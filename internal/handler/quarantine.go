@@ -470,7 +470,10 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, selected.ID)
 	}
 	links, linksErr := h.Store.LinksAtWork(ids, h.Limits.Now())
-	heldLinks, heldErr := h.Store.HeldLinksAtWork(h.Limits.Now())
+	heldLinks, heldErr := 0, error(nil)
+	if total > 0 {
+		heldLinks, heldErr = h.Store.HeldLinksAtWork(h.Limits.Now())
+	}
 	data.Links, data.HeldLinks = links, heldLinks
 	data.Degraded = logged("quarantine: the links of the listed", linksErr) || data.Degraded
 	data.Degraded = logged("quarantine: the links of the held", heldErr) || data.Degraded

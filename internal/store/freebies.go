@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -45,11 +43,16 @@ func (f Freebie) Gives(g Gift) bool {
 // LinksAtWork is which of the messages of ids have a key that still gives their visitor the
 // freebie: what is asked before a message is deleted says so.
 func (s *Store) LinksAtWork(ids []string, now time.Time) (map[string]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	asked, err := json.Marshal(ids)
 	if err != nil {
 		return nil, fmt.Errorf("links at work: %w", err)
 	}
-	links, err := s.linksAtWork(now, " AND g.submission_id IN (SELECT value FROM json_each(?))", string(asked))
+	links := map[string]bool{}
+	err = s.linksAtWork(now, func(message string, _ int) { links[message] = true },
+		" AND g.submission_id IN (SELECT value FROM json_each(?))", string(asked))
 	if err != nil {
 		return nil, fmt.Errorf("links at work: %w", err)
 	}
@@ -58,40 +61,36 @@ func (s *Store) LinksAtWork(ids []string, now time.Time) (map[string]bool, error
 
 // HeldLinksAtWork is how many held messages have such a key.
 func (s *Store) HeldLinksAtWork(now time.Time) (n int, err error) {
-	links, err := s.linksAtWork(now, "")
-	if err != nil {
-		return 0, fmt.Errorf("links of held messages: %w", err)
-	}
-	asked, err := json.Marshal(slices.Collect(maps.Keys(links)))
-	if err != nil {
-		return 0, fmt.Errorf("links of held messages: %w", err)
-	}
-	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE is_held = ? AND id IN (SELECT value FROM json_each(?))",
-		stateHeld, string(asked)).Scan(&n); err != nil {
+	if err := s.linksAtWork(now, func(_ string, held int) {
+		if held == stateHeld {
+			n++
+		}
+	}, ""); err != nil {
 		return 0, fmt.Errorf("links of held messages: %w", err)
 	}
 	return n, nil
 }
 
-// linksAtWork reads the gifts that have a key which is not over, narrowed by the SQL of and.
-func (s *Store) linksAtWork(now time.Time, and string, with ...any) (map[string]bool, error) {
-	at := dbconn.Timestamp(now)
-	links := map[string]bool{}
+// linksAtWork reads the gifts that have a key which is not over, narrowed by the SQL of and, and
+// tells at of each that still gives its freebie: whose it is, and where that message stands.
+func (s *Store) linksAtWork(now time.Time, at func(message string, held int), and string, with ...any) error {
+	moment := dbconn.Timestamp(now)
 	type one struct {
 		gift Gift
 		now  Freebie
+		held int
 	}
-	err := dbconn.Each(s.conn(), func(row dbconn.RowScanner) (o one, err error) {
-		return o, row.Scan(&o.gift.SubmissionID, &o.gift.FreebieID, &o.now.ID, (*text)(&o.now.Name), (*text)(&o.now.Link))
+	return dbconn.Each(s.conn(), func(row dbconn.RowScanner) (o one, err error) {
+		return o, row.Scan(&o.gift.SubmissionID, &o.gift.FreebieID, &o.now.ID, (*text)(&o.now.Name), (*text)(&o.now.Link), &o.held)
 	}, func(o one) error {
 		if o.now.Gives(o.gift) {
-			links[o.gift.SubmissionID] = true
+			at(o.gift.SubmissionID, o.held)
 		}
 		return nil
-	}, "SELECT g.submission_id, g.freebie_id, f.id, f.name, coalesce(f.link, '') FROM gifts g JOIN freebies f ON f.form_id = g.form_id "+
+	}, "SELECT g.submission_id, g.freebie_id, f.id, f.name, coalesce(f.link, ''), "+
+		"(SELECT is_held FROM submissions WHERE id = g.submission_id) FROM gifts g JOIN freebies f ON f.form_id = g.form_id "+
 		"WHERE (g.until > ? OR EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?))"+and,
-		append([]any{at, at}, with...)...)
-	return links, err
+		append([]any{moment, moment}, with...)...)
 }
 
 // Gift is who got a freebie, one for each message that was let in.
