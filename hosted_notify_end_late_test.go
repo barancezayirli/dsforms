@@ -6,19 +6,16 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/dbfail"
 )
 
 // noWhenCounted has the address say no at the last moment before an email to it is handed over: with
 // the write that counts the email, which waits its turn behind other writes, and so behind a no.
 func (w *writesTo) noWhenCounted(address string) {
 	w.t.Helper()
-	for _, when := range []string{"INSERT ON emails_used", "UPDATE ON emails_used WHEN NEW.emails > OLD.emails"} {
-		if _, err := w.main.DB().Exec(fmt.Sprintf(`CREATE TRIGGER "zz %s" AFTER %s BEGIN
-			UPDATE notice_addresses SET said_no = '2027-01-01 00:00:00', said_yes = NULL, link_hash = NULL, until = NULL, sent_hash = NULL
-				WHERE email = '%s'; END`, when[:6], when, address)); err != nil {
-			w.t.Fatal(err)
-		}
-	}
+	dbfail.WhenCounted(w.t, w.main.DB(), fmt.Sprintf(`UPDATE notice_addresses SET said_no = '2027-01-01 00:00:00', said_yes = NULL, link_hash = NULL, until = NULL, sent_hash = NULL
+		WHERE email = '%s'`, address))
 }
 
 // TestNoEmailGoesAfterTheNoWasAnswered, in whichever way it goes out: whoever pressed the button has read

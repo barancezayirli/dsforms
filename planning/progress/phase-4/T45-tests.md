@@ -7,6 +7,7 @@ Where they are:
 - the whole program: `hosted_notify_end_test.go` (all forms, two organizations, owed emails, "Try again", a yes again, a form that is gone, members, dead links, a race), `hosted_notify_end_wrong_test.go` (trouble, put back, heads, names, the log, an install)
 - after the review: `hosted_notify_end_late_test.go` (no email goes after the no was answered, in each way that one goes out), and in `notice_ending_test.go` the link of an old email after its member left
 - a browser: `e2e/notify-end.spec.ts` (1280, 390, both themes, axe, without a script); each state of the page and of the form in `e2e/support/service-pages.ts`
+- after the second look: which addresses a form keeps when it is put back, by every way an address stands (`internal/cli/putback_test.go`); a member who leaves while their email is counted (`notify_end_test.go`). `dbfail.WhenCounted` has something happen at that moment, here and in the late no
 
 Lists that have the new address and are red until it is there: TestEveryRouteIsCalledInTheProof, TestEveryPostOfTheServiceComesFromItsOwnPages, TestThePostsOfTheServiceComeFromItsOwnPages, TestEveryFormThatChangesSomethingAsksFirst.
 

@@ -153,3 +153,49 @@ func TestWhatIsAskedOfAnAddressThatSaidNo(t *testing.T) { // ACT-R22, E41
 		t.Errorf("ACT-R22 after the new yes the email has the links %q, %v, want the one of before", k.ends, err)
 	}
 }
+
+// TestWhoLeftWhileTheirEmailWasCountedGetsNone: the count waits its turn behind other writes, and so
+// behind the one that takes a member out. The email is left out as any to an address without a yes,
+// and is not counted. Whoever is still in the organization gets it, also at an address from before.
+func TestWhoLeftWhileTheirEmailWasCountedGetsNone(t *testing.T) { // ORG-R20, ORG-AC36, ORG-AC14
+	t.Parallel()
+	const mia, itsMia = "mia@people.example", "(SELECT id FROM users WHERE username = 'mia@people.example' COLLATE NOCASE)"
+	for what, tc := range map[string]struct {
+		meanwhile string
+		gets      bool
+	}{
+		"is removed":            {"DELETE FROM members WHERE user_id = " + itsMia, false},
+		"deletes their account": {"DELETE FROM users WHERE id = " + itsMia, false},
+		"takes another address": {"UPDATE users SET username = 'mia2@people.example' WHERE id = " + itsMia, true},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			y, k := newYeses(t), &twoKinds{}
+			used := y.used()
+			dbfail.WhenCounted(t, y.main.DB(), tc.meanwhile)
+			went, err := y.mailed(k, mia, y.now())
+			if _, err := y.main.GetUserByUsername(mia); tc.gets && err == nil {
+				t.Fatal("the address is as it was, so this tests nothing")
+			}
+			if stands, err := y.main.NoticeAddress(y.id, mia); err != nil || stands.Own != tc.gets {
+				t.Fatalf("after it the address stands as %+v, %v, want it of the organization: %v", stands, err, tc.gets)
+			}
+			if tc.gets {
+				if err != nil || went != "the one for its people to "+mia+" of m" {
+					t.Errorf("ORG-R20 to a member who %s went %q, %v, want the one for its people", what, went, err)
+				}
+				if now := y.used(); now != used+1 {
+					t.Errorf("ORG-R20 %d emails are counted, and before %d, want one more", now, used)
+				}
+				return
+			}
+			var left handler.LeftOut
+			if went != "" || !errors.As(err, &left) || left.Reason != store.WhyNotAgreed {
+				t.Errorf("ORG-R20 to a member who %s went %q, %v, want none, left out as %q", what, went, err, store.WhyNotAgreed)
+			}
+			if now := y.used(); now != used {
+				t.Errorf("ORG-R20 the email that did not go is counted: %d, and before %d", now, used)
+			}
+		})
+	}
+}

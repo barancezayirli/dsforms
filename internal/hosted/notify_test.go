@@ -349,6 +349,7 @@ func TestWhatCanNotBeReadIsHeldBack(t *testing.T) { // ORG-AC36, ORG-R16, design
 			said := ownprocess.Logged(func() {
 				for range 3 {
 					q.During(func(at int) bool { return at == n+1 }, func() {
+						defer y.waits() // one that is given back is so beside this, and is no question of the next
 						if went, err := y.mailed(k, to, now); went != "" || !errors.Is(err, handler.ErrHeldBack) {
 							t.Errorf("design E15 with question %d of %d refused went %q to %s, %v, want none and that it is held back", n+1, all, went, to, err)
 						}
