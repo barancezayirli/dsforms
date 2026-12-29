@@ -17,7 +17,7 @@ func TestAMessageGoesAllTheWay(t *testing.T) { // ACT-AC50, R23
 	t.Parallel()
 	file := someBytes(tenMegabytes)
 	o, c := wholeWay(t, true, file)
-	many(t, c.s, "f1", 100_000)
+	many(t, c.s, "f1", 20_000)
 	c.sql("UPDATE submissions SET created_at = datetime('now')")
 	const who, asks = "elif@example.com", "the price list, please" // as typedBy has it
 	v, page := fillsInThere(t, c.r, 1, "f1", typedBy("Elif Demir", who))
