@@ -148,7 +148,7 @@ type GiftLine struct {
 	// sends, or else that of one that went, or else the latest, one left out since the box had it
 	// after any other. It has no ID where there is none.
 	Run   Run
-	Again bool // "Send again" can be pressed for Run.SubmissionID
+	Again string // the message that "Send again" sends to, "" where there is none
 }
 
 // GiftLines are the lines of "Who got it" of a form, the latest first, at most limit of them from
@@ -239,7 +239,7 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 			if id == "" {
 				continue
 			}
-			line.Run, line.Again = u.run, true
+			line.Run, line.Again = u.run, u.run.SubmissionID
 			// One left out since the box had it, which it has no more: only that it was not sent holds.
 			if line.Run.Why == WhyHasIt {
 				line.Run.Why, line.Run.Said = "", ""
