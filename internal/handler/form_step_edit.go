@@ -223,6 +223,7 @@ func (h *AdminHandler) shows(data *stepFormData, stored string) {
 	data.Type = addressType(stored, !h.Hosted)
 	box, degraded := h.yesBox(data.Form.ID, stored)
 	data.AsksYes, data.Degraded = box, data.Degraded || degraded
+	data.unsay(box)
 }
 
 // CreateStep saves what is typed on the page of a new step, or tries it.

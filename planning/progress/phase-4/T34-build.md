@@ -1,22 +1,18 @@
 # T34 build
 
-Commits: 013de350, 0e883923 (built); 3d338b7c (the fix round: L1, R1 to R8, J1 to J3); ac434cb8 (base-w5 merged).
+Commits: 013de350, 0e883923 (built); 3d338b7c (fix round 1); ac434cb8 (base-w5 merged); then t34-judge2 merged
+and the second round.
 
-## Red on the merged tree
-Expected: hosted_addresses `internal/handler/form_step_edit.go tryMail` needs its row (the judge adds it).
-Others have: part "stops" (AGENTS.md, look_test), `.list-people th[class]`, confirm_owed.go in hosted_addresses, OweTried.
-Red on origin/phase-4/base-w5 alone, and on no list given to this build:
-- TestOnAnInstallEverybodyDoesEverything: no page leads to .../runs/{runID}/again.
-- TestALineOfTheLogNamesWhatWasFound: nothing is of the kind "<leave>" (hosted_apart_test.go).
-A clash of the two branches' tests (no test was changed):
-- e2e/happened.spec.ts:88 `tabsTo(page, 'Try again')` fails: e2e/support/parts.ts (T34) reads aria-label first,
-  and the button's is "Try again: Webhook". `/^Try again/` would hold.
-A list without an entry:
-- e2e/support/pages.ts: a state for parts.html that shows "failing".
+## Second round (R4, N1, N2, N3, L2)
+- R4: `within` (internal/handler/owed.go) ends both kinds of sender; main.go asserts that an install's is one.
+- N1, N2: the sentence names the stored address (forms_saves.go `addressMeanwhile`).
+- N3: no link is asked for unless the address was saved.
+- L2: the page takes "We sent a link to x." out of what is said once, where the box knows the link failed.
 
-## Seen once
-TestAProgramThatDoesNotSayWhoMayDoWhatAllowsNothing failed once under load: the worker sent three seeded runs
-while the test looked. It passed alone and in the runs after.
+## A test that fails about half the time on its own
+TestThePageSaysOneThingOfALinkThatWasRefused: hosted_notify_test.go:866 opens the step's page without
+`w.settled()`, so the button can still read "Send the link again". With the wait, 12 of 12 pass (tried on a
+copy, put back).
 
 ## Decisions
 - Undrawn words are all in internal/handler/form_step_words.go.
@@ -26,6 +22,10 @@ while the test looked. It passed alone and in the runs after.
 - A test of an address refuses at the field only what is inside by itself (hosted.go `judgeBy`).
 - No `connection` part: nothing here uses one.
 
+## Run in the second round
+The tests of form_steps, form_sections, hosted_form_steps, hosted_notify, hosted_emails, email_place_guard,
+hosted_addresses and internal/handler's try_chat, consent, templates, name, steps; vet; fmt-check.
+
 ## Not run
-The whole root package and internal/hosted, -race, long tests; every-service-page since the merge (41 passed
-before it); browser specs other than steps, every-page, pages, question, after, happened, settings, forms.
+The whole root package and internal/hosted, -race, long tests, the browser specs since the merge of
+t34-judge2. Reds named after the first round were not looked at again.

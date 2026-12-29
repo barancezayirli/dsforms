@@ -5,6 +5,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
@@ -46,6 +47,7 @@ const (
 	noMoreToday = "This address got its emails for today. Try again tomorrow."
 	noMoreLinks = "Too many links were sent. Try again later."
 	nowhere     = "No email can be sent to this address. Check that it is written in full."
+	linkSentTo  = "We sent a link to " // and the address, which ends what is said
 )
 
 // yesBox is the notice of a form's address that gets no emails yet, or nil. degraded says
@@ -62,15 +64,32 @@ func (h *AdminHandler) yesBox(formID, address string) (box map[string]any, degra
 		return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": []Piece{{Text: nowhere}}}, false
 	}
 	words := []Piece{{Text: c.Address + " gets no emails yet.", Strong: true}}
-	button := "Send the link"
+	button, failed := "Send the link", false
 	switch {
 	case c.LinkOut:
 		words = append(words, Piece{Text: " We sent a link there. Once somebody says yes, new messages go there too. Until then they are only in the inbox."})
 		button = "Send the link again"
 	case c.Failed:
 		words = append(words, Piece{Text: " " + linkNotSent})
+		failed = true
 	}
-	return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": words, "Open": true, "PostText": button}, false
+	return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": words, "Open": true, "PostText": button, "LinkFailed": failed}, false
+}
+
+// unsay takes out of what is said once that a link was sent, where the box of the address knows
+// by now that it could not be.
+func (d *PageData) unsay(box map[string]any) {
+	if box["LinkFailed"] != true || d.Flash == nil {
+		return
+	}
+	before, _, said := strings.Cut(d.Flash.Message, linkSentTo)
+	switch before = strings.TrimSpace(before); {
+	case !said:
+	case before == "":
+		d.Flash = nil
+	default:
+		d.Flash.Message = before
+	}
 }
 
 // emailGoes says whether an email about messages, the oldest of which came then, goes to the
@@ -89,7 +108,7 @@ func emailGoes(c Consents, address string, oldest time.Time) bool {
 func linkNotice(answer LinkAnswer, to string) (kind, words string) {
 	switch answer {
 	case LinkSent:
-		return "success", "We sent a link to " + to + "."
+		return "success", linkSentTo + to + "."
 	case NoMoreLinks:
 		return refusedNotice, noMoreToday
 	case LinkFailed:

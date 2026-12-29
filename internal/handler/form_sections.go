@@ -260,6 +260,7 @@ func (h *AdminHandler) basics(r *http.Request, data *formEditData) {
 	id := data.Form.ID
 	if box == nil {
 		data.AsksYes, degraded = h.yesBox(id, data.Kept().EmailTo)
+		data.unsay(data.AsksYes)
 		data.Degraded = data.Degraded || degraded
 	}
 	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{id}))
