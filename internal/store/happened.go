@@ -46,7 +46,7 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	for _, one := range runs {
 		// Until somebody sends the email of a freebie (T42), its run is left out as one that
 		// nobody does, which is no news of the message.
-		if one.StepID == string(StepFreebie) && one.State == RunIsOut && one.Why == WhyNobodyDoes {
+		if one.awaitsAFreebiesSender() {
 			continue
 		}
 		now := RunNow{Run: one}

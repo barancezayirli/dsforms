@@ -162,8 +162,8 @@ func (h *AdminHandler) whoGetsIt(r *http.Request, data *formEditData, d *freebie
 	mails, known := h.Mailer != nil, true
 	var emails map[string]any
 	if mails {
-		var why store.Why
-		if why, known = h.noEmail(); why == store.WhyPlan {
+		why, read := h.noEmail()
+		if known = read; why == store.WhyPlan {
 			mails = false
 			var degraded bool
 			emails, degraded = h.Base.noEmail(r, "")
@@ -269,7 +269,7 @@ func why(err error) string {
 
 // readFreebie reads a save: its words, and its file beside the database. The words may stand
 // before the file or behind it.
-func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request) (post *freebiePost) {
+func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, mayTake func() bool) (post *freebiePost) {
 	post = &freebiePost{}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || kind != "multipart/form-data" {
@@ -300,6 +300,12 @@ func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request) (post
 		}
 		from := &readCount{Reader: part}
 		if part.FormName() == "file" && post.give != "link" && post.sent == "" && part.FileName() != "" {
+			if !mayTake() {
+				return post
+			}
+			if h.Unhurried != nil {
+				h.Unhurried(w)
+			}
 			h.takeFile(post, part.FileName(), from)
 		} else if part.FileName() == "" && part.FormName() != "file" {
 			value, _ := io.ReadAll(io.LimitReader(from, mostOfAWord))
@@ -403,12 +409,22 @@ func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 
 // SaveFreebie saves what a form gives, and the words of its email.
 func (h *AdminHandler) SaveFreebie(w http.ResponseWriter, r *http.Request) {
-	form, ok := h.readForm(w, r, chi.URLParam(r, "id"))
-	if !ok {
+	// The form is looked up when a file begins, so that none is read for a form that is not
+	// there, and otherwise after the post, which is read before it is answered as every one is.
+	var form store.Form
+	var looked, there bool
+	look := func() bool {
+		if !looked {
+			form, there = h.readForm(w, r, chi.URLParam(r, "id"))
+			looked = true
+		}
+		return there
+	}
+	post := h.readFreebie(w, r, look)
+	defer post.close()
+	if !look() {
 		return
 	}
-	post := h.readFreebie(w, r)
-	defer post.close()
 	refuse := func(wrong mistakes, failed string, notices ...map[string]any) {
 		h.refuse(w, r, freebieSection, form.ID, func(*store.Form) {}, wrong, failed, func(data *formEditData) {
 			h.freebieSettings(r, data, data.Kept(), post, true, post.sent != "" || len(wrong) > 0 && wrong[0].Field == "file")

@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -42,9 +43,8 @@ func readsItsOwnBody(root string) func(string) bool {
 // isFreebiePost says that path is where the freebie of one form is saved, and no other. The
 // router of the whole hosted service has no root of its own, and sees that of the organization.
 func isFreebiePost(root, path string) bool {
-	if rest, below := strings.CutPrefix(path, "/o/"); below && root == "" {
-		_, after, _ := strings.Cut(rest, "/")
-		path = "/" + after
+	if root == "" {
+		path = urlsafe.Below(path)
 	}
 	id, ok := strings.CutPrefix(path, root+"/admin/forms/")
 	if !ok {
