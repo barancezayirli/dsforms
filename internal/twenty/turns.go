@@ -117,11 +117,14 @@ func (l *line) pace(ctx context.Context, stopping <-chan struct{}) error {
 	}
 }
 
-// hold has nothing asked before until, which is told by the clock that says now.
+// hold has nothing asked before until, which is told by the clock that says now. A pause that
+// lasts longer stands.
 func (l *line) hold(until, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.until, l.kept = until, time.Now().Add(until.Sub(now))
+	if until.After(l.until) {
+		l.until, l.kept = until, time.Now().Add(until.Sub(now))
+	}
 }
 
 func (l *line) heldUntil() time.Time {
@@ -131,7 +134,8 @@ func (l *line) heldUntil() time.Time {
 }
 
 // Client is New behind the guard of the program, whose calls are counted with all the others of
-// this address and key. now is the clock.
+// this address and key, and which asks nothing while Twenty wants a pause from any of them: it
+// says SlowDown at once. now is the clock.
 func (t *Turns) Client(address, key string, now func() time.Time) *Client {
 	return t.client(address, key, now, nil)
 }
@@ -142,7 +146,19 @@ func (t *Turns) client(address, key string, now func() time.Time, stopping <-cha
 	c.before = func(ctx context.Context) error {
 		l := t.take(at)
 		defer t.done(l)
+		if until := l.heldUntil(); now().Before(until) {
+			return SlowDown{Until: until}
+		}
 		return l.pace(ctx, stopping)
+	}
+	c.slowed = func(slow SlowDown) {
+		l := t.take(at)
+		defer t.done(l)
+		until := slow.Until
+		if least := now().Add(backOff); until.Before(least) {
+			until = least
+		}
+		l.hold(until, now())
 	}
 	return c
 }

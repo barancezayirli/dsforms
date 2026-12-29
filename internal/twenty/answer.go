@@ -151,6 +151,16 @@ func (c *Client) answered(ctx context.Context, method string, path []string, que
 		return err
 	}
 	defer res.Body.Close()
+	err = c.answer(res, what, see, read)
+	var slow SlowDown
+	if c.slowed != nil && errors.As(err, &slow) {
+		c.slowed(slow)
+	}
+	return err
+}
+
+// answer is what an answer ends as: nil where read took what it brings.
+func (c *Client) answer(res *http.Response, what, see string, read func(stream) error) error {
 	from := &broken{from: res.Body}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		said, err := io.ReadAll(io.LimitReader(from, mostRefusal))
@@ -159,7 +169,7 @@ func (c *Client) answered(ctx context.Context, method string, path []string, que
 		}
 		return c.no(res.StatusCode, res.Header.Get("Retry-After"), said, what, see)
 	}
-	err = read(stream{json.NewDecoder(io.LimitReader(from, mostAnswer))})
+	err := read(stream{json.NewDecoder(io.LimitReader(from, mostAnswer))})
 	var no refusedByAnswer
 	switch {
 	case err == nil:

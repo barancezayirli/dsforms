@@ -35,10 +35,13 @@ type Outcome struct {
 	Said      string    // one short sentence
 	NotBefore time.Time // of Failed and NotYet, where the other side named a time
 
-	Untried bool   // of Refused: nobody was asked, so it used up no try
-	Unsure  bool   // of Done: it may have arrived, which nobody can find out
-	Err     error  // why it did not work, for the log alone: it has no secret
-	After   func() // called once what came of it is written down
+	Untried bool // of Refused: nobody was asked, so it used up no try
+	Unsure  bool // of Done: it may have arrived, which nobody can find out
+	// PutOff, of NotYet, says that the other program asked for a pause. That goes on for
+	// longestPutOff at most, from the first time: Said is why the run has failed then.
+	PutOff bool
+	Err    error  // why it did not work, for the log alone: it has no secret
+	After  func() // called once what came of it is written down
 }
 
 // The sentences that a try is noted with and that Reason says in other words, or not at all.
@@ -96,6 +99,8 @@ const (
 	// its time for each step of the talk. Both are less than the claim on it.
 	ownTime   = time.Minute
 	emailTime = 8 * time.Minute
+	// longestPutOff is how long the other program may put a run off (design E17).
+	longestPutOff = 24 * time.Hour
 	// longestWait is between two tries to write what came of a run.
 	longestWait = 30 * time.Second
 	// aTurn is longer than a write takes to fail that did not wait for its turn.
@@ -630,6 +635,10 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 // write notes what came of a claimed run.
 func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted Noted) {
 	now := r.now()
+	// One that the other program has put off for a whole day has failed (design E17).
+	if out.PutOff && !run.PutOff.IsZero() && now.Sub(run.PutOff) >= longestPutOff {
+		out = Outcome{Is: Refused, Said: out.Said}
+	}
 	gaveUp := false
 	var later time.Time
 	var said func() error
@@ -655,6 +664,9 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 			at = now.Add(store.FarAhead)
 		}
 		said = func() error { return r.Data.RunPutBack(run.ID, at) }
+		if out.PutOff {
+			said = func() error { return r.Data.RunFailed(run.ID, store.WhyPutOff, "", now, cmp.Or(at, now)) }
+		}
 		later = cmp.Or(at, now)
 	default:
 		var again time.Time

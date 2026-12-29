@@ -43,6 +43,7 @@ type Client struct {
 	now     func() time.Time
 	http    *http.Client
 	before  func(context.Context) error // waits for the turn of a call (Turns); nil is at once
+	slowed  func(SlowDown)              // is told of each answer that asks to slow down; may be nil
 }
 
 // New is a client for the Twenty at address, "https://crm.example.com", which calls nothing

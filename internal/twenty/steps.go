@@ -67,6 +67,17 @@ func (d *Doer) now() time.Time {
 	return time.Now()
 }
 
+// askedToWait is why a run that Twenty put off for a whole day has failed.
+const askedToWait = "Twenty kept asking to slow down, for a whole day"
+
+// putOff is a run that waits because Twenty asked for a pause, until then. It does not wait so
+// for ever (steps.Outcome.PutOff).
+func putOff(until time.Time) steps.Outcome {
+	out := waits(until)
+	out.PutOff, out.Said = true, askedToWait
+	return out
+}
+
 // waits is a run that is to be done later, at until or else when somebody looks again.
 func waits(until time.Time) steps.Outcome {
 	return steps.Outcome{Is: steps.NotYet, NotBefore: until}
@@ -115,7 +126,7 @@ func (d *Doer) Do(ctx context.Context, run store.Run, m steps.Message) steps.Out
 		return waits(time.Time{})
 	}
 	if until := line.heldUntil(); d.now().Before(until) {
-		return waits(until)
+		return putOff(until)
 	}
 	return d.save(ctx, line, held, run, m)
 }
@@ -203,13 +214,8 @@ func (d *Doer) came(line *line, conn store.Connection, err error) steps.Outcome 
 		return steps.Outcome{Is: steps.NotYet, Err: err}
 	case errors.Is(err, ErrNobody):
 		return steps.Outcome{Is: steps.Refused, Said: "Nobody to save: the message has no name and no email address"}
-	case errors.As(err, &slow):
-		until := slow.Until
-		if least := d.now().Add(backOff); until.Before(least) {
-			until = least
-		}
-		line.hold(until, d.now())
-		return waits(until)
+	case errors.As(err, &slow): // the client has the line held already
+		return putOff(line.heldUntil())
 	case errors.Is(err, ErrLost):
 		lost, noted := d.Of.LoseConnection(store.StepTwenty, conn.Key, KeyLost, d.now())
 		switch {
