@@ -83,7 +83,8 @@ func (m *message) labels() (all []string) {
 	return all
 }
 
-// saving is how long a save has in all. What is done by then stays, and the next try goes on.
+// saving is how long a save has in all, where ctx does not end it sooner: a step gives its try
+// one minute. What is done by then stays, and the next try goes on.
 const saving = 2 * time.Minute
 
 // Save makes the person or finds them, fills what is empty, and adds the note. It may be called

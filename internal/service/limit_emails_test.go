@@ -260,3 +260,48 @@ func TestWhatIsNotedTakesNoTurnToWrite(t *testing.T) { // ORG-AC24, E12
 		})
 	}
 }
+
+// TestAClaimOfAClockThatWasWrongHoldsNoEmail of a limit, nor of a payment, which are claimed alike: the
+// clock was ahead as somebody claimed it, and ended before anything was written. No claim lasts longer than
+// some minutes, so one that ends hours from now is of a clock that was wrong.
+func TestAClaimOfAClockThatWasWrongHoldsNoEmail(t *testing.T) { // ORG-AC24, ACT-AC12, E4
+	t.Parallel()
+	for ahead, mine := range map[time.Duration]bool{0: false, time.Minute: false, time.Hour: false, 8 * time.Hour: true, 400 * 24 * time.Hour: true} {
+		t.Run(ahead.String(), func(t *testing.T) {
+			t.Parallel()
+			l := newLimited(t)
+			l.notes(service.OverLimit, 9, false)
+			l.must(l.LimitSent(l.of(service.OverLimit, 9, 1))) // Ben has his
+			ada := l.of(service.OverLimit, 9, 0)
+			since := noon.Add(-time.Hour)
+			l.must(l.NotePayment(l.id, since, l.ids[:1]))
+			payment := service.PaymentEmail{Organization: l.id, Since: since, User: l.ids[0]}
+			pays := func(when string, want bool) {
+				t.Helper()
+				got, err := l.ClaimPayment(payment, l.now.Add(10*time.Minute), 9)
+				l.must(err)
+				if got != want {
+					t.Errorf("PAY-R14 %s the email of a payment is claimed: %v, want %v", when, got, want)
+				}
+			}
+			l.now = noon.Add(ahead)
+			l.claims("by the clock that was wrong", ada, 9, true)
+			pays("by the clock that was wrong", true)
+			l.now = noon
+			due, owed := []string{}, 0
+			if mine {
+				due, owed = []string{"over 9 ada"}, 1
+			}
+			l.due("once the clock is right again", 9, due...)
+			payments, err := l.PaymentsDue(l.id, 9)
+			l.must(err)
+			whose, err := l.PaymentsOwed(9)
+			l.must(err)
+			if len(payments) != owed || len(whose) != owed {
+				t.Errorf("PAY-R14 once the clock is right again %d emails of payments are due, of %d organizations, want %d", len(payments), len(whose), owed)
+			}
+			l.claims("once the clock is right again", ada, 9, mine)
+			pays("once the clock is right again", mine)
+		})
+	}
+}

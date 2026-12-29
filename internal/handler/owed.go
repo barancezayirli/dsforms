@@ -286,6 +286,39 @@ type ending func(store.Form, store.Submission) error
 
 func (e ending) SendNotification(form store.Form, sub store.Submission) error { return e(form, sub) }
 
+// LetterEnder is how the mail server's sender ends a letter: an install's mailer.
+type LetterEnder interface {
+	SendingLetter(ctx context.Context) func(to, subject string, l letter.Letter) error
+}
+
+// endingLetter is one send of a LetterEnder.
+type endingLetter func(to, subject string, l letter.Letter) error
+
+func (e endingLetter) SendLetter(to, subject string, l letter.Letter) error { return e(to, subject, l) }
+
+// lettersWithin gives m for one send that the end of ctx ends, as within does for a notice.
+// What stands around a sender of the program stays around it.
+func lettersWithin(ctx context.Context, m ConfirmationMailer) ConfirmationMailer {
+	switch of := m.(type) {
+	case signed:
+		of.to = lettersWithin(ctx, of.to)
+		return of
+	case signedPlan:
+		of.to = lettersWithin(ctx, of.to)
+		return of
+	case fewADay:
+		of.mail = lettersWithin(ctx, of.mail)
+		return of
+	case ContextNotifier:
+		if one, is := of.Within(ctx).(ConfirmationMailer); is {
+			return one
+		}
+	case LetterEnder:
+		return endingLetter(of.SendingLetter(ctx))
+	}
+	return m
+}
+
 // within gives n for one send that the end of ctx ends. Every sender of the program can be
 // ended in one of these two ways: the service's as a ContextNotifier, an install's as a SendEnder.
 func within(ctx context.Context, n Notifier) Notifier {
@@ -336,12 +369,7 @@ func sent(err error) runs.Outcome {
 type chatDoer struct{ wh WebhookSender }
 
 func (d chatDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.Outcome {
-	form := m.Form
-	form.WebhookURL, form.WebhookFormat = run.Target, string(run.Kind)
-	if run.Kind == store.StepWebhook {
-		form.WebhookFormat = "generic"
-	}
-	return runs.Result(d.wh.Send(form, m.Submission))
+	return runs.Result(d.wh.Send(m.Form.SendingTo(run.Kind, run.Target), m.Submission))
 }
 
 // The email that gives what a form gives (design/phase-4-after-a-submit.md E29 to E33). Its run is
@@ -409,7 +437,7 @@ type freebieDoer struct {
 	hosted bool
 }
 
-func (d freebieDoer) Do(_ context.Context, _ store.Run, m runs.Message) runs.Outcome {
+func (d freebieDoer) Do(ctx context.Context, _ store.Run, m runs.Message) runs.Outcome {
 	brand := m.Form.Name
 	if gate, is := d.mail.(FreebieGate); is {
 		name, err := gate.MayGive()
@@ -440,7 +468,7 @@ func (d freebieDoer) Do(_ context.Context, _ store.Run, m runs.Message) runs.Out
 	subject, l := letter.ForFreebie(brand, m.Form.Name, freebie.Subject, freebie.Text,
 		letter.Link{Text: giftButton(freebie), URL: letter.GiftAt(d.site, m.Form.ID, key)},
 		letter.Person{Name: gift.Name, Email: to})
-	err = d.mail.SendLetter(to, subject, l)
+	err = lettersWithin(ctx, d.mail).SendLetter(to, subject, l)
 	if errors.Is(err, ErrHeldBack) {
 		return heldBack(err, m)
 	}

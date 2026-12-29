@@ -64,6 +64,28 @@ func (d *DB) take(ctx context.Context) (held context.Context, done func(), err e
 	return context.WithValue(ctx, placeOf{d.pool}, p), p.done, nil
 }
 
+// Turn is the turn to write, taken for more than one write. They are made one after another,
+// and no write of anybody else in this program comes between them.
+type Turn struct{ d *DB }
+
+// InOneTurn waits once for the turn and has do make its writes in it.
+func (d *DB) InOneTurn(do func(Turn) error) error {
+	_, done, err := d.take(context.Background())
+	if err != nil {
+		return err
+	}
+	defer done()
+	return do(Turn{d})
+}
+
+// lent is a place for one write within a turn that is held: the write does not give it on.
+func (t Turn) lent() context.Context {
+	if t.d.pool == nil {
+		return context.Background()
+	}
+	return context.WithValue(context.Background(), placeOf{t.d.pool}, &place{from: time.Now(), done: func() {}})
+}
+
 func (d *DB) Exec(query string, args ...any) (sql.Result, error) {
 	return d.ExecContext(context.Background(), query, args...)
 }
@@ -104,6 +126,13 @@ func (d *DB) CopyOver(path string) error {
 		return err
 	}
 	defer done()
+	return d.copyOver(held, path)
+}
+
+// CopyOver is DB.CopyOver in a turn that is held.
+func (t Turn) CopyOver(path string) error { return t.d.copyOver(t.lent(), path) }
+
+func (d *DB) copyOver(held context.Context, path string) error {
 	conn, err := d.DB.Conn(held)
 	if err != nil {
 		return err

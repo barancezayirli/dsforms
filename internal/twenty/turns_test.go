@@ -1,11 +1,14 @@
 package twenty_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +16,8 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/twenty/twentytest"
+	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What the program keeps of those who call Twenty (T36; after-a-submit.md AC18 and AC20, design
@@ -127,15 +132,23 @@ func (o oneStep) Steps(string) ([]store.Step, error) {
 		{From: "name", To: store.ToName}, {From: "email", To: store.ToEmail}, {From: "company", To: store.ToCompany}, {From: "message", To: store.ToNote}})}}, nil
 }
 
+// aDoer does the runs of that step.
+func (d *driver) aDoer(turns *twenty.Turns) *twenty.Doer {
+	return &twenty.Doer{Of: oneStep{store.Connection{Kind: store.StepTwenty, Address: twentytest.Address, Key: d.Key}}, Turns: turns, Now: d.now}
+}
+
+// aRun is the run of a message.
+func aRun(ctx context.Context, doer *twenty.Doer, message string) steps.Outcome {
+	return doer.Do(ctx, store.Run{ID: "r-" + message, StepID: "s1", Kind: store.StepTwenty, Tries: 1}, steps.Message{Form: store.Form{ID: "f1", Name: "Contact"},
+		Submission: store.Submission{ID: message, Data: map[string]string{"name": "Grace Hopper", "email": "grace@example.com", "company": "Acme", "message": "Hello."}}})
+}
+
 // TestWhoeverStillWaitsIsNotForgotten, while others come and go with keys of their own: the pace of
 // whoever calls on and on, the time that Twenty named, and the run that is under way all hold.
 func TestWhoeverStillWaitsIsNotForgotten(t *testing.T) { // ACT-AC20, ACT-R8, design E17
 	runs := func(d *driver, turns *twenty.Turns) func(message string) steps.Outcome {
-		doer := &twenty.Doer{Of: oneStep{store.Connection{Kind: store.StepTwenty, Address: twentytest.Address, Key: d.Key}}, Turns: turns, Now: d.now}
-		return func(message string) steps.Outcome {
-			return doer.Do(d.ctx, store.Run{ID: "r-" + message, StepID: "s1", Kind: store.StepTwenty, Tries: 1}, steps.Message{Form: store.Form{ID: "f1", Name: "Contact"},
-				Submission: store.Submission{ID: message, Data: map[string]string{"name": "Grace Hopper", "email": "grace@example.com", "company": "Acme", "message": "Hello."}}})
-		}
+		doer := d.aDoer(turns)
+		return func(message string) steps.Outcome { return aRun(d.ctx, doer, message) }
 	}
 	t.Run("the pace", func(t *testing.T) {
 		inTime(t, func(t *testing.T, d *driver) {
@@ -212,5 +225,157 @@ func TestWhoeverStillWaitsIsNotForgotten(t *testing.T) { // ACT-AC20, ACT-R8, de
 				t.Errorf("ACT-R8 after the first run the other is %+v, want it done", out)
 			}
 		})
+	})
+}
+
+// TestARunWhoseTimeIsUpBetweenTwoCallsWasATry: what it asked took nearly all of the time that it had, as a
+// look through very many contacts does. With no try counted it would begin anew for ever, and hold the
+// one place of its connection each time. One that never came to ask is no try, nor is one that a stop ends.
+func TestARunWhoseTimeIsUpBetweenTwoCallsWasATry(t *testing.T) { // ACT-AC12, ACT-AC20, ACT-R8, design E17
+	const itsTime = 9 * time.Second // what the wait for its line and other calls left of its minute
+	inTime(t, func(t *testing.T, d *driver) {
+		turns, ours := &twenty.Turns{Guard: d.guard}, true
+		// All that may go out at once does, so that the next call has to wait for more than a second.
+		useUp := func() {
+			ours = false
+			defer func() { ours = true }()
+			for {
+				ctx, done := context.WithTimeout(d.ctx, time.Millisecond)
+				_, err := turns.Client(twentytest.Address, d.Key, d.now).Check(ctx)
+				done()
+				if err != nil {
+					return
+				}
+			}
+		}
+		slow := true
+		d.Before = func(twentytest.Request) http.HandlerFunc {
+			if ours && slow {
+				slow = false
+				time.Sleep(itsTime - time.Second/2)
+				useUp()
+			}
+			return nil
+		}
+		doer := d.aDoer(turns)
+		within := func(has time.Duration, message string) steps.Outcome {
+			ctx, done := context.WithTimeout(d.ctx, has)
+			defer done()
+			return aRun(ctx, doer, message)
+		}
+		out := within(itsTime, "m1")
+		if slow {
+			t.Fatal("it asked nothing, so this tests something else")
+		}
+		if out.Is != steps.Failed || out.Err == nil {
+			t.Errorf("ACT-AC12 a run whose time was up after its first call is %+v, want a try that failed", out)
+		}
+		if strings.TrimSpace(out.Said) == "" || strings.Contains(out.Said, "context") || strings.Contains(out.Said, "deadline") || strings.Contains(out.Said, "turn to call") {
+			t.Errorf("ACT-R7 it says %q, want why in plain words", out.Said)
+		}
+
+		time.Sleep(time.Hour)
+		useUp()
+		d.Forget()
+		if out := within(time.Second/2, "m2"); out.Is != steps.NotYet || len(d.Requests()) != 0 {
+			t.Errorf("ACT-AC20 a run whose time was up before its first call is %+v and asked %d times, want that it waits", out, len(d.Requests()))
+		}
+
+		time.Sleep(time.Hour)
+		slow = true
+		stop := make(chan struct{})
+		doer.Stopping = stop
+		go func() { time.Sleep(itsTime - time.Second/4); close(stop) }()
+		if out := within(2*itsTime, "m3"); slow || out.Is != steps.NotYet {
+			t.Errorf("ACT-AC14 a run that a stop ends between two calls is %+v, want that it is no try", out)
+		}
+
+		time.Sleep(time.Hour)
+		doer.Stopping = nil
+		if out := within(itsTime, "m1"); out.Is != steps.Done {
+			t.Errorf("ACT-R8 the next try is %+v, want it done", out)
+		}
+	})
+}
+
+// doerFunc is a Doer.
+type doerFunc func(ctx context.Context, run store.Run, m steps.Message) steps.Outcome
+
+func (f doerFunc) Do(ctx context.Context, run store.Run, m steps.Message) steps.Outcome {
+	return f(ctx, run, m)
+}
+
+// TestTwoWithOneConnectionAreBothToldAfterADayOfPauses: two organizations have the same address and key, and
+// Twenty asks every call to slow down. Whichever of them finds the line taken by the other has asked
+// nothing then, and waits for the same pause: that begins no new day of it, or neither owner is ever told.
+func TestTwoWithOneConnectionAreBothToldAfterADayOfPauses(t *testing.T) { // ACT-AC20, ACT-R10, E17, M2 of the end of phase 4
+	const looks = 20 * time.Second
+	inTime(t, func(t *testing.T, d *driver) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		d.Left(0)
+		d.Before = func(twentytest.Request) http.HandlerFunc {
+			time.Sleep(time.Second / 5) // in which the other one looks
+			return nil
+		}
+		turns := &twenty.Turns{Guard: d.guard}
+		until, stop := context.WithCancel(d.ctx)
+		var both []*store.Store
+		var each sync.WaitGroup
+		var taken atomic.Int64
+		defer func() { stop(); each.Wait() }()
+		began := time.Now()
+		for range 2 {
+			s, err := store.OpenWork(":memory:")
+			must(err)
+			t.Cleanup(func() { s.Close() })
+			must(s.CreateForm(store.Form{ID: "f1", Name: "Contact"}))
+			must(s.Connect(store.Connection{Kind: store.StepTwenty, Address: twentytest.Address, Key: d.Key}))
+			_, err = s.AddStep(store.Step{FormID: "f1", Kind: store.StepTwenty, On: true, Fields: store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}})})
+			must(err)
+			_, err = s.TakeSubmission(store.Submission{ID: "m1", FormID: "f1", RawData: `{"email":"grace@example.com"}`, CreatedAt: began}, store.NoLimit())
+			must(err)
+			does := (&twenty.Doer{Of: s, Turns: turns, Now: d.now}).Hurried() // as the service does them
+			r := &steps.Runner{Data: s, Work: new(underway.Work), Now: d.now, Until: until, OneByOne: true, Quiet: true,
+				Do: map[string]steps.Doer{string(store.StepTwenty): doerFunc(func(ctx context.Context, run store.Run, m steps.Message) steps.Outcome {
+					out := does.Do(ctx, run, m)
+					if out.Is == steps.NotYet && !out.PutOff {
+						taken.Add(1)
+					}
+					return out
+				})}}
+			both = append(both, s)
+			each.Go(func() {
+				for until.Err() == nil {
+					r.Run("m1", nil)
+					select {
+					case <-until.Done():
+					case <-time.After(looks):
+					}
+				}
+			})
+		}
+		are := func(after time.Duration, want store.RunState) {
+			t.Helper()
+			support.Passes(time.Until(began.Add(after)))
+			for n, s := range both {
+				all, err := s.Runs("m1")
+				must(err)
+				if len(all) != 1 || all[0].State != want {
+					t.Errorf("ACT-AC20 after %v of pauses the run of organization %d is %+v, want %s", after, n+1, all, want)
+				} else if want == store.RunFails && !strings.Contains(all[0].Said, "slow down") {
+					t.Errorf("ACT-R7 organization %d is told %q, want that Twenty kept asking to slow down", n+1, all[0].Said)
+				}
+			}
+		}
+		are(23*time.Hour, store.RunWaits)
+		if taken.Load() == 0 {
+			t.Fatal("neither ever found the line taken, so this tests nothing")
+		}
+		are(26*time.Hour, store.RunFails)
 	})
 }

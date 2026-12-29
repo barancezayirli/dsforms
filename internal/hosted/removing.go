@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,7 +139,22 @@ func (b *Background) finishDeletion(ctx context.Context, atStripe chan struct{},
 			return errors.New("whoever runs the service is still to be told what else its customer pays for")
 		}
 	}
-	return b.o.Main.OrganizationGone(one.ID)
+	if err := b.o.Main.OrganizationGone(one.ID); err != nil {
+		return err
+	}
+	b.forget(one.ID)
+	return nil
+}
+
+// forget drops what is kept in memory of an organization that is no more.
+func (b *Background) forget(organization string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	maps.DeleteFunc(b.failed, func(key, _ string) bool { return strings.HasSuffix(key, " "+organization) })
+	delete(b.notes, organization)
+	delete(b.stepNotes, organization)
+	delete(b.turnedAway, organization)
+	delete(b.till.failedAt, organization)
 }
 
 // endAtStripe ends every subscription of an organization that is being deleted: the one that is

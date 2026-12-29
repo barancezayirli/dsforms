@@ -171,3 +171,19 @@ func TestWhatIsOwedAfterAll(t *testing.T) { // ORG-AC25, ORG-R16, E15
 	owed("once it is sent", nil)
 	claims("once it is sent", b.now.Add(time.Hour), false)
 }
+
+// TestAClaimOfAClockThatWasWrongHoldsNoConfirmation: the clock was ahead as somebody claimed it, and ended
+// before anything was written. No claim lasts longer than some minutes, so one that ends hours from now is
+// of a clock that was wrong. By up to an hour it is waited for. As with the steps (turn_test.go).
+func TestAClaimOfAClockThatWasWrongHoldsNoConfirmation(t *testing.T) { // ACT-AC12, E4, E30
+	t.Parallel()
+	for ahead, mine := range map[time.Duration]bool{0: false, time.Minute: false, time.Hour: false, 8 * time.Hour: true, 400 * 24 * time.Hour: true} {
+		t.Run(ahead.String(), func(t *testing.T) {
+			t.Parallel()
+			eachOwed(t, func(t *testing.T, _ *box, at time.Time, _ claimed, is func(string, time.Time, int, bool)) {
+				is("by the clock that was wrong", at.Add(ahead), 0, true)
+				is("once it is right again", at, 9, mine)
+			})
+		})
+	}
+}

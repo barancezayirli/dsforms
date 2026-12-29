@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -76,9 +77,13 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 		// Without its link it is not sent: it goes later.
 		return errors.Join(err, c.Store.UnclaimEntry(entry.ID))
 	}
+	// The try ends as that of a step does, at a stop (Until) or when the time of an email is up.
+	// The context is made in here too: it asks Until, which is somebody else's code.
 	err = safe.Error(func() error {
-		return Confirm(c.Mail, list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
-			letter.LeaveAt(c.Site, list.ID, key))
+		ctx, cancel := context.WithTimeout(cmp.Or(c.Until, context.Background()), runs.EmailTime)
+		defer cancel()
+		return runs.TimeUp(ctx, Confirm(lettersWithin(ctx, c.Mail), list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
+			letter.LeaveAt(c.Site, list.ID, key)))
 	})
 	var broke *safe.Panic
 	if errors.As(err, &broke) {
@@ -157,6 +162,7 @@ func (c *Confirmations) claim(at time.Time, now func() time.Time) runs.Claim {
 // All sends all that are owed, a piece at a time, until stopped says so. It is how an install
 // sends them: it has one data file.
 func (c *Confirmations) All(stopped func() bool) {
+	owed := map[string]bool{}
 	for after := 0; ; {
 		ids, last, err := c.Store.OwedEntries(after)
 		if err != nil {
@@ -164,12 +170,14 @@ func (c *Confirmations) All(stopped func() bool) {
 			return
 		}
 		if len(ids) == 0 {
+			c.forget(owed)
 			return
 		}
 		for _, id := range ids {
 			if stopped() {
 				return
 			}
+			owed[id] = true
 			if c.held(id) {
 				continue
 			}
@@ -178,5 +186,18 @@ func (c *Confirmations) All(stopped func() bool) {
 			}
 		}
 		after = last
+	}
+}
+
+// forget drops what is kept of every confirmation that is owed no more, however it ended: it
+// went out, or its sign-up, its list or its words are gone. owed are all that are owed now. One
+// that is held for a time to come stays: it may be held before it is owed (NotTaken).
+func (c *Confirmations) forget(owed map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, one := range c.left {
+		if !owed[id] && !time.Now().Before(one.until) {
+			delete(c.left, id)
+		}
 	}
 }

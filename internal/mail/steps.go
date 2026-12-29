@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
@@ -30,6 +31,13 @@ func (m *Mailer) Sending(ctx context.Context) func(store.Form, store.Submission)
 func (m *Mailer) SendingOutside(ctx context.Context) func(store.Form, store.Submission, string, string) error {
 	return func(form store.Form, sub store.Submission, organization, ends string) error {
 		return m.under(ctx, func(one *Mailer) error { return one.SendNotificationOutside(form, sub, organization, ends) })
+	}
+}
+
+// SendingLetter is SendLetter, which the end of ctx ends.
+func (m *Mailer) SendingLetter(ctx context.Context) func(to, subject string, l letter.Letter) error {
+	return func(to, subject string, l letter.Letter) error {
+		return m.under(ctx, func(one *Mailer) error { return one.SendLetter(to, subject, l) })
 	}
 }
 

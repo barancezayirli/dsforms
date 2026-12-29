@@ -16,6 +16,15 @@ func (d *DB) Attached(address string, do func(tx *sql.Tx) error) (err error) {
 		return err
 	}
 	defer done()
+	return d.attached(held, address, do)
+}
+
+// Attached is DB.Attached in a turn that is held.
+func (t Turn) Attached(address string, do func(tx *sql.Tx) error) error {
+	return t.d.attached(t.lent(), address, do)
+}
+
+func (d *DB) attached(held context.Context, address string, do func(tx *sql.Tx) error) (err error) {
 	conn, err := d.DB.Conn(held)
 	if err != nil {
 		return err

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -50,6 +51,25 @@ func (u unconfirmed) Unwrap() error { return u.cause }
 // to know that the email may have arrived.
 func (u unconfirmed) Unconfirmed() string { return notConfirmed }
 
+// errLogin is a login that the server said no to.
+var errLogin = errors.New("the mail server refused the login")
+
+// beforeAddress is what went wrong before the server was told whom an email is for. A no from
+// that part of the talk is about us, such as a password that was changed, and never about the
+// address: who reads it for steps.Result asks for BeforeTheAddress.
+type beforeAddress struct{ cause error }
+
+func (b beforeAddress) Error() string { return b.cause.Error() }
+func (b beforeAddress) Unwrap() error { return b.cause }
+
+// BeforeTheAddress is what the owner is told of it, or "" for the usual words.
+func (b beforeAddress) BeforeTheAddress() string {
+	if errors.Is(b.cause, errLogin) {
+		return steps.SaidLoginRefused
+	}
+	return ""
+}
+
 // bounded stops reading a server that says more than any has reason to.
 type bounded struct {
 	net.Conn
@@ -76,7 +96,7 @@ func logIn(c *smtp.Client, auth smtp.Auth) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &answer):
-		return fmt.Errorf("the mail server refused the login: %w", err)
+		return fmt.Errorf("%w: %w", errLogin, err)
 	// smtp.PlainAuth has no value of its own for this.
 	case err.Error() == "unencrypted connection":
 		return fmt.Errorf("the line to the mail server is not encrypted, so the login is not sent: %w", err)
@@ -95,7 +115,11 @@ func (m *Mailer) deliver(from, to string, msg []byte) (err error) {
 	if until == nil {
 		until = context.Background()
 	}
+	told := false // the server was told whom it is for
 	defer func() {
+		if err != nil && !told {
+			err = beforeAddress{err}
+		}
 		if err != nil && until.Err() != nil {
 			err = fmt.Errorf("%w: %w", until.Err(), err)
 		}
@@ -147,6 +171,7 @@ func (m *Mailer) deliver(from, to string, msg []byte) (err error) {
 	if err := step("MAIL", func() error { return c.Mail(from) }); err != nil {
 		return err
 	}
+	told = true
 	if err := step("RCPT", func() error { return c.Rcpt(to) }); err != nil {
 		return err
 	}

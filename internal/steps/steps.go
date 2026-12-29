@@ -48,26 +48,33 @@ type Outcome struct {
 
 // The sentences that a try is noted with and that Reason says in other words, or not at all.
 const (
+	saidNotTaken    = "It was not taken"
 	SaidSent        = "Sent"
 	SaidSentOn      = "Sent. The address passed it on, so it may not have been taken"
 	SaidMailRefused = "The mail server refused it"
+	// SaidLoginRefused is of a mail server that would not have our login.
+	SaidLoginRefused = "The mail server refused the login"
 )
 
 // Result is what came of something that was handed over, by what the send said: nil is that it
 // was taken, an error with Unconfirmed that it may have been, and a mail server's answer from
-// 500 on that no try will change it.
+// 500 on that no try will change it. A send that says BeforeTheAddress failed before the server
+// knew whom it was for: whatever it answered is about us, and is tried again.
 func Result(err error) Outcome {
 	var unsure interface{ Unconfirmed() string }
 	var answer *textproto.Error
+	var ours interface{ BeforeTheAddress() string }
 	switch {
 	case err == nil:
 		return Outcome{Is: Done, Said: SaidSent}
 	case errors.As(err, &unsure):
 		return Outcome{Is: Done, Said: "Handed over, but not confirmed", Unsure: true, Err: err}
+	case errors.As(err, &ours):
+		return Outcome{Is: Failed, Said: cmp.Or(ours.BeforeTheAddress(), saidNotTaken), Err: err}
 	case errors.As(err, &answer) && answer.Code >= 500:
 		return Outcome{Is: Refused, Said: SaidMailRefused, Err: err}
 	}
-	return Outcome{Is: Failed, Said: "It was not taken", Err: err}
+	return Outcome{Is: Failed, Said: saidNotTaken, Err: err}
 }
 
 // Message is what a step is done with.
@@ -79,6 +86,17 @@ type Message struct {
 // Doer does the steps of one kind. ctx ends when its own time is up, and at a stop.
 type Doer interface {
 	Do(ctx context.Context, run store.Run, m Message) Outcome
+}
+
+// TimeUp is what came of a try that had ctx: one whose own time was up is one that failed,
+// however its send says that it ended, and not one that a stop cut off. What may have arrived is
+// given back as it is, so that it is not sent again.
+func TimeUp(ctx context.Context, err error) error {
+	var unsure interface{ Unconfirmed() string }
+	if !errors.As(err, &unsure) && errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.Canceled) {
+		return fmt.Errorf("its time was up: %v", err)
+	}
+	return err
 }
 
 // Data is what a Runner needs of the data.
@@ -97,10 +115,10 @@ type Data interface {
 const (
 	// Beside is how long the next step of a message waits for the one before.
 	Beside = 10 * time.Second
-	// ownTime is how long one try has, and emailTime that of an email, whose server may take
+	// ownTime is how long one try has, and EmailTime that of an email, whose server may take
 	// its time for each step of the talk. Both are less than the claim on it.
 	ownTime   = time.Minute
-	emailTime = 8 * time.Minute
+	EmailTime = 8 * time.Minute
 	// longestPutOff is how long the other program may put a run off (design E17).
 	longestPutOff = 24 * time.Hour
 	// longestWait is between two tries to write what came of a run.
@@ -308,11 +326,11 @@ func (r *Runner) now() time.Time {
 	return r.Now()
 }
 
-// kindOf is what the log of a stop calls a step.
 // needsMailServer says that a step of a kind is not done at all where there is no mail server.
 // A waitlist step still puts the person on the list there.
 func needsMailServer(k store.StepKind) bool { return k == store.StepEmail || k == store.StepFreebie }
 
+// kindOf is what the log of a stop calls a step.
 func kindOf(k store.StepKind) string {
 	if sendsEmail(k) {
 		return "email"
@@ -670,15 +688,12 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	err = safe.Error(func() error {
 		has := ownTime
 		if sendsEmail(run.Kind) {
-			has = emailTime
+			has = EmailTime
 		}
 		ctx, cancel := context.WithTimeout(r.until(), has)
 		defer cancel()
 		out = doer.Do(ctx, run, Message{Form: form, Submission: sub})
-		// A try whose own time was up is one that failed, however its send says that it ended.
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(out.Err, context.Canceled) {
-			out.Err = fmt.Errorf("its time was up: %v", out.Err)
-		}
+		out.Err = TimeUp(ctx, out.Err)
 		return nil
 	})
 	var broke *safe.Panic

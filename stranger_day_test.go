@@ -37,22 +37,34 @@ type stranged struct {
 	mail struct {
 		sync.Mutex
 		says string // what the mail server answers, "" being that it takes the email
+		at   string // a step of the talk before that, as postbox names it, and
+		no   string // what it answers to that one
 	}
 }
 
-func onADay(t *testing.T, test func(d *stranged)) {
+func onADay(t *testing.T, test func(d *stranged), as ...func(m *mail.Mailer)) {
 	t.Helper()
 	d := &stranged{}
 	d.box = postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string { // outside, since it listens
 		d.mail.Lock()
 		defer d.mail.Unlock()
 		return d.mail.says
+	}, Step: func(step string) string {
+		d.mail.Lock()
+		defer d.mail.Unlock()
+		if step != d.mail.at {
+			return ""
+		}
+		return d.mail.no
 	}})
 	onAClockThatStands(t, func(t *testing.T) {
 		d.t, d.s = t, installAt(t, oneCache(t.TempDir()+"/own.db"))
 		t.Cleanup(func() { closeAll(t, d.s) })
 		deps := depsOf(t, d.s)
 		m := &mail.Mailer{Host: d.box.Host, Port: d.box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
+		for _, change := range as {
+			change(m)
+		}
 		deps.mailer, deps.sendMailer = m, m
 		d.r = routes(deps)
 		d.v = admin(t, d.r)
@@ -64,6 +76,13 @@ func (d *stranged) mailSays(says string) {
 	d.mail.Lock()
 	defer d.mail.Unlock()
 	d.mail.says = says
+}
+
+// mailSaysAt has the mail server answer one step of the talk with a no, or with "" as ever.
+func (d *stranged) mailSaysAt(step, no string) {
+	d.mail.Lock()
+	defer d.mail.Unlock()
+	d.mail.at, d.mail.no = step, no
 }
 
 func (d *stranged) sql(statement string, args ...any) {

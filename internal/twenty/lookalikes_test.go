@@ -167,3 +167,22 @@ func TestAnInstallsAddressWithABracketIsFoundAgain(t *testing.T) { // ACT-AC17, 
 		}
 	})
 }
+
+// TestManyWhoLookAlikeCostNoMoreCalls: "_" and "%" are signs of an address that anybody may type. In a filter
+// of Twenty's they stand for others, but not behind a "\".
+func TestManyWhoLookAlikeCostNoMoreCalls(t *testing.T) { // ACT-AC17, ACT-AC20, design E17, E20
+	each(t, map[string]string{"an underscore": "g_a_e@example.com", "a percent sign": "g%a%e@example.com"}, func(t *testing.T, d *driver, typed string) {
+		for _, address := range alike(0, 450) {
+			d.Add(people, record{"emails": record{"primaryEmail": address}})
+		}
+		asks := func(message, address string) int {
+			d.Forget()
+			d.saves(twenty.Person{Message: message, Title: "Contact", Name: "Grace Hopper", Email: twenty.Typed{Label: "email", Text: address}, Note: "Hello."})
+			return len(d.Requests())
+		}
+		alone := asks("m1", "nobody@example.com")
+		if beside := asks("m2", typed); beside != alone {
+			t.Errorf("ACT-AC20 for %s, beside 450 like it, Twenty is asked %d times, and %d times for an address that none is like", typed, beside, alone)
+		}
+	})
+}

@@ -217,14 +217,15 @@ func (m *Main) NotePayment(organization string, since time.Time, owners []string
 // PaymentsDue is what of an organization is still to be sent, of those that failed no more than
 // tried times and that nobody has claimed.
 func (m *Main) PaymentsDue(organization string, tried int) ([]PaymentEmail, error) {
+	at, far := dbconn.Moment(m.now())
 	out, err := dbconn.All(m.db, func(row dbconn.RowScanner) (e PaymentEmail, err error) {
 		var since int64
 		err = row.Scan(&e.Organization, &since, &e.User)
 		e.Since = fromNanos(since)
 		return e, err
 	}, "SELECT organization_id, since, user_id FROM payment_emails WHERE organization_id = ? AND settled = 0"+
-		" AND tries <= ? AND claimed_until < ? ORDER BY since, user_id LIMIT ?",
-		organization, tried, dbconn.Timestamp(m.now()), dueLimits)
+		" AND tries <= ? AND "+dbconn.Unclaimed("claimed_until")+" ORDER BY since, user_id LIMIT ?",
+		organization, tried, at, far, dueLimits)
 	if err != nil {
 		return nil, fmt.Errorf("list the emails of payments: %w", err)
 	}
@@ -233,8 +234,9 @@ func (m *Main) PaymentsDue(organization string, tried int) ([]PaymentEmail, erro
 
 // PaymentsOwed are the organizations of which an email of a payment is still to be sent.
 func (m *Main) PaymentsOwed(tried int) ([]string, error) {
-	ids, err := dbconn.All(m.db, dbconn.Text, "SELECT DISTINCT organization_id FROM payment_emails WHERE settled = 0 AND tries <= ? AND claimed_until < ? "+
-		"ORDER BY organization_id LIMIT ?", tried, dbconn.Timestamp(m.now()), mostMissing)
+	at, far := dbconn.Moment(m.now())
+	ids, err := dbconn.All(m.db, dbconn.Text, "SELECT DISTINCT organization_id FROM payment_emails WHERE settled = 0 AND tries <= ? AND "+
+		dbconn.Unclaimed("claimed_until")+" ORDER BY organization_id LIMIT ?", tried, at, far, mostMissing)
 	if err != nil {
 		return nil, fmt.Errorf("list who is to be told of a payment: %w", err)
 	}

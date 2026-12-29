@@ -70,6 +70,9 @@ func (d *Doer) now() time.Time {
 // askedToWait is why a run that Twenty put off for a whole day has failed.
 const askedToWait = "Twenty kept asking to slow down, for a whole day"
 
+// tookTooLong is why a try has failed whose time was up before all was asked.
+const tookTooLong = "Saving in Twenty took too long"
+
 // putOff is a run that waits because Twenty asked for a pause, until then. It does not wait so
 // for ever (steps.Outcome.PutOff).
 func putOff(until time.Time) steps.Outcome {
@@ -172,12 +175,19 @@ func (d *Doer) save(ctx context.Context, line *line, conn store.Connection, run 
 		return steps.Outcome{Is: steps.NotYet, Err: err}
 	}
 	client := d.Turns.client(conn.Address, conn.Key, d.now, d.Stopping)
+	// Whether a call of this run was let out, which came goes by.
+	asked, pace := false, client.before
+	client.before = func(ctx context.Context) error {
+		err := pace(ctx)
+		asked = asked || err == nil
+		return err
+	}
 	who := person(m, rows)
 	if len(who.More) > 0 {
 		// A field that is gone is found before anything is written (design E63).
 		fields, err := client.Fields(ctx)
 		if err != nil {
-			return d.came(line, conn, err)
+			return d.came(line, conn, asked, err)
 		}
 		if gone := asTheyAre(fields, who.More); gone != "" {
 			return steps.Outcome{Is: steps.Refused, Said: "The field “" + gone + "” is gone from Twenty. Choose another place under What goes where"}
@@ -185,7 +195,7 @@ func (d *Doer) save(ctx context.Context, line *line, conn store.Connection, run 
 	}
 	saved, err := client.Save(ctx, who)
 	if err != nil {
-		return d.came(line, conn, err)
+		return d.came(line, conn, asked, err)
 	}
 	if !conn.LostAt.IsZero() {
 		if err := d.Of.ConnectionHolds(store.StepTwenty, conn.Key); err != nil {
@@ -215,10 +225,14 @@ func Said(err error) string {
 }
 
 // came is what a call that failed makes of its run.
-func (d *Doer) came(line *line, conn store.Connection, err error) steps.Outcome {
+func (d *Doer) came(line *line, conn store.Connection, asked bool, err error) steps.Outcome {
 	said := Said(err)
 	var slow SlowDown
 	switch {
+	// What it asked took its time, and the next call would not fit: that was a try, or it
+	// would begin anew for ever. A stop cancels, and is none.
+	case errors.Is(err, errWaiting) && asked && errors.Is(err, context.DeadlineExceeded):
+		return steps.Outcome{Is: steps.Failed, Said: tookTooLong, Err: err}
 	case errors.Is(err, errWaiting):
 		return steps.Outcome{Is: steps.NotYet, Err: err}
 	case errors.Is(err, ErrNobody):
