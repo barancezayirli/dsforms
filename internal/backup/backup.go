@@ -439,8 +439,8 @@ const StagedUploadPattern = "formward-import-*.db"
 var (
 	stagedUpload        = withItsFiles(`formward-import-[0-9]+\.db`)
 	earlierStagedUpload = withItsFiles(`dsforms-import-[0-9]+\.db`)
-	// A file that was sent and put aside, such as that of a freebie (sqlfile.UploadPattern).
-	asideUpload = regexp.MustCompile(`^formward-upload-[0-9]+$`)
+	// A file that was sent and put aside, such as that of a freebie (sqlfile.PutAside).
+	asideUpload = regexp.MustCompile(`^formward-freebie-[0-9]+$`)
 )
 
 // withItsFiles matches a database's name and the names of the files beside it.

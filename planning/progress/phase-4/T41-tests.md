@@ -19,6 +19,11 @@ Yours in older tests, since the shape is: data for `thanks.html` in `populatedPa
 - A gift is one per message with one key. Replacing keeps the freebie's id; removing and adding makes a new one. Keys stay in backups, none is in the file with everything (`freebies.csv`, `gifts.csv`, `freebies/<n> name`).
 - A restore needs three times the copy's size and 100 MB free, and says how much is missing. Nothing says "Up to 100 MB" any more; the nginx of the guide needs `client_max_body_size 0` for the import.
 
+## The review (F1 to F6)
+- What a copy may say of a freebie is one table, `support.Freebies`, asked at four doors: `internal/store/freebies_copy_test.go` (both kinds of database, with `sqlfile.ErrWrongValue`, and the memory), the page (`freebie_copies_test.go`) and `org restore` (`internal/cli/freebie_test.go`). Keep the check of a freebie out of `soundValues`: `TestEveryColumnRefusesAValueThatIsNotItsOwn` puts in values that are no freebie.
+- F2: `Freebie` may carry the number of its file; the tests take it from a read. F3: `internal/handler/backup_together_test.go`; the second is refused as one without room is, and one that says no length may have what the first leaves. F6: `store.PutAside` is the name, swept by a start of an install and of the service, there in `orgs/`.
+- `TestAProgramInACopyIsGivenToNobody` needs the pages. A key from before then says "This is no longer given", and whoever comes next has the plain thanks (picks).
+
 ## Hints
 - `Recoverer` in `router.go` also catches `http.ErrAbortHandler`, and would write the 500 page into a broken download. A key ends by `Limits.Now()`. The log names a form by `logline.ID`.
 - The page has the file over the email, so the file comes before subject and text: put it aside on the disk, or read the words before the row is written. Never in memory.

@@ -236,9 +236,9 @@ var ErrWrongValue = errors.New("it has a value that is none of its column")
 // messages that come meanwhile still find room.
 const RoomToSpare = 100 << 20
 
-// UploadPattern is what a file that was sent is called while it is put aside beside a database
+// PutAside is what a file that was sent is called while it is put aside beside a database
 // (os.CreateTemp). The start of the program sweeps what is left of them.
-const UploadPattern = "formward-upload-*"
+const PutAside = "formward-freebie-*"
 
 // FreeRoom is how many bytes are free for us on the disk that holds dir.
 func FreeRoom(dir string) (uint64, error) {

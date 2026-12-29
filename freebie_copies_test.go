@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A copy of an install has its freebies, however large that makes it, and can be put back (T41 of
@@ -264,5 +267,147 @@ func TestACopyWithoutRoomIsRefusedBeforeItIsRead(t *testing.T) { // ACT-AC39, de
 	}
 	if got := givenBy(t, s, "f1"); !strings.HasPrefix(got, "list.pdf|") {
 		t.Errorf("ACT-AC39 put back, the form gives %.100q", got)
+	}
+}
+
+// aCopyWithBoth is a copy of an install in which one form gives a file and another a link.
+func aCopyWithBoth(t *testing.T) (content []byte) {
+	t.Helper()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	aForm(t, s, "f2", "Quote")
+	givesFile(t, s, "f1", "list.pdf", someBytes(600_000))
+	givesLink(t, s, "f2", "https://boxworks.example/guide", "The box guide")
+	return []byte(must(t, admin(t, r).get("/admin/backups/export"), http.StatusOK).body)
+}
+
+// madeSo is a copy after what somebody did to it.
+func madeSo(t *testing.T, copied []byte, one support.AFreebie) []byte {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "given.db")
+	if err := errors.Join(os.WriteFile(path, copied, 0o600), one.Make(path)); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
+}
+
+// TestAnInstallTakesNoCopyThatIsWrongAboutAFreebie: what is wrong with each is in support.Freebies.
+func TestAnInstallTakesNoCopyThatIsWrongAboutAFreebie(t *testing.T) { // ACT-AC39, F1
+	t.Parallel()
+	copied := aCopyWithBoth(t)
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Of before")
+	givesFile(t, s, "f1", "theirs.pdf", []byte("theirs"))
+	owner, was := admin(t, r), everything(t, s)
+	all := support.Freebies()
+	slices.SortStableFunc(all, func(a, b support.AFreebie) int { // those that are put back last
+		switch {
+		case a.Sound == b.Sound:
+			return 0
+		case b.Sound:
+			return -1
+		}
+		return 1
+	})
+	for _, one := range all {
+		kind, body := uploadOf(t, madeSo(t, copied, one))
+		a := owner.saves(putBackAt, kind, body)
+		if one.Sound {
+			if a.status != http.StatusFound || !strings.Contains(a.to, "/admin/login") {
+				t.Fatalf("ACT-AC39 F1 %s: %d to %q, want it to be put back", one.What, a.status, a.to)
+			}
+			owner = admin(t, r) // everybody is signed out
+			continue
+		}
+		if a.status != http.StatusFound || a.to != "/admin/backups" {
+			t.Fatalf("ACT-AC39 F1 %s: %d to %q, want the page of the backups", one.What, a.status, a.to)
+		}
+		if says := notices(owner.get("/admin/backups")); !strings.Contains(says, "That file was rejected. Your database is unchanged.") {
+			t.Errorf("ACT-AC39 F1 %s: the page says %q", one.What, says)
+		}
+		if now := everything(t, s); now != was {
+			t.Fatalf("ACT-AC39 F1 %s: it is refused, and changed %.2000s to %.2000s", one.What, was, now)
+		}
+	}
+}
+
+// TestAProgramInACopyIsGivenToNobody: the copy is sound, as the list of programs grows; whether it
+// is one is asked when it is given.
+func TestAProgramInACopyIsGivenToNobody(t *testing.T) { // ACT-AC39, ACT-AC32, F1
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	aForm(t, s, "f2", "Quote")
+	givesFile(t, s, "f1", "list.pdf", someBytes(9))
+	givesLink(t, s, "f2", "https://boxworks.example/guide", "The box guide")
+	v, path, _ := isGiven(t, r, 1, "f1", elif)
+	copied := []byte(must(t, admin(t, r).get("/admin/backups/export"), http.StatusOK).body)
+	kind, body := uploadOf(t, madeSo(t, copied, support.AFreebie{What: "a program", Do: "UPDATE freebies SET name = 'setup.exe' WHERE link = ''"}))
+	if a := admin(t, r).saves(putBackAt, kind, body); a.status != http.StatusFound || !strings.Contains(a.to, "/admin/login") {
+		t.Fatalf("ACT-AC39 F1 a copy with the name of a program: %d to %q, want it to be put back", a.status, a.to)
+	}
+	if a := v.get(path); !strings.Contains(a.words, notGiven) || strings.Contains(a.words, "setup.exe") {
+		t.Errorf("ACT-AC32 F1 whoever has a key sees %q, want that it is no longer given", a.words)
+	}
+	if a := v.get(path + "/file"); a.status == http.StatusOK || strings.Contains(a.body, string(someBytes(9))) {
+		t.Errorf("ACT-AC32 F1 whoever has a key gets the program: %d", a.status)
+	}
+	next, a := fillsIn(t, r, 2, "f1", chrome, elif)
+	if page := next.get(a.to); page.status != http.StatusOK || strings.Contains(page.words, "setup.exe") || !strings.Contains(page.words, came) {
+		t.Errorf("ACT-AC32 F1 whoever comes next: %d %q, want thanks and no program", page.status, page.words)
+	}
+}
+
+// TestAStartRemovesAFileThatWasPutAside: a program that was killed while it read a freebie leaves it
+// beside the database, of an install or of an organization. What a person put there stays.
+func TestAStartRemovesAFileThatWasPutAside(t *testing.T) { // ACT-AC32, F6
+	t.Parallel()
+	built := forAnyFolder(t)
+	for where, tc := range map[string]struct {
+		folder string
+		begins func(p *program)
+	}{
+		"an install": {".", func(p *program) { dataFile(t, p.data(newData), "shop") }},
+		"the hosted service": {"orgs", func(p *program) {
+			aFolderOfTwo(t, p.data())
+			p.last = p.hosting()
+		}},
+	} {
+		t.Run(where, func(t *testing.T) {
+			t.Parallel()
+			p := newProgram(t, built)
+			tc.begins(p)
+			folder := p.data(tc.folder)
+			stay := []string{filepath.Join(folder, strings.Replace(store.PutAside, "*", "notes.txt", 1)), filepath.Join(folder, "my "+strings.Replace(store.PutAside, "*", "1", 1)), filepath.Join(folder, "freebie.pdf")}
+			for _, name := range stay {
+				if err := os.WriteFile(name, []byte("mine"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			left, err := os.CreateTemp(folder, store.PutAside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := left.WriteString("half of a list"); errors.Join(err, left.Close()) != nil {
+				t.Fatal(err)
+			}
+			p.start(t)
+			// The service answers before all that a start does in the background is done.
+			if err := support.Until("the file that was put aside to be removed", func() (bool, string, error) {
+				_, err := os.Stat(left.Name())
+				return errors.Is(err, os.ErrNotExist), left.Name() + " is there", nil
+			}); err != nil {
+				t.Errorf("ACT-AC32 F6 %s: %v", where, err)
+			}
+			for _, name := range stay {
+				if contentOf(t, name) != "mine" {
+					t.Errorf("ACT-AC32 F6 %s: %s is changed", where, name)
+				}
+			}
+		})
 	}
 }

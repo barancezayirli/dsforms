@@ -29,6 +29,9 @@ type Freebie struct {
 	Size          int64  // of the file
 	Subject, Text string // of its email
 	Since         time.Time
+	// file is the number of the file that was read with the rest: the bytes are those of it, or
+	// none.
+	file string
 }
 
 // Gift is who got a freebie, one for each message that was let in.
@@ -58,10 +61,10 @@ var (
 // filePiece is how much of a file one row holds, so that no more of it is in memory.
 const filePiece = 256 << 10
 
-const freebieColumns = "form_id, id, link, name, size, subject, body, since"
+const freebieColumns = "form_id, id, link, name, size, file, subject, body, since"
 
 func scanFreebie(row dbconn.RowScanner) (f Freebie, err error) {
-	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since))
+	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since))
 	return f, err
 }
 
@@ -156,6 +159,10 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 	})
 }
 
+// PutAside is what a file is called while it is read, beside the database. A start removes one that
+// a killed program left.
+const PutAside = sqlfile.PutAside
+
 // folder is the folder of the database, "" for one in memory.
 func (s *Store) folder() (string, error) {
 	var file string
@@ -173,7 +180,7 @@ func (s *Store) folder() (string, error) {
 // start, and how long it is. drop takes it away; what a program that was killed left there is
 // swept at the next start (backup.SweepStagedUploads).
 func putAside(folder string, file io.Reader) (put *os.File, size int64, err error) {
-	put, err = os.CreateTemp(folder, sqlfile.UploadPattern)
+	put, err = os.CreateTemp(folder, PutAside)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -220,15 +227,14 @@ func (s *Store) FreebieFile(f Freebie, into io.Writer) error {
 }
 
 func copyFile(q dbconn.ExecQuerier, f Freebie, into io.Writer) error {
-	var number string
-	// With the name and the size that whoever asks goes by: one that was replaced since they
-	// were read is not given under them.
-	err := q.QueryRow("SELECT file FROM freebies WHERE id = ? AND link = '' AND name = ? AND size = ?", f.ID, f.Name, f.Size).Scan(&number)
+	// By the number that was read with the name and the size: one that was replaced since has its
+	// pieces no more, and is not given under them.
+	var err error
 	var written int64
 	for n := 1; err == nil && written < f.Size; n++ {
 		var piece []byte
 		if err = q.QueryRow("SELECT bytes FROM freebie_files WHERE freebie_id = ? AND file = ? AND piece = ?",
-			f.ID, number, n).Scan(&piece); err == nil {
+			f.ID, f.file, n).Scan(&piece); err == nil {
 			written += int64(len(piece))
 			// By io.Copy: a method of this name is read as a turn to write (turn_test.go).
 			_, err = io.Copy(into, bytes.NewReader(piece))

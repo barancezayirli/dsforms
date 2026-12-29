@@ -15,7 +15,6 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/freebie"
@@ -204,10 +203,12 @@ func TestWhatIsSavedWithoutAFile(t *testing.T) { // ACT-AC32, ACT-R16
 	}
 }
 
-// sameBut is whether two are the same but for the time.
+// sameBut is whether two are the same to whoever sees them, but for the time.
 func sameBut(a, b Freebie) bool {
-	a.Since, b.Since = time.Time{}, time.Time{}
-	return a == b
+	seen := func(f Freebie) Freebie {
+		return Freebie{ID: f.ID, FormID: f.FormID, Link: f.Link, Name: f.Name, Size: f.Size, Subject: f.Subject, Text: f.Text}
+	}
+	return seen(a) == seen(b)
 }
 
 // TestAFileThatIsStillReadHoldsUpNobody: half of it is there when a message comes, when another
