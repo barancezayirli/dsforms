@@ -63,7 +63,10 @@ type ExportOptions struct {
 // Exports makes and keeps those files.
 type Exports struct {
 	o     ExportOptions
-	turns *broadcaster.Turns
+	turns *broadcaster.Turns // for making them
+	// telling is for the emails of files that were made before, so that they wait behind no
+	// file that is being made.
+	telling *broadcaster.Turns
 
 	mu   sync.Mutex
 	hand map[string]bool   // those that are to be made or being made here, by id
@@ -86,7 +89,7 @@ func NewExports(o ExportOptions) *Exports {
 	if o.Room == nil {
 		o.Room = freeRoom
 	}
-	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}, back: map[string]func(){},
+	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), telling: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}, back: map[string]func(){},
 		needs: map[string]int64{}}
 }
 
@@ -510,14 +513,14 @@ func withoutPaths(err error) string {
 	return sender.WithoutAddresses(paths.ReplaceAllString(err.Error(), "(a file)"))
 }
 
-// tell is toTell for a file that was made before: it reads in a turn of its own, and sends
+// tell is toTell for a file that was made before: it reads in a turn to tell, and sends
 // after. Every such email is asked for at a start, at once.
 func (e *Exports) tell(x service.Export) {
 	send := func() func() {
-		if !e.turns.Take(e.o.Work.Stopping()) {
+		if !e.telling.Take(e.o.Work.Stopping()) {
 			return nil
 		}
-		defer e.turns.Give()
+		defer e.telling.Give()
 		return e.toTell(x)
 	}()
 	if send != nil {
