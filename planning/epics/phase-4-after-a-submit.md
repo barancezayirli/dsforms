@@ -54,12 +54,12 @@ Produces: tables `steps`, `runs`; `store.Step`, `store.Run`, `store.Steps(form)`
 - ACT-R7: the plan can't be read → the run waits and no try is counted. The plan has no emails, they are used up, the address has not said yes, or an install has no mail server → left out for good with its reason, chat and webhook go out, and nothing is sent later when there is room again (design E12, E13, PAY-E15, PAY-E16; the mail server is a default)
 
 #### Criteria
-- [ ] ACT-AC5
-- [ ] ACT-AC6
-- [ ] ACT-AC7
-- [ ] ACT-AC8
-- [ ] ACT-AC12
-- [ ] ACT-AC14
+- [x] ACT-AC5
+- [x] ACT-AC6
+- [x] ACT-AC7
+- [x] ACT-AC8
+- [x] ACT-AC12
+- [x] ACT-AC14
 
 ### T33 · Twenty: every call we need, tried and recorded
 Status: done
@@ -140,12 +140,12 @@ Produces: the parts `step`, `step-kind` and `connection` in templates/parts.html
 - ACT-AC1: the address in Basics is changed, emptied, or typed where there was none → the first email step is changed, removed, or made as the first of the list; both pages show the same (design E68)
 
 #### Criteria
-- [ ] ACT-AC1
-- [ ] ACT-AC2
+- [x] ACT-AC1
+- [x] ACT-AC2
 - [ ] ACT-AC3
 - [ ] ACT-AC4
-- [ ] ACT-AC9
-- [ ] ACT-AC10
+- [x] ACT-AC9
+- [x] ACT-AC10
 
 ### T35 · What happened next, on each message
 Status: todo
@@ -181,8 +181,8 @@ Produces: the part `runs` in templates/parts.html; `store.RunsOf(message)`
 - ACT-AC13: somebody who may only read; somebody of another organization; a run of another message or form in the address; the address opened instead of pressed → sees the lines without a button and is refused; the last three find nothing. Nothing is sent by any of them (design §3, ORG-E1)
 
 #### Criteria
-- [ ] ACT-AC11
-- [ ] ACT-AC13
+- [x] ACT-AC11
+- [x] ACT-AC13
 
 ### T36 · Save the person in Twenty
 Status: todo
@@ -221,12 +221,12 @@ Produces: table `connections`; `store.Connection`, `store.TryMissed(kind)`
 - ACT-AC3: each state and error of that page → as drawn, and nothing typed is lost (default)
 
 #### Criteria
-- [ ] ACT-AC2, for Twenty
+- [x] ACT-AC2, for Twenty
 - [ ] ACT-AC3, for Twenty
-- [ ] ACT-AC15
-- [ ] ACT-AC16
-- [ ] ACT-AC19
-- [ ] ACT-AC20
+- [x] ACT-AC15
+- [x] ACT-AC16
+- [x] ACT-AC19
+- [x] ACT-AC20
 
 ### T37 · Put the person on a waitlist
 Status: todo
@@ -263,10 +263,10 @@ Produces: nothing
 - ACT-AC3: each state and error of that page → as drawn, and nothing typed is lost (default)
 
 #### Criteria
-- [ ] ACT-AC2, for a waitlist
+- [x] ACT-AC2, for a waitlist
 - [ ] ACT-AC3, for a waitlist
-- [ ] ACT-AC21
-- [ ] ACT-AC22
+- [x] ACT-AC21
+- [x] ACT-AC22
 
 ### T38 · Choose which fields a form accepts
 Status: in progress
@@ -308,11 +308,11 @@ Produces: the sections of a form's settings, `handler.FormSection`, each with it
 - ACT-AC52: something is typed in two sections and one is saved → that one is saved, the browser asks before the other is lost, and nothing of a section that was not open is touched (default)
 
 #### Criteria
-- [ ] ACT-AC23
-- [ ] ACT-AC24
-- [ ] ACT-AC25
-- [ ] ACT-AC26
-- [ ] ACT-AC52
+- [x] ACT-AC23
+- [x] ACT-AC24
+- [x] ACT-AC25
+- [x] ACT-AC26
+- [x] ACT-AC52
 
 ### T39 · A ready-made form for any site
 Status: todo
@@ -357,11 +357,11 @@ Produces: `GET /f/{form}/form`; the part `ready-form`
 
 #### Criteria
 - [ ] ACT-AC27
-- [ ] ACT-AC28
+- [x] ACT-AC28
 - [ ] ACT-AC29
-- [ ] ACT-AC30
-- [ ] ACT-AC31
-- [ ] ACT-AC51
+- [x] ACT-AC30
+- [x] ACT-AC31
+- [x] ACT-AC51
 
 ### T40 · Leave a waitlist with one click
 Status: todo
@@ -400,11 +400,11 @@ Produces: `store.Leave(list, key, now)`, `store.JoinAgain`, `store.Left(list, em
 - ACT-AC42: QA: public.unsubscribe confirm, done, invalid and "You are back on the list" (not drawn), waitlist.people.unsub, waitlist.list, waitlist.write and both emails, at 1280 and 390, on an install and on hosted → as drawn, but an install names no organization, and no email says at which website somebody joined (default)
 
 #### Criteria
-- [ ] ACT-AC42
-- [ ] ACT-AC43
-- [ ] ACT-AC44
-- [ ] ACT-AC45
-- [ ] ACT-AC46
+- [x] ACT-AC42
+- [x] ACT-AC43
+- [x] ACT-AC44
+- [x] ACT-AC45
+- [x] ACT-AC46
 
 ### T41 · Give a freebie
 Status: todo
@@ -441,9 +441,9 @@ Produces: tables `freebies`, `freebie_files`, `gifts`; `store.Freebie`, `store.G
 - ACT-AC39: a copy larger than 100 MB is put back; the upload breaks off; there is no room for it → taken without being held in memory; nothing changes and nothing is left on the disk; refused before it is read, naming what is missing, with enough room kept that messages still come in (design §2; design §2 for the room)
 
 #### Criteria
-- [ ] ACT-AC32
-- [ ] ACT-AC33
-- [ ] ACT-AC39
+- [x] ACT-AC32
+- [x] ACT-AC33
+- [x] ACT-AC39
 
 ### T42 · The freebie by email, and who got it
 Status: todo
@@ -480,11 +480,11 @@ Produces: `letter.Name(typed)`, what of a typed name may stand in an email to a 
 - ACT-AC37: a typed name with a phone number in it → the greeting goes without the name (design E31)
 
 #### Criteria
-- [ ] ACT-AC34
-- [ ] ACT-AC35
-- [ ] ACT-AC36
-- [ ] ACT-AC37
-- [ ] ACT-AC38
+- [x] ACT-AC34
+- [x] ACT-AC35
+- [x] ACT-AC36
+- [x] ACT-AC37
+- [x] ACT-AC38
 
 ### T43 · A plan says what is in it
 Status: todo
@@ -560,8 +560,8 @@ Produces: the part `made-with`, the one place the name stands in front of visito
 - ACT-R19: "Made with Formward" is clicked → our public site in a new tab, with nothing in the address that says from whom; an install's leads to the same place (default)
 
 #### Criteria
-- [ ] ACT-AC40
-- [ ] ACT-AC41
+- [x] ACT-AC40
+- [x] ACT-AC41
 
 ### T45 · End the emails to an outside address
 Status: todo
@@ -599,7 +599,7 @@ Produces: nothing
 - ACT-AC47: QA: the page in its four states (question, done, does not work, belongs to the organization), the email and the step after a no, on hosted, at 1280 and 390 → as in the picture that the owner was shown (task rule)
 
 #### Criteria
-- [ ] ACT-AC47
+- [x] ACT-AC47
 
 ### T46 · The whole of it, on both kinds of service
 Status: todo
@@ -634,5 +634,5 @@ Produces: nothing
 - ACT-AC50: every new page and the visitor's pages on a phone, in dark, with a keyboard alone and with long foreign names → readable, nothing cut off, every button in reach (default)
 
 #### Criteria
-- [ ] ACT-AC48
+- [x] ACT-AC48
 - [ ] ACT-AC50
