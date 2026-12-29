@@ -303,6 +303,7 @@ func TestAfterANoOnlyTheButtonSendsALink(t *testing.T) { // ACT-R22, E41, ORG-AC
 	after := w.honest(func() answer { return ada.press(page, sendLink, nil) }, ada)
 	asSaid(t, "ACT-R22", "the button of the step", notices(after), "We sent a link to "+stranger+".")
 	asSaid(t, "ACT-R22", "the step while the link is out", ada.opensStep("stepped", 1).reads(), "We sent a link there.")
+	w.saysOfNo("while the link is out", ada, "stepped", false)
 	w.gets("while the link is out", "quotes", 0)
 	for range 2 {
 		w.asksAgain(ada, "quotes", sendAgain)

@@ -270,6 +270,39 @@ func swapped(s string) string {
 	}, s)
 }
 
+// TestALinkThatIsOutEndsWithTheNo: the button sent one after a no. Neither another no nor a leaving
+// member leaves it there, or a yes comes of it that is older than what ended it.
+func TestALinkThatIsOutEndsWithTheNo(t *testing.T) { // ACT-R22, ORG-AC36
+	t.Parallel()
+	for what, ends := range map[string]func(w *world, id, key string, ada, mia access.User){
+		"another no": func(w *world, _, key string, _, _ access.User) { w.saysNo(key) },
+		"its member left": func(w *world, id, _ string, ada, mia access.User) {
+			w.joins(id, ada, mia, service.Member)
+			w.must(w.RemoveMember(id, mia.ID, mia.ID))
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w, id, ada := ofLind(t, "mia@x.example")
+			mia := w.account("mia")
+			key := w.endsAt(id, mia.Username)
+			w.saysNo(key)
+			asked, err := w.NewNoticeLink(id, mia.Username, w.now.Add(day), true, oneMore)
+			w.must(err)
+			w.must(asked.Sent())
+			if a, err := w.NoticeAddress(id, mia.Username); err != nil || !a.LinkOut {
+				t.Fatalf("no link is out: %+v, %v, so this tests nothing", a, err)
+			}
+			ends(w, id, key, ada, mia)
+			if a, err := w.NoticeAddress(id, mia.Username); err != nil || a.LinkOut {
+				t.Errorf("ACT-R22 after %s the address stands as %+v, %v, want no link out", what, a, err)
+			}
+			is(t, "ACT-R22 a yes by the link from before "+what, third(w.SayYes(asked.Secret)), service.ErrNotFound)
+			w.hasSaid("after "+what, id, mia.Username, true, false)
+		})
+	}
+}
+
 // TestAMemberEndsNothingByAnOldLink: neither whoever joined with the address, nor a member who had
 // it before. A no from before they joined is there again once they are out.
 func TestAMemberEndsNothingByAnOldLink(t *testing.T) { // ACT-R22

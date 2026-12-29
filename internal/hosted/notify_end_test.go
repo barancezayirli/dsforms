@@ -28,6 +28,15 @@ func (y *yeses) endOf(address string) (key string) {
 	return key
 }
 
+// used is how many emails are counted once all that goes on is done.
+func (y *yeses) used() int {
+	y.t.Helper()
+	y.waits()
+	n, err := y.main.EmailsUsed(y.id)
+	y.must(err)
+	return n
+}
+
 func TestWhichLinkAnEmailIsGiven(t *testing.T) { // ACT-R22, ACT-AC47
 	t.Parallel()
 	y, k := newYeses(t), &twoKinds{}
@@ -68,7 +77,8 @@ func TestAnEmailWhoseLinkCanNotBeStoredWaits(t *testing.T) { // ACT-R22, E13
 	refused := 0
 	for n := 1; ; n++ {
 		to := fmt.Sprintf("zz-%d@lind.example", n) // which has no link yet
-		q.Unwatched(func() { y.saysYes(y.link(to)) })
+		var used int
+		q.Unwatched(func() { y.saysYes(y.link(to)); used = y.used() })
 		now := y.now().Add(time.Second)
 		var went string
 		var err error
@@ -86,6 +96,11 @@ func TestAnEmailWhoseLinkCanNotBeStoredWaits(t *testing.T) { // ACT-R22, E13
 		if went != "" || !errors.Is(err, handler.ErrHeldBack) {
 			t.Errorf("E13 with question %d of the first email refused went %q, %v, want none and that it is held back", n, went, err)
 		}
+		q.Unwatched(func() {
+			if now := y.used(); now != used {
+				t.Errorf("E13 with question %d refused %d emails are counted, and before %d", n, now, used)
+			}
+		})
 		if strings.Count(said, "\n") != 1 || strings.Contains(said, to) || strings.Contains(said, "/notify/") {
 			t.Errorf("E13 with question %d refused the log says, want one line without the address or a link:\n%s", n, said)
 		}

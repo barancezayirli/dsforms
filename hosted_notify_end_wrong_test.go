@@ -21,38 +21,45 @@ import (
 
 // TestANoThatCantBeStoredIsNotSaidToBeDone: with each question to the main database refused in its
 // turn, the page of the link and its button say that something went wrong, and never that the emails
-// ended or that the link is wrong.
+// ended or that the link is wrong. A look is no no, whether it fails or not.
 func TestANoThatCantBeStoredIsNotSaidToBeDone(t *testing.T) { // ACT-AC47, E13
 	t.Parallel()
-	w := newWritesTo(t)
-	link := w.hasEndLink(w.acme, stranger)
-	v, page := w.question(link)
-	at, fields := v.fills(must(t, page, http.StatusOK), endThem, nil)
-	q := &queries{dbfail.Watch(t, w.main.DB())}
-	for how, ask := range map[string]func() answer{
-		"opened":     func() answer { return v.get(link) },
-		"the button": func() answer { return v.post(at, fields) },
+	for how, ask := range map[string]func(v *visitor, link, at string, fields url.Values) answer{
+		"opened":     func(v *visitor, link, _ string, _ url.Values) answer { return v.get(link) },
+		"the button": func(v *visitor, _, at string, fields url.Values) answer { return v.post(at, fields) },
 	} {
-		q.eachRefused(v, func() answer {
-			q.Unwatched(func() {
-				if w.saysNo(w.acme, stranger) {
-					w.hasEndLink(w.acme, stranger)
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			w := newWritesTo(t)
+			link := w.hasEndLink(w.acme, stranger)
+			v, page := w.question(link)
+			at, fields := v.fills(must(t, page, http.StatusOK), endThem, nil)
+			presses := how == "the button"
+			q := &queries{dbfail.Watch(t, w.main.DB())}
+			q.eachRefused(v, func() answer {
+				q.Unwatched(func() {
+					if w.saysNo(w.acme, stranger) {
+						w.hasEndLink(w.acme, stranger) // each press is the first since a yes
+					}
+				})
+				return v.lands(ask(v, link, at, fields))
+			}, func(where string, a answer) {
+				var stored bool
+				q.Unwatched(func() { stored = w.saysNo(w.acme, stranger) })
+				if stored && !presses {
+					t.Errorf("ACT-R22 %s: a look is a no", where)
+				}
+				if strings.Contains(a.words, endedThem) && !stored {
+					t.Errorf("ACT-AC47 %s: the page says that the emails ended, and there is no no", where)
+				}
+				if a.status < 500 && !(a.status == http.StatusOK && stored) || strings.Contains(a.words, noLink) {
+					t.Errorf("ACT-AC47 %s: it is answered %d: %.300q; want that something went wrong", where, a.status, a.words)
 				}
 			})
-			return v.lands(ask())
-		}, func(where string, a answer) {
-			var stored bool
-			q.Unwatched(func() { stored = w.saysNo(w.acme, stranger) })
-			if strings.Contains(a.words, endedThem) && !stored {
-				t.Errorf("ACT-AC47 %s, %s: the page says that the emails ended, and there is no no", how, where)
-			}
-			if a.status < 500 && !(a.status == http.StatusOK && (stored || how == "opened")) || strings.Contains(a.words, noLink) {
-				t.Errorf("ACT-AC47 %s, %s: it is answered %d: %.300q; want that something went wrong", how, where, a.status, a.words)
+			if w.saysNo(w.acme, stranger) != presses {
+				t.Errorf("ACT-AC47 once nothing is refused there is a no: %v, want %v", !presses, presses)
 			}
 		})
-	}
-	if !w.saysNo(w.acme, stranger) {
-		t.Error("ACT-AC47 once it can be stored there is no no")
 	}
 }
 
