@@ -1,6 +1,7 @@
 package takeout_test
 
 import (
+	"cmp"
 	"database/sql"
 	"maps"
 	"slices"
@@ -43,6 +44,23 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"form_fields.name":     {"fields.csv", "name", "zz asked", "zz asked"},
 	"form_fields.kind":     {"fields.csv", "kind", "number", "number"},
 	"form_fields.required": {"fields.csv", "required", "1", "true"},
+
+	// Of the steps and what came of them it is the row of the chat, and for the fields that of Twenty (ofKind).
+	"steps.form_id": {"steps.csv", "form_id", "", "zz-form"},
+	"steps.place":   {"steps.csv", "place", "71", "71"},
+	"steps.kind":    {"steps.csv", "kind", "", "discord"},
+	"steps.is_on":   {"steps.csv", "on", "", "true"},     // one that is off is in TestTheFileHasWhatEachFormDoesAfterASubmit
+	"steps.target":  {"steps.csv", "address", "", "set"}, // that there is one, and never which
+	"steps.fields":  {"steps.csv", "fields", `{"rows":[{"from":"zz sum","to":"budget","type":"TEXT","label":"zz Budget"}]}`, "zz sum to zz Budget"},
+
+	"runs.submission_id": {"happened.csv", "message_id", "", "zz-message"},
+	"runs.place":         {"happened.csv", "place", "72", "72"},
+	"runs.kind":          {"happened.csv", "kind", "", "discord"},
+	"runs.state":         {"happened.csv", "state", "failed", "failed"},
+	"runs.why":           {"happened.csv", "why", "refused", "refused"},
+	"runs.said":          {"happened.csv", "said", "zz It answered 404", "zz It answered 404"},
+	"runs.tries":         {"happened.csv", "tries", "4", "4"},
+	"runs.ended_at":      {"happened.csv", "at", "2031-01-12 03:04:05", "2031-01-12T03:04:05Z"},
 
 	"freebies.form_id": {"freebies.csv", "form_id", "", "zz-form"},
 	"freebies.name":    {"freebies.csv", "name", "zz list.pdf", "zz list.pdf"},
@@ -113,13 +131,17 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"deliveries.updated_at":   {"sent-to.csv", "updated_at", "2031-01-09 03:04:05", "2031-01-09T03:04:05Z"},
 }
 
+// ofKind is the kind of step whose row says where a column stands, where a sheet has one for each. For a column
+// that is not here it is the chat.
+var ofKind = map[string]store.StepKind{"steps.fields": store.StepTwenty}
+
 // notInTheFile are the other columns, and why each is left out.
 const (
 	onItsWay  = "how far the program is with a notice that is to be sent"
 	forWaits  = "of what waits the file has the number alone"
 	ofRemoved = "the owner removed them from the list, and what stays is a hash that names nobody"
 	ofTheKey  = "how it stands with a key that the file does not have"
-	ofAStep   = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
+	itsStep   = "nobody ever sees it: the place and the kind say which step it is"
 	ofThePage = "how the service shows itself to visitors, a switch on the organization's page"
 	itsBytes  = "the file itself is in the folder freebies"
 )
@@ -128,9 +150,8 @@ var notInTheFile = map[string]string{
 	"forms.came_in": onItsWay, "waitlists.came_in": onItsWay,
 	"connections.key_until": ofTheKey, "connections.lost_at": ofTheKey, "connections.lost_why": ofTheKey,
 	"forms.steps_made": "whether the program made steps of the settings",
-	"steps.id":         ofAStep, "steps.form_id": ofAStep, "steps.place": ofAStep, "steps.kind": ofAStep, "steps.is_on": ofAStep, "steps.target": ofAStep, "steps.fields": ofAStep,
-	"runs.id": onItsWay, "runs.submission_id": onItsWay, "runs.step_id": onItsWay, "runs.kind": onItsWay, "runs.place": onItsWay, "runs.state": onItsWay, "runs.why": onItsWay,
-	"runs.tries": onItsWay, "runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.said": onItsWay, "runs.ended_at": onItsWay,
+	"steps.id":         itsStep, "runs.step_id": itsStep, "runs.id": "nobody ever sees it",
+	"runs.not_before": onItsWay, "runs.claimed_until": onItsWay,
 	"freebies.id": "nobody ever sees it", "freebies.file": itsBytes, "freebie_files.freebie_id": itsBytes, "freebie_files.file": itsBytes, "freebie_files.piece": itsBytes, "freebie_files.bytes": itsBytes,
 	"gifts.key": "it opens the page with the freebie", "gifts.person": "the email address in one spelling, to compare by",
 	"gift_keys.key": "it opens the page with the freebie", "gift_keys.submission_id": "whose key it is, and a key is in no file", "gift_keys.until": "until when that opens it",
@@ -227,10 +248,12 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	o.must(o.own.SaveFields("zz-form", fields.Rules{List: []fields.Field{{Name: "x", Kind: fields.Text}}}, store.UsualTrap))
 	o.must(o.own.SaveBasics("zz-form", "Contact", "zz@notify.example"))
 	o.must(savedform.After(o.own, store.Form{ID: "zz-form", Redirect: "https://zz.example", WebhookURL: "https://zz-left-out.example", WebhookFormat: "discord"}))
+	_, err := o.own.AddStep(store.Step{FormID: "zz-form", Kind: store.StepTwenty, On: true, Fields: store.MapTo([]store.Mapped{{From: "x", To: store.ToNote}})})
+	o.must(err)
 	o.must(o.own.SaveFreebie(store.Freebie{FormID: "zz-form", Name: "x.pdf", Since: noon}, strings.NewReader("a list")))
 	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
-	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")
+	_, err = o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")
 	o.must(err)
 	o.must(o.own.Connect(store.Connection{Kind: store.StepTwenty, Address: "https://zz-crm.example", Key: "zz-crm-key", Since: time.Now()}))
 	o.must(o.own.CreateWaitlist(store.Waitlist{ID: "zz-list", Name: "Launch"}))
@@ -250,6 +273,9 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 		s, found := at[one.sheet]
 		if !found {
 			s = f.sheet(one.sheet)
+		}
+		if one.sheet == "steps.csv" || one.sheet == "happened.csv" {
+			s.rows = [][]string{s.row("kind", string(cmp.Or(ofKind[name], store.StepDiscord)))}
 		}
 		if len(s.rows) != 1 {
 			t.Fatalf("PAY-AC34 %s has %d rows, want one", s.name, len(s.rows))
