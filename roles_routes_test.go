@@ -61,6 +61,7 @@ var theTable = []struct {
 		"POST /admin/members/{id}/remove", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back"}},
 	{"See the plan's page", false, []string{"GET /admin/plan"}},
 	{"Change the name", false, []string{"POST /admin/organization"}},
+	{"The name of the service before visitors, on an install too (ACT-AC40)", false, []string{"GET /admin/settings/branding", "POST /admin/settings/branding"}},
 	{"Everything as one file, which an owner alone has (PAY-AC35)", false, []string{"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"}},
 	{"Delete the organization, which an owner alone does (PAY-R21, PAY-AC36)", false, []string{"GET /admin/organization/delete", "POST /admin/organization/delete"}},
 	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},

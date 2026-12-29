@@ -111,6 +111,7 @@ const (
 	forWaits  = "of what waits the file has the number alone"
 	ofRemoved = "the owner removed them from the list, and what stays is a hash that names nobody"
 	ofAStep   = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
+	ofThePage = "how the service shows itself to visitors, a switch on the organization's page"
 	itsBytes  = "the file itself is in the folder freebies"
 )
 
@@ -132,6 +133,7 @@ var notInTheFile = map[string]string{
 	"waitlist_entries.leave_key": "whoever has it takes that person off the list",
 	"waitlist_left.waitlist_id":  ofRemoved, "waitlist_left.person": ofRemoved, "waitlist_left.left_at": ofRemoved,
 	"waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",
+	"settings.name": ofThePage, "settings.value": ofThePage,
 	"tally.month": "what the plan counted, on the plan's page", "tally.accepted": "as the month", "tally.held": "as the month",
 }
 

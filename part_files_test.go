@@ -17,7 +17,7 @@ func TestAChosenFileIsNamedAndNotKept(t *testing.T) { // GRD-AC51, GRD-D26, T17-
 	where := "GRD-D26 a message with a file"
 	const kept, note = "zz-content", "cv.pdf (file not kept)"
 	kind, body := inParts(text("name", "Ada"), text("email", "ada@example.org"), chosen("cv", "cv.pdf", "%PDF "+kept), text("message", "hello"))
-	if a := newVisitor(t, in.r).sends("/f/f2", chrome, kind, body); a.status != http.StatusFound || a.to != "/success" {
+	if a := newVisitor(t, in.r).sends("/f/f2", chrome, kind, body); a.status != http.StatusFound || a.to != "/f/f2/thanks" {
 		t.Fatalf("%s: %d, to %q, %q; want it taken", where, a.status, a.to, a.words)
 	}
 	left, _ := lastOf(t, in.s, "/f/f2")
@@ -75,16 +75,16 @@ func TestAFieldForAFile(t *testing.T) { // GRD-D25, GRD-AC51, T17-3, T17-7
 		to         string // or the title of the page
 		left       fields // nil when nothing is stored
 	}{
-		{"only a file", "/f/f2", []entry{cv}, "/success", fields{"cv": "cv.pdf (file not kept)"}},
-		{"a file with nothing in it", "/f/f2", []entry{chosen("cv", "cv.pdf", "")}, "/success", fields{"cv": "cv.pdf (file not kept)"}},
-		{"nothing chosen", "/f/f2", []entry{hello, none}, "/success", fields{"message": "hello"}},
+		{"only a file", "/f/f2", []entry{cv}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
+		{"a file with nothing in it", "/f/f2", []entry{chosen("cv", "cv.pdf", "")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
+		{"nothing chosen", "/f/f2", []entry{hello, none}, "/f/f2/thanks", fields{"message": "hello"}},
 		{"nothing chosen, and nothing else", "/f/f2", []entry{none, chosen("photo", "", "")}, nothing, nil},
-		{"several files of one field", "/f/f2", []entry{cv, chosen("cv", "second.pdf", "%PDF")}, "/success", fields{"cv": "cv.pdf (file not kept)"}},
-		{"nothing chosen, and a text of the same name", "/f/f2", []entry{none, text("cv", "I have none")}, "/success", fields{"cv": "I have none"}},
-		{"a text, and a file of the same name", "/f/f2", []entry{text("cv", "see the file"), cv}, "/success", fields{"cv": "see the file"}},
-		{"a file, and a text of the same name", "/f/f2", []entry{cv, text("cv", "see the file")}, "/success", fields{"cv": "cv.pdf (file not kept)"}},
-		{"a file without a field's name", "/f/f2", []entry{hello, chosen("", "cv.pdf", "%PDF")}, "/success", fields{"message": "hello", "": "cv.pdf (file not kept)"}},
-		{"text that looks like a file", "/f/f2", []entry{text("cv", "paper.pdf (file not kept)")}, "/success", fields{"cv": "paper.pdf (file not kept)"}},
+		{"several files of one field", "/f/f2", []entry{cv, chosen("cv", "second.pdf", "%PDF")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
+		{"nothing chosen, and a text of the same name", "/f/f2", []entry{none, text("cv", "I have none")}, "/f/f2/thanks", fields{"cv": "I have none"}},
+		{"a text, and a file of the same name", "/f/f2", []entry{text("cv", "see the file"), cv}, "/f/f2/thanks", fields{"cv": "see the file"}},
+		{"a file, and a text of the same name", "/f/f2", []entry{cv, text("cv", "see the file")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
+		{"a file without a field's name", "/f/f2", []entry{hello, chosen("", "cv.pdf", "%PDF")}, "/f/f2/thanks", fields{"message": "hello", "": "cv.pdf (file not kept)"}},
+		{"text that looks like a file", "/f/f2", []entry{text("cv", "paper.pdf (file not kept)")}, "/f/f2/thanks", fields{"cv": "paper.pdf (file not kept)"}},
 
 		// The words in brackets after an address are a comment (RFC 5322, 3.2.2), so a
 		// reader of addresses takes this one.
@@ -92,8 +92,8 @@ func TestAFieldForAFile(t *testing.T) { // GRD-D25, GRD-AC51, T17-3, T17-7
 		{"one named like an address", "/f/f2", []entry{chosen("email", "ada@example.org", "%PDF"), hello}, address, nil},
 		{"one named like an address with a name", "/f/f2", []entry{chosen("Email", "Ada <ada@example.org>", "%PDF"), hello}, address, nil},
 		{"a file and then an address", "/f/f2", []entry{chosen("email", "eve@example.org", "%PDF"), email}, address, nil},
-		{"an address and then a file", "/f/f2", []entry{email, chosen("email", "eve@example.org", "%PDF")}, "/success", fields{"email": "ada@example.org"}},
-		{"no file in the place of the address", "/f/f2", []entry{chosen("email", "", ""), hello}, "/success", fields{"message": "hello"}},
+		{"an address and then a file", "/f/f2", []entry{email, chosen("email", "eve@example.org", "%PDF")}, "/f/f2/thanks", fields{"email": "ada@example.org"}},
+		{"no file in the place of the address", "/f/f2", []entry{chosen("email", "", ""), hello}, "/f/f2/thanks", fields{"message": "hello"}},
 		{"a sign-up with a file in the place of the address", "/w/w2", []entry{chosen("email", "cv.pdf", "%PDF"), text("name", "Ada")}, address, nil},
 		{"a sign-up with one named like an address", "/w/w2", []entry{chosen("email", "ada@example.org", "%PDF")}, address, nil},
 		{"a sign-up with no file in the place of the address", "/w/w2", []entry{chosen("email", "", ""), text("name", "Ada")}, needed, nil},
@@ -101,8 +101,8 @@ func TestAFieldForAFile(t *testing.T) { // GRD-D25, GRD-AC51, T17-3, T17-7
 
 		// What is for us alone.
 		{"a file as the page to go to", "/f/f3", []entry{hello, chosen("_redirect", "other", "x")}, "https://shop.example/thanks", fields{"message": "hello"}},
-		{"a file as the hidden field", "/f/f2", []entry{hello, chosen("_honeypot", "x", "x")}, "/success", nil},
-		{"no file as the hidden field", "/f/f2", []entry{hello, chosen("_honeypot", "", "")}, "/success", fields{"message": "hello"}},
+		{"a file as the hidden field", "/f/f2", []entry{hello, chosen("_honeypot", "x", "x")}, "/f/f2/thanks", nil},
+		{"no file as the hidden field", "/f/f2", []entry{hello, chosen("_honeypot", "", "")}, "/f/f2/thanks", fields{"message": "hello"}},
 		{"only a file that is for us", "/f/f2", []entry{chosen("_subject", "x", "x")}, nothing, nil},
 	} {
 		for how, put := range map[string]func(...entry) (string, string){"by a browser": inParts, "by a program": byAProgram} {

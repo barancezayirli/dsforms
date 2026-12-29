@@ -45,6 +45,7 @@ var beforeLimits = map[string]int{
 	"/admin/quarantine?sel":                     34,
 	"/admin/rules":                              4,
 	"/admin/search":                             3,
+	"/admin/settings/branding":                  4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
 	"/admin/tokens":                             6,
 	"/admin/tokens/new":                         4,
 	"/admin/users":                              4,

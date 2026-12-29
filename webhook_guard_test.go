@@ -124,7 +124,7 @@ func TestAVisitorIsThankedWhenTheWebhookIsRefused(t *testing.T) { // ORG-AC28
 	logged := ownprocess.LogOf(t)
 
 	thanks := must(t, newVisitor(t, r).post("/f/f1", url.Values{"name": {"Jane"}, "message": {"Hello there"}}), 302)
-	if !strings.HasSuffix(thanks.to, "/success") {
+	if !strings.HasSuffix(thanks.to, "/f/f1/thanks") {
 		t.Errorf("ORG-AC28 the visitor is sent to %q, want the page that thanks", thanks.to)
 	}
 	kept, err := s.ListSubmissions("f1")

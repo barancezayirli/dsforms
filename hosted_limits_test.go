@@ -118,7 +118,12 @@ func writes(t *testing.T, r http.Handler, n int, path, accept, fields string) an
 // thanked fails when a visitor of a form was not sent on as whoever is thanked.
 func thanked(t *testing.T, what string, a answer) {
 	t.Helper()
-	if a.status != http.StatusFound || !strings.HasSuffix(strings.Split(a.to, "?")[0], "/success") {
+	to, _, _ := strings.Cut(a.to, "?")
+	page := "/success" // of a waitlist
+	if of := regexp.MustCompile(`^/f/[^/?]+`).FindString(a.path); of != "" {
+		page = of + "/thanks"
+	}
+	if a.status != http.StatusFound || !strings.HasSuffix(to, page) {
 		t.Errorf("ORG-AC19 %s: the visitor is answered %d, to %q; want thanks", what, a.status, a.to)
 	}
 }

@@ -308,11 +308,11 @@ func askForAccess(t *testing.T, v *visitor) string {
 }
 
 // later is what no page may show yet (GRD-R15).
-var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account|made with)\b`)
+var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account)\b`)
 
 // menuPlaces are the places of the menu, in its order (GRD-AC39).
 var menuPlaces = []string{"Home /admin", "Forms /admin/forms", "Waitlists /admin/waitlists", "Quarantine /admin/quarantine",
-	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Backups /admin/backups"}
+	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Settings /admin/settings/branding", "Backups /admin/backups"}
 
 // menu returns the places in the first <nav> of a page as "name address", and
 // the number beside each that has one, by its name.
@@ -709,6 +709,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
+		"branding.html":          {page("/admin/settings/branding")},
 		"organization.html":      of("/admin/organization"),
 		"organization_new.html":  of("/admin/organizations/new"),
 		"members.html":           of("/admin/members"),

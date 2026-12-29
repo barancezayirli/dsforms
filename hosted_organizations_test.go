@@ -344,7 +344,10 @@ func TestTheOrganizationsPageForEachRole(t *testing.T) { // ORG-AC8, ORG-AC12, o
 		a := mia.at("/organization")
 		item := "ORG-AC12 as " + string(role)
 		plainly(a).saysAll(t, item, append(one.says, "Acme zz-acme")...)
-		plainly(a).saysNone(t, item, append(one.not, "Delete organization", "Export everything", "Agent skills", "domain", "Branding", "answer")...)
+		plainly(a).saysNone(t, item, append(one.not, "Delete organization", "Export everything", "Agent skills", "domain", "answer")...)
+		if has := mainOf(a).linkOrNone("Branding") != ""; has != one.changes {
+			t.Errorf("ACT-AC40 %s Branding stands among the tabs: %v", item, has)
+		}
 		if changes := a.buttonOf("Save changes") != nil; changes != one.changes {
 			t.Errorf("%s the name can be changed: %v", item, changes)
 		}

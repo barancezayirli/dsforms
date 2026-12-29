@@ -499,8 +499,8 @@ func TestOneRunOnTheOldData(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || to != "/success" {
-		t.Errorf("GRD-AC4 a post was answered %s to %q, want 302 to /success", resp.Status, to)
+	if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || to != post.To+"/thanks" {
+		t.Errorf("GRD-AC4 a post was answered %s to %q, want 302 to the form's own page", resp.Status, to)
 	}
 
 	got := ask(t, agent, old.Token["reads"], "list_submissions", map[string]any{"form_id": old.ID["first form"], "status": "all"})

@@ -443,6 +443,7 @@ var dataTables = []string{
 	"waitlists", "waitlist_entries", "broadcasts", "deliveries", "submissions_fts",
 	"tally",                              // it goes with the messages it counts
 	"freebies", "freebie_files", "gifts", // a key opens one freebie, and goes on working (ACT-AC39)
+	"settings",      // the switch of the name before visitors is as in the copy (ACT-R19)
 	"steps", "runs", // what waits in a copy is ended as it is restored (E44 of phase 4)
 	"waitlist_left", // who left a waitlist, or a restore would have them written to again (E54)
 }

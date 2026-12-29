@@ -41,6 +41,7 @@ var boxHas = []struct {
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "1", "bytes": "%PDF\x00\xff"},
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "2", "bytes": "\r\n"},
 	}},
+	{"settings", []record{{"name": "zz-setting", "value": "zz-set"}}},
 	// Beside those that the forms were given, one that is off.
 	{"steps", []record{{"id": "st-off", "form_id": "f-stays", "place": "9", "kind": "webhook", "is_on": "0",
 		"target": "https://hook.example/zz-off", "fields": `{"zz":1}`}}},
@@ -180,6 +181,7 @@ var comesBack = map[string]string{
 	"freebie_files":    "freebie_id file piece bytes",
 	"gifts":            "submission_id form_id freebie_id name email key on_page until", // keys from before still work (ACT-AC39)
 	"steps":            "id form_id place kind is_on target fields",
+	"settings":         "name value", // the switch of the name before visitors is as in the copy (ACT-R19)
 	"runs":             "id submission_id step_id kind place tries",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text",
 	"spam_signals":     "id submission_id rule field match_text weight",
