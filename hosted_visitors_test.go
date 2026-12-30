@@ -182,13 +182,14 @@ func inTheServicesWords(a answer) answer {
 	return a
 }
 
-// TestThePublicPagesAreThoseOfAnInstall: what stands before every organization.
+// TestThePublicPagesAreThoseOfAnInstall: what stands before every organization, but for the website, which an install
+// has not, and its robots.txt (hosted_website_test.go).
 func TestThePublicPagesAreThoseOfAnInstall(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	h := theService(t, nil)
 	install, _ := testRouter(t)
 	for _, path := range []string{"/success", "/success?position=3", "/success?already=1", "/static/app.css", "/static/app.js", "/static/", "/static/nothing.css",
-		"/healthz", "/nothing", "/robots.txt", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o",
+		"/healthz", "/nothing", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o",
 		"/f/nothing/thanks", "/f/nothing/thanks/zz", "/f/nothing/thanks/zz/file"} {
 		for _, method := range []string{"GET", "HEAD", "POST"} {
 			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), inTheServicesWords(newVisitor(t, install).send(asBrowser(method, path)))); is != "" {

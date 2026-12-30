@@ -108,10 +108,13 @@ func piece(a answer, name, text string) answer {
 }
 
 // mainOf is what stands in <main>, without the menu and the header.
-func mainOf(a answer) answer {
-	_, text, _ := strings.Cut(a.body, "<main")
-	text, _, _ = strings.Cut(text, "</main>")
-	return piece(a, "main", "<main"+text)
+func mainOf(a answer) answer { return firstOf(a, "main") }
+
+// firstOf is the first element of this name on a page.
+func firstOf(a answer, name string) answer {
+	_, text, _ := strings.Cut(a.body, "<"+name)
+	text, _, _ = strings.Cut(text, "</"+name+">")
+	return piece(a, name, "<"+name+text)
 }
 
 var (

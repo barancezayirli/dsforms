@@ -24,6 +24,9 @@ import (
 //
 //	h.Root + "/admin/forms/" + id
 //
+// The website of the hosted service is read in no organization: only its own templates, and
+// its parts in parts.html (web-…), have links to its pages and to signing in without a root.
+//
 // A script writes none: it takes an address from the page. What stands without a root
 // is the pattern of a route, which the router mounts, and a line of the log.
 
@@ -34,7 +37,10 @@ var (
 	goComment   = regexp.MustCompile(`(?s)\{\{-?\s*/\*.*?\*/\s*-?\}\}|<!--.*?-->`)
 	jsComment   = regexp.MustCompile(`(?s)/\*.*?\*/|(?m:(?:^|\s)//.*$)`)
 	ownAttr     = regexp.MustCompile(`[\w-]+=(?:"/|'/)[^"'\s>]*`)
-	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|f|w)/|(?:signup|forgot|verify|reset|address|invite|notify)\b)`)
+	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|f|w)/|(?:signup|forgot|verify|reset|address|invite|notify)(?:[/?#]|$))`)
+	websiteLink = regexp.MustCompile(`\shref="/(?:self-hosting|pricing|terms|privacy|acceptable-use|data|admin/login)?"`)
+	beginsPart  = regexp.MustCompile(`\{\{-?\s*define\s`)
+	websitePart = regexp.MustCompile(`^\{\{-?\s*define\s+"web-`)
 	inScript    = regexp.MustCompile("[\"'`]/[A-Za-z][^\"'`]*")
 )
 
@@ -66,6 +72,29 @@ func bareInTemplate(text string) (bare []string) {
 		}
 	}
 	return bare
+}
+
+// bareInFile is bareInTemplate for one of our files: in what is the website's, the links to
+// its pages are let through, each as a whole address.
+func bareInFile(file, text string) []string {
+	switch name := filepath.Base(file); {
+	case strings.HasPrefix(name, "web_"):
+		text = blanked(blanked(text, goComment), websiteLink)
+	case name == "parts.html":
+		text = blanked(text, goComment)
+		at := 0
+		var whole strings.Builder
+		for _, next := range append(beginsPart.FindAllStringIndex(text, -1), []int{len(text)}) {
+			part := text[at:next[0]]
+			if websitePart.MatchString(part) {
+				part = blanked(part, websiteLink)
+			}
+			whole.WriteString(part)
+			at = next[0]
+		}
+		text = whole.String()
+	}
+	return bareInTemplate(text)
 }
 
 // bareInScript names the addresses in a script: any path written out but a public one.
@@ -152,9 +181,9 @@ func TestNoAddressOfTheAppIsWrittenWithoutItsRoot(t *testing.T) { // ORG-AC10
 		}
 	}
 	for pattern, look := range map[string]struct {
-		bare  func(string) []string
+		bare  func(file, text string) []string
 		least int
-	}{"templates/*.html": {bareInTemplate, 30}, "static/*.js": {bareInScript, 4}} {
+	}{"templates/*.html": {bareInFile, 30}, "static/*.js": {func(_, text string) []string { return bareInScript(text) }, 4}} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) < look.least {
 			t.Fatalf("%s: %d files, want %d or more (%v)", pattern, len(files), look.least, err)
@@ -164,7 +193,7 @@ func TestNoAddressOfTheAppIsWrittenWithoutItsRoot(t *testing.T) { // ORG-AC10
 			if err != nil {
 				t.Fatal(err)
 			}
-			say(file, look.bare(string(text)))
+			say(file, look.bare(file, string(text)))
 		}
 	}
 	routes := 0
@@ -346,6 +375,7 @@ func TestABareAddressIsFoundAndItsPlaceNamed(t *testing.T) { // ORG-AC10
 		`<link href="/static/app.css"><form action="/oauth/authorize">`:                     0,
 		`{{print "/f/" .Form.ID}} <use href="#ph-x"/> <a href="{{.HeldLink}}">`:             0,
 		`<p>an administrator, admin, admins/owners</p>`:                                     0,
+		`<a href="/verify/{{.Key}}"> <a href="/signup?to=x"> <form action="/forgot">`:       0,
 
 		"<p>\n<a href=\"/admin/forms\">":                                      2,
 		"{{/* one\ntwo\n*/}}\n<a href='/admin'>":                              4,
@@ -361,9 +391,58 @@ func TestABareAddressIsFoundAndItsPlaceNamed(t *testing.T) { // ORG-AC10
 		`<a href="/o/{{.Org}}/admin">`:                                        1,
 		`<a href="admin/forms">`:                                              1,
 		`<a href="/">`:                                                        1,
+		`<a class="btn" href="/">`:                                            1,
+		`<a href="/admin/login">Sign in</a>`:                                  1,
+		`<a class="web-link" href="/admin/forms">`:                            1,
+		`<a class="web-link" href="/admin/login">`:                            1, // the website's, in a page of the app
+		`<a class="web-brand" href="/">`:                                      1,
+		`<a href="/self-hosting">`:                                            1,
+		"<p>\n<a href=\"/pricing\">":                                          2,
+		`<a href="/terms">`:                                                   1,
+		`<a href="/privacy">`:                                                 1,
+		`<a href="/acceptable-use">`:                                          1,
+		`<a href="/data">`:                                                    1,
+		`<a href="/data/export">`:                                             1,
+		`<a href="/signup-new">`:                                              1,
 		`<button formaction="/forms/new">`:                                    1,
 		`<a href="//evil.example">`:                                           1,
 	}, bareInTemplate)
+	const ofAPart, ofTheApp = `{{define "web-end"}}`, `{{define "bare-end"}}`
+	for _, where := range []struct{ what, file, before string }{
+		{"a page of the website", "templates/web_home.html", ""},
+		{"a part of the website", "templates/parts.html", ofTheApp + "{{end}}" + ofAPart},
+	} {
+		check(where.what, map[string]int{
+			where.before + `<a href="/"> <a class="web-link" href="/admin/login">Sign in</a>`:                  0,
+			where.before + `<a href="/self-hosting"{{if .}} aria-current="page"{{end}}> <a href="/pricing">`:   0,
+			where.before + `<a href="/terms"> <a href="/privacy"> <a href="/acceptable-use"> <a href="/data">`: 0,
+			where.before + `<a href="/signup"> <link href="/static/website.css">`:                              0,
+			where.before + "<p>\n<a href=\"/data/export\">":                                                    2,
+			where.before + `<a href="/terms-new">`:                                                             1,
+			where.before + `<a href="/pricing?plan=a">`:                                                        1,
+			where.before + `<a href="/self-hosting/">`:                                                         1,
+			where.before + `<a href="/self-hosting/{{.Path}}">`:                                                1,
+			where.before + "<a href=\"/pricing\">\n<a href=\"/admin/forms\">":                                  2,
+			where.before + `<a href="/admin">`:                                                                 1,
+			where.before + `<a href="/admin/login/x">`:                                                         1,
+			where.before + `<a href="/o/{{.Org}}/admin">`:                                                      1,
+			where.before + `<form action="/admin/login">`:                                                      1, // no link to read, and no way to sign in
+			where.before + `<button formaction="/pricing">`:                                                    1,
+			where.before + `<a href="//evil.example">`:                                                         1,
+		}, func(text string) []string { return bareInFile(where.file, text) })
+	}
+	check("what stands beside the website's parts", map[string]int{
+		ofAPart + `<a href="/pricing">{{end}}` + "\n" + `{{- define "web-more" -}}<a href="/">{{end}}`: 0,
+		ofAPart + `<a href="/pricing">{{end}}` + "\n" + ofTheApp + `<a href="/pricing">{{end}}`:        2,
+		ofAPart + `<a href="/pricing">{{end}}` + "\n" + `{{- define "bare" -}}<a href="/admin/login">`: 2,
+		ofTheApp + "\n" + `<a href="/">{{end}}` + ofAPart + `<a href="/">{{end}}`:                      2,
+		`{{define "nav"}}{{template "web-end"}}<a href="/data">{{end}}`:                                1,
+		"{{/* {{define \"web-end\"}} */}}\n<a href=\"/terms\">":                                        2,
+	}, func(text string) []string { return bareInFile("templates/parts.html", text) })
+	check("a page of the app", map[string]int{
+		ofAPart + `<a href="/pricing">`: 1, // the name of its part makes none of the website
+		`<a href="/admin/login">`:       1,
+	}, func(text string) []string { return bareInFile("templates/plan.html", text) })
 	check("a script", map[string]int{
 		"fetch(form.getAttribute('action'));":                      0,
 		"// goes to /admin/login\n/* or '/admin' */\nvar a = 1;":   0,

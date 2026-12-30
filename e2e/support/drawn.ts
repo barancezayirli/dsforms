@@ -52,6 +52,39 @@ export function contrast(a: number[], b: number[]): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/**
+ * The words of the open page that are too pale to read on paper, each with its contrast, and how many pieces of text were
+ * looked at. A browser prints no backgrounds unless it is asked to, so a colour is held against white, whatever is behind it.
+ */
+export async function paleOnPaper(page: Page): Promise<{ looked: number; pale: string[] }> {
+  const all = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const onWhite = (colour: string, opacity: number) => {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = colour;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const opacity = (el: Element | null): number => (el ? parseFloat(getComputedStyle(el).opacity) * opacity(el.parentElement) : 1);
+    return [...document.body.querySelectorAll('*')].filter((el) => el.checkVisibility({ visibilityProperty: true })).flatMap((el) => {
+      const own = [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent!.trim()).join(' ').trim();
+      const words: [string, string][] = [[own, getComputedStyle(el).color]];
+      for (const beside of ['::before', '::after']) {
+        const style = getComputedStyle(el, beside);
+        if (style.display !== 'none') words.push([/^"(.*)"$/.exec(style.content)?.[1] ?? '', style.color]);
+      }
+      return words.filter(([says]) => /[\p{L}\p{N}]/u.test(says)).map(([says, colour]) => ({ what: `"${says.slice(0, 40)}" in ${colour}`, colour: onWhite(colour, opacity(el)) }));
+    });
+  });
+  const pale = all.map((one) => ({ ...one, by: contrast(one.colour, [255, 255, 255]) })).filter((one) => one.by < 4.5);
+  return { looked: all.length, pale: pale.map((one) => `${one.what}: ${one.by.toFixed(2)} to 1, not 4.5`) };
+}
+
 /** What a person looks at: the question, the side panel or the menu that lies over the page, else the page inside its frame. */
 export async function inFront(page: Page): Promise<string> {
   for (const over of ['dialog[open]', '#drawer-root .drawer', 'body.nav-open .sidebar', '.sidebar:target']) if (await page.locator(over).count()) return over;

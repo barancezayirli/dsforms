@@ -198,6 +198,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── screen                      the hold/accept decision, sealed
         ├── roles                       what each role may do in an organization
         ├── mcpserver                   the MCP surface; owns the token scopes
+        ├── website                     the pages of the hosted service for whoever is not signed in
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
@@ -235,6 +236,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
+- `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
+  Stripe) → handler. `hosted.go` wires it
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
   built in; a new one is a file there and a card in `internal/handler/tokens_skills.go`) imports nothing.
@@ -323,7 +326,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout` or `internal/hosted`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted` or `internal/website`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
   of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
@@ -703,7 +706,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `bare-start`/`bare-end`, `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `bare-start`/`bare-end`, `web-start`/`web-end` (the frame of every page of the website of the hosted service, with `static/website.css`), `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
@@ -836,6 +839,7 @@ internal/
   hosted/                the hosted service's own pages (sign up, verify, reset, another
                          email, their letters) and an organization's limits
   takeout/               everything of an organization as one zip
+  website/               the website of the hosted service
   plan/                  what a plan of the hosted service allows
   pay/                   the words of paying: what is sold, bought and paid
   stripepay/             the calls to Stripe and its news; stripetest/ is a

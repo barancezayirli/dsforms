@@ -40,6 +40,7 @@ import (
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/internal/website"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 )
@@ -427,7 +428,8 @@ func newDoor(d hostedDeps) *door {
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		h.leaving(&handler.LeaveHandler{Pages: h.visitors}),
-		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
+		// The ready-made form is loaded by customers' pages, and is no page to be found by itself.
+		posted{through: chi.Middlewares{noIndex}, do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
 		h.thanks(), staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
@@ -442,7 +444,15 @@ func newDoor(d hostedDeps) *door {
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
 	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
-	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), paying, true) })
+	// At "/" whoever is not signed in gets the website, and whoever is the app.
+	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL}
+	site.Routes(r)
+	r.Group(func(r chi.Router) {
+		gate := h.gate(h.leadOn)
+		gate.home = h.websiteOr(site.Home, gate.home)
+		handler.Open(r, signingIn).Head("/", gate.home)
+		appRoutes(r, gate, paying, true)
+	})
 	r.Route("/o/{org}", func(r chi.Router) {
 		r.Use(h.members)
 		appRoutes(r, h.gate(h.notThere), paying, true)
@@ -646,6 +656,14 @@ func (h *hosting) leaving(page *handler.LeaveHandler) http.HandlerFunc {
 // whose hands what a visitor asks on to the organization that the address in param is of.
 func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return h.whoseWithin(nil, param, gone, unavailable, tooMany)
+}
+
+// noIndex asks search engines to keep an answer out of what they list.
+func noIndex(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // whoseWithin is whose with so many at once of one organization, counted once it is known whose
@@ -857,6 +875,27 @@ func (h *hosting) gate(beyond http.HandlerFunc) signInGate {
 		signedIn: each(func(r *http.Request, _ http.Handler) http.Handler {
 			return requireSignIn(h.main, rootOf(r), at(r).Base)(beyond)
 		}),
+	}
+}
+
+// websiteOr answers with the website for whoever is not signed in, and with app for whoever
+// is. A sign-in that can't be checked is neither.
+func (h *hosting) websiteOr(website, app http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := auth.GetSessionToken(r)
+		if !ok {
+			website(w, r)
+			return
+		}
+		switch _, err := h.main.GetSession(token); {
+		case errors.Is(err, service.ErrNotFound):
+			website(w, r)
+		case err != nil:
+			log.Printf("front door: can't check who is asking: %v", err)
+			h.trouble(w)
+		default:
+			app(w, r)
+		}
 	}
 }
 
