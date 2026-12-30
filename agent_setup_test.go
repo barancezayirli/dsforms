@@ -1232,3 +1232,33 @@ func TestTheAddressesOfAFormOpenThePagesOfWhatWaits(t *testing.T) { // D2 of the
 		}
 	})
 }
+
+// TestWhereAStepThatWaitsGoesIsNamedAlike: to the agent, in the list and on its own page, where that is no address.
+func TestWhereAStepThatWaitsGoesIsNamedAlike(t *testing.T) { // D8 of the end of phase 5, TAG-R5, TAG-AC9
+	t.Parallel()
+	b := buildsAtHome(t)
+	for _, tt := range []struct {
+		step                  store.Step
+		agent, inList, onPage string
+	}{
+		{store.Step{Kind: store.StepWaitlist, Target: "w1"}, "Spring", "Spring", "Goes to Spring"},
+		{store.Step{Kind: store.StepPage}, "Our thank-you page", "Our thank-you page", "Goes to Our thank-you page"},
+		{store.Step{Kind: store.StepTwenty, Fields: store.MapTo([]store.Mapped{{From: "name", To: store.ToName}})}, "1 field", "1 field", "Goes to Twenty"},
+	} {
+		form := b.form("f-" + string(tt.step.Kind))
+		tt.step.FormID, tt.step.Waits, tt.step.AddedBy, tt.step.AddedAt = form, true, formBuilder, time.Now()
+		b.in(func(s *store.Store) {
+			if _, err := s.AddStep(tt.step); err != nil {
+				t.Fatal(err)
+			}
+		})
+		actions := list(b.does("get_form", map[string]any{"form_id": form}).is, "actions")
+		if len(actions) != 1 || fmt.Sprint(actions[0]["goes_to"]) != tt.agent {
+			t.Errorf("D8 of a step of the kind %s the agent is told %v, want that it goes to %q", tt.step.Kind, actions, tt.agent)
+		}
+		if row := b.v.stepAt(b.v.theList(form), 1); !strings.Contains(row.part.reads(), tt.inList) {
+			t.Errorf("D8 the list says of a step of the kind %s %q, want %q", tt.step.Kind, row.part.reads(), tt.inList)
+		}
+		b.v.looksAt(form, 1).saysAll(t, "D8 the page of a step of the kind "+string(tt.step.Kind), tt.onPage)
+	}
+}
