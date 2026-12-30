@@ -16,7 +16,7 @@ Tried on 2026-12-30 in Stripe's test mode, API 2026-12-16.endive (that of stripe
 | 1st 11:00 | `payment_intent.created`, `payment_intent.canceled`, `invoice.updated`, `invoice.finalized` (open), `invoice.voided`, in this order |
 | after | invoice `void`, 0 paid, 0 tries. No charge, nothing on the balance. `status` stays `active` and stays paused |
 
-- No `invoice.upcoming`, `invoice.paid` or `invoice.payment_failed` for a paused one. Those that were not paused got `invoice.upcoming`.
+- No `invoice.upcoming` or `invoice.payment_failed` for a paused one; those that were not paused got `invoice.upcoming`. No `invoice.paid` where there is a sum to pay. Where the balance or credit lines cover all of it, `invoice.paid` comes and **then** `invoice.voided`.
 - Each further 1st does the same (two voided months in a row).
 - `[DOC]` The same is said by https://docs.stripe.com/billing/subscriptions/pause-payment: status unchanged, invoices go on and are voided, no upcoming invoice emails or webhooks.
 
@@ -96,8 +96,41 @@ Pause, resume, pause, over the 1st, resume, over the 1st: each voided month and 
    - an organization restored after those 14 days is past the end already: one try, then ended.
 4. `[CODE]` `hosted/change_press.go` is the one place that calls `Change`, and nothing in it or in `stripepay` knows of a pause. E6 closes the pages to a suspended organization. A restored one in a voided month gets the upgrade of 3.
 5. `[CODE]` A payment page that is open at the suspension can be paid for up to 24 hours (`checkout.go`); what it makes is not paused. `EndCheckout` ends one.
-6. `[⚠]` A change that waits for the bank (`pending_update`, 23 hours) has a page that can be paid; a pause on it was not tried. `DropWaiting` voids its invoice.
+6. `[RAN]` A change that waits for the bank (`pending_update`, 23 hours) **stays payable under a pause**: its invoice paid gives the bigger plan and takes the money (769), still paused. `DropWaiting`, before or after the pause, voids it. See 12.
 7. `[CODE]` More than one subscription of an organization (`hosted/look.go` `counts`): E8 says "its subscription".
+8. `[CODE]` A month paid back in full, or a dispute that is lost or two weeks open, ends the subscription whether it is paused or not (8).
+
+## 8. A refund or a dispute during a pause
+All on a month paid before the pause. `[RAN]` Stripe keeps the pause and `status: active`, and voids the next 1st as before.
+
+| Case | Our read (`StandsDue`) `[RAN]` | What the program then does `[CODE]`, not run |
+|---|---|---|
+| all paid back (`PayBack`) | `Ended`, gone back | `hosted/failed.go` `endPaidBack` calls `EndNow`: the paused one is cancelled, nothing is left to restore |
+| part paid back (`PayBackPart`) | `Active` | nothing |
+| disputed, open | `Late` | owners are written; ends on the 14th day, paused or not |
+| dispute won | `Active` | nothing |
+| dispute lost | `Ended`, gone back | as with all paid back |
+
+The test clock does not stamp refunds and disputes (they carry the real date). So the 14 days, and a refund of a month that is over, could not be tried `[⚠]`.
+
+## 9. Waiting lines and balance when the month's invoice is voided `[RAN]`
+| At the pause | After the void | Next paid 1st |
+|---|---|---|
+| waiting lines, a charge (-578, +1734) | **gone** | 3000, the month alone: 1156 is never charged |
+| waiting lines, a credit (-1733, +578) | **gone**, nothing on the balance | 1000: the customer's 1155 is lost |
+| credit on the balance, 300 or 5000 | stays | used (paid 700; paid 0) |
+| debt on the balance, 200 | stays | charged with it (1200) |
+
+## 10. `PutBack` `[RAN]`
+Right in all four: paused after a change in a paid month; a change made and paid back in a voided month, paused and resumed; the same after a smaller plan had begun under the pause. The smaller plan is back, no line waits, balance 0, the pause stays, the next 1st is as it would be.
+
+## 11. `EndNow` on a paused one `[RAN]`
+- With a failing open invoice: cancelled, the invoice voided, no further try, nothing charged.
+- A `DELETE` alone (no void): the invoice stays `open`, `auto_advance` turns false, no further try.
+- At 10:30 on a 1st, the invoice a draft: cancelled, nothing charged by 1 March, but **the draft stays a draft** (`auto_advance` still true). `EndNow` voids open ones only `[CODE]`.
+
+## 12. A waiting change, more `[RAN]`
+Left alone under the pause it runs out as without one: invoice void, `customer.subscription.pending_update_expired`. Paid with `POST /v1/invoices/{id}/pay` with no parameters (the only form Managed Payments takes) and a good card on the customer; its hosted page was not filled in `[⚠]`.
 
 ## Not tried `[⚠]`
-A bank confirmation, a dispute or a refund during a pause; `PutBack` on a paused one or in a voided month (its `loose` lines go by paid invoices); `resumes_at`; live mode. Stripe's other pause (`POST /v1/subscriptions/{id}/pause`, status `paused`) is another thing and was not run: `[DOC]` https://docs.stripe.com/billing/subscriptions/pause stops invoices altogether, credits unused time unless told not to, and refuses a subscription with a schedule.
+A bank confirmation on the hosted page; `resumes_at`; live mode. Stripe's other pause (`POST /v1/subscriptions/{id}/pause`, status `paused`) is another thing and was not run: `[DOC]` https://docs.stripe.com/billing/subscriptions/pause stops invoices altogether, credits unused time unless told not to, and refuses a subscription with a schedule.
