@@ -519,11 +519,12 @@ func noteFreebieRun(tx *sql.Tx, formID, submissionID string, state RunState, why
 	return nil
 }
 
-// ErrLinkChanged says that the link that waits is another by now than the one that was shown.
-var ErrLinkChanged = errors.New("the link was changed in the meantime")
+// ErrLinkChanged says that the link that waits, or its email, is another by now than was shown.
+var ErrLinkChanged = errors.New("the link or its email was changed in the meantime")
 
 // TurnOnLink is a person who has a form give the link that waits, as it was shown to them, in place
-// of what it gives: ErrLinkChanged where another one waits by now. turned is false where none
+// of what it gives: ErrLinkChanged where another one waits by now, or its email has other words,
+// which a person says yes to as well. turned is false where none
 // waits any more, and nothing changes. The words of its email stay, and a file that was given
 // before is gone. ErrNotFound says that the form gives nothing and has none that waits.
 func (s *Store) TurnOnLink(shown Freebie) (turned bool, err error) {
@@ -532,7 +533,7 @@ func (s *Store) TurnOnLink(shown Freebie) (turned bool, err error) {
 		if err != nil || now.LinkWaits == "" {
 			return err
 		}
-		if now.LinkWaits != shown.LinkWaits || now.LinkName != shown.LinkName {
+		if now.LinkWaits != shown.LinkWaits || now.LinkName != shown.LinkName || now.Subject != shown.Subject || now.Text != shown.Text {
 			return ErrLinkChanged
 		}
 		if _, err := tx.Exec("UPDATE freebies SET link = link_waits, name = link_name, "+

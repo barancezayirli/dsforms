@@ -11,10 +11,12 @@ import (
 )
 
 // A text that an agent sets is read by visitors and stands in emails to them, where no person
-// has seen it first. So it has no address and no link in it, in any way that it gets to them.
+// has seen it first. So it has no address, no link and no phone number in it, in any way that it
+// gets to them.
 
 const (
 	noAddresses = "Leave out addresses and links: a person can add one on the page."                                    // not drawn
+	noPhones    = "Leave out phone numbers, and all numbers of seven digits or more: a person can add one on the page." // not drawn
 	noUnseen    = "Leave out signs that nobody sees: a person can add them on the page."                                // not drawn
 	blankApart  = "Let {{name}} and its like stand by itself, with a blank around it: a person can write it otherwise." // not drawn
 )
@@ -56,6 +58,17 @@ func unseen(text string) bool {
 	return sender.Visible(text) != text || strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) })
 }
 
+// leads says what is wrong with a text that could take whoever reads it somewhere else.
+func leads(text string) []Mistake {
+	switch {
+	case sender.HoldsAnyAddress(text):
+		return []Mistake{{"words", noAddresses}}
+	case sender.HoldsPhone(text):
+		return []Mistake{{"words", noPhones}}
+	}
+	return nil
+}
+
 // NoAddressesAsTheyStand says what is wrong with texts that are shown as they are written, at
 // the field "words": nothing is filled in there.
 func NoAddressesAsTheyStand(texts ...string) []Mistake {
@@ -63,8 +76,8 @@ func NoAddressesAsTheyStand(texts ...string) []Mistake {
 		if unseen(one) {
 			return []Mistake{{"words", noUnseen}}
 		}
-		if sender.HoldsAnyAddress(one) {
-			return []Mistake{{"words", noAddresses}}
+		if wrong := leads(one); wrong != nil {
+			return wrong
 		}
 	}
 	return nil
@@ -78,8 +91,8 @@ func NoAddresses(texts ...string) []Mistake {
 	}
 	for _, one := range texts {
 		for _, read := range asVisitorsGet(one) {
-			if sender.HoldsAnyAddress(read) {
-				return []Mistake{{"words", noAddresses}}
+			if wrong := leads(read); wrong != nil {
+				return wrong
 			}
 		}
 		if !standsAlone(one) {

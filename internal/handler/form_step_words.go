@@ -88,11 +88,11 @@ const (
 	onPage      = "It is on. Visitors are sent there from now on."                           // not drawn
 	stepChanged = "This action was changed in the meantime. Check it before you turn it on." // not drawn
 
-	linkWaitsSays = "Do you know this link? Nobody gets it until you turn it on."            // not drawn
-	linkIsOn      = "It is on. Visitors get this link from now on."                          // not drawn
-	linkChanged   = "This link was changed in the meantime. Check it before you turn it on." // not drawn
-	linkDropped   = "Link removed."                                                          // not drawn
-	dropTitle     = "Remove this link?"                                                      // not drawn
+	linkWaitsSays = "Do you know this link? Nobody gets it until you turn it on."                           // not drawn
+	linkIsOn      = "It is on. Visitors get this link from now on."                                         // not drawn
+	linkChanged   = "This link or its email was changed in the meantime. Check both before you turn it on." // not drawn
+	linkDropped   = "Link removed."                                                                         // not drawn
+	dropTitle     = "Remove this link?"                                                                     // not drawn
 	dropAsksEmpty = "The link that waits is taken away. The form gives nothing until you add a freebie."
 	goesToo       = "The link that waits is taken away too."
 	dropAsks      = "The link that waits is taken away. What the form gives now stays." // not drawn

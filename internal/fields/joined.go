@@ -83,8 +83,7 @@ func Every(sent url.Values) map[string]string {
 // for who looks for an address in each.
 func (r Rules) Apart(posted Posted) (out []string) {
 	seen := map[string]bool{}
-	add := func(f Field, name string) {
-		values := posted.Values[name]
+	add := func(f Field, values []string) {
 		if len(values) < 2 || f.holdsAddress() {
 			return
 		}
@@ -96,15 +95,18 @@ func (r Rules) Apart(posted Posted) (out []string) {
 	}
 	if r.Any {
 		for name := range posted.Values {
-			add(Field{Name: name}, name)
+			add(Field{Name: name}, posted.Values[name])
 		}
 		return out
 	}
 	sent := spellings(posted.Values)
 	for _, f := range r.List {
-		if names := sent[folded(f.Name)]; len(names) == 1 {
-			add(f, names[0])
+		names, _ := f.spelled(sent)
+		var values []string
+		for _, name := range names {
+			values = append(values, posted.Values[name]...)
 		}
+		add(f, values)
 	}
 	return out
 }

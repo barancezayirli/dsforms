@@ -329,12 +329,14 @@ func TestAFieldThatRefusesNothingTakesEverySpelling(t *testing.T) { // TAG-AC11,
 	if got := list.Apart(sent("phone", "ada@b.example", "Phone", "eve@b.example")); !slices.Equal(slices.Sorted(slices.Values(got)), []string{"ada@b.example", "eve@b.example"}) {
 		t.Errorf("TAG-R14 of two spellings %q are looked at, want both", got)
 	}
+	// The filter reads the name of a file in the place of its field, so what is typed beside it must not be hidden.
 	two := sent("phone", "x").withFile("Phone", "cv.pdf")
-	if got := list.Files(two); !maps.Equal(got, values{"phone": "cv.pdf"}) {
-		t.Errorf("ACT-AC24 the files of two spellings are %q", got)
+	if got := list.Files(two); len(got) > 0 {
+		t.Errorf("ACT-AC24 with a typed value under the other spelling the files are %q, want none", got)
 	}
-	two = two.withFile("phone", "photo.png")
-	if got := list.Files(two); got["phone"] != "cv.pdf, photo.png" {
+	two = sent("Phone", "cv.pdf (file not kept)", "phone", "photo.png (file not kept)")
+	two.Files = map[string]string{"Phone": "cv.pdf", "phone": "photo.png"}
+	if got := list.Files(two); !maps.Equal(got, values{"phone": "cv.pdf, photo.png"}) {
 		t.Errorf("ACT-AC24 the files of two spellings are %q, want both", got)
 	}
 	if got := only(Field{"phone", Text, false}).Files(two); len(got) > 0 {

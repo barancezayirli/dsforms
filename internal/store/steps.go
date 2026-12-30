@@ -307,6 +307,10 @@ var (
 	pageKinds = []StepKind{StepPage}
 )
 
+// Called says whether what is stored for a step of this kind is an address that each message is
+// sent to: a chat or a webhook.
+func (k StepKind) Called() bool { return slices.Contains(chatKinds, k) }
+
 // The kind and the target that the old settings of a form have, as they were typed.
 func settingsOf(f Form) []Step {
 	chat := StepWebhook

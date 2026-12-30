@@ -44,12 +44,12 @@ func asFields(typed []fieldIn) (all []fields.Field) {
 }
 
 type createFormIn struct {
-	Name            string    `json:"name" jsonschema:"what the form is called; no address or link"`
+	Name            string    `json:"name" jsonschema:"what the form is called; no address, link or phone number"`
 	Fields          []fieldIn `json:"fields,omitempty"`
 	OnlyTheseFields *bool     `json:"only_these_fields,omitempty" jsonschema:"true: no other field is accepted"`
-	Title           *string   `json:"title,omitempty" jsonschema:"above the ready-made form; no address or link"`
+	Title           *string   `json:"title,omitempty" jsonschema:"above the ready-made form; no address, link or phone number"`
 	Button          *string   `json:"button,omitempty"`
-	Thanks          *string   `json:"thanks,omitempty" jsonschema:"what a visitor reads after sending; no address or link"`
+	Thanks          *string   `json:"thanks,omitempty" jsonschema:"what a visitor reads after sending; no address, link or phone number"`
 	Colours         *string   `json:"colours,omitempty" jsonschema:"light, dark or visitor"`
 	SpamThreshold   *int      `json:"spam_threshold,omitempty" jsonschema:"1 to 20, lower holds more; 0 for the usual one"`
 }
