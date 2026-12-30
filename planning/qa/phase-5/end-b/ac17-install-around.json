@@ -1,0 +1,110 @@
+[
+ {
+  "label": "wl step: Work email",
+  "sent": "{\"name\":\"Listed\",\"Work email\":\"listed-install@example.com\",\"message\":\"x\"}",
+  "status": 200,
+  "said": "{\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks/<key>\"}"
+ },
+ {
+  "label": "Work email as list, empty first",
+  "sent": "{\"name\":\"EmptyFirst\",\"Work email\":[\"\",\"second-install@example.com\"],\"message\":\"x\"}",
+  "status": 200,
+  "said": "{\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks/<key>\"}"
+ },
+ {
+  "label": "Work email two addresses",
+  "sent": "{\"name\":\"TwoAddr\",\"Work email\":[\"first-install@example.com\",\"later-install@example.com\"],\"message\":\"x\"}",
+  "status": 200,
+  "said": "{\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks/<key>\"}"
+ },
+ {
+  "label": "Work email null",
+  "sent": "{\"name\":\"NullMail\",\"Work email\":null,\"message\":\"x\"}",
+  "status": 422,
+  "said": "{\"error\":\"some fields are not right\",\"fields\":{\"Work email\":\"This is needed.\"}}"
+ },
+ {
+  "label": "list with empties and doubles",
+  "sent": "{\"name\":\"Dedup\",\"services\":[\"\",\"Design\",\"Design\",\"design\",\"\"],\"message\":\"x\"}",
+  "status": 200,
+  "said": "{\"success\":true}"
+ },
+ {
+  "label": "list one value",
+  "sent": "{\"name\":\"One\",\"services\":[\"Design\"],\"message\":\"x\"}",
+  "status": 200,
+  "said": "{\"success\":true}"
+ },
+ {
+  "label": "list all empty",
+  "sent": "{\"name\":\"AllEmpty\",\"services\":[\"\",\"\"],\"message\":\"x\"}",
+  "status": 200,
+  "said": "{\"success\":true}"
+ },
+ {
+  "label": "list numbers and booleans and null",
+  "sent": "{\"name\":\"Mixed\",\"services\":[1,true,false,null,2.5],\"message\":\"x\"}",
+  "status": 200,
+  "said": "{\"success\":true}"
+ },
+ {
+  "label": "chosen name in other capitals twice",
+  "sent": "{\"name\":\"Caps2\",\"services\":\"Design\",\"Services\":\"Hosting\",\"message\":\"x\"}",
+  "status": 422,
+  "said": "{\"error\":\"some fields are not right\",\"fields\":{\"services\":\"This was sent twice, under two spellings.\"}}"
+ },
+ {
+  "label": "urlencoded repeated, chosen other capitals",
+  "sent": "name=Caps3&services=Design&Services=Hosting&message=x",
+  "status": 422,
+  "said": "{\"error\":\"some fields are not right\",\"fields\":{\"services\":\"This was sent twice, under two spellings.\"}}"
+ },
+ {
+  "label": "services[] name, any-field form",
+  "sent": "name=Brackets&services%5B%5D=Design&services%5B%5D=Hosting&message=x",
+  "status": 200,
+  "said": "{\"success\":true}"
+ },
+ {
+  "label": "same name twice in other capitals, any-field form, urlencoded",
+  "sent": "name=CapsAny&Services=Design&services=Hosting&message=x",
+  "status": 200,
+  "said": "{\"success\":true}"
+ },
+ {
+  "csv": "work",
+  "rows": [
+   "id,submitted_at,ip,read,tags,Work email,message,name",
+   "2454f9ae-f270-4907-b196-692305d62377,2026-12-30T08:48:22Z,198.51.100.1,false,,listed-install@example.com,x,Listed",
+   "3a1509f5-dcda-486b-b5de-1aa976ace1d6,2026-12-30T08:48:22Z,198.51.100.2,false,,second-install@example.com,x,EmptyFirst",
+   "e9293aea-f789-4d26-9698-68158e5f3cfa,2026-12-30T08:48:22Z,198.51.100.3,false,,first-install@example.com,x,TwoAddr"
+  ]
+ },
+ {
+  "csv": "services",
+  "rows": [
+   "id,submitted_at,ip,read,tags,email,message,name,services",
+   "2b05acc1-ac9c-43ef-a443-597a3e070569,2026-12-30T08:48:22Z,198.51.100.6,false,,,x,One,Design",
+   "33a2aaf0-662b-4959-8067-0beec9edd78b,2026-12-30T08:48:22Z,198.51.100.7,false,,,x,AllEmpty,",
+   "aff1a093-20a4-4ede-9b99-a41794611f79,2026-12-30T08:48:22Z,198.51.100.5,false,,,x,Dedup,\"Design, design\"",
+   "c4240f9a-5558-46de-88b3-062ae5f602ee,2026-12-30T08:48:22Z,198.51.100.8,false,,,x,Mixed,\"1, true, false, 2.5\""
+  ]
+ },
+ {
+  "csv": "contact",
+  "rows": [
+   "id,submitted_at,ip,read,tags,,Name,Services,Work  email?,__proto__x,a.b[0],big,email,message,name,news,old,pick,services,services[],size,\"two",
+   "94dcdd9c-b51c-4064-a03b-27e2afef2eef,2026-12-30T08:48:22Z,198.51.100.11,false,,,,,,,,,,x,Brackets,,,,,\"Design, Hosting\",,,,,",
+   "ea14f96e-dfa1-4b69-99a8-790e72421c24,2026-12-30T08:48:22Z,198.51.100.12,false,,,,Design,,,,,,x,CapsAny,,,,Hosting,,,,,,"
+  ]
+ }
+]
+{
+ "twoAddrOnList": true,
+ "laterOnList": false,
+ "multipart": "200 {\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks/<key>\"}",
+ "multipartFreebie": "Your price list",
+ "ruleSaved": 303,
+ "blocked": "200 {\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks\"}",
+ "blockedIsHeld": true
+}
