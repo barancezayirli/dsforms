@@ -51,6 +51,8 @@ type WaitlistSubmitHandler struct {
 	Work    *underway.Work // counts what goes out
 	// Owed is what sends the owed confirmations of an install; nil where the service does.
 	Owed *Confirmations
+	// Failed is told of a confirmation that could not be handed over, nil for nobody.
+	Failed func(to string, err error)
 }
 
 // Handle processes a waitlist signup.
@@ -238,6 +240,9 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			h.Work.GiveUp("email")
 			later(err)
 		default:
+			if h.Failed != nil {
+				h.Failed(entry.Email, err)
+			}
 			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %s", whom, h.Work.Cleaned(err))
 			// What may be taken later is owed: not a clear no, nor what may have arrived.
 			if runs.Result(err).Is == runs.Failed {

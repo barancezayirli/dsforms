@@ -243,7 +243,7 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 	if err := keepMonth(tx, organization, s); err != nil {
 		return err
 	}
-	if err := keepMissing(tx, organization, s); err != nil {
+	if err := m.keepMissing(tx, organization, s); err != nil {
 		return err
 	}
 	// What is paid is taken over here, so the way to the payment page is over.

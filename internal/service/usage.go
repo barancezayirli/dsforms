@@ -18,15 +18,18 @@ type Tally struct{ Accepted, Held int }
 // CopyTally copies an organization's own tally of a month ("2027-01", as plan.Month gives it).
 // A copy that comes late never makes a number smaller.
 func (m *Main) CopyTally(organization, month string, t Tally) error {
-	return copyTally(m.db, organization, month, t)
+	return m.write(func(tx *sql.Tx) error { return m.copyTally(tx, organization, month, t) })
 }
 
-func copyTally(to dbconn.ExecQuerier, organization, month string, t Tally) error {
+func (m *Main) copyTally(to dbconn.ExecQuerier, organization, month string, t Tally) error {
 	if at, err := time.Parse("2006-01", month); err != nil || plan.Month(at) != month {
 		return fmt.Errorf("copy tally: %q is no month", month)
 	}
 	if t.Accepted < 0 || t.Held < 0 {
 		return errors.New("copy tally: a count below zero")
+	}
+	if err := m.countArrived(to, organization, month, t); err != nil {
+		return fmt.Errorf("copy tally: %w", err)
 	}
 	res, err := to.Exec("INSERT INTO usage (organization_id, month, accepted, held) SELECT id, ?, ?, ? FROM organizations WHERE id = ? "+
 		"ON CONFLICT (organization_id, month) DO UPDATE SET accepted = max(accepted, excluded.accepted), held = max(held, excluded.held)",
@@ -62,7 +65,19 @@ func (m *Main) copyTallies(take func() map[MonthOf]Tally) (refused map[string]er
 	err = m.write(func(tx *sql.Tx) error {
 		all = take()
 		for of, t := range all {
-			if err := copyTally(tx, of.Organization, of.Month, t); err != nil {
+			// One that is refused halfway leaves nothing of itself behind, neither the month's count nor the day's.
+			if _, err := tx.Exec("SAVEPOINT one_tally"); err != nil {
+				return err
+			}
+			err := m.copyTally(tx, of.Organization, of.Month, t)
+			end := "RELEASE one_tally"
+			if err != nil {
+				end = "ROLLBACK TO one_tally; RELEASE one_tally"
+			}
+			if _, ended := tx.Exec(end); ended != nil {
+				return errors.Join(err, ended)
+			}
+			if err != nil {
 				refused[of.Organization] = errors.Join(refused[of.Organization], fmt.Errorf("copy the count of %s: %w", of.Month, err))
 				delete(all, of)
 			}

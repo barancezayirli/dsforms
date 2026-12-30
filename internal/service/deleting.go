@@ -37,8 +37,10 @@ func (m *Main) DeleteAccount(u access.User) error {
         AND email NOT IN (SELECT username FROM users WHERE id <> ?1))`, u.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("DELETE FROM oauth_looks WHERE user_id = ?", u.ID); err != nil {
-			return err
+		for _, of := range []string{"oauth_looks", "owner_looks"} {
+			if _, err := tx.Exec("DELETE FROM "+of+" WHERE user_id = ?", u.ID); err != nil {
+				return err
+			}
 		}
 		// The rules of the database take them out of each organization first, and refuse
 		// that for an only owner (schema.go).

@@ -28,7 +28,7 @@ func someValues() Values {
 			{"Made-up Payments", "Thirdland", "taking payments", false},
 		},
 		NoticeDays: 101, BackupDays: 102, LogDays: 103, VisitDays: 104, TriesAgainDays: 105, UnpaidEndsDays: 106,
-		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111, QuestionHours: 112, UsedLinkMinutes: 113,
+		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111, QuestionHours: 112, UsedLinkMinutes: 113, MarkDays: 114,
 	}
 }
 
@@ -382,6 +382,14 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 			if !strings.Contains(plain, one) {
 				t.Errorf("LCH-R4 %s as plain text does not say %q", path, one)
 			}
+		}
+	}
+	// What misuse is looked for in, in the paragraph of what keeps the service safe.
+	_, safe, _ := strings.Cut(strings.Join(strings.Fields(pageAt(t, someValues(), "/privacy").Text), " "), "To keep the service safe:")
+	safe, _, _ = strings.Cut(safe, "How we count visits")
+	for _, words := range []string{"scrambled mark", `an email address that refused an email, for up to \d+ days, to find misuse`} { // how many: hosted_owner_tools_test.go
+		if !regexp.MustCompile(words).MatchString(safe) {
+			t.Errorf("LCH-R3 of what keeps the service safe, /privacy does not say %q: %s", words, safe)
 		}
 	}
 	// Who never comes near a message is not said to.

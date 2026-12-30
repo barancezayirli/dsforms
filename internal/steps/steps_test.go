@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/textproto"
 	"slices"
 	"strings"
 	"sync"
@@ -1076,3 +1077,44 @@ func TestAStopWaitsForWhoeverStillReads(t *testing.T) { // F7, ACT-AC14, E5
 		}
 	})
 }
+
+// TestWhoeverCountsFailuresIsToldOfEachThatIsGivenUp, once and at its last try, with the address where a mail server
+// refused it and with nothing where it was anything else.
+func TestWhoeverCountsFailuresIsToldOfEachThatIsGivenUp(t *testing.T) { // LCH-R10
+	t.Parallel()
+	refused := &textproto.Error{Code: 550, Msg: "5.1.1 no such mailbox"}
+	for what, tc := range map[string]struct {
+		step string
+		out  steps.Outcome
+		want []string
+	}{
+		"an address that a mail server refused":   {"email gone@people.example", steps.Result(refused), []string{"gone@people.example"}},
+		"the address of whoever wrote":            {"freebie", steps.Outcome{Is: steps.Refused, Said: steps.SaidMailRefused, To: "gone@people.example", Err: refused}, []string{"gone@people.example"}},
+		"a mail server that refused us, not them": {"email ada@people.example", steps.Result(beforeThem{refused}), []string{""}},
+		"a mail server that never answered":       {"email ada@people.example", steps.Result(errors.New("no answer")), []string{""}},
+		"another website that refused it":         {"webhook https://hooks.example/zz", steps.Outcome{Is: steps.Refused, Said: "It answered 410", Err: errors.New("410")}, []string{""}},
+		"an email that was sent":                  {"email ada@people.example", steps.Outcome{Is: steps.Done, Said: steps.SaidSent}, nil},
+		"a step that is left out":                 {"email ada@people.example", steps.Outcome{Is: steps.LeftOut, Why: store.WhyOff}, nil},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			atTheBench(t, func(t *testing.T, b *bench) {
+				var mu sync.Mutex
+				var told []string
+				b.Failed = func(refused string) { mu.Lock(); told = append(told, refused); mu.Unlock() }
+				b.answers(func(context.Context, call) steps.Outcome { return tc.out })
+				b.has("f1", tc.step)
+				b.comes("f1", "m1")
+				b.passes(48 * time.Hour)
+				mu.Lock()
+				defer mu.Unlock()
+				b.is("LCH-R10 whoever counts is told", fmt.Sprintf("%q", told), fmt.Sprintf("%q", tc.want))
+			})
+		})
+	}
+}
+
+// beforeThem is an answer of a mail server before it knew whom the email was for.
+type beforeThem struct{ error }
+
+func (beforeThem) BeforeTheAddress() string { return "The mail server did not let us in" }

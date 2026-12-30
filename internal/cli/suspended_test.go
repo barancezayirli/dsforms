@@ -79,12 +79,18 @@ func TestACommandToSuspendThatCannotWork(t *testing.T) { // LCH-R11, LCH-AC13, d
 		"org|suspend|" + id + "|why=":          "why",
 		"org|suspend|" + id + "|why= \t":       "why",
 		"org|suspend|" + id + "|It sent spam.": suspending,
-		"org|suspend|" + id + "|why=a|why=b":   suspending,
-		"org|suspend|" + id + "|why=a|" + id:   suspending,
-		"org|open":                             opening,
-		"org|open|" + id + "|" + id:            opening,
-		"org|suspend|ada@x.example|why=x":      `no organization "ada@x.example"`,
-		"org|open|Boxworks":                    `no organization "Boxworks"`,
+		// The words are those that the owner's agent is told for the same reason: one check has them.
+		"org|suspend|" + id + "|why=Read https://x.example/a first.":   service.ErrReasonLink.Error(),
+		"org|suspend|" + id + "|why=Read www.x.example first.":         service.ErrReasonLink.Error(),
+		"org|suspend|" + id + "|why=Write to a@x.example.":             service.ErrReasonLink.Error(),
+		"org|suspend|" + id + "|why=It sent \u202espam":                service.ErrReasonHidden.Error(),
+		"org|suspend|" + id + "|why=" + strings.Repeat("Spam. ", 5000): service.ErrReasonLong.Error(),
+		"org|suspend|" + id + "|why=a|why=b":                           suspending,
+		"org|suspend|" + id + "|why=a|" + id:                           suspending,
+		"org|open":                                                     opening,
+		"org|open|" + id + "|" + id:                                    opening,
+		"org|suspend|ada@x.example|why=x":                              `no organization "ada@x.example"`,
+		"org|open|Boxworks":                                            `no organization "Boxworks"`,
 	} {
 		out, errOut, code := run(strings.Split(args, "|")...)
 		if code != 1 || out != "" || !strings.Contains(errOut, says) || strings.Contains(errOut, "SQLITE") || strings.Contains(errOut, "sql:") {

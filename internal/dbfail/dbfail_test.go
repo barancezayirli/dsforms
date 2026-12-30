@@ -755,6 +755,32 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 	}
 }
 
+// TestOneTableIsLeftOutAndNoOther: what is written there is not told, also where a line of it reads as one of another.
+func TestOneTableIsLeftOutAndNoOther(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	exec("CREATE TABLE looks (n TEXT); CREATE TABLE looks_more (n TEXT); INSERT INTO looks VALUES ('1')")
+	k := Keep(t, db)
+	exec("UPDATE looks SET n = '2' || char(10) || '+ looks_more 9'")
+	if now, all := k.ChangedBut("looks"), k.Changed(); now != "" || all == "" {
+		t.Errorf("one table was written, and without it %q changed, in all %q", now, all)
+	}
+	exec("INSERT INTO looks_more VALUES ('3')")
+	if now := k.ChangedBut("looks"); now != "+ looks_more 3\n" {
+		t.Errorf("another table was written too, and it says %q changed", now)
+	}
+}
+
 // TestADatabaseThatIsAsItWasIsNotWrittenAgain: a sweep that puts a trigger on and takes it
 // off has written, and changed no row. To write every row again would be most of its time.
 func TestADatabaseThatIsAsItWasIsNotWrittenAgain(t *testing.T) {

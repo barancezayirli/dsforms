@@ -574,6 +574,7 @@ var otherAddresses = map[string]string{
 var ownPeoplesPages = map[string]string{
 	"templates/login.html":             "whoever signs in",
 	"templates/oauth_consent.html":     "whoever is signed in, and connects a client",
+	"templates/service_approve.html":   "whoever runs the service, and lets an agent help with it",
 	"templates/404.html":               "an address that nobody gave out: a visitor's link has its own page",
 	"templates/500.html":               "the pages behind the sign-in; a visitor's says it without the name (TestAPageForVisitorsThatBreaksHasNoName)",
 	"templates/signup.html":            "whoever opens an account of the service",

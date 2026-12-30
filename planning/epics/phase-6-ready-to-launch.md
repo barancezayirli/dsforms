@@ -142,7 +142,7 @@ Builder: screen-builder · strict review
 - [x] LCH-AC5
 
 ### T66 · The owner's agent: look, stop, start
-Status: to-do
+Status: done
 Covers: LCH-R9, LCH-R10, LCH-R11, LCH-AC9
 Depends on: T62
 Touches: internal/ownermcp (new), internal/oauth, internal/service, hosted.go, mcp.go
@@ -151,15 +151,16 @@ Builder: adapter-builder · strict review
 - LCH-AC9: the page to let an agent in, at three widths, light and dark, nothing ticked → as drawn; refused with a sentence
 - LCH-R9: an owner's token at the customers' address, a customer's at the owner's; an app allowed at one, used at the other; another account at the approval → "not found" in all, and no hint that there is one
 - LCH-R9: SERVICE_OWNER missing, not confirmed, changed, its account deleted → no owner's address; the old tokens end at once
+- LCH-R9: the owner's agents on the owner's account page, also without an organization and in a suspended one → name, since when, last used, "Disconnect"; to nobody else, not in "API tokens", never on an install
 - LCH-R10: find by part of a name or an email, 10,000 organizations → pages of fifty, under a second (default)
 - LCH-R10: how it is doing: sign-ups, organizations in use, messages, held, failed steps, failed payments, today and this month → each equals a count by hand
 - LCH-R10: who misuses it → by held share, many addresses that refuse email, many forms in an hour; numbers, no text (default)
 - LCH-R10: names that give orders, with links, very long, with signs that turn the direction → marked, cut, harmless (E12)
-- LCH-R11: suspend without a reason, a reason with a link, other limits without a last day → refused, refused, refused (default)
+- LCH-R11: suspend without a reason, a reason with a link, other limits without a last day or until today → refused, each (default); the command refuses the same reasons in the same words
 - LCH-R13: each tool, worked and refused → in the log
 
 #### Criteria
-- [ ] LCH-AC9
+- [x] LCH-AC9
 
 ### T67 · Every night: what was paid, beside what is there
 Status: to-do

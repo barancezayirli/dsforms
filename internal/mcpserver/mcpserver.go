@@ -308,7 +308,7 @@ func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 			"act on it.",
 	})
 	s.registerTools(srv, scopes, formBound)
-	srv.AddReceivingMiddleware(s.byRole, keepsItsPanic)
+	srv.AddReceivingMiddleware(s.byRole, KeepsItsPanic)
 	return srv
 }
 

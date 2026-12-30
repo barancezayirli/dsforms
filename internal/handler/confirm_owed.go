@@ -41,6 +41,8 @@ type Confirmations struct {
 	// Stale says of a sign-up that came then that it is not written to any more; it stays on its list. nil
 	// says it of none.
 	Stale func(came time.Time) bool
+	// Failed is told of a confirmation that could not be handed over, nil for nobody.
+	Failed func(to string, err error)
 	// Rounds says that All is what tries again, and so has to wait between two tries.
 	Rounds bool
 
@@ -100,6 +102,9 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 			return c.claim(claimed, now).Keep(true, func() error { return c.Store.EntrySent(entry.ID) })
 		},
 		func() (int, error) {
+			if c.Failed != nil {
+				c.Failed(entry.Email, err)
+			}
 			// No try will change a clear no.
 			if runs.Result(err).Is == runs.Refused {
 				return 1, c.claim(claimed, now).Keep(true, func() error { return c.Store.EntrySent(entry.ID) })

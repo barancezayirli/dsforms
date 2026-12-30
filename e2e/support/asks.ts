@@ -10,9 +10,9 @@ export interface Asks {
 /** Where the person is sent back to. Nobody listens there. */
 export const callback = 'http://127.0.0.1:9/callback';
 
-/** Registers an app at the program, as an agent does before it opens somebody's browser. */
-export async function appThatAsks(url: string, client: string, { redirect = callback, state = 'as it was', scope }: { redirect?: string; state?: string; scope?: string } = {}): Promise<Asks> {
-  const answer = await fetch(`${url}/oauth/register`, {
+/** Registers an app at the program, as an agent does before it opens somebody's browser. `at` is `/service` for an agent of whoever runs the service. */
+export async function appThatAsks(url: string, client: string, { redirect = callback, state = 'as it was', scope, at = '' }: { redirect?: string; state?: string; scope?: string; at?: '' | '/service' } = {}): Promise<Asks> {
+  const answer = await fetch(`${url}${at}/oauth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ client_name: client, redirect_uris: [redirect] }),
@@ -29,5 +29,5 @@ export async function appThatAsks(url: string, client: string, { redirect = call
     code_challenge_method: 'S256',
     ...(scope && { scope }),
   });
-  return { client, path: `/oauth/authorize?${query}`, verifier };
+  return { client, path: `${at}/oauth/authorize?${query}`, verifier };
 }

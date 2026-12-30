@@ -27,6 +27,7 @@ start until all of these are set, and it names everything that is missing at onc
 | `KEEP_LOGS_DAYS`, `KEEP_VISITS_DAYS` | How many days the lines of the log and the visits are kept, from 2 to 3650, as the page about privacy says. The program removes neither: keeping to it is yours to do |
 | `CONTACT_EMAIL` | Where an owner writes who needs more than their plan has. The email to an old address, after an account got a new one, names it too |
 | `OWN_ADDRESSES` | The service's own public addresses and ranges, separated by commas. No webhook or chat notice goes there, nor to any private or local network |
+| `SERVICE_OWNER` | Optional. The email of the one account that may [let an agent run the service](#the-agent-of-whoever-runs-it). Something that is no address stops the start |
 
 Each setting that the legal pages show is one line. A change holds from the next start.
 
@@ -213,6 +214,41 @@ sqlite3 "$HOSTED_DIR/service.db" "SELECT at, did, about, ended FROM service_log 
 
 Going back to a version from before this one opens a suspended organization again,
 since that version doesn't know of it. What was paused at Stripe stays paused.
+
+## The agent of whoever runs it
+
+With `SERVICE_OWNER` set, the account of that email, once it is confirmed, can let an
+agent run the service. This is apart from the agents of the customers: it has its own
+address, its own sign-in and its own permissions, and it needs neither `MCP_ENABLED`
+nor `MCP_OAUTH`. An install has nothing of it.
+
+Add `<BASE_URL>/service/mcp` as an MCP server in the app. It asks you to sign in and
+to approve it with your password, and with what it may do. An email tells you that an
+agent was let in:
+
+| Permission | Tools |
+|---|---|
+| Look things up | `find_organizations`, `find_accounts`, `get_organization`, `service_status`, `look_for_misuse` |
+| Stop and start | `suspend_organization`, `restore_organization`, `set_limits` |
+| Ask to delete | No tool yet |
+
+No tool returns what is in a message, or the address of somebody who sent one. Names
+and emails that somebody else typed are marked as such for the agent. Suspending and
+restoring are the same as [by command](#suspending-an-organization), and the reason is
+refused where it has a link, an address or a domain in it. `set_limits` replaces the
+organization's [exception](#plans-and-exceptions) until a day; a new last day ends it
+early.
+
+The numbers of a day and of a month are counted by UTC days, and begin when you upgrade to a
+version that has this: nothing from before is added up. Messages count held ones,
+and a payment that failed counts on the day it failed, also when it was paid later.
+
+Each use writes one line into [the log](#the-log), also one that was refused. Where
+the line can't be written, nothing is done.
+
+Disconnect an agent on your account page. Without `SERVICE_OWNER`, or when the account
+behind it is deleted or gets another email, the address is gone and every agent has to
+be approved again.
 
 ## Selling plans through Stripe
 

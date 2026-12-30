@@ -200,7 +200,25 @@ type Exception struct {
 }
 
 // SetException gives an organization an exception, in place of the one it had.
-func (m *Main) SetException(e Exception) error {
+func (m *Main) SetException(e Exception) error { return setException(m.db, e) }
+
+// SetLimits is SetException by an agent that runs the service: the exception and its line in the log are one
+// write, so that neither is there without the other.
+func (m *Main) SetLimits(e Exception, by By, did string) error {
+	err := m.write(func(tx *sql.Tx) error {
+		if err := setException(tx, e); err != nil {
+			return err
+		}
+		_, err := logLine(tx, m.now(), by, did, e.Organization, EndDone)
+		return err
+	})
+	if err != nil {
+		return failed("set limits", err)
+	}
+	return nil
+}
+
+func setException(to dbconn.ExecQuerier, e Exception) error {
 	if sender.TrimBlank(e.Why) == "" {
 		return errors.New("set exception: why: left out")
 	}
@@ -210,7 +228,7 @@ func (m *Main) SetException(e Exception) error {
 	if _, err := plan.NewException(e.Change, e.LastDay); err != nil {
 		return fmt.Errorf("set exception: %w", err)
 	}
-	res, err := m.db.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, twenty, freebie, own_name, why, last_day) "+
+	res, err := to.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, twenty, freebie, own_name, why, last_day) "+
 		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET forms = excluded.forms, users = excluded.users, messages = excluded.messages, "+
 		"held_days = excluded.held_days, emails = excluded.emails, "+

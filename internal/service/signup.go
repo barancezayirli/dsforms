@@ -113,15 +113,20 @@ func (m *Main) useLink(raw string, what LinkFor, do func(tx *sql.Tx, l Link) err
 	})
 }
 
-// verified ends the wait for an email: whoever used a link reads the mail of the address.
-func verified(tx *sql.Tx, userID string) error {
-	_, err := tx.Exec("UPDATE users SET waits = 0 WHERE id = ?", userID)
-	return err
+// verified ends the wait for an email: whoever used a link reads the mail of the address. An account that
+// waited is then one more sign-up of the day.
+func (m *Main) verified(tx *sql.Tx, userID string) error {
+	res, err := tx.Exec("UPDATE users SET waits = 0 WHERE id = ? AND waits = 1", userID)
+	n, err := dbconn.Changed(res, err)
+	if err != nil || n == 0 {
+		return err
+	}
+	return m.addToDay(tx, m.now(), daySignUp, "", 0, 1)
 }
 
 // endLinks ends every link of an account, and the wait for its email.
-func endLinks(tx *sql.Tx, userID string) error {
-	if err := verified(tx, userID); err != nil {
+func (m *Main) endLinks(tx *sql.Tx, userID string) error {
+	if err := m.verified(tx, userID); err != nil {
 		return err
 	}
 	_, err := tx.Exec("DELETE FROM email_links WHERE user_id = ?", userID)
@@ -131,7 +136,7 @@ func endLinks(tx *sql.Tx, userID string) error {
 // Verify uses a link to verify an email. The account can be used from then on.
 func (m *Main) Verify(link string) (u access.User, err error) {
 	err = m.useLink(link, VerifyEmail, func(tx *sql.Tx, l Link) error {
-		if err := verified(tx, l.UserID); err != nil {
+		if err := m.verified(tx, l.UserID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("DELETE FROM email_links WHERE user_id = ? AND purpose = ?", l.UserID, VerifyEmail); err != nil {
@@ -162,7 +167,7 @@ func (m *Main) SetPasswordByLink(link, password string) (u access.User, err erro
 		if !stored {
 			return ErrNotFound
 		}
-		if err := endLinks(tx, l.UserID); err != nil {
+		if err := m.endLinks(tx, l.UserID); err != nil {
 			return err
 		}
 		u, err = access.UserIn(tx, l.UserID)
@@ -190,7 +195,7 @@ func (m *Main) SetEmailByLink(link string) (u access.User, before string, err er
 		if _, err := tx.Exec("UPDATE users SET username = ? WHERE id = ?", l.Email, l.UserID); err != nil {
 			return err
 		}
-		if err := endLinks(tx, l.UserID); err != nil {
+		if err := m.endLinks(tx, l.UserID); err != nil {
 			return err
 		}
 		u, err = access.UserIn(tx, l.UserID)
