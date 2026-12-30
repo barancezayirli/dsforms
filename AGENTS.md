@@ -189,6 +189,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── auth                        sessions, on top of access
         ├── backup                      copies and restores a database; on dbconn and sqlfile
         ├── store                       forms, messages, waitlists: their SQL; a data file whole
+        │     ├── tags                  what a tag on a message may be
         │     ├── access                people, sessions, tokens, connected apps: their SQL
         │     └── dbconn                opening a database, its queue of writers
         ├── screen                      the hold/accept decision, sealed
@@ -232,7 +233,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
-- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, urlsafe
@@ -251,7 +252,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
-- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
 - `pay` → plan (for the number of days a held message may be kept, which both judge)
 
 `backup` used to import `store`, for the one parameter of a restore, which called
@@ -845,6 +846,7 @@ internal/
   letter/                the layout of every email, styled and as plain text
   sender/                who wrote a submission, its text, and the cut for a list
   fields/                what a form accepts of a message, a pure rule
+  tags/                  what a tag on a message may be, a pure rule
   safe/                  run a func without letting a panic escape
   underway/              what goes on in the background, counted for a stop
   astcheck/ oldname/     tooling, used by tests only: the harness for the

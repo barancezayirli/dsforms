@@ -71,6 +71,8 @@ func Freebies() (all []AFreebie) {
 		"https://ada:secret@boxworks.example/": false, "https://boxworks.example/a b": false, "https://boxworks.example/a\r\nX: y": false,
 		"https://boxworks.example/\u202egpj": false, "https://boxworks.example:65536/": false,
 	} {
+		// One that an agent set is given out once a person says yes, and nobody looks at it anew.
+		all = append(all, AFreebie{fmt.Sprintf("the link %+q, which waits", link), "UPDATE freebies SET link_waits = '" + strings.ReplaceAll(link, "'", "''") + "', link_by = 'An agent' WHERE id = " + ofItsLink, sound})
 		all = append(all, AFreebie{fmt.Sprintf("the link %+q", link), "UPDATE freebies SET link = '" + strings.ReplaceAll(link, "'", "''") + "' WHERE id = " + ofItsLink, sound})
 	}
 	return all

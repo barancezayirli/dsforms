@@ -300,7 +300,7 @@ func TestWhateverHappensEachIsCountedOnce(t *testing.T) { // ORG-AC27, ORG-R12, 
 				}
 				steps = append(steps, did)
 
-				inbox, err := b.ListSubmissionsFiltered("", ReadAny, all, 1000, 0)
+				inbox, err := b.ListSubmissionsFiltered("", ReadAny, AnyTag(), all, 1000, 0)
 				b.must(err)
 				for _, sub := range inbox {
 					seen[sub.ID] = true

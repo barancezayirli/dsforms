@@ -719,7 +719,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		}
 
 		limit, offset := clampLimit(in.Limit), clampOffset(in.Offset)
-		subs, err := s.store.ListSubmissionsFiltered(in.FormID, filter, tokenForms(req), limit, offset)
+		subs, err := s.store.ListSubmissionsFiltered(in.FormID, filter, store.AnyTag(), tokenForms(req), limit, offset)
 		if err != nil {
 			return nil, listSubmissionsOut{}, fmt.Errorf("listing submissions: %w", err)
 		}

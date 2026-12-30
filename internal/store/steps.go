@@ -11,6 +11,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/tags"
 )
 
 // What happens after a submit (design/phase-4-after-a-submit.md §2). A form has a list of
@@ -52,16 +53,34 @@ type Step struct {
 	On     bool
 	Target string  // the address, or the page
 	Fields Mapping // what goes where, of a step to Twenty (mapped.go)
+
+	OnlyTag string    // the key of the tag it runs for, "" for every message
+	Waits   bool      // an agent set it up, and no person has turned it on: it is not On
+	AddedBy string    // the agent that did, "" for a person
+	AddedAt time.Time // it runs for no message from before; zero for one from before there were tags
 }
 
 // stepOrder is the order of the steps of a form, which its index gives.
 const stepOrder = " ORDER BY place, rowid"
 
-const stepColumns = "id, form_id, place, kind, is_on, target, fields"
+// Which steps there are by their tag and by who waits. The columns are those of steps, and no
+// other table that they are asked beside has them.
+const (
+	// ofEvery is true of a step that is for every message once it is on.
+	ofEvery = "only_tag = '' AND waits = 0"
+	// forEvery is true of one that runs for every message. is_on alone does not say so: the
+	// version before can set it on any step, also while this one has the file open.
+	forEvery = "is_on = 1 AND " + ofEvery
+	// stepOn is whether a step is on, of whatever kind. One that waits is not.
+	stepOn = "CASE WHEN waits = 1 THEN 0 WHEN only_tag <> '' THEN on_for_tag ELSE is_on END"
+)
+
+const stepColumns = "id, form_id, place, kind, " + stepOn + ", target, fields, only_tag, waits, added_by, added_at"
 
 func scanStep(row dbconn.RowScanner) (one Step, err error) {
 	var fields text
-	if err := row.Scan(&one.ID, &one.FormID, &one.Place, (*text)(&one.Kind), &one.On, (*text)(&one.Target), &fields); err != nil {
+	if err := row.Scan(&one.ID, &one.FormID, &one.Place, (*text)(&one.Kind), &one.On, (*text)(&one.Target), &fields,
+		(*text)(&one.OnlyTag), &one.Waits, (*text)(&one.AddedBy), (*when)(&one.AddedAt)); err != nil {
 		return one, err
 	}
 	one.Fields = readMapping(string(fields))
@@ -104,8 +123,25 @@ func room(all []Step, kind StepKind) error {
 	return nil
 }
 
-// appendStep puts a step at the end of the list of its form.
+// ErrPageForTag says that the page a visitor lands on is for everybody.
+var ErrPageForTag = errors.New("the page that a visitor lands on can't be for a tag")
+
+// appendStep puts a step at the end of the list of its form. One that waits is not on.
 func appendStep(tx *sql.Tx, one Step) (Step, error) {
+	if one.OnlyTag != "" {
+		tag, err := tags.Clean(one.OnlyTag)
+		if err != nil {
+			return one, err
+		}
+		if one.Kind == StepPage {
+			return one, ErrPageForTag
+		}
+		one.OnlyTag = tag.Key
+	}
+	one.On = one.On && !one.Waits
+	if one.AddedAt.IsZero() {
+		one.AddedAt = time.Now().UTC().Truncate(time.Second)
+	}
 	var there bool
 	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM forms WHERE id = ?)", one.FormID).Scan(&there); err != nil {
 		return one, err
@@ -121,9 +157,10 @@ func appendStep(tx *sql.Tx, one Step) (Step, error) {
 		return one, err
 	}
 	one.ID, one.Target = uuid.NewString(), kept(one.Kind, one.Target)
-	err = tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, target, fields) "+
-		"VALUES (?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM steps WHERE form_id = ?), ?, ?, ?, ?) RETURNING place",
-		one.ID, one.FormID, one.FormID, one.Kind, one.On, one.Target, one.Fields.column()).Scan(&one.Place)
+	err = tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, on_for_tag, target, fields, only_tag, waits, added_by, added_at) "+
+		"VALUES (?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM steps WHERE form_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING place",
+		one.ID, one.FormID, one.FormID, one.Kind, one.On && one.OnlyTag == "", one.On && one.OnlyTag != "", one.Target, one.Fields.column(),
+		one.OnlyTag, one.Waits, one.AddedBy, stamp(one.AddedAt)).Scan(&one.Place)
 	return one, err
 }
 
@@ -142,7 +179,8 @@ func (s *Store) AddStep(one Step) (made Step, err error) {
 }
 
 // SaveStep changes the kind, the target, what goes where and whether it is on of the step with
-// this id, and no other. ErrNotFound says that there is none.
+// this id, and no other. Its tag stays where one says none, and one that waits is not switched on by it
+// (ErrStepWaits). ErrNotFound says that there is none.
 func (s *Store) SaveStep(one Step) error {
 	return s.write("save step", func(tx *sql.Tx) error {
 		form, err := formOfStep(tx, one.ID)
@@ -158,12 +196,36 @@ func (s *Store) SaveStep(one Step) error {
 				return ErrStepTwice
 			}
 		}
-		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, target = ?, fields = ? WHERE id = ?",
-			one.Kind, one.On, kept(one.Kind, one.Target), one.Fields.column(), one.ID); err != nil {
+		var tag, added string
+		var waits bool
+		if err := tx.QueryRow("SELECT only_tag, waits, CAST(added_at AS TEXT) FROM steps WHERE id = ?", one.ID).Scan((*text)(&tag), &waits, &added); err != nil {
+			return err
+		}
+		// None said keeps the tag. Another one is a new rule, which runs for no message from before.
+		if one.OnlyTag != "" {
+			clean, err := tags.Clean(one.OnlyTag)
+			if err != nil {
+				return err
+			}
+			if clean.Key != tag {
+				tag, added = clean.Key, dbconn.Timestamp(time.Now())
+				if err := leaveOutOfStep(tx, one.ID, WhyOtherTag, time.Now()); err != nil {
+					return err
+				}
+			}
+		}
+		switch {
+		case one.On && waits:
+			return ErrStepWaits
+		case one.Kind == StepPage && tag != "":
+			return ErrPageForTag
+		}
+		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, on_for_tag = ?, target = ?, fields = ?, only_tag = ?, added_at = ? WHERE id = ?",
+			one.Kind, one.On && tag == "", one.On && tag != "", kept(one.Kind, one.Target), one.Fields.column(), tag, added, one.ID); err != nil {
 			return err
 		}
 		if !one.On {
-			if err := leaveOutOfStep(tx, one.ID, time.Now()); err != nil {
+			if err := leaveOutOfStep(tx, one.ID, WhyOff, time.Now()); err != nil {
 				return err
 			}
 		}
@@ -266,7 +328,10 @@ func addSettings(tx *sql.Tx, f Form) error {
 	return nil
 }
 
-// saveSetting changes the first step that is on of the kinds of one old setting of a form to what
+// ofForm says whether a step is one of the form's own settings: on, and for every message.
+func ofForm(o Step) bool { return o.On && o.OnlyTag == "" }
+
+// saveSetting changes the first step that is on, for every message, of the kinds of one old setting of a form to what
 // want says, keeping its id, adds one where there is none, and takes it out where want says nothing.
 func saveSetting(tx *sql.Tx, want Step, kinds []StepKind) error {
 	want.Target = kept(want.Kind, want.Target)
@@ -274,7 +339,7 @@ func saveSetting(tx *sql.Tx, want Step, kinds []StepKind) error {
 	if err != nil {
 		return err
 	}
-	at := slices.IndexFunc(all, func(o Step) bool { return o.On && slices.Contains(kinds, o.Kind) })
+	at := slices.IndexFunc(all, func(o Step) bool { return ofForm(o) && slices.Contains(kinds, o.Kind) })
 	switch {
 	case at < 0 && want.Target == "":
 	case at < 0:

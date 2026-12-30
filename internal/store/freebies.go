@@ -30,6 +30,9 @@ type Freebie struct {
 	Size          int64  // of the file
 	Subject, Text string // of its email
 	Since         time.Time
+	// LinkWaits is a link that LinkBy, an agent, set, and that nobody is given until a person has
+	// turned it on. SaveFreebie leaves both as they are.
+	LinkWaits, LinkBy string
 	// file is the number of the file that was read with the rest: the bytes are those of it, or
 	// none.
 	file string
@@ -118,10 +121,11 @@ var (
 // filePiece is how much of a file one row holds, so that no more of it is in memory.
 const filePiece = 256 << 10
 
-const freebieColumns = "form_id, id, link, name, size, file, subject, body, since"
+const freebieColumns = "form_id, id, link, name, size, file, subject, body, since, link_waits, link_by"
 
 func scanFreebie(row dbconn.RowScanner) (f Freebie, err error) {
-	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since))
+	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since),
+		(*text)(&f.LinkWaits), (*text)(&f.LinkBy))
 	return f, err
 }
 
@@ -396,6 +400,15 @@ func (s *Store) GiftOf(submission string) (Gift, error) {
 	return g, nil
 }
 
+// soundWork refuses a database, attached to ours as theirs, with a freebie or a tag that this
+// version would not have written.
+func soundWork(ours *sql.DB) error {
+	if err := soundFreebies(ours); err != nil {
+		return err
+	}
+	return soundTags(ours)
+}
+
 // soundFreebies refuses a database, attached to ours as theirs, with a freebie that this version
 // could not have saved: a file that is not whole or is too large, or a link that can't be given.
 // What a file is called is not asked: what counts as a program grows, and is judged when a file
@@ -407,7 +420,8 @@ func soundFreebies(ours *sql.DB) error {
 				(SELECT freebie_id, file, count(*) AS rows, count(DISTINCT piece) AS numbers, min(piece) AS first,
 					max(piece) AS last, sum(length(bytes)) AS total FROM theirs.freebie_files GROUP BY freebie_id, file) p
 				ON p.freebie_id = f.id AND p.file = f.file
-			WHERE coalesce(f.link, '') = '' AND (typeof(f.size) <> 'integer' OR f.size NOT BETWEEN 1 AND ?
+			WHERE coalesce(f.link, '') = ''
+				AND NOT (coalesce(f.link_waits, '') <> '' AND coalesce(f.file, '') = '' AND coalesce(f.size, 0) = 0) AND (typeof(f.size) <> 'integer' OR f.size NOT BETWEEN 1 AND ?
 				OR p.total IS NOT f.size OR p.first <> 1 OR p.last <> p.rows OR p.numbers <> p.rows))`,
 		filePiece, freebie.Most).Scan(&wrong)
 	if err != nil {
@@ -422,7 +436,7 @@ func soundFreebies(ours *sql.DB) error {
 				return fmt.Errorf("%w: in the link of a freebie", sqlfile.ErrWrongValue)
 			}
 			return nil
-		}, "SELECT link FROM theirs.freebies WHERE link <> ''")
+		}, "SELECT link FROM theirs.freebies WHERE link <> '' UNION ALL SELECT link_waits FROM theirs.freebies WHERE link_waits <> ''")
 	if err != nil {
 		return fmt.Errorf("the links of its freebies: %w", err)
 	}
@@ -443,7 +457,9 @@ func (a Allowance) WithoutFreebie() Allowance {
 func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage bool) error {
 	var freebieID string
 	var chosen bool
-	err := tx.QueryRow("SELECT g.id, f.chosen_fields FROM freebies g JOIN forms f ON f.id = g.form_id WHERE g.form_id = ?", formID).Scan(&freebieID, &chosen)
+	err := tx.QueryRow( // One with a link that waits and nothing else gives nothing yet.
+		"SELECT g.id, f.chosen_fields FROM freebies g JOIN forms f ON f.id = g.form_id "+
+			"WHERE g.form_id = ? AND (g.link <> '' OR g.file <> '')", formID).Scan(&freebieID, &chosen)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}

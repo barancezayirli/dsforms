@@ -214,7 +214,7 @@ func TestEveryColumnRefusesAValueThatIsNotItsOwn(t *testing.T) { // ORG-AC31, E3
 	}
 	// A number that is none of a state's. The states that are words are in the schema's own checks.
 	numbers := map[string]string{"submissions.read": "2", "submissions.is_held": "3", "submissions.notified": "2",
-		"submissions.unread_text": "2", "submissions.chat_notice": "3", "waitlist_entries.confirm_owed": "2", "forms.steps_made": "2", "steps.is_on": "2", "gifts.on_page": "2"}
+		"submissions.unread_text": "2", "submissions.chat_notice": "3", "waitlist_entries.confirm_owed": "2", "forms.steps_made": "2", "steps.is_on": "2", "steps.waits": "2", "steps.on_for_tag": "2", "tags.by_agent": "2", "gifts.on_page": "2"}
 	wrong := map[string][]string{
 		"INTEGER":  {"'zz'", "1.5", "x'00ff'"},
 		"TEXT":     {"x'00ff'"},

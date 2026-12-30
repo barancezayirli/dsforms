@@ -386,20 +386,24 @@ func (s *Store) HeldCountForForm(formID string) (int, error) {
 //
 // The ordering must match ListSubmissionsPaged exactly (newest first, held rows
 // excluded), or the drawer's up/down arrows would walk a different sequence
-// from the table behind them. Newer is the row above (a lower row number).
-func (s *Store) Neighbours(formID, subID string) (newerID, olderID string, position, total int, err error) {
+// from the table behind them, and tag is the filter of that table. Newer is the row above (a lower row number).
+func (s *Store) Neighbours(formID, subID string, tag TagFilter) (newerID, olderID string, position, total int, err error) {
+	tagClause, tagArgs, err := tag.clause(formID)
+	if err != nil {
+		return "", "", 0, 0, fmt.Errorf("submission neighbours: %w", err)
+	}
 	var newer, older *string
 	err = s.conn().QueryRow(`
 		WITH ordered AS (
 			SELECT id, ROW_NUMBER() OVER (ORDER BY created_at DESC, id) AS rn
-			FROM submissions WHERE form_id = ? AND is_held = 0
+			FROM submissions WHERE form_id = ? AND is_held = 0`+tagClause+`
 		)
 		SELECT
 			COALESCE((SELECT rn FROM ordered WHERE id = ?), 0),
 			(SELECT COUNT(*) FROM ordered),
 			(SELECT id FROM ordered WHERE rn = (SELECT rn FROM ordered WHERE id = ?) - 1),
 			(SELECT id FROM ordered WHERE rn = (SELECT rn FROM ordered WHERE id = ?) + 1)`,
-		formID, subID, subID, subID,
+		append(append([]any{formID}, tagArgs...), subID, subID, subID)...,
 	).Scan(&position, &total, &newer, &older)
 	if err != nil {
 		return "", "", 0, 0, fmt.Errorf("submission neighbours: %w", err)

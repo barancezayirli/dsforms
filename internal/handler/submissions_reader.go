@@ -194,7 +194,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	}
 	// A failed Neighbours renders the drawer counter as "0 of 0" — a hard
 	// numeric claim manufactured from a query that did not run.
-	newer, older, position, total, neighboursErr := h.Store.Neighbours(formID, subID)
+	newer, older, position, total, neighboursErr := h.Store.Neighbours(formID, subID, store.AnyTag())
 	if neighboursErr != nil {
 		log.Printf("submission detail: neighbours for %s: %v", subID, neighboursErr)
 	}

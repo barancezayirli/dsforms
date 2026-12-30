@@ -147,6 +147,28 @@ func (w *world) someOwed(t *testing.T) {
 	}
 }
 
+// someTagged leaves a tag on s0 and two on s1, a step for the first that has not run for s2, and
+// one that waits.
+func (w *world) someTagged(t *testing.T) {
+	t.Helper()
+	for _, one := range []string{
+		"INSERT INTO tags (submission_id, form_id, key, name, by_agent, tagged_at) VALUES ('s0', 'f1', 'zz-tag', 'ZZ-tag', 0, '2027-01-02 03:04:05'), " +
+			"('s1', 'f1', 'zz-tag', 'ZZ-tag', 1, '2027-01-02 03:04:05'), ('s1', 'f1', 'other', 'Other', 0, '2027-01-02 03:04:06')",
+		"INSERT INTO steps (id, form_id, place, kind, is_on, target, only_tag, on_for_tag) VALUES ('zz-tagged', 'f1', 6, 'slack', 0, 'https://hooks.example/t', 'zz-tag', 1)",
+		"INSERT INTO runs (id, submission_id, step_id, kind, place) VALUES ('zz-of-tag', 's0', 'zz-tagged', 'slack', 6)",
+		"INSERT INTO steps (id, form_id, place, kind, is_on, target, waits, added_by, added_at) VALUES ('zz-asks', 'f1', 7, 'slack', 0, 'https://hooks.example/w', 1, 'An agent of ada', '2027-01-02 03:04:05')",
+	} {
+		if _, err := w.DB().Exec(one); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// asks is the step that waits, as it was shown.
+func (w *world) asks() Step {
+	return Step{ID: "zz-asks", FormID: "f1", Place: 7, Kind: StepSlack, Target: "https://hooks.example/w", Waits: true}
+}
+
 // reads is every method that only reads, and what it answers whoever may see some forms.
 func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 	return map[string]func(w *world) (any, error){
@@ -188,12 +210,21 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"NavCounts":            func(w *world) (any, error) { return w.NavCounts(all) },
 		"HeldCountForForm":     func(w *world) (any, error) { return w.HeldCountForForm("f1") },
 		"Neighbours": func(w *world) (any, error) {
-			newer, older, at, of, err := w.Neighbours("f1", "s1")
+			newer, older, at, of, err := w.Neighbours("f1", "s1", AnyTag())
 			return []any{newer, older, at, of}, err
 		},
+		"Neighbours, by a tag": func(w *world) (any, error) {
+			newer, older, at, of, err := w.Neighbours("f1", "s1", TagFilter{Key: "zz-tag"})
+			return []any{newer, older, at, of}, err
+		},
+		"ListSubmissionsFiltered, by a tag": func(w *world) (any, error) {
+			return w.ListSubmissionsFiltered("f1", ReadAny, TagFilter{Key: "zz-tag"}, all, 9, 0)
+		},
+		"TagsOf":                   func(w *world) (any, error) { return w.TagsOf([]string{"s0", "s1"}) },
+		"TagCounts":                func(w *world) (any, error) { return tagCounts(w.Store, "f1") },
 		"SearchSubmissions":        func(w *world) (any, error) { return w.SearchSubmissions("price", all, 9) },
 		"ListSubmissions":          func(w *world) (any, error) { return w.ListSubmissions("f1") },
-		"ListSubmissionsFiltered":  func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, all, 9, 0) },
+		"ListSubmissionsFiltered":  func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, AnyTag(), all, 9, 0) },
 		"CountAllSubmissions":      func(w *world) (any, error) { return w.CountAllSubmissions(all) },
 		"GetSubmission":            func(w *world) (any, error) { return w.GetSubmission("s1") },
 		"ListSubmissionsPaged":     func(w *world) (any, error) { return w.ListSubmissionsPaged("f1", 9, 0) },
@@ -329,6 +360,12 @@ func methods() map[string]dbfail.Method[*world] {
 		"SaveStep": func(w *world) error {
 			return w.SaveStep(Step{ID: "zz-one", Kind: StepEmail, Target: "other@example.com"})
 		},
+		"AddStep, for a tag": func(w *world) error {
+			return second(w.AddStep(Step{FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com", OnlyTag: "zz-tag"}))
+		},
+		"TurnOn":        func(w *world) error { return second(w.TurnOn(w.asks())) },
+		"Tag":           func(w *world) error { return second(w.Tag("s2", "zz-tag", false, time.Now())) },
+		"Untag":         func(w *world) error { return second(w.Untag("s0", "zz-tag", time.Now())) },
 		"RetargetStep":  func(w *world) error { return w.RetargetStep("zz-one", "other@example.com") },
 		"RemapStep":     func(w *world) error { return w.RemapStep("zz-crm", MapTo([]Mapped{{From: "email", To: ToEmail}})) },
 		"SwitchOnStep":  func(w *world) error { return w.SwitchOnStep("zz-one") },
@@ -365,6 +402,8 @@ func methods() map[string]dbfail.Method[*world] {
 		// Asked again: there is nothing to do, or something was seen before.
 		// ReleaseHeld passes over what is not held, and GetHeldSubmission says why.
 		"ReleaseHeld, of one that is not held": {Ask: func(w *world) error { return second(w.ReleaseHeld([]string{"s1", "gone"}, roomy())) }},
+		"Tag, of one that is held":             {Ask: func(w *world) error { return second(w.Tag("h1", "zz-tag", false, time.Now())) }, Writes: true, Says: ErrTagHeld},
+		"Tag, of one that is gone":             {Ask: func(w *world) error { return second(w.Tag("gone", "zz-tag", false, time.Now())) }, Writes: true, Says: ErrSubmissionGone},
 		"HoldByHand, of one that is held":      {Ask: func(w *world) error { return second(w.HoldByHand("h1", "ada", roomy())) }, Writes: true, Says: ErrNotFound},
 		"HoldByHand, of one that is gone":      {Ask: func(w *world) error { return second(w.HoldByHand("gone", "ada", roomy())) }, Writes: true, Says: ErrSubmissionGone},
 	}
@@ -404,6 +443,7 @@ func TestWhatTheDataCanNotGiveIsAnError(t *testing.T) { // T15-AC2
 	w.someWait(t)
 	w.someOwed(t)
 	w.someChosen(t)
+	w.someTagged(t)
 	dbfail.Refused(t, w.DB(), w, methods())
 }
 
@@ -419,6 +459,7 @@ func TestAWriteThatFailsHalfWayKeepsNothing(t *testing.T) { // T15-AC2
 	w.someWait(t)
 	w.someOwed(t)
 	w.someChosen(t)
+	w.someTagged(t)
 	if half := dbfail.Half(t, w.DB(), w, methods()); half < 24 {
 		t.Errorf("there are %d second tables, so this tests little of it", half)
 	}
