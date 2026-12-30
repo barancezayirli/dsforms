@@ -717,7 +717,7 @@ func TestEachMonthIsPaidOnceWhateverWentBackAroundItsTurn(t *testing.T) { // PAY
 
 func fewTurns() []aTurnCell { return support.InPairs(turnCells(), aTurnCell.kinds) }
 
-// The rest of it, which is all but the few, is in six tests, since each has a part of its own on
+// The rest of it, which is all but the few, is in seven tests, since each has a part of its own on
 // GitHub (.github/workflows/test.yml).
 
 func TestSlow_AMonthIsPaidOnceWhateverWentBackAfterBigOrNothing(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
@@ -730,9 +730,14 @@ func TestSlow_AMonthIsPaidOnceWhateverWasLostAfterBigOrNothing(t *testing.T) { /
 	restOfTurns(t, 442, func(c aTurnCell) bool { return !c.mail && !c.addedMailFirst() && c.lost })
 }
 
-func TestSlow_EachMonthIsPaidOnceWhateverWentBackAfterEmailWasAdded(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
+func TestSlow_EachMonthIsPaidOnceWhateverWentBackInMarchAfterEmailWasAdded(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
 	t.Parallel()
-	restOfTurns(t, 612, func(c aTurnCell) bool { return !c.mail && c.addedMailFirst() && !c.lost })
+	restOfTurns(t, 360, func(c aTurnCell) bool { return !c.mail && c.addedMailFirst() && !c.lost && !c.inApril() })
+}
+
+func TestSlow_EachMonthIsPaidOnceWhateverWentBackInAprilAfterEmailWasAdded(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
+	t.Parallel()
+	restOfTurns(t, 252, func(c aTurnCell) bool { return !c.mail && c.addedMailFirst() && !c.lost && c.inApril() })
 }
 
 func TestSlow_EachMonthIsPaidOnceWhateverWasLostAfterEmailWasAdded(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
@@ -752,12 +757,14 @@ func TestSlow_EveryMonthIsPaidOnceWhateverWasLostWhereEmailWasThere(t *testing.T
 
 func (c aTurnCell) addedMailFirst() bool { return strings.HasPrefix(c.steps+",", addsMail+",") }
 
-// restOfTurns plays those of a part. It has so many with the few, and the six have all.
+func (c aTurnCell) inApril() bool { return strings.HasPrefix(c.when, "April ") }
+
+// restOfTurns plays those of a part. It has so many with the few, and the seven have all.
 func restOfTurns(t *testing.T, want int, isIn func(aTurnCell) bool) {
 	t.Helper()
 	all, few := turnCells(), fewTurns()
-	if len(all) != 544+442+612+493+442+442 {
-		t.Errorf("the table has %d cells, and the six parts of it %d", len(all), 544+442+612+493+442+442)
+	if len(all) != 544+442+360+252+493+442+442 {
+		t.Errorf("the table has %d cells, and the seven parts of it %d", len(all), 544+442+360+252+493+442+442)
 	}
 	all = slices.DeleteFunc(all, func(c aTurnCell) bool { return !isIn(c) })
 	if len(all) != want {

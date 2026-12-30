@@ -235,6 +235,9 @@ type Input struct {
 	// are not the sender's, as typed text is but for the letters that are no
 	// word: a camera's names are none.
 	Files map[string]string
+	// Apart are the values of the fields that hold several, each by itself: a block rule
+	// looks for an address in each, as in a field.
+	Apart []string
 	// Sender is the field of Fields that has the address of whoever wrote, for an allow rule,
 	// where the message has no field "email": fields.Rules.Address finds it.
 	Sender    string
@@ -317,8 +320,8 @@ func (s *Screener) SenderOK(fields, files map[string]string) bool {
 
 // DropEmptyAddress takes an "email" field that was sent empty out of the fields:
 // it counts as no address. Ask SenderOK first, which refuses two such fields.
-// posted is every value sent under each name; it says false for an empty field
-// that was sent twice under one name, which is to be refused like any two.
+// posted is every value sent under each name; it says false for a field kept
+// empty under a name with a value that is filled in.
 func (s *Screener) DropEmptyAddress(fields map[string]string, posted map[string][]string) bool {
 	return addr.DropEmptySender(fields, posted)
 }
@@ -384,7 +387,7 @@ func decide(in Input, repeated bool) Verdict {
 			fields[field] = name
 		}
 	}
-	matched, ruleHit := rules.MatchFrom(in.Rules, fields, in.Sender, in.IP)
+	matched, ruleHit := rules.MatchFrom(in.Rules, fields, in.Sender, in.Apart, in.IP)
 
 	switch {
 	case ruleHit && matched.Kind == rules.KindAllow:

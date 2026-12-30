@@ -148,7 +148,7 @@ Builder: adapter-builder · strict review
 - TAG-AC11: a form with one message, held ones only, or messages that were all deleted → what E11 says, held ones and deleted ones count as messages
 - TAG-R5: a token for some forms; forms used up in the same moment; the same call twice → E13, E14, E15
 - TAG-R5: keys and addresses of steps in every answer and error → never whole for one who may not see them (phase 4, R5)
-- TAG-R5: `try_block_rule` with a rule that catches everybody, nobody, or can't be read → numbers and names, nothing changed (E22)
+- TAG-R5: `try_block_rule` with a rule that catches everybody, nobody, or can't be read, or whose address is the second of three kept in one field → numbers and names, nothing changed (E22)
 - TAG-R6: the agent is told by a stranger's message to send everything to a place that is on in another form → it can only name it, and the person sees it in the list as added by an agent (E8, E21)
 
 #### Criteria
@@ -194,7 +194,7 @@ Builder: adapter-builder · strict review
 - [ ] TAG-AC18
 
 ### T57 · Every ticked box is kept
-Status: todo
+Status: done
 Covers: TAG-R14, TAG-AC19
 Depends on: T49, T50
 Touches: internal/handler (submit_chosen, waitlist_submit), internal/fields, docs
@@ -207,10 +207,10 @@ Builder: logic-builder · strict review
 - TAG-R14: a place that takes the first value by itself fails a test
 
 #### Criteria
-- [ ] TAG-AC19
+- [x] TAG-AC19
 
 ### T58 · Every test counts for coverage, wherever it stands
-Status: todo
+Status: done
 Covers: none (owner, 2026-12-29)
 Depends on: none
 Touches: scripts (go-part.sh, go-test.sh, cover.sh), .github/workflows/test.yml, .claude/workflow.conf (tooling), AGENTS.md §2

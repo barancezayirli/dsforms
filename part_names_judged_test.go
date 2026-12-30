@@ -99,7 +99,8 @@ func TestAnAdvertInAFilesNameIsJudgedAsTyped(t *testing.T) { // GRD-AC51, GRD-AC
 		judged("letters as a file's name", w, "f2", 0, false, "", hello, file)
 		judged("letters typed so, beside a file", w, "f2", 3, false, "", text("photo", letters), file)
 		judged("letters typed so, and a file of the same field", w, "f2", 3, false, "", text("cv", letters), file)
-		judged("a file, and letters typed so in the same field", w, "f2", 0, false, "", file, text("cv", letters))
+		judged("a file, and letters typed so in the same field", w, "f2", 3, false, "", file, text("cv", letters))
+		judged("a file, and then an advert as another file's name", w, "f2", 10, true, screen.CheckKeyword, hello, file, chosen("cv", "casino viagra.pdf", "x"))
 		judged("letters typed so, and nothing chosen in the same field", w, "f2", 3, false, "", chosen("cv", "", ""), text("cv", letters))
 	}
 }
@@ -131,22 +132,23 @@ func TestTheFilterNeverSeesTheWordsBehindAFilesName(t *testing.T) { // GRD-AC51,
 		{"only a file", inPartsWays, []entry{photo}, 0, false, map[string]string{"file": "photo.jpg (file not kept)"}},
 		{"three files", inPartsWays, []entry{hello, photo, chosen("cv", "a.png", "x"), chosen("name", "me.jpg", "x")}, 0, false,
 			map[string]string{"file": "photo.jpg (file not kept)", "cv": "a.png (file not kept)", "name": "me.jpg (file not kept)"}},
-		{"several files in one field", inPartsWays, []entry{hello, photo, chosen("file", "second.jpg", "x")}, 0, false, map[string]string{"file": "photo.jpg (file not kept)"}},
+		{"several files in one field", inPartsWays, []entry{hello, photo, chosen("file", "second.jpg", "x")}, 0, false, map[string]string{"file": "photo.jpg (file not kept), second.jpg (file not kept)"}},
 		{"a file without a name", []way{{"in parts", noName}}, []entry{hello, chosen("file", "zz-here", "x")}, 0, false, nil},
 
 		{"a blocked word in the name", inPartsWays, []entry{hello, chosen("cv", "Invoice.pdf", "x")}, 5, false, map[string]string{"cv": "Invoice.pdf (file not kept)"}},
 		{"one that is also behind it", inPartsWays, []entry{hello, chosen("cv", "kept.pdf", "x")}, 5, false, map[string]string{"cv": "kept.pdf (file not kept)"}},
 		{"two in the name", inPartsWays, []entry{hello, chosen("cv", "invoice file.pdf", "x")}, 10, true, map[string]string{"cv": "invoice file.pdf (file not kept)"}},
 		{"all of the words in the name", inPartsWays, []entry{hello, chosen("cv", "photo.jpg (file not kept)", "x")}, 10, true, map[string]string{"cv": "photo.jpg (file not kept) (file not kept)"}},
-		{"several files, a blocked word in the first", inPartsWays, []entry{hello, chosen("cv", "invoice.pdf", "x"), chosen("cv", "a.jpg", "x")}, 5, false, map[string]string{"cv": "invoice.pdf (file not kept)"}},
+		{"several files, a blocked word in the first", inPartsWays, []entry{hello, chosen("cv", "invoice.pdf", "x"), chosen("cv", "a.jpg", "x")}, 5, false, map[string]string{"cv": "invoice.pdf (file not kept), a.jpg (file not kept)"}},
+		{"several files, a blocked word in the last", inPartsWays, []entry{hello, chosen("cv", "a.jpg", "x"), chosen("cv", "b.jpg", "x"), chosen("cv", "invoice.pdf", "x")}, 5, false, map[string]string{"cv": "a.jpg (file not kept), b.jpg (file not kept), invoice.pdf (file not kept)"}},
 		{"a link as a name", inPartsWays, []entry{hello, chosen("name", "invoice www.example.org.pdf", "x")}, 9, true, map[string]string{"name": "invoice www.example.org.pdf (file not kept)"}},
 		{"a file named as somebody blocked", inPartsWays, []entry{hello, chosen("cv", "blocked@example.org", "x")}, 6, true, map[string]string{"cv": "blocked@example.org (file not kept)"}},
 
 		{"the words typed", allWays, []entry{hello, text("cv", "photo.jpg (file not kept)")}, 10, true, map[string]string{"cv": "photo.jpg (file not kept)"}},
 		{"the words typed after another ending", allWays, []entry{hello, text("cv", "a.png (file not kept)")}, 15, true, map[string]string{"cv": "a.png (file not kept)"}},
 		{"the words typed, beside a file", inPartsWays, []entry{photo, text("cv", "photo.jpg (file not kept)")}, 10, true, map[string]string{"file": "photo.jpg (file not kept)", "cv": "photo.jpg (file not kept)"}},
-		{"the words typed, and a file of the same field", inPartsWays, []entry{hello, text("cv", "photo.jpg (file not kept)"), chosen("cv", "a.jpg", "x")}, 10, true, map[string]string{"cv": "photo.jpg (file not kept)"}},
-		{"a file, and the words typed in the same field", inPartsWays, []entry{hello, chosen("cv", "a.jpg", "x"), text("cv", "photo.jpg (file not kept)")}, 0, false, map[string]string{"cv": "a.jpg (file not kept)"}},
+		{"the words typed, and a file of the same field", inPartsWays, []entry{hello, text("cv", "photo.jpg (file not kept)"), chosen("cv", "a.jpg", "x")}, 10, true, map[string]string{"cv": "photo.jpg (file not kept), a.jpg (file not kept)"}},
+		{"a file, and the words typed in the same field", inPartsWays, []entry{hello, chosen("cv", "a.jpg", "x"), text("cv", "photo.jpg (file not kept)")}, 10, true, map[string]string{"cv": "a.jpg (file not kept), photo.jpg (file not kept)"}},
 		{"nothing chosen, and a word typed in the same field", inPartsWays, []entry{hello, chosen("cv", "", ""), text("cv", "it was not kept")}, 5, false, map[string]string{"cv": "it was not kept"}},
 	} {
 		for j, w := range tt.ways {

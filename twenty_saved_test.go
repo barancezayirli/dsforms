@@ -35,7 +35,7 @@ func TestANewPersonIsOneContactWithANote(t *testing.T) { // ACT-AC16, E21, E23
 		"a blank message":   {[]string{"name=Ada Lovelace", at, "message= \r\n "}, "Ada", "Lovelace", "", ""},
 		"lines":             {[]string{"name=Ada Lovelace", at, "message=One.\r\n\r\n  Two.\nThree."}, "Ada", "Lovelace", "", "One.\n\n  Two.\nThree."},
 		"code":              {[]string{"name=<b>Ada</b> Lovelace", at, "message=[a](http://links.example) <img src=x> **b**"}, "<b>Ada</b>", "Lovelace", "", "[a](http://links.example) <img src=x> **b**"},
-		"a name twice":      {[]string{"name=Ada", "name=Lovelace", at, "message=Hello."}, "Ada", "", "", "Hello."},
+		"a name twice":      {[]string{"name=Ada", "name=Lovelace", at, "message=Hello."}, "Ada,", "Lovelace", "", "Hello."}, // the name is "Ada, Lovelace"
 		"what is not known": {[]string{"name=Ada Lovelace", at, "size=4", "message=Hello."}, "Ada", "Lovelace", "", "Hello."},
 	} {
 		t.Run(name, func(t *testing.T) {

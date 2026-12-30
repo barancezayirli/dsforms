@@ -112,8 +112,9 @@ func TestTheValuesOfJSONAreKeptAsAForms(t *testing.T) { // TAG-R10, E16
 		{"true and false", `"a":true,"b":false`, map[string]string{"a": "true", "b": "false"}},
 		{"null, which is not sent", `"a":null,"b":"x"`, map[string]string{"b": "x"}},
 		{"the words themselves", `"a":"null","b":"true","c":"1.0"`, map[string]string{"a": "null", "b": "true", "c": "1.0"}},
-		// A form keeps the first of a field that is there several times.
-		{"lists", `"a":["one","two"],"b":[3.10,"x"],"c":[false],"d":["","x"]`, map[string]string{"a": "one", "b": "3.10", "c": "false", "d": ""}},
+		// A form keeps all of a field that is there several times (TAG-R14, E23).
+		{"lists", `"a":["one","two"],"b":[3.10,"x"],"c":[false],"d":["","x"]`, map[string]string{"a": "one, two", "b": "3.10, x", "c": "false", "d": "x"}},
+		{"lists of numbers and words", `"a":[1,1.0,1],"b":[true,null,false,true],"c":[" x "],"d":["",""]`, map[string]string{"a": "1, 1.0", "b": "true, false", "c": " x ", "d": ""}},
 		{"an empty list, which is not sent", `"a":[],"b":"x"`, map[string]string{"b": "x"}},
 		{"null in a list, which is not sent", `"a":[null,"x"],"b":[null],"c":"y"`, map[string]string{"a": "x", "c": "y"}},
 		{"names of any kind", `"__proto__":"a","constructor":"b"," c ":"d","\u0065\u0301":"f","How many?":3,"":"g"`, map[string]string{"__proto__": "a", "constructor": "b", " c ": "d", "e\u0301": "f", "How many?": "3", "": "g"}},
@@ -252,6 +253,11 @@ func TestANameThatIsRefusedComesBackCut(t *testing.T) { // TAG-R10, E17, ACT-AC2
 		{"a name with blanks around it", " size ", " size "},
 		{"a name of 200 signs", signs("ö", 200), signs("ö", 200)},
 		{"a name of 201 signs", signs("ö", 201), signs("ö", 200) + "…"},
+		// What a reader sees as one sign is several to a program, and stays whole or is left out.
+		{"a name cut at an accent", signs("w", 199) + "e\u0301", signs("w", 199) + "…"},
+		{"a name cut at an emoji of three", signs("w", 197) + "👩\u200d👩\u200d👧", signs("w", 197) + "…"},
+		{"a name cut at a flag", signs("w", 199) + "🇩🇪", signs("w", 199) + "…"},
+		{"a name of 200 that ends in a flag", signs("w", 198) + "🇩🇪", signs("w", 198) + "🇩🇪"},
 		{"a name of 32,000 signs", signs("<", 32_000), signs("<", 200) + "…"},
 		{"a name of blanks alone", signs(" ", 32_000), ""}, // however it is named
 		{"a name with blanks after it", "size" + signs(" ", 32_000), ""},
@@ -478,7 +484,10 @@ func TestTheFieldsOfAFormHoldForJSON(t *testing.T) { // TAG-R10, E18
 		kept       map[string]string
 	}{
 		{"all is well", `{"name":"Ada","size":400,"zz-more":"x"}`, nil, map[string]string{"Name": "Ada", "size": "400"}},
-		{"the first of a list", `{"name":["Ada","Eve"],"size":-1.50}`, nil, map[string]string{"Name": "Ada", "size": "-1.50"}},
+		{"all of a list", `{"name":["Ada","","Eve"],"size":[-1.50,4]}`, nil, map[string]string{"Name": "Ada, Eve", "size": "-1.50, 4"}},
+		{"one of a list is wrong", `{"name":["Ada","Eve\nzz"],"size":[3,"zz-many"],"email":["zz","ada@example.org"]}`, []aWrong{{"Name", "Name", isTwoLines}, {"email", "Email", isNoAddress}, {"size", "Size", isNoNumber}}, nil},
+		{"the first address of a list", `{"name":"Ada","email":["",null,"ada@example.org","eve@example.org","zz"]}`, nil, map[string]string{"Name": "Ada", "email": "ada@example.org"}},
+		{"a required one is a list of nothing", `{"name":[""," ",null]}`, []aWrong{{"Name", "Name", isMissing}}, nil},
 		{"a required one is missing", `{"size":3}`, []aWrong{{"Name", "Name", isMissing}}, nil},
 		{"a required one is null", `{"name":null}`, []aWrong{{"Name", "Name", isMissing}}, nil},
 		{"a required one is an empty list", `{"name":[]}`, []aWrong{{"Name", "Name", isMissing}}, nil},
@@ -489,6 +498,7 @@ func TestTheFieldsOfAFormHoldForJSON(t *testing.T) { // TAG-R10, E18
 		{"in two spellings", `{"name":"Ada","NAME":"Eve"}`, []aWrong{{"Name", "Name", isTwice}}, nil},
 		{"the trap, and a field missing", `{"website":"x"}`, []aWrong{{"Name", "Name", isMissing}}, nil},
 		{"the trap", `{"name":"zz-robot","website":"x"}`, nil, nil},
+		{"the trap, last in a list", `{"name":"zz-robot","website":["","","x"]}`, nil, nil},
 		{"the trap left empty", `{"name":"Ada","website":"","_honeypot":"x"}`, nil, map[string]string{"Name": "Ada"}},
 	} {
 		where := "TAG-R10 " + tt.what

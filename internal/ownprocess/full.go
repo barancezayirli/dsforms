@@ -8,7 +8,8 @@ import (
 
 // FilesUpTo has the system let no file grow beyond so many bytes, as a full disk does. It holds for
 // the whole process, the log of go test included, so it is for a test that Is alone. What it gives
-// takes that back, and is called before the test says anything.
+// takes that back, and is called before the test says anything. The end of the test takes it back
+// too, since what go test -cover counts is written after that.
 func FilesUpTo(t testing.TB, bytes uint64) (back func()) {
 	t.Helper()
 	var was syscall.Rlimit
@@ -21,5 +22,7 @@ func FilesUpTo(t testing.TB, bytes uint64) (back func()) {
 		}
 	}
 	set(syscall.Rlimit{Cur: bytes, Max: was.Max})
-	return sync.OnceFunc(func() { set(was) })
+	back = sync.OnceFunc(func() { set(was) })
+	t.Cleanup(back)
+	return back
 }

@@ -181,6 +181,11 @@ func fillWell(t *testing.T, plain http.Handler, s *store.Store) (rule, token, gr
 			t.Fatal(err)
 		}
 	}
+	// They are made within one second, and stand by name then: a walk that opens one page of each kind takes the first form,
+	// f1, which has all kinds of steps. Where the second turned in between, a later one stood before it.
+	if _, err := s.DB().Exec("UPDATE forms SET created_at = (SELECT MIN(created_at) FROM forms WHERE id IN ('f1', 'f2', 'f3')) WHERE id IN ('f1', 'f2', 'f3')"); err != nil {
+		t.Fatal(err)
+	}
 	many(t, s, "f1", 60)
 	hasTags(t, s, "f1-1", "sales lead", "big order")
 	hasTags(t, s, "f1-2", "sales lead")
