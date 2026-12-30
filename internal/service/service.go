@@ -212,6 +212,7 @@ var rules = []struct {
 	{saysOneOnFirstPlan, ErrOneOnFirstPlan},
 	{saysMayNotInvite, ErrMayNotInvite},
 	{saysAlreadyMember, ErrAlreadyMember},
+	{saysLogStays, ErrLogStays},
 	{"UNIQUE constraint failed: members.", ErrAlreadyMember},
 	{"UNIQUE constraint failed: users.username", ErrEmailTaken},
 	{"UNIQUE constraint failed: addresses.id", ErrAddressTaken},

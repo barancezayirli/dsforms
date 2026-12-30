@@ -7,6 +7,7 @@ const (
 	saysOneOnFirstPlan = "formward: one on the first plan"
 	saysMayNotInvite   = "formward: may not invite"
 	saysAlreadyMember  = "formward: a member already"
+	saysLogStays       = "formward: the log is only added to"
 	saysNoMember       = "formward: no member"
 	saysNotAnEmail     = "formward: not an email"
 	saysOwnersInvite   = "formward: the invite of an owner"
@@ -64,7 +65,9 @@ CREATE TABLE IF NOT EXISTS organizations (
     made_at DATETIME NOT NULL,
     as_made INTEGER NOT NULL DEFAULT 1,
     to_make INTEGER NOT NULL DEFAULT 0, -- its database was never opened yet
-    leaving_at DATETIME -- since when it is being deleted: nobody finds it from then on
+    leaving_at DATETIME, -- since when it is being deleted: nobody finds it from then on
+    suspended_at DATETIME, -- since when it is suspended (suspended.go)
+    suspended_why TEXT NOT NULL DEFAULT '' -- the reason that its owners were last told
 );
 CREATE INDEX IF NOT EXISTS idx_organizations_made_by ON organizations(made_by);
 
@@ -424,6 +427,18 @@ CREATE TABLE IF NOT EXISTS payment_emails (
     sent            INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (organization_id, since, user_id)
 );
+
+-- What whoever runs the service did, and what the server did at Stripe for it (suspended.go). It
+-- is only added to, and stays when what it is about is gone.
+CREATE TABLE IF NOT EXISTS service_log (
+    at     DATETIME NOT NULL,
+    person TEXT NOT NULL DEFAULT '',
+    agent  TEXT NOT NULL DEFAULT '',
+    did    TEXT NOT NULL,
+    about  TEXT NOT NULL DEFAULT '',
+    ended  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_service_log_about ON service_log(about);
 `
 
 // ownersInvite says whether an invite i is an owner's: one whose sender is an owner now,
@@ -479,6 +494,11 @@ var indexes = []string{
 // that a corrected one reaches a database that is there.
 var triggers = append(append(emailTriggers(),
 	noted("organizations_to_look_at", "UPDATE OF plan ON organizations", "id = NEW.id"),
+	noted("suspended_to_look_at", "UPDATE OF suspended_at ON organizations", "id = NEW.id"),
+	`CREATE TRIGGER service_log_is_not_changed BEFORE UPDATE ON service_log
+BEGIN SELECT RAISE(ABORT, '`+saysLogStays+`'); END`,
+	`CREATE TRIGGER service_log_is_not_deleted BEFORE DELETE ON service_log
+BEGIN SELECT RAISE(ABORT, '`+saysLogStays+`'); END`,
 	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_changed_to_look_at", "UPDATE ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_ended_to_look_at", "DELETE ON exceptions", "id = OLD.organization_id"),

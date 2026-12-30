@@ -52,7 +52,7 @@ var atTheFirstStep = []string{
 // DeleteOrganization is the first step of deleting an organization, in one write: from then on
 // nobody finds it by anything they have, and nobody joins it or adds anything to it. by has to be
 // an owner of it at that moment (ErrMayNot, also where there is none such), what is paid has to
-// have an end (ErrPaidFor), and typed has to be its name (ErrOtherName), asked in that order. What
+// have an end unless it is suspended (ErrPaidFor), and typed has to be its name (ErrOtherName), asked in that order. What
 // it still holds goes with OrganizationGone. It is nobody's free organization any more.
 //
 // typed is the name where the letters are the same: blanks at its ends and how many stand
@@ -60,7 +60,8 @@ var atTheFirstStep = []string{
 func (m *Main) DeleteOrganization(id, typed, by string) error {
 	err := m.write(func(tx *sql.Tx) error {
 		var name string
-		err := tx.QueryRow("SELECT name FROM organizations WHERE id = ? AND leaving_at IS NULL", id).Scan(&name)
+		var suspended bool
+		err := tx.QueryRow("SELECT name, suspended_at IS NOT NULL FROM organizations WHERE id = ? AND leaving_at IS NULL", id).Scan(&name, &suspended)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrMayNot
 		}
@@ -78,7 +79,8 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if err != nil {
 			return err
 		}
-		if stands.GoesOn() {
+		// Of a suspended one the deletion ends what is paid: nobody can cancel it before.
+		if stands.GoesOn() && !suspended {
 			return ErrPaidFor
 		}
 		if strings.Join(strings.Fields(typed), " ") != strings.Join(strings.Fields(name), " ") {
