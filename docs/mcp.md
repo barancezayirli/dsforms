@@ -358,7 +358,9 @@ as one that never had any.
 ## Agent skills
 
 The page **Agent skills** in the app has three ready-made jobs for your own
-agent. Copy one into it, or download the file and put it in its skills folder.
+agent. Copy one into it, or download the file and add it as a skill. In Claude
+Code, make a folder with the skill's name in the skills folder, such as
+`~/.claude/skills/sort-by-intent/`, and save the file in it as `SKILL.md`.
 
 | Skill | What it does | Permissions |
 |---|---|---|

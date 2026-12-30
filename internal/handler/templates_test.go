@@ -283,7 +283,7 @@ func populatedPageDataAt(root string) map[string]any {
 				[]store.FormSummary{{Form: form}})},
 		"backups.html": backupPageData{PageData: shell},
 		// One card of each kind: with its file, and with who can.
-		"skills.html": skillsData{PageData: shell, How: true, Approves: true, Box: limitBox{"Kind": "info", "Text": "box"},
+		"skills.html": skillsData{PageData: shell, How: true, Approves: true, Ask: "Sort my new messages.", Box: limitBox{"Kind": "info", "Text": "box"},
 			Off:    map[string]any{"Kind": "info", "Text": "off"},
 			Skills: []skillCard{{drawnSkill: drawnSkills[0], To: root + "/admin/skills/a.md", Takes: true}, {drawnSkill: drawnSkills[1], OthersOnly: true}}},
 		"role_no.html": refusedPage{PageData: shell, Text: "You are a member of Acme: you read messages and mark them.",

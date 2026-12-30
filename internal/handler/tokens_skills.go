@@ -42,6 +42,8 @@ type skillsData struct {
 	Box limitBox
 	// How says that the three steps stand below, and Approves that an app can ask to be let in.
 	How, Approves bool
+	// Ask is what step 3 has a person say to their agent: a job that it can do for them.
+	Ask string
 }
 
 // SkillsPage renders the cards. Where no agent would get in, no card offers its file.
@@ -60,6 +62,10 @@ func (h *TokensHandler) SkillsPage(w http.ResponseWriter, r *http.Request) {
 	default:
 		data.Off = map[string]any{"Kind": "info", "Icon": "warning", "Words": []Piece{
 			{Text: "Agents are switched off on this server. Set "}, {Text: "MCP_ENABLED=true", Code: true}, {Text: " first."}}}
+	}
+	data.Ask = "Go through my quarantine."
+	if !h.Can(r, roles.Rules) {
+		data.Ask = "Sort my new messages."
 	}
 	open := h.MCPEnabled && box == nil && err == nil
 	data.How = open
