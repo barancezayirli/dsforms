@@ -331,7 +331,7 @@ export const ofRemoving = {
 export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
   pages: ['/self-hosting', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html'],
   // The header and the footer of each of its pages.
-  partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Start free', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
+  partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free', 'Put your first form to work', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
 };
 
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
