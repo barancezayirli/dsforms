@@ -425,17 +425,17 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 
 // TestNothingThatAFormDoesSpeaksOfTheService: each page of an install whose form does everything, with each
 // step done and with each refused, what a visitor sees, and every email that came of it: with our name before
-// visitors and without it.
-func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, PAY-AC42
+// visitors and without it. Its messages have tags, what an agent added waits, and agents are on or off.
+func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, PAY-AC42, TAG-AC18, TAG-R12
 	t.Parallel()
-	for name, tc := range map[string]struct{ mails, named bool }{
-		"all goes well": {true, false}, "nothing does, and no mail server": {false, false},
-		"all goes well, with our name": {true, true}, "nothing does, and no mail server, with our name": {false, true},
+	for name, tc := range map[string]struct{ mails, named, agents bool }{
+		"all goes well": {true, false, true}, "nothing does, and no mail server": {false, false, false},
+		"all goes well, with our name": {true, true, false}, "nothing does, and no mail server, with our name": {false, true, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			mails := tc.mails
-			o, c := wholeWay(t, mails, priceList)
+			o, c := wholeWay(t, mails, priceList, func(d *serverDeps) { d.cfg.MCPEnabled, d.cfg.MCPOAuth = tc.agents, tc.agents })
 			c.v.showsName("ACT-AC50", tc.named)
 			if !mails {
 				for _, who := range []string{"slack", "discord", "webhook", "twenty"} {
@@ -453,11 +453,21 @@ func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG
 					t.Errorf("ACT-AC50 %s says %s", what, strings.Join(found, "\n\t"))
 				}
 			}
-			// One that an agent added, so that its page is looked at too.
-			if _, err := c.s.AddStep(store.Step{FormID: "f1", Kind: store.StepWebhook, Target: "https://hooks.example.com/zz", Waits: true, AddedBy: "an agent"}); err != nil {
+			// What agents set up and did, so that the pages of it are looked at too.
+			agentAdds(t, c.s, "f1", "", "webhook https://hooks.example.com/zz")
+			agentAdds(t, c.s, "f1", "Sales lead", "email orders@boxworks.example")
+			c.sql("UPDATE freebies SET link_waits = 'https://boxworks.example/guide', link_name = 'Price list 2027', link_by = '" + formBuilder + "', link_at = datetime('now')")
+			hasTags(t, c.s, id, "Support")
+			if _, err := c.s.Tag(id, "Sales lead", true, time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			all := append(everyPage(c, id), theBranding)
+			if _, _, err := c.s.CreateAPIToken(theAdmin(t, c.s).ID, "Sorter", []string{"read", "tag", "setup"}, nil, 0); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range []string{"build-a-form.md", "sort-by-intent.md", "spam-that-learns.md"} {
+				check(file, must(t, c.v.get("/admin/skills/"+file), http.StatusOK).body)
+			}
+			all := append(everyPage(c, id), theBranding, filterOf("f1", "Sales lead"), filterOf("f1", "zz-nobody"))
 			areAllPages(t, c.r, all)
 			for _, path := range all {
 				a := must(t, c.v.get(path), http.StatusOK)

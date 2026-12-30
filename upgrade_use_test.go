@@ -105,9 +105,9 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 // TestNoOldMessageIsToldAnew: an old version kept of a message whether its email went, and
 // nothing of the chat. Whoever marks one as spam and gives it back sends nothing about one
 // that was told of, and tells once, each way, of one that was not, however often that is done.
-func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
+func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20, TAG-AC18, TAG-R13
 	t.Parallel()
-	eachOld(t, func(t *testing.T, _ string, _ *oldInstall, _, after string) {
+	eachOld(t, func(t *testing.T, _ string, _ *oldInstall, before, after string) {
 		mails, chats, work := make(mailbox, 500), make(mailbox, 500), new(underway.Work)
 		r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: after, BaseURL: oldAddress}, mailer: mails, webhook: chats, work: work})
 		// By now every form tells both ways, so that none is quiet for want of an address.
@@ -130,6 +130,14 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
 			t.Fatalf("the old messages are %v, want some that were told of and some that are held", states)
 		}
 		slices.Sort(untold)
+		// Nor by a tag, whether a step for it is there or not (TAG-R13, E4 of phase 5).
+		for n, form := range formsBefore(t, openRead(t, before)) {
+			if n%2 == 0 {
+				if _, err := s.AddStep(store.Step{FormID: form.id, Kind: store.StepWebhook, On: true, Target: "https://hooks.example.com/zz-lead", OnlyTag: "Lead"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		owner := as(t, r, s, "admin")
 		told := map[string][]string{}
 		for range 3 {
@@ -143,6 +151,9 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
 			must(t, owner.post("/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": ids}), http.StatusSeeOther)
 			if held := value(t, s.DB(), "SELECT count(*) FROM submissions WHERE is_held <> 0"); held != "0" {
 				t.Fatalf("%s of %d are still held", held, len(ids))
+			}
+			for _, id := range ids {
+				hasTags(t, s, id, "Lead")
 			}
 			ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 			left := work.Wait(ctx)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -67,15 +68,18 @@ type builds struct {
 	person  string   // how they are named
 	service *hosted  // nil on an install
 	settled func()   // waits until nothing is under way
-	agent   string   // the token
-	tw      *twentytest.Twenty
-	box     *postbox.Box
-	asked   atomic.Int64
-	wrote   atomic.Int64
+	// again is a stop and the next start, between which something is done to the data file of its forms.
+	again func(meanwhile func(path string))
+	agent string // the token
+	tw    *twentytest.Twenty
+	box   *postbox.Box
+	asked atomic.Int64
+	wrote atomic.Int64
 
 	mu    sync.Mutex
-	left  []string // where a call or a visitor went, "https://host/path"
-	never []string // what no answer of a tool has in it
+	left  []string            // where a call or a visitor went, "https://host/path"
+	said  map[string][]string // what each address was sent
+	never []string            // what no answer of a tool has in it
 }
 
 // strangersServer is where every place that no form goes to yet has its server: one that a call reaches.
@@ -83,8 +87,18 @@ const strangersServer = "93.184.215.99"
 
 func startsBuilding(t *testing.T) *builds {
 	t.Helper()
-	b := &builds{t: t, tw: twentyForTheService(t), box: postbox.Open(t)}
-	hears := func(w http.ResponseWriter, r *http.Request) { b.goes("https://" + r.Host + r.URL.RequestURI()) }
+	b := &builds{t: t, tw: twentyForTheService(t), box: postbox.Open(t), said: map[string][]string{}}
+	hears := func(_ http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // nobody took it
+		}
+		to := "https://" + r.Host + r.URL.RequestURI()
+		b.goes(to)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.said[to] = append(b.said[to], string(body))
+	}
 	for _, host := range []string{"hooks", "slack", "discord", "webhook"} {
 		b.tw.Net.Name(host+".example.com", "93.184.215.15")
 	}
@@ -101,20 +115,27 @@ func (b *builds) goes(where string) {
 	b.left = append(b.left, where)
 }
 
-func buildsAtHome(t *testing.T) *builds {
+func buildsAtHome(t *testing.T) *builds { t.Helper(); return buildsInFile(t, "") }
+
+// buildsInFile is buildsAtHome with its data in a file, for one that is to start again.
+func buildsInFile(t *testing.T, path string) *builds {
 	t.Helper()
 	b := startsBuilding(t)
-	work := new(underway.Work)
-	m := &mail.Mailer{Host: b.box.Host, Port: b.box.Port, From: "hello@boxworks.example", BaseURL: site}
-	r, s := routerWith(t, serverDeps{guard: b.tw.Guard(), webhook: webhook.NewGuardedSender(b.tw.Guard()), mailer: m, sendMailer: m, work: work, cfg: config.Config{MCPEnabled: true}})
-	b.do, b.in, b.v, b.person = r, func(do func(*store.Store)) { do(s) }, admin(t, r), "admin"
-	b.settled = func() {
-		t.Helper()
-		ctx, done := context.WithTimeout(context.Background(), support.Hangs)
-		defer done()
-		if left := work.Wait(ctx); len(left) > 0 {
-			t.Fatalf("after %v these are under way: %v", support.Hangs, left)
-		}
+	starts := func() {
+		work := new(underway.Work)
+		m := &mail.Mailer{Host: b.box.Host, Port: b.box.Port, From: "hello@boxworks.example", BaseURL: site}
+		r, s := routerWith(t, serverDeps{guard: b.tw.Guard(), webhook: webhook.NewGuardedSender(b.tw.Guard()), mailer: m, sendMailer: m, work: work, cfg: config.Config{MCPEnabled: true, DBPath: path}})
+		b.do, b.in = r, func(do func(*store.Store)) { do(s) }
+		b.settled = func() { t.Helper(); endsAll(t, work) }
+	}
+	starts()
+	b.v, b.person = admin(t, b.do), "admin"
+	b.again = func(meanwhile func(path string)) {
+		b.settled()
+		b.in(func(s *store.Store) { closeAll(t, s) })
+		meanwhile(path)
+		starts()
+		b.v = admin(t, b.do)
 	}
 	return b.begins()
 }
@@ -122,17 +143,22 @@ func buildsAtHome(t *testing.T) *builds {
 func buildsOnTheService(t *testing.T) *builds {
 	t.Helper()
 	b := startsBuilding(t)
-	h := theService(t, func(d *hostedDeps) {
+	as := func(d *hostedDeps) {
 		withApps(d)
 		withContact(d)
 		d.sendsTo(b.box)
 		d.guard = b.tw.Guard()
-	})
+	}
+	h := theService(t, as)
 	h.letterIsOver()
 	yes := true
 	h.allows(plan.Change{Forms: number(1000), Messages: number(100000), Emails: number(100000), Twenty: &yes, Freebie: &yes})
 	b.service, b.do, b.v, b.person, b.settled = h, h, h.as(h.ada, h.acme), h.ada.Username, h.settled
 	b.in = func(do func(*store.Store)) { b.t.Helper(); h.in(h.acme, do) }
+	b.again = func(meanwhile func(path string)) {
+		h.startsAgain(func(d *hostedDeps) { meanwhile(h.file(h.acme)); as(d) })
+		b.v = h.as(h.ada, h.acme)
+	}
 	return b.begins()
 }
 

@@ -652,9 +652,9 @@ var servicePhase3 string
 //go:embed testdata/hosted-phase-3/organization.sql
 var organizationPhase3 string
 
-// asPhase3 makes a data file of the service one that the version before had: its tables, made by its own
-// statements (read from its own files), with all that they have a column for.
-func asPhase3(t *testing.T, path, schema string, then ...string) {
+// asBefore makes a data file one that a version before had: its tables, made by its own statements (schema,
+// read from its own files), with all that they have a column for.
+func asBefore(t *testing.T, path, schema string, then ...string) {
 	t.Helper()
 	db, err := support.Open(path + ".old")
 	if err != nil {
@@ -753,9 +753,9 @@ func TestTheServiceIsUpdatedWithWhatTheVersionBeforeLeft(t *testing.T) { // ACT-
 	before := stands()
 
 	c.ends()
-	asPhase3(t, filepath.Join(c.dir, "service.db"), servicePhase3)
-	asPhase3(t, c.file(c.box), organizationPhase3)
-	asPhase3(t, c.file(c.acme), organizationPhase3,
+	asBefore(t, filepath.Join(c.dir, "service.db"), servicePhase3)
+	asBefore(t, c.file(c.box), organizationPhase3)
+	asBefore(t, c.file(c.acme), organizationPhase3,
 		"UPDATE forms SET email_to = '"+theOwner+"', webhook_url = '"+o.at["slack"]+"', webhook_format = 'slack', redirect = 'https://shop.example/thanks' WHERE id = 'old'")
 	for start := range 2 {
 		if start > 0 {

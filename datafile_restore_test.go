@@ -607,7 +607,7 @@ func TestOnlyANewDataFileIsMade(t *testing.T) {
 		if err != nil || !d.IsDir() || slices.Contains(makers, path) {
 			return err
 		}
-		if name := d.Name(); path != "." && (strings.HasPrefix(name, ".") || name == "planning" || name == "testdata") {
+		if name := d.Name(); path != "." && (strings.HasPrefix(name, ".") || name == "planning" || name == "testdata" || name == "e2e") {
 			return fs.SkipDir
 		}
 		if made, err := filepath.Glob(filepath.Join(path, "*.go")); err != nil || len(made) == 0 {

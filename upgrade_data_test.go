@@ -85,6 +85,11 @@ var columnsSince = map[string]string{
 	"waitlists.came_in": "came_in = ''",
 	// Its settings are steps (upgrade_steps_test.go).
 	"forms.steps_made": "steps_made = 1",
+	// No agent made it. Whether a message of it was removed before, nobody can say any more.
+	// The first start removes the one that is held for 31 days, and notes it for its form.
+	"forms.had_messages": "had_messages = 0",
+	"forms.made_by":      "made_by = ''",
+	"forms.made_at":      "made_at = ''",
 }
 
 // madeByTheStart is where the first start on the old data leaves something else in such a column. A link
@@ -92,6 +97,7 @@ var columnsSince = map[string]string{
 // sent what was cut off, and nobody else.
 var madeByTheStart = map[string]string{
 	"waitlist_entries.leave_key": "(leave_key <> '') = (email IN ({pending}) AND waitlist_id = (SELECT waitlist_id FROM broadcasts WHERE id = '{email cut off}'))",
+	"forms.had_messages":         "had_messages = (id = '{contact}' AND name = 'Contact')", // not that of 1.1.0, which has none so old
 }
 
 func inPlace(old *oldInstall, condition string) string {

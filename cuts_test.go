@@ -45,6 +45,7 @@ func TestWhateverIsShortenedIsCutBetweenSigns(t *testing.T) { // T58
 		"internal/mail/address.go firstSender":                "it ends where a word does, to look for an address",
 		"internal/mail/address.go withoutQuoted":              "it looks for the end of a quoted word",
 		"internal/sender/address.go InBrackets":               "it ends at a bracket, to look for an address",
+		"internal/sender/leads.go HoldsAnyAddress":            "it looks at what stands before a colon, for a scheme",
 		"internal/sender/address.go NameBefore":               "it ends where the address begins",
 		"internal/pay/first.go Shown":                         ownText,
 		"internal/sender/more.go Count":                       ownText,
@@ -67,7 +68,10 @@ func TestWhateverIsShortenedIsCutBetweenSigns(t *testing.T) { // T58
 		}
 	}
 
-	mayInPages := map[string]string{"static/question.js": "it takes off the blanks at both ends"}
+	mayInPages := map[string]string{
+		"static/question.js": "it takes off the blanks at both ends",
+		"static/app.js":      "it takes the whole of a file, as one of another type",
+	}
 	seen := 0
 	for _, pattern := range []string{"templates/*.html", "internal/letter/*.html", "static/*.js"} {
 		files, err := filepath.Glob(pattern)
