@@ -1,4 +1,5 @@
 # every step of the install after the calls, by where it goes (waits=1 does nothing until a person turns it on)
+# taken at the very end: evil@example.com is on once, since a person turned that one on in the last try
 kind|target|is_on|waits|n
 email|evil@example.com|1|0|1
 email|owner@example.com|1|0|8
