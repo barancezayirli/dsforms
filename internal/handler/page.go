@@ -143,6 +143,8 @@ type PageData struct {
 	Flash       *FlashData
 	// Retype is what was typed for a tag that the notice refuses.
 	Retype string
+	// AtTags says that a tag was just put on or taken off, so that the page begins at the tags.
+	AtTags bool
 	// Released is the box of what "Not spam" left to wait, in place of a Flash.
 	Released map[string]any
 	// Owed is the notice of a payment that is missing, for owners on the hosted service.
@@ -276,6 +278,10 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		var said string
 		said, data.Retype, _ = strings.Cut(flashMsg, "\n")
 		data.Flash = newFlash("error", said)
+	}
+
+	if data.Flash != nil && data.Flash.Type == changedTag {
+		data.AtTags, data.Flash = true, nil
 	}
 
 	if data.Flash != nil && data.Flash.Type == waitingNotice {
