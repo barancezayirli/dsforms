@@ -51,7 +51,8 @@ folder `formward-copy`. If it is not, stop here and change nothing.
 ## 2. Get the new version and start it
 
 Keep the volume `dsforms_data`, the `data` folder and the setting `DB_PATH` as
-they are. Do not change them: your data is there.
+they are. Do not change them: your data is there. A `BASE_URL` with a `/` right after the
+host can stay too: Formward leaves that `/` out.
 
 ### One container, started with docker run
 

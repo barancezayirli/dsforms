@@ -147,6 +147,15 @@ func helpers(refuse func(format string, args ...any)) (all []Helper) {
 
 var aCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
 
+// oneSlashOff is an address without the "/" after its host, where that is all that stands there:
+// every address that is shown is this one with a path after it. Anything else is as it was.
+func oneSlashOff(address string) string {
+	if at, err := url.Parse(address); err == nil && at.Path == "/" && at.RawQuery == "" && at.Fragment == "" {
+		return strings.TrimSuffix(address, "/")
+	}
+	return address
+}
+
 // theAddress is BASE_URL of the service, its scheme in small letters and without one "/" at its
 // end. It is a host and no more, since every address of the service is made by adding a path to
 // it. Whoever signs in there types a password, so it is https, but on the computer the service
@@ -162,7 +171,7 @@ func theAddress(typed string) (string, bool) {
 		return "", false
 	}
 	_, rest, is := strings.Cut(typed, "://")
-	return at.Scheme + "://" + strings.TrimSuffix(rest, "/"), is
+	return oneSlashOff(at.Scheme + "://" + rest), is
 }
 
 // unused are the settings that the pages of our own took the place of.

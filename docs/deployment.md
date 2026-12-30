@@ -108,7 +108,7 @@ the same computer (`127.0.0.1`) with another host name is answered 403 there.
 So for `/mcp` the proxy sends the app's own address as the host name.
 
 Set `BASE_URL=https://forms.example.com` so session cookies get the `Secure`
-flag.
+flag. A `/` at its end, right after the host, does no harm: it is left out.
 
 > **If you use IP or CIDR filter rules, the proxy is part of your security
 > boundary.** Formward trusts `X-Forwarded-For` for the client IP, so anything

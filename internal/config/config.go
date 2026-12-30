@@ -99,7 +99,7 @@ func Load() Config {
 		if file, err = ResolveDBPath(); err != nil {
 			panic(err)
 		}
-		secretKey, baseURL = requireEnv("SECRET_KEY"), os.Getenv("BASE_URL")
+		secretKey, baseURL = requireEnv("SECRET_KEY"), oneSlashOff(os.Getenv("BASE_URL"))
 	}
 	mcpEnabled := envOrBool("MCP_ENABLED", false)
 	mcpAllowInsecure := envOrBool("MCP_ALLOW_INSECURE", false)

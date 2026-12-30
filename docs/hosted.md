@@ -505,17 +505,21 @@ After a whole new copy, and never while a restore is at work, the command remove
 copies, whole or not, that are older than `KEEP_BACKUPS_DAYS` by the date and time in the
 folder's name. Some stay, however old:
 
-- At least two whole copies: the new one and the newest whole one before it, of those with
-  an organization of the new one where there is such a copy. Copies that are not whole
-  don't count.
+- At least two whole copies: the new one and the newest whole one made at least 22 hours
+  before it, or, without such a one, the newest whole one, of those with an organization of
+  the new one where there is such a copy. Copies that are not whole don't count.
 - One that has no organization in common with the new one, by the files in `orgs/`. It may
   be of another service, or be the last from before this service lost what it had. One
   without any organization goes.
 - One that holds something the command did not put there.
 
 The command names each that stays for one of the last two reasons, with the reason, and
-ends with an error until you have looked at it and removed it or moved it away. Give each
-service a `BACKUP_LOCAL_DIR` of its own.
+ends with an error until you have looked at it and removed it or moved it away. A copy
+dated more than a day after now is named in the same way, and never counts as the second
+one: look at the clock. Give each service a `BACKUP_LOCAL_DIR` of its own.
+
+While a restore or another copy is at work, the command says "No old copy is removed now:
+a restore or another copy is at work." and ends without an error.
 
 Where `KEEP_BACKUPS_DAYS` is missing or wrong, the copy is made, nothing is removed, and
 the command ends with an error. The page about privacy says that copies are gone after

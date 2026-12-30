@@ -179,7 +179,8 @@ var removingCopy = regexp.MustCompile(`^\.removing-(not-whole-)?formward-backup-
 // removeOldCopies removes the copies, whole or not, that are older than KEEP_BACKUPS_DAYS by
 // the time in their name: it is how long the page about privacy says that they are there. It
 // is for after a new whole one, which newest names. That one and the newest whole one before it
-// stay, however old. One that has no organization in common with the new one is of another
+// stay, however old, and wholeBefore says which that second one is. One dated more than a day
+// after now is named. One that has no organization in common with the new one is of another
 // service, or from before this one lost what it had, and stays too. While a restore is at work
 // nothing goes: it may read one.
 func (c command) removeOldCopies(dir, backups, newest string) int {
@@ -192,6 +193,7 @@ func (c command) removeOldCopies(dir, backups, newest string) int {
 		return c.fail("Error: the copy is made, and no old one is removed: %v", err)
 	}
 	if !held {
+		fmt.Fprintln(c.out, "No old copy is removed now: a restore or another copy is at work.")
 		return 0
 	}
 	defer unlock()
@@ -208,6 +210,9 @@ func (c command) removeOldCopies(dir, backups, newest string) int {
 	code := 0
 	for _, entry := range entries {
 		made, ours := copyMade(entry.Name())
+		if ours && entry.IsDir() && made.Sub(now()) > 24*time.Hour {
+			code = c.fail("Error: %s is dated more than a day after now and stays: look at the clock, then remove it or move it away", entry.Name())
+		}
 		if !ours || !entry.IsDir() || now().Sub(made) <= time.Duration(days)*24*time.Hour {
 			continue
 		}
@@ -258,14 +263,20 @@ func shares(theirs, current []string) bool {
 	return slices.ContainsFunc(theirs, func(name string) bool { return slices.Contains(current, name) })
 }
 
-// wholeBefore is the name of the newest whole copy that was made before newest, and "" where
-// there is none. A folder with the name of one and without service.db or orgs is none. One that
-// has an organization of current goes before any that has none: a copy of another service, or of
-// an empty folder, is no second copy of this one.
+// apart is how long before the new copy the second one that stays was made, where there is such
+// a one: what is wrong with the data today is in every copy of today. It is less than a day, as
+// a timer comes a little early or late.
+const apart = 22 * time.Hour
+
+// wholeBefore is the name of the second copy that stays: the newest whole one made at least
+// apart before newest, else the newest whole one before it, and "" where there is none. A folder
+// with the name of one and without service.db or orgs is none. One that has an organization of
+// current goes before any that has none: a copy of another service, or of an empty folder, is no
+// second copy of this one.
 func wholeBefore(backups string, entries []fs.DirEntry, newest string, current []string) (name string) {
 	last, _ := copyMade(newest)
 	var found time.Time
-	var ofThis bool
+	var ofThis, early bool
 	for _, entry := range entries {
 		made, ours := copyMade(entry.Name())
 		if !ours || !entry.IsDir() || !strings.HasPrefix(entry.Name(), wholeCopy) || !made.Before(last) {
@@ -279,8 +290,9 @@ func wholeBefore(backups string, entries []fs.DirEntry, newest string, current [
 		}
 		theirs, err := organizationsIn(folder)
 		same := err == nil && shares(theirs, current)
-		if name == "" || same && !ofThis || same == ofThis && made.After(found) {
-			name, found, ofThis = entry.Name(), made, same
+		old := last.Sub(made) >= apart
+		if name == "" || same && !ofThis || same == ofThis && (old && !early || old == early && made.After(found)) {
+			name, found, ofThis, early = entry.Name(), made, same, old
 		}
 	}
 	return name
