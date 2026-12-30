@@ -220,9 +220,12 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	if totalErr != nil {
 		log.Printf("admin: count submissions for %s: %v", formID, totalErr)
 	}
-	counts, more, countsErr := h.Store.TagCounts(formID)
+	var counts []store.TagCount
+	var more bool
+	var countsErr error
 	listed, listedErr := total, totalErr // how many the list has
 	if tag != "" {
+		counts, more, countsErr = h.Store.TagCounts(formID)
 		listed, listedErr = h.countTag(formID, filter, counts, more, countsErr)
 		if listedErr != nil {
 			log.Printf("admin: count the messages of a tag for %s: %v", formID, listedErr)
@@ -243,10 +246,23 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	if listedErr != nil {
 		pager.HasNext = len(subs) == pager.PageSize
 	}
+	// Where the page has all of the inbox, its messages say what else would be asked of it.
+	whole := tag == "" && totalErr == nil && total == len(subs)
+	ids := make([]string, len(subs))
+	unread := 0
+	for i, sub := range subs {
+		ids[i] = sub.ID
+		if !sub.Read {
+			unread++
+		}
+	}
 	// "inbox zero" is a positive assertion, so a swallowed error here is worse
 	// than the bare 0 it renders: it tells the operator there is nothing waiting.
 	// Same treatment as the Held stat below.
-	unread, unreadErr := h.Store.UnreadCount(formID)
+	var unreadErr error
+	if !whole {
+		unread, unreadErr = h.Store.UnreadCount(formID)
+	}
 	if unreadErr != nil {
 		log.Printf("admin: unread count for %s: %v", formID, unreadErr)
 	}
@@ -279,11 +295,18 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		Tag:           tag,
 		ListUnknown:   listedErr != nil,
 	}
-	ids := make([]string, len(subs))
-	for i, sub := range subs {
-		ids[i] = sub.ID
+	if tag == "" && !whole {
+		counts, more, countsErr = h.Store.TagCounts(formID)
 	}
-	tagsOf, tagsErr := h.Store.TagsOf(ids)
+	// Where the inbox has no tag, neither has a message of it, and the other way round.
+	var tagsOf map[string][]store.Tagged
+	var tagsErr error
+	if whole || countsErr != nil || len(counts) > 0 {
+		tagsOf, tagsErr = h.Store.TagsOf(ids)
+	}
+	if whole && (tagsErr != nil || len(tagsOf) > 0) {
+		counts, more, countsErr = h.Store.TagCounts(formID)
+	}
 	data.Tags, data.MoreTags = tagsOf, more
 	data.Pills = data.pills(counts, filter, listed)
 	data.Degraded = logged("admin: the tags of "+formID, tagsErr) || data.Degraded
@@ -305,21 +328,21 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		data.Degraded = logged("admin: the oldest that waits for "+formID, err) || data.Degraded
 		return oldest
 	}
-	box, whole := h.waits(r, h.Store.Tally, days, func(may plan.InForce) bool { return mails(may, waitingSince) })
+	box, read := h.waits(r, h.Store.Tally, days, func(may plan.InForce) bool { return mails(may, waitingSince) })
 	data.Box = box
-	data.Degraded = data.Degraded || !whole || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
+	data.Degraded = data.Degraded || !read || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
 	var since time.Time // of the oldest that the box speaks of
 	missed := func() bool {
 		may, err := h.Plan.InForce()
 		data.Degraded = logged("admin: what is in force for "+formID, err) || data.Degraded
 		return err == nil && h.emailsLeft(1) && mails(may, func() time.Time { return since })
 	}
-	came, read := h.cameIn(r, formID, "", missed, func(user string, joined func() (time.Time, error), now time.Time) (store.CameIn, error) {
+	came, all := h.cameIn(r, formID, "", missed, func(user string, joined func() (time.Time, error), now time.Time) (store.CameIn, error) {
 		told, err := h.Store.TellCameIn(formID, "", user, joined, now)
 		since = told.Oldest
 		return told, err
 	})
-	data.CameIn, data.Degraded = came, data.Degraded || !read
+	data.CameIn, data.Degraded = came, data.Degraded || !all
 	h.Render(w, "form_detail.html", data)
 }
 
