@@ -30,3 +30,11 @@
 - 2026-12-29 12:33 the long run of 2a03990d: 64 of 66 parts green, one skipped; red is the night round alone, stopped after 15 minutes
 - 2026-12-29 12:55 its cause, found in Linux with four processors and a disk that others use too: every message made two writes of its own to the main database, and the night stood behind them in the queue. All that wait are one write now. After 60 s: 100 organizations before, 1,250 now, 1,100 with no notes at all; the whole test 2 minutes
 - 2026-12-29 13:20 the strict review found one fault (a note that had only just come was refused with those that had waited a minute) and three missing tests; mended and looked at again. The affected run, nearly all of the 2,980 tests, found three guards red: two of a list, one because a panic's words could reach a log. The cause is mended, with no exception
+- 2026-12-29 13:24 pushed d9412c94: the usual run red in one of 1,488 browser tests, the long run 62 of 65 parts green. The night round is green; red are 822 MB of 800, and a comparison of the round
+- 2026-12-29 16:45 mended and merged: browser tests that looked before the page could have it; the comparison (tenth, mean, 95th); the memory (10 pages for an organization's database, 64 connections to the main one): 688 and 691 MB at the highest in Linux, with every slow test green twice
+- 2026-12-29 17:00 the affected run found a copy on a full disk that left its journal; mended in the one place where copies are made (5ae99283)
+- 2026-12-29 17:02 the owner: phase 5 begins now, beside the last run; if that is red only in a measurement of speed or memory, phase 4 is merged and it is mended in phase 5
+- 2026-12-29 17:20 six tests are red in the last days of a month; mended with one shared helper (7cd26b3d), each tried as on four days
+- 2026-12-29 17:31 pushed cdc5e6e5 with the long run
+- 2026-12-29 18:26 the long run of cdc5e6e5: 65 of 65 parts green, 731 MB at the highest. Red is the count of coverage alone, which ran for the first time in this phase: it leaves out the tests that go through the pages. With all tests nine of the ten packages under their minimum have 94 to 100%
+- 2026-12-29 18:47 the owner: every test counts, the minimums stay, and phase 4 is merged now; the count is changed in phase 5

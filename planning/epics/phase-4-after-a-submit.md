@@ -1,5 +1,5 @@
 # Phase 4 — After a submit
-Status: Approved (owner, 2026-12-25)
+Status: Done (2026-12-29), approved by the owner 2026-12-25
 Spec: specs/after-a-submit.md · Design: designs/phase-4-after-a-submit.md · Handoff: the pictures in design/batch-1 (message), batch-3, batch-4 (branding) and batch-5
 Done when: a message sent through a ready-made form on another site lands in the inbox, in a Twenty contact, in Slack and on a waitlist; the visitor has the freebie on the page and by email; the message shows all of it, one step that failed is tried again; and somebody leaves the waitlist with one click. On an install and on hosted.
 
@@ -16,7 +16,7 @@ It starts beside the end of phase 3 (owner, 2026-12-28), from feature/phase-3, w
 - W5: T46
 
 ### T32 · Steps: every one is written down and tried again
-Status: in progress
+Status: done
 Covers: ACT-R1, ACT-R2, ACT-R4, ACT-R7, ACT-AC5, ACT-AC6, ACT-AC7, ACT-AC8, ACT-AC12, ACT-AC14
 Depends on: none
 Touches: internal/store, internal/steps (new), internal/handler (submit, owed, quarantine, limits), internal/hosted (background), internal/service, internal/webhook, internal/mail, main.go, routes.go, internal/takeout, AGENTS.md §3
@@ -106,7 +106,7 @@ Produces: `reach.Guard`, `Guard.Judge(address) error`, `reach.Client(Guard)`; `t
 - [x] ACT-AC49
 
 ### T34 · After a submit: choose the steps
-Status: todo
+Status: done
 Covers: ACT-R3, ACT-R5, ACT-AC1, ACT-AC2, ACT-AC3, ACT-AC4, ACT-AC9, ACT-AC10
 Depends on: T32, T33, T38
 Touches: internal/handler (forms, steps), templates, static/app.js, static/app.css, internal/roles, routes.go, e2e
@@ -148,7 +148,7 @@ Produces: the parts `step`, `step-kind` and `connection` in templates/parts.html
 - [x] ACT-AC10
 
 ### T35 · What happened next, on each message
-Status: todo
+Status: done
 Covers: ACT-R6, ACT-AC11, ACT-AC13
 Depends on: T32
 Touches: internal/handler (submissions), templates (the open message), internal/mcpserver, e2e
@@ -185,7 +185,7 @@ Produces: the part `runs` in templates/parts.html; `store.RunsOf(message)`
 - [x] ACT-AC13
 
 ### T36 · Save the person in Twenty
-Status: todo
+Status: done
 Covers: ACT-R9, ACT-R10, ACT-AC2, ACT-AC3, ACT-AC15, ACT-AC16, ACT-AC19, ACT-AC20
 Depends on: T33, T34, T43
 Touches: internal/store (connections), internal/handler (twenty), internal/steps, templates, routes.go, internal/takeout, docs, e2e
@@ -229,7 +229,7 @@ Produces: table `connections`; `store.Connection`, `store.TryMissed(kind)`
 - [x] ACT-AC20
 
 ### T37 · Put the person on a waitlist
-Status: todo
+Status: done
 Covers: ACT-R11, ACT-AC2, ACT-AC3, ACT-AC21, ACT-AC22
 Depends on: T34, T40
 Touches: internal/store (waitlists), internal/steps, internal/handler (steps), templates, e2e
@@ -269,7 +269,7 @@ Produces: nothing
 - [x] ACT-AC22
 
 ### T38 · Choose which fields a form accepts
-Status: in progress
+Status: done
 Covers: ACT-R12, ACT-R13, ACT-AC23, ACT-AC24, ACT-AC25, ACT-AC26, ACT-AC52
 Depends on: none
 Touches: internal/fields (new), internal/store (forms), internal/handler (submit_fields, submit_refused, forms), templates, static/app.js, internal/takeout, e2e, AGENTS.md §3
@@ -315,7 +315,7 @@ Produces: the sections of a form's settings, `handler.FormSection`, each with it
 - [x] ACT-AC52
 
 ### T39 · A ready-made form for any site
-Status: todo
+Status: done
 Covers: ACT-R14, ACT-R15, ACT-AC27, ACT-AC28, ACT-AC29, ACT-AC30, ACT-AC31, ACT-AC51
 Depends on: T32, T38
 Touches: internal/handler (ready), templates, static/embed.js (new), static/form.css (new), router.go, routes.go, hosted.go, internal/store (forms), e2e
@@ -364,7 +364,7 @@ Produces: `GET /f/{form}/form`; the part `ready-form`
 - [x] ACT-AC51
 
 ### T40 · Leave a waitlist with one click
-Status: todo
+Status: done
 Covers: ACT-R20, ACT-R21, ACT-AC42, ACT-AC43, ACT-AC44, ACT-AC45, ACT-AC46
 Depends on: none
 Touches: internal/store (waitlists, broadcasts), internal/letter, internal/mail, internal/broadcaster, internal/handler (waitlists), templates, router.go, routes.go, hosted.go, internal/takeout, e2e
@@ -407,7 +407,7 @@ Produces: `store.Leave(list, key, now)`, `store.JoinAgain`, `store.Left(list, em
 - [x] ACT-AC46
 
 ### T41 · Give a freebie
-Status: todo
+Status: done
 Covers: ACT-R16, ACT-AC32, ACT-AC33, ACT-AC39
 Depends on: T32, T38, T43
 Serial with: T39
@@ -446,7 +446,7 @@ Produces: tables `freebies`, `freebie_files`, `gifts`; `store.Freebie`, `store.G
 - [x] ACT-AC39
 
 ### T42 · The freebie by email, and who got it
-Status: todo
+Status: done
 Covers: ACT-R17, ACT-R18, ACT-AC34, ACT-AC35, ACT-AC36, ACT-AC37, ACT-AC38
 Depends on: T35, T41
 Touches: internal/letter, internal/mail, internal/steps, internal/store (gifts), internal/handler (freebie), templates, e2e
@@ -487,7 +487,7 @@ Produces: `letter.Name(typed)`, what of a typed name may stand in an email to a 
 - [x] ACT-AC38
 
 ### T43 · A plan says what is in it
-Status: todo
+Status: done
 Covers: ACT-R23
 Depends on: none
 Touches: internal/plan, internal/pay, internal/service, internal/cli, internal/hosted (plan page), internal/handler (limits), e2e/support/hostedfolder, docs/hosted.md
@@ -524,7 +524,7 @@ Produces: `plan.Feature` (`Agents`, `Twenty`, `Freebie`, `OwnName`), `InForce.Ha
 - [x] ACT-R23, for the plan page and the commands
 
 ### T44 · Without the Formward name
-Status: todo
+Status: done
 Covers: ACT-R19, ACT-AC40, ACT-AC41
 Depends on: T39, T42, T43
 Touches: internal/store (settings), internal/handler (branding, thanks, ready), internal/letter, templates, internal/hosted (organization settings), e2e
@@ -564,7 +564,7 @@ Produces: the part `made-with`, the one place the name stands in front of visito
 - [x] ACT-AC41
 
 ### T45 · End the emails to an outside address
-Status: todo
+Status: done
 Covers: ACT-R22, ACT-AC47
 Depends on: T34, T40
 Touches: internal/hosted (notify), internal/handler (steps), internal/letter, internal/service, templates, e2e
@@ -602,7 +602,7 @@ Produces: nothing
 - [x] ACT-AC47
 
 ### T46 · The whole of it, on both kinds of service
-Status: todo
+Status: done
 Covers: ACT-AC48, ACT-AC50
 Depends on: T36, T37, T42, T44, T45
 Touches: main_test.go and the tests of the whole service, e2e, docs, README.md
