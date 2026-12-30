@@ -281,6 +281,33 @@ func TestWhatIsMappedStaysAmongVeryManyFields(t *testing.T) { // ACT-R9, E63
 	}
 }
 
+// TestAMappedFieldWithALongNameIsCutBetweenSigns: a field that was called something else in Twenty since
+// stays a choice, whose name is cut where a reader sees a sign end.
+func TestAMappedFieldWithALongNameIsCutBetweenSigns(t *testing.T) { // T58, ACT-R9
+	t.Parallel()
+	for what, tt := range map[string]struct {
+		shown, on string // what is offered, and what comes after it in Twenty
+	}{
+		"plain letters":     {strings.Repeat("w", longestChoice), "www"},
+		"an accent":         {strings.Repeat("w", longestChoice-1), "e\u0301 and more"},
+		"an emoji of three": {strings.Repeat("w", longestChoice-3), "👩\u200d👩\u200d👧 and more"},
+		"a flag":            {strings.Repeat("w", longestChoice-1), "🇩🇪 and more"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := newCRM(t)
+			c.AddField(twentytest.Field{Name: "budget", Label: "Budget", Type: "TEXT"})
+			c.accepts("f1", "name", "email", "sum")
+			c.aConnected("sum to Budget")
+			c.RemoveField("budget")
+			c.AddField(twentytest.Field{Name: "budget", Label: tt.shown + tt.on, Type: "TEXT"})
+			if got, want := goes(t, c.opensPeople("f1")), "name to Name, email to Email, sum to "+tt.shown; got != want {
+				t.Errorf("T58 what goes where is %+q, want %+q", got, want)
+			}
+		})
+	}
+}
+
 // TestNoMoreRowsAreTakenThanTheFormHasFields: whoever sends the page chose how many it has.
 func TestNoMoreRowsAreTakenThanTheFormHasFields(t *testing.T) { // ACT-R9, ACT-AC3
 	t.Parallel()

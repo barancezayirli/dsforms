@@ -153,6 +153,21 @@ func Letters(s string) (n int) {
 	return n
 }
 
+// First is the start of s with so many characters as a reader sees them, each with its marks. One that
+// is made of very many is cut.
+func First(s string, letters int) string {
+	r, most := []rune(s), letters*steppedBack
+	for at := range r {
+		if beginsSign(r, at) {
+			letters--
+		}
+		if letters < 0 || at == most {
+			return string(r[:at])
+		}
+	}
+	return s
+}
+
 // splitsFlag says whether at is between the two halves of a flag, which are
 // counted from the first half in the row.
 func splitsFlag(r []rune, at int) bool {

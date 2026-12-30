@@ -35,6 +35,9 @@ func TestAnOwnerReadsWhyAnEmailDidNotArrive(t *testing.T) { // T15-AC2
 		{"anything else", "goroutine 7: something inside", 1, "The email could not be sent."},
 		{"exactly as long as is shown", "send mail: RCPT: 550 " + long[:len("é")*174], 1, "The mail server said: 550 " + long[:len("é")*174]},
 		{"longer than is shown", "send mail: RCPT: 550 " + long, 1, "The mail server said: 550 " + long[:len("é")*174] + "…"},
+		{"cut at an accent", "send mail: RCPT: 550 " + long[:len("é")*173] + "e\u0301 and more", 1, "The mail server said: 550 " + long[:len("é")*173] + "…"}, // T58
+		{"cut at an emoji of three", "send mail: RCPT: 550 " + long[:len("é")*171] + "👩\u200d👩\u200d👧 and more", 1, "The mail server said: 550 " + long[:len("é")*171] + "…"},
+		{"cut at a flag", "send mail: RCPT: 550 " + long[:len("é")*173] + "🇩🇪 and more", 1, "The mail server said: 550 " + long[:len("é")*173] + "…"},
 	} {
 		if _, err := in.s.DB().Exec("UPDATE deliveries SET error = ?, attempts = ? WHERE status = 'failed'", tt.kept, tt.tries); err != nil {
 			t.Fatal(err)

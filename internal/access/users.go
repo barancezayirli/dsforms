@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // User represents a user account.
@@ -341,13 +342,9 @@ func (u User) Initials() string {
 	case len(fields) == 0:
 		return "?"
 	case len(fields) == 1:
-		r := []rune(fields[0])
-		if len(r) == 1 {
-			return strings.ToUpper(string(r[0]))
-		}
-		return strings.ToUpper(string(r[0:2]))
+		return strings.ToUpper(sender.First(fields[0], 2))
 	default:
-		return strings.ToUpper(string([]rune(fields[0])[0:1]) + string([]rune(fields[1])[0:1]))
+		return strings.ToUpper(sender.First(fields[0], 1) + sender.First(fields[1], 1))
 	}
 }
 
