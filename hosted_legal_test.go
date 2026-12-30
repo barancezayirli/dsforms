@@ -1,13 +1,13 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"go/ast"
 	"html"
 	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -36,16 +36,14 @@ var legalOnes = []struct{ path, file, title, says string }{
 	{"/data", "data", "Who is responsible for the data", "In the words of the law you are the controller."},
 }
 
+// In the program and not read from its folder: some tests start this program again in another one.
+//
+//go:embed internal/legal/texts/terms.txt
+var theTermsFile string
+
 // termsNow is the version that stands in the file of the terms. Every account of the tests has accepted it, or they would
 // be told of it and asked for it.
-var termsNow = func() string {
-	text, err := os.ReadFile("internal/legal/texts/terms.txt")
-	version := regexp.MustCompile(`(?m)^version: (\S+)$`).FindSubmatch(text)
-	if err != nil || version == nil {
-		panic(fmt.Sprint("the terms have no version: ", err))
-	}
-	return string(version[1])
-}()
+var termsNow = regexp.MustCompile(`(?m)^version: (\S+)$`).FindStringSubmatch(theTermsFile)[1]
 
 // legalPage is one of the four as anybody gets it.
 func (h *hosted) legalPage(path string) answer {
