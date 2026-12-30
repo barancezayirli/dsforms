@@ -162,7 +162,8 @@ until you switch it on, under **Settings**, **Branding**.
 
 **When a message is not taken**, the visitor gets a short page that says so and
 what to do; that page may stand in a frame of your website. A program that asks for JSON gets the status, with `{"error": "…"}`
-for 404, 422, 429, 500 and 503, and a line of plain text for 400.
+for 404, 422, 429, 500 and 503, and a line of plain text for 400. A post in JSON
+gets every error as `{"error": "…"}`, with 413 for one that is too long.
 
 ## Documentation
 

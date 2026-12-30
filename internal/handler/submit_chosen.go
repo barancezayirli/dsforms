@@ -8,7 +8,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
-	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -78,11 +77,7 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, statu
 	if !wantsJSON(r) {
 		told := make([]toldField, len(wrong))
 		for i, one := range wrong {
-			label, cut := sender.Excerpt(fields.Label(one.Name), fields.MostOfAName)
-			if cut {
-				label += "…"
-			}
-			told[i] = toldField{Label: label, Why: one.Why}
+			told[i] = toldField{Label: shortName(fields.Label(one.Name)), Why: one.Why}
 		}
 		p.show(w, visitorPage{Status: status, Icon: fieldsWrong.icon, Title: fieldsWrong.title,
 			Text: "Your " + aMessage + " was not sent.", Told: told, Then: fieldsWrong.advice})
@@ -90,7 +85,7 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, statu
 	}
 	why := make(map[string]fields.Why, len(wrong))
 	for _, one := range wrong {
-		why[one.Name] = one.Why
+		why[shortName(one.Name)] = one.Why
 	}
 	said := map[string]any{"error": fieldsWrong.error, "fields": why}
 	if fromReadyForm(r) {
@@ -98,9 +93,19 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, statu
 		// answer itself: a header has no room for them.
 		labels := map[string]string{}
 		for _, one := range wrong {
-			labels[one.Name] = fields.Label(one.Name)
+			labels[shortName(one.Name)] = shortName(fields.Label(one.Name))
 		}
 		said["labels"] = labels
 	}
 	writeJSON(w, status, said)
+}
+
+// shortName is the name of a field, or its label, as a refusal says it: as it is, up to the
+// longest a chosen field can have, and of a longer one, which a sender may have made up, the
+// start.
+func shortName(name string) string {
+	if r := []rune(name); len(r) > fields.MostOfAName {
+		return string(r[:fields.MostOfAName]) + "…"
+	}
+	return name
 }

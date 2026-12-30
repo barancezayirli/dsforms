@@ -232,7 +232,7 @@ func (p VisitorPages) unread(w http.ResponseWriter, r *http.Request, sent string
 		if saysJSON(r) {
 			what.status, what.bare = http.StatusRequestEntityTooLarge, "too long: 64 KB may be sent"
 		}
-	case saysJSON(r):
+	case errors.Is(err, errNotJSON):
 		what.bare = "send one JSON object with simple fields"
 	}
 	p.refuse(w, r, sent, what)

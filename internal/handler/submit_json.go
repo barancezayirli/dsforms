@@ -85,15 +85,12 @@ func readJSON(w http.ResponseWriter, r *http.Request) error {
 					return errNotJSON
 				}
 			}
-			switch v := value.(type) {
-			case json.Delim:
+			text, sent, ok := simple(value)
+			if !ok {
 				return &badField{fields.Problem{Name: name, Why: sendSimple}, "is nested"}
-			case string:
-				r.PostForm.Add(name, v)
-			case json.Number:
-				r.PostForm.Add(name, v.String())
-			case bool:
-				r.PostForm.Add(name, strconv.FormatBool(v))
+			}
+			if sent {
+				r.PostForm.Add(name, text)
 			}
 			if !list {
 				break
@@ -110,6 +107,22 @@ func readJSON(w http.ResponseWriter, r *http.Request) error {
 	}
 	putFirst(r)
 	return nil
+}
+
+// simple is a value of JSON as the text of a field. sent is false for null, and ok for what
+// is nested.
+func simple(value json.Token) (text string, sent, ok bool) {
+	switch v := value.(type) {
+	case nil:
+		return "", false, true
+	case string:
+		return v, true, true
+	case json.Number:
+		return v.String(), true, true
+	case bool:
+		return strconv.FormatBool(v), true, true
+	}
+	return "", false, false
 }
 
 // putFirst adds what was posted to r.Form, before what the address says.
