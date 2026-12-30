@@ -160,17 +160,10 @@ func InDomain(v, domain string) bool {
 }
 
 // Hosts are the domains of the addresses that InDomain reads in a value, for who asks about
-// several domains and reads the value once.
-func Hosts(v string) []string {
-	v = strings.TrimSpace(v)
-	if d := Dotless(v); d != v {
-		return append(hosts(d), hosts(v)...)
-	}
-	return hosts(v)
-}
-
-// hosts is Hosts for a value as it stands.
-func hosts(v string) (out []string) {
+// several domains and reads the value once. The dot at the end of a whole domain is left out, as
+// no rule has it.
+func Hosts(v string) (out []string) {
+	v = Dotless(strings.TrimSpace(v))
 	if a, err := mail.ParseAddress(v); err == nil {
 		v = a.Address
 		at := strings.LastIndex(v, "@")

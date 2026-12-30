@@ -1,6 +1,8 @@
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { beside } from './support/happened.ts';
 import { emptyForAMember, expect, nothingYet, test } from './support/hosted.ts';
-import { bar, main, notices, rows } from './support/parts.ts';
+import { bar, drawer, main, notices, rows } from './support/parts.ts';
 
 // What somebody sees whose role is too small (planning/design/batch-7: role.no.page, role.no.action). Mia is an admin of
 // Acme, until a test makes her a member. Its name stands apart from the sentence, between two signs that show nothing.
@@ -41,6 +43,30 @@ for (const javaScriptEnabled of [true, false]) {
     });
   });
 }
+
+test('T58, GRD-AC34: a member closes a message and no row is left: the focus is on what the list says, which has no link', async ({ browserOf, hosted }) => {
+  hosted.becomes(mia, 'Acme', 'member');
+  const page = await (await browserOf(mia)).newPage();
+  const inbox = hosted.at('Acme', '/admin/forms/acme-form');
+  await page.goto(inbox);
+  let release = () => {};
+  const late = new Promise<void>((go) => { release = go; });
+  await page.route((url) => url.pathname === inbox, async (route) => {
+    if (route.request().resourceType() === 'fetch') await late;
+    await route.continue().catch(() => undefined);
+  });
+  await rows(page).first().getByRole('link').first().click();
+  await expect(drawer(page).getByRole('dialog')).toBeVisible();
+  // Somebody else deletes all of them, before the list behind is asked for again.
+  beside(join(hosted.folder, 'hosted', 'orgs', `${hosted.id('Acme')}.db`), (db) => { db.prepare("DELETE FROM submissions WHERE form_id = 'acme-form' AND is_held = 0").run(); });
+  release();
+  await expect(rows(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
+  const says = main(page).getByRole('heading', { name: 'No submissions yet' });
+  await expect(says).toBeFocused();
+  await expect(says.locator('xpath=..').getByRole('link'), 'nothing to press').toHaveCount(0);
+});
 
 test('ORG-AC12: a member marks what is held as not spam, one and several, and is offered nothing that deletes', async ({ browserOf, hosted }) => {
   hosted.becomes(mia, 'Acme', 'member');
