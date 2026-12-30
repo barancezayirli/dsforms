@@ -34,6 +34,12 @@ const test = ofTheService.extend<{ mail: KeptMail; as(email?: string): Promise<P
   },
 });
 
+/** The first organization is suspended, which every page of it answers with 403. */
+const isSuspended = async ({ hosted, allowStatus }: { hosted: Hosted; allowStatus(status: number): void }) => {
+  allowStatus(403);
+  hosted.suspends(first);
+};
+
 test.describe('without a script, on a phone', () => {
   test.use({ javaScriptEnabled: false });
 
@@ -136,7 +142,7 @@ test.describe('with the keyboard alone', () => {
     who: string;
     path: string;
     /** What comes before the page is opened. */
-    before?: (here: { page: Page; hosted: Hosted }) => Promise<void>;
+    before?: (here: { page: Page; hosted: Hosted; allowStatus(status: number): void }) => Promise<void>;
     opener: (page: Page) => Locator;
     over: (page: Page) => Locator;
     /** What has the focus once it is open. */
@@ -167,6 +173,7 @@ test.describe('with the keyboard alone', () => {
     },
     'the question before somebody is removed (members.html)': { who: people.owner, path: '/admin/members', opener: (page) => rowOf(page, people.member).getByRole('button', { name: /remove/i }), ...question(/^Remove/) },
     'the question before leaving (organization.html)': { who: people.admin, path: '/admin/organization', opener: (page) => button(page, /^Leave/), ...question(/^Leave/) },
+    'the question before leaving a suspended one (account_state.html)': { who: people.admin, path: '/admin', before: isSuspended, opener: (page) => button(page, /^Leave/), ...question(/^Leave/) },
     'the question before the plan is cancelled (plan_billing.html)': { who: people.owner, path: '/admin/plan/payment', before: begins, opener: (page) => button(page, 'Cancel the plan'), ...question(/^Cancel the plan/, 'Keep the plan') },
   };
 
@@ -180,9 +187,9 @@ test.describe('with the keyboard alone', () => {
   });
 
   for (const [name, it] of Object.entries(all)) {
-    test(`ORG-AC33: ${name}: opened, gone through, closed with Escape and by its button, and the focus is back where it was`, async ({ browserOf, hosted }) => {
+    test(`ORG-AC33: ${name}: opened, gone through, closed with Escape and by its button, and the focus is back where it was`, async ({ browserOf, hosted, allowStatus }) => {
       const page = await (await browserOf(it.who)).newPage();
-      await it.before?.({ page, hosted });
+      await it.before?.({ page, hosted, allowStatus });
       const posted: string[] = [];
       page.on('request', (r) => void (r.method() === 'POST' && posted.push(r.url())));
       await page.goto(hosted.at(first, it.path));
@@ -225,13 +232,15 @@ test.describe('with the keyboard alone', () => {
 });
 
 test.describe('with the script', () => {
-  const both = {
+  const both: Record<string, { who: string; path: string; before?: typeof isSuspended; press(page: Page): Locator; yes: RegExp; to: RegExp; says: string }> = {
     'somebody is removed': { who: people.owner, path: '/admin/members', press: (page: Page) => rowOf(page, people.member).getByRole('button', { name: /remove/i }), yes: /^Remove/, to: /\/members\/[^/]+\/remove$/, says: `${people.member} was removed.` },
     'an admin leaves': { who: people.admin, path: '/admin/organization', press: (page: Page) => button(page, /^Leave/), yes: /^Leave/, to: /\/organization\/leave$/, says: `You left ${first}.` },
+    'an admin leaves a suspended one': { who: people.admin, path: '/admin', before: isSuspended, press: (page: Page) => button(page, /^Leave/), yes: /^Leave/, to: /\/organization\/leave$/, says: `You left ${first}.` },
   };
   for (const [what, it] of Object.entries(both)) {
     for (const [box, without] of [["the page's own box", undefined], ["the browser's box, where the page can show none", () => Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')], ["the browser's box, where a form can't be sent again", () => Reflect.deleteProperty(HTMLFormElement.prototype, 'requestSubmit')]] as const) {
-      test(`ORG-AC33: ${what}, asked once, by ${box}, and never again on a page`, async ({ browserOf, hosted }) => {
+      test(`ORG-AC33: ${what}, asked once, by ${box}, and never again on a page`, async ({ browserOf, hosted, allowStatus }) => {
+        await it.before?.({ hosted, allowStatus });
         const page = await (await browserOf(it.who)).newPage();
         const own = !without;
         if (without) await page.addInitScript(without);
@@ -262,11 +271,16 @@ test.describe('leaving an organization, whatever its name', () => {
   const names = ['Boxworks', 'W'.repeat(60)];
   test.use({ holds: { organizations: names.map((name) => ({ name, members: [{ email: people.owner, role: 'owner' }, { email: people.admin, role: 'admin' }] })) } });
 
-  for (const javaScriptEnabled of [true, false]) {
-    test(`ORG-AC14, org.leave: the button is one line with its mark, and the yes is "Leave", with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, async ({ browserOf, hosted }) => {
+  for (const [javaScriptEnabled, path] of [[true, '/admin/organization'], [false, '/admin/organization'], [true, '/admin'], [false, '/admin']] as const) {
+    const suspended = path === '/admin';
+    test(`ORG-AC14, org.leave: the button ${suspended ? 'on the closed page of a suspended one ' : ''}is one line with its mark, and the yes is "Leave", with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, async ({ browserOf, hosted, allowStatus }) => {
+      if (suspended) {
+        allowStatus(403);
+        for (const name of names) hosted.suspends(name);
+      }
       const page = await (await browserOf(people.admin, { javaScriptEnabled })).newPage();
       for (const name of names) {
-        await page.goto(hosted.at(name, '/admin/organization'));
+        await page.goto(hosted.at(name, path));
         const opens = button(page, /^Leave/);
         expect(withoutMarks((await opens.textContent())!).trim()).toBe(`Leave ${name}`);
         for (const width of [320, 390, 1280]) {

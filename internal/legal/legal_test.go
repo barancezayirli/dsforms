@@ -473,3 +473,74 @@ func TestTheSummaryIsTheFirstSentence(t *testing.T) { // LCH-R3, LCH-AC3
 		}
 	}
 }
+
+// ownVersions says which of the two pages that are part of the terms have a version of their own, or a day of their own.
+func ownVersions(pages []Page) (wrong []string) {
+	at := func(path string) Page {
+		return pages[slices.IndexFunc(pages, func(p Page) bool { return p.Path == path })]
+	}
+	terms := at("/terms")
+	for _, path := range []string{"/acceptable-use", "/data"} {
+		if one := at(path); one.Version > terms.Version || one.From.After(terms.From) {
+			wrong = append(wrong, fmt.Sprintf("%s is of %s and holds from %s, and the terms are of %s and hold from %s: a change of it needs a new version of the terms", path, one.Version, one.Day, terms.Version, terms.Day))
+		}
+	}
+	return wrong
+}
+
+// TestNoPartOfTheTermsIsNewerThanTheTerms: "Acceptable use" and "Who is responsible for the data" belong to them, so
+// everybody is told of a change and asked for it, which only a new version of the terms does.
+func TestNoPartOfTheTermsIsNewerThanTheTerms(t *testing.T) { // LCH-R3, LCH-R5
+	t.Parallel()
+	pages := pagesWith(t, someValues())
+	if wrong := ownVersions(pages); len(wrong) > 0 {
+		t.Errorf("LCH-R5 %s", strings.Join(wrong, "\n"))
+	}
+	// The check sees one that is changed alone, by its version or by its day; the page about privacy is no part of them.
+	for path, wrong := range map[string]int{"/terms": 0, "/privacy": 0, "/acceptable-use": 1, "/data": 1} {
+		for how, changes := range map[string]func(p *Page){
+			"another version": func(p *Page) { p.Version = "2999-01-01" },
+			"another day":     func(p *Page) { p.From = p.From.AddDate(0, 0, 1) },
+		} {
+			tried := slices.Clone(pages)
+			for i := range tried {
+				if tried[i].Path == path {
+					changes(&tried[i])
+				}
+			}
+			if got := ownVersions(tried); len(got) != wrong {
+				t.Errorf("with %s of %s alone the check says %q, want %d", how, path, got, wrong)
+			}
+		}
+	}
+}
+
+// TestTheGuideSaysWhatAChangeOfATextNeeds of whoever runs the service.
+func TestTheGuideSaysWhatAChangeOfATextNeeds(t *testing.T) { // LCH-R3, LCH-R5
+	t.Parallel()
+	_, rest, there := strings.Cut(contentOf(t, "../../docs/hosted.md"), "### When something changes")
+	if !there {
+		t.Fatal("docs/hosted.md has nothing on what happens when something changes")
+	}
+	section, _, _ := strings.Cut(rest, "\n#")
+	// What stands together in one point of the list, or in one paragraph.
+	var points []string
+	for _, one := range regexp.MustCompile(`\n\s*\n|\n- `).Split(section, -1) {
+		points = append(points, strings.Join(strings.Fields(one), " "))
+	}
+	for what, words := range map[string][]string{
+		"a change of a page that belongs to the terms": {"Acceptable use", "Who is responsible for the data", "needs a new version of the terms", "`changed`"},
+		"another text about privacy":                   {"privacy", "`from`", "30 days"},
+		"a company that helps":                         {"company", "35 days"},
+		"whoever could not be told":                    {"could not be told", "asked"},
+	} {
+		if !slices.ContainsFunc(points, func(point string) bool {
+			return !slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(point, word) })
+		}) {
+			t.Errorf("LCH-R3 docs/hosted.md says nothing of %s with %q in one place", what, words)
+		}
+	}
+	if strings.Contains(strings.Join(points, " "), "is not asked to accept anything") {
+		t.Error("LCH-R5 docs/hosted.md says that whoever got no email is not asked, and they are")
+	}
+}

@@ -147,7 +147,7 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| (?:hosted|website) \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'service.delete': 'T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion', 'terms.changed': 'T65 of phase 6',
+  'service.delete': 'T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion',
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'settings.domain': 'phase 4',

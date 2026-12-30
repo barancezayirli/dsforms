@@ -707,6 +707,9 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	}
 	invited := theirs.browser()
 	invited.get("/invite/" + raw)
+	// And in one the terms have changed.
+	changed, _, _ := haveChanged(t, func(d *hostedDeps) { d.templates = templates })
+	asked := changed.as(changed.ada, changed.acme)
 
 	type ask struct {
 		path  string
@@ -757,6 +760,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
 		"leave.html":             {page(leaves)},
 		"signup.html":            {page(service + "/signup")},
+		"terms.html":             {{path: asked.root + "/admin", by: asked}},
 		"forgot.html":            {page(service + "/forgot")},
 		"reset.html":             {page(service + reset)},
 		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},

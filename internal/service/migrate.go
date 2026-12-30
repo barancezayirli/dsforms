@@ -80,6 +80,9 @@ func migrate(tx *sql.Tx) error {
 	if err := keyChanges(tx); err != nil {
 		return fmt.Errorf("give each subscription its own change: %w", err)
 	}
+	if err := keyTerms(tx); err != nil {
+		return fmt.Errorf("give each accepted version its own row: %w", err)
+	}
 	if err := numberEmails(tx); err != nil {
 		return fmt.Errorf("give the plans their number of emails: %w", err)
 	}

@@ -150,7 +150,7 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 	// its own.
 	first := &crowded{mark: fmt.Sprintf("zz%05d", 0), kind: kind(0)}
 	first.owner = first.mark + "@people.example"
-	ada, err := main.CreateAccount(first.owner, theirPassphrase, "2027-04")
+	ada, err := main.CreateAccount(first.owner, theirPassphrase, termsNow)
 	ok(err)
 	made, err := main.CreateOrganization("Number "+first.mark, ada.ID)
 	ok(err)

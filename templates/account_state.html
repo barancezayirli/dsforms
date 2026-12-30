@@ -9,6 +9,7 @@
   {{if .Link}}<div><a class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" href="{{.Link}}">{{with .LinkIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.LinkText}}</a></div>{{end}}
   {{with .Also}}<div class="bare-more"><a class="btn btn-secondary btn-block" href="{{.}}">{{$.AlsoText}}</a></div>{{end}}
   {{with .Quiet}}<div class="bare-more"><a class="btn btn-quiet btn-block" href="{{.}}">{{$.QuietText}}</a></div>{{end}}
+  {{with .Leave}}<div{{if $.Link}} class="bare-more"{{end}}>{{template "question" (dict "Leave" true "Root" $.Root "Name" .Name "Ask" .Ask "Block" true)}}</div>{{end}}
   {{if .Button}}
   {{if eq .Do "again"}}<form method="POST" action="/verify/again">{{with .To}}<input type="hidden" name="email" value="{{.}}">{{end}}
   {{else if eq .Do "verify"}}<form method="POST" action="/verify/{{.Secret}}">
@@ -24,5 +25,9 @@
 </div>
 {{if .SignOut}}<form class="bare-foot" method="POST" action="{{$.Root}}/admin/logout"><a class="btn btn-quiet link" href="{{.FootLink}}">{{.FootLinkText}}</a><span class="bare-dot">·</span><button class="btn btn-quiet link" type="submit">Sign out</button></form>
 {{else if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
+{{if .Leave}}{{template "question" (dict)}}
+<script src="/static/app.js?v={{.AssetVer}}" defer></script>
+<script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+<script src="/static/question.js?v={{.AssetVer}}" defer></script>{{end}}
 {{template "icons-hosted"}}
 {{template "bare-end"}}

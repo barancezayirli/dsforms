@@ -455,6 +455,11 @@ form.bare-foot .bare-dot { margin: 0; }
 .bare .card { gap: 0; padding: 28px; box-shadow: var(--shadow-md); }
 .bare .notice { margin-bottom: 20px; padding: 9px 13px; font-size: 13px; font-weight: 400; }
 .bare .field { margin-bottom: 22px; }
+/* A few points in a sheet, such as what is new in the terms. */
+.bare .plain { margin: 6px 0 14px; padding-left: 18px; font-size: 14.5px; line-height: 1.7; color: var(--ink-2); }
+.bare .card > h1:has(~ .plain) { margin-bottom: 4px; }
+/* The words of the box keep the drawn distance to the button, unless a mistake stands between. */
+.bare .card > div:has(> .field-pick:last-child) + .btn { margin-top: 5px; }
 .bare .field:last-child { margin-bottom: 0; }
 .bare .card > .btn { margin-top: 22px; }
 .bare .card > h1 { margin-bottom: 14px; }

@@ -583,6 +583,7 @@ var ownPeoplesPages = map[string]string{
 	"templates/account_state.html":     "whoever has an account of the service",
 	"templates/organization_name.html": "whoever has an account of the service",
 	"templates/invite.html":            "whoever is invited to an organization",
+	"templates/terms.html":             "whoever has an account of the service",
 	"templates/web_home.html":          "whoever reads our own website",
 	"templates/web_selfhost.html":      "whoever reads our own website",
 	"templates/web_pricing.html":       "whoever reads our own website",

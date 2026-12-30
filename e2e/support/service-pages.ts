@@ -118,6 +118,13 @@ const writesTheFirst = async (page: Page) => {
   await page.waitForURL(/\/broadcasts\/[^/]+$/);
 };
 const nameSwitch = (page: Page) => main(page).getByRole('switch', { name: /Made with Formward/ });
+/** To the page that asks for the new terms, in the place of this one of the first organization. */
+const isToAccept = async ({ page, hosted, mail, allowStatus }: Here, wanted: string) => {
+  allowStatus(403);
+  await hosted.areToAccept(mail);
+  await page.goto(at(wanted)(hosted));
+  await heading(page, 'Our terms have changed');
+};
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
 
@@ -127,6 +134,12 @@ const toASuspended = async ({ page, hosted, allowStatus }: Here, path: string) =
   hosted.suspends(first);
   await page.goto(at(path)(hosted));
   await heading(page, `${first} is suspended`);
+};
+
+/** The same, to its "Leave". */
+const toItsLeave = async (here: Here) => {
+  await toASuspended(here, '/admin');
+  await expect(button(here.page, /^Leave/)).toBeVisible();
 };
 
 /** To the page before the payment, of the first plan that costs something. */
@@ -572,6 +585,22 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'a link to confirm that is too old', template: 'account_state.html', path: '/verify/', drawn: 'auth.verify.old', act: ({ page }) => heading(page, 'This link is too old') },
 
+  // New terms, asked for in the place of the page that somebody wanted (LCH-AC5).
+  { name: 'new terms, for an owner', template: 'terms.html', who: owner, holds: { ...world, earlier: [owner] }, drawn: 'terms.changed', act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await expect(main(here.page).getByRole('link', { name: 'Export everything', exact: true })).toBeVisible();
+  } },
+  { name: 'new terms, for a member', template: 'terms.html', who: member, holds: { ...world, earlier: [member] }, drawn: { not: '"terms.changed" without the export, which is for owners' }, act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await expect(main(here.page).getByRole('link', { name: 'Export everything', exact: true })).toHaveCount(0);
+  } },
+  { name: 'new terms, without a tick', template: 'terms.html', who: owner, holds: { ...world, earlier: [owner] }, drawn: { not: '"terms.changed" with the error of the box in "auth.signup.errors"' }, act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await sends(here.page, {}, 'Go on');
+    await says(here.page, 'Accept the terms to go on.');
+    await isWrong(here.page, 1);
+  } },
+
   // Signing in, and a new password.
   { name: 'sign in', template: 'login.html', path: '/admin/login', drawn: { not: '"auth.signin", drawn as batch 1 has it, with the two links of the service' } },
   { name: 'sign in, refused', template: 'login.html', path: '/admin/login', drawn: like('auth.signin'), act: async ({ page }) => {
@@ -844,10 +873,25 @@ export const ofTheService: ServiceState[] = [
       await says(here.page, 'Its forms do not accept messages for now. Nothing is deleted.');
       await expect(here.page.getByText('A reason for its owner alone')).toHaveCount(0);
       for (const its of ['Write to us', 'Export everything', 'Delete organization']) await expect(here.page.getByRole('link', { name: its, exact: true }), its).toHaveCount(who === owner ? 1 : 0);
+      await expect(button(here.page, /^Leave/), 'the way to leave, which only an only owner has not').toHaveCount(who === owner ? 0 : 1);
       await expect(here.page.getByRole('link', { name: 'Change organization', exact: true })).toBeVisible();
       await expect(here.page.getByRole('link', { name: 'Sign out', exact: true }).or(here.page.getByRole('button', { name: 'Sign out', exact: true }))).toBeVisible();
     },
   })),
+  { name: 'the organization is suspended, for one of its owners', template: 'account_state.html', who: admin, drawn: { not: '"org.suspended.owner" with the button of "org.leave.admin"' }, act: async (here) => {
+    here.hosted.becomes(admin, first, 'owner');
+    await toItsLeave(here);
+    await expect(here.page.getByRole('link', { name: 'Delete organization', exact: true })).toBeVisible();
+  } },
+  { name: 'the question before leaving a suspended organization', template: 'account_state.html', who: member, drawn: { not: '"org.leave.admin" over "org.suspended.member"' }, act: async (here) => {
+    await toItsLeave(here);
+    await button(here.page, /^Leave/).click();
+    await question(here.page);
+  } },
+  { name: 'the page that asks before leaving a suspended organization', template: 'ask.html', who: member, drawn: { not: 'the words of "org.leave.admin" on a page, for a browser without a script' }, act: async (here) => {
+    await toItsLeave(here);
+    await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), `Leave ${first}?`);
+  } },
   { name: 'the export of a suspended organization, in a frame without the menu', template: 'base.html', who: owner, frame: true, drawn: { not: '"org.suspended", whose frame it has' }, act: async (here) => {
     await toASuspended(here, '/admin');
     await here.page.getByRole('link', { name: 'Export everything', exact: true }).click();

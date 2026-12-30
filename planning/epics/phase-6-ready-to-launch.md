@@ -123,7 +123,7 @@ Builder: screen-builder
 - [x] LCH-AC2
 
 ### T65 · Accepting the terms again
-Status: to-do
+Status: done
 Covers: LCH-R5, LCH-AC5
 Depends on: T63
 Touches: internal/service, internal/hosted
@@ -139,7 +139,7 @@ Builder: screen-builder · strict review
 - LCH-R3: `formward tell <file>`: a text of the operator's to the owners of all organizations, or of those on one plan, for a limit that goes down; stopped in between, run again → each once (default)
 
 #### Criteria
-- [ ] LCH-AC5
+- [x] LCH-AC5
 
 ### T66 · The owner's agent: look, stop, start
 Status: to-do

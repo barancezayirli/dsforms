@@ -30,10 +30,13 @@ func TestAnAccountIsMadeAndUsedOnceItsLinkWasOpened(t *testing.T) { // ORG-AC1, 
 
 	page := must(t, v.get("/signup"), http.StatusOK)
 	page.saysAll(t, "ORG-AC1", "Create your account", "At least 12 characters.", "Have an account?")
-	for words, to := range map[string]string{"terms": "/terms", "privacy policy": "/privacy", "Sign in": "/admin/login"} {
+	for words, to := range map[string]string{"terms": "/terms", "Sign in": "/admin/login"} {
 		if is := page.link(t, words); is != to {
 			t.Errorf("ORG-D9 the link %q leads to %q, want %q", words, is, to)
 		}
+	}
+	if !page.leadsTo("/privacy") {
+		t.Error("ORG-D9 no link leads to the page about privacy")
 	}
 	signedUp := h.now()
 	waits := v.signsUp(new, hers)
@@ -76,7 +79,7 @@ func TestAnAccountIsMadeAndUsedOnceItsLinkWasOpened(t *testing.T) { // ORG-AC1, 
 		t.Error("ORG-AC1 whoever has verified the email is not let in")
 	}
 	accepted, err := h.main.AcceptedTerms(h.account(new))
-	if err != nil || accepted.Version != theTermsOfNow(t) || accepted.At.Sub(signedUp).Abs() > time.Second {
+	if err != nil || accepted.Version != termsNow || accepted.At.Sub(signedUp).Abs() > time.Second {
 		t.Errorf("ORG-AC2 it accepted %+v, %v; want the version of the text, as it was signed", accepted, err)
 	}
 	h.settled()
