@@ -31,6 +31,10 @@ var ErrBusy = errors.New("as many databases are open as ever may be")
 // of an organization's own work.
 const lookAgain = 20 * time.Millisecond
 
+// lookApart is how long there is at least between two looks that were asked for (look): short
+// works that come one after another don't have their organization closed after each.
+const lookApart = 100 * time.Millisecond
+
 // Limits is how many databases are open, and how long.
 type Limits struct {
 	Open        int           // at most, but for those that are all in use; see Use
@@ -126,8 +130,9 @@ type Orgs struct {
 	removing map[string]*removal
 	// changed is closed, and made anew, when a place may have come free.
 	changed chan struct{}
-	// look has what is over the number looked for (closeOver): the work of one has ended,
-	// or one was opened for nobody. One that waits there stands for all that come.
+	// look has what is over the number looked for (closeOver): the work of one has ended, one
+	// was opened for nobody, a place behind became a usual one, or one is to be left. One that
+	// waits there stands for all that come.
 	look   chan struct{}
 	opened int
 	closed bool
@@ -186,7 +191,13 @@ func New(o Options) *Orgs {
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
 	often := max(min(o.Limits.Idle, time.Minute), time.Millisecond)
 	a.own.Every("", often, func() { a.closeUnused() })
-	a.own.Whenever("", often, a.look, a.closeOver)
+	a.own.Whenever("", often, a.look, func() {
+		a.closeOver()
+		select {
+		case <-a.own.Stopping():
+		case <-time.After(lookApart):
+		}
+	})
 	return a
 }
 
@@ -387,6 +398,7 @@ func (a *Orgs) leavesBehind(h *held) {
 	}
 	h.behind = false
 	a.behind--
+	a.lookNow() // with it one more may be open than the number says
 	h.leaving = false
 	if h.stays {
 		a.givesBack(h)
