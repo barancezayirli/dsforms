@@ -217,6 +217,72 @@ func TestOneThatIsOpenedForNobodyOverTheNumberIsClosed(t *testing.T) { // ORG-AC
 	})
 }
 
+// TestAPlaceBehindThatBecomesAUsualOneIsCounted: once visitors alone are in what the work behind
+// opened it is a usual one, and with it one more may be open than the number says. The one that
+// nobody uses is closed then, though nobody has left one that was over the number. The clock is
+// synctest's.
+func TestAPlaceBehindThatBecomesAUsualOneIsCounted(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	for name, turns := range map[string]func(t *testing.T, w *world){
+		"the work leaves, and a visitor stays": func(t *testing.T, w *world) {
+			work := w.stays(w.UseBehind, "b")
+			happens(t, "the work behind to get in", work.in)
+			happens(t, "a visitor to get into what is open", w.stays(w.Use, "b").in)
+			w.isOpen("with the work and a visitor in one place behind", 2)
+			work.ends(t)
+		},
+		"a visitor comes after the work has left": func(t *testing.T, w *world) {
+			email := make(chan struct{})
+			t.Cleanup(func() { close(email) })
+			w.must(w.UseBehind(context.Background(), "b", func(o *orgs.Org) error {
+				o.Work.Go("email", func() { <-email })
+				return nil
+			}))
+			w.isOpen("with an email under way in a place behind", 2)
+			happens(t, "a visitor to get into what is open", w.stays(w.Use, "b").in)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 3, 1 }, "a", "b")
+				w.marks("a", "a1") // it stays open, and nobody uses it
+				turns(t, w)
+				time.Sleep(time.Second)
+				w.isOpen("a second after a place behind became a usual one", 1)
+			})
+		})
+	}
+}
+
+// TestManyShortWorksDoNotOpenItEachTime: works come one right after another into one place behind,
+// each with something in the background that ends before the next comes. What is over the number is
+// looked for ten times a second at most, so nearly all of them find it open; and after the last it
+// is closed within a second. The clock is synctest's.
+func TestManyShortWorksDoNotOpenItEachTime(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const works, apart, looks = 50, 5 * time.Millisecond, 100 * time.Millisecond
+		w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 3, 1 }, "a", "b")
+		happens(t, "a visitor to have the usual place", w.stays(w.Use, "a").in)
+		began := time.Now()
+		for range works {
+			w.must(w.UseBehind(context.Background(), "b", func(o *orgs.Org) error {
+				o.Work.Go("email", func() { time.Sleep(apart / 5) })
+				return nil
+			}))
+			time.Sleep(apart)
+		}
+		// The first opening, and one after each look there was time for.
+		most := 2 + int(time.Since(began)/looks)
+		if n := w.madeReady("b"); n > most {
+			t.Errorf("E12 for %d short works in %v it was opened %d times, want at most %d", works, time.Since(began), n, most)
+		}
+		time.Sleep(time.Second)
+		w.isOpen("a second after the last of them", 1)
+	})
+}
+
 // TestAskedForWhileItIsBeingClosed: what is kept for the end is done as it is closed, and
 // holds that up here. Whoever asks meanwhile gets an open database, and both are written.
 func TestAskedForWhileItIsBeingClosed(t *testing.T) { // ORG-AC30, E12

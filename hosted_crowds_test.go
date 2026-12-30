@@ -594,8 +594,8 @@ func onASlowDisk(t *testing.T, z size) {
 // TestOrganizationsAreClosedWhileTheMainDatabaseIsBusy: somebody else has the turn to write to
 // it, and whoever comes is served and thanked all the same. Nothing that is noted there of an
 // organization keeps it open, so what is open goes back to the usual number while that lasts.
-// What stays open for up to a minute once its last visitor has gone is seen every time in
-// internal/orgs (TestWhatIsOverTheNumberIsClosedAsItsWorkEnds), and here by chance.
+// It is no guard of what is closed only at the look of each minute, because its work ended after
+// its last visitor had gone: that is TestWhatIsOverTheNumberIsClosedAsItsWorkEnds of internal/orgs.
 func TestOrganizationsAreClosedWhileTheMainDatabaseIsBusy(t *testing.T) { // ORG-AC30, E12
 	t.Parallel()
 	c := little.crowdOf(t, allPlain)
