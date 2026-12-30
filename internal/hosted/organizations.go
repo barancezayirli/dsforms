@@ -471,6 +471,7 @@ func (o *Organization) newPage(w http.ResponseWriter, r *http.Request, full bool
 		user, _ := auth.UserFromContext(r.Context())
 		d.Box = o.Accounts.noSecondOne(user.ID)
 	}
+	d.Shut = "" // it is about another one, so it says nothing of this one
 	o.Render(w, "organization_new.html", d)
 }
 

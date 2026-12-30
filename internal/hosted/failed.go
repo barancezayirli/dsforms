@@ -105,8 +105,9 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	if done {
 		return true, failed
 	}
-	// Nobody is asked, told or ended while it is suspended.
-	if b.suspendedNow(organization) {
+	// Nobody is asked, told or ended while it is suspended. A dispute runs as ever: the bank has a last day for
+	// an answer.
+	if !kept.Disputed && b.suspendedNow(organization) {
 		return false, failed
 	}
 	if now.Before(ends) {

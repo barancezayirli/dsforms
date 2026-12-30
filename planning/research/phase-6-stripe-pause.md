@@ -101,3 +101,6 @@ Pause, resume, pause, over the 1st, resume, over the 1st: each voided month and 
 
 ## Not tried `[⚠]`
 A bank confirmation, a dispute or a refund during a pause; `PutBack` on a paused one or in a voided month (its `loose` lines go by paid invoices); `resumes_at`; live mode. Stripe's other pause (`POST /v1/subscriptions/{id}/pause`, status `paused`) is another thing and was not run: `[DOC]` https://docs.stripe.com/billing/subscriptions/pause stops invoices altogether, credits unused time unless told not to, and refuses a subscription with a schedule.
+
+## Tried later
+2026-12-30, test account, API 2026-12-16.endive: `pause_collection` and `metadata` in one request are both taken, other metadata stays, also while a change waits for the bank (`pending_update`); `pause_collection=""` with an empty mark in one request takes both away. Not tried: a subscription made through Managed Payments.

@@ -98,6 +98,10 @@ type Base struct {
 	// the hosted service with payments sets it.
 	Owed func(root string) (map[string]any, error)
 
+	// Closed is the name of the organization while it is suspended, "" while it is not. Its pages that
+	// are still answered stand by themselves then. Only the hosted service sets it.
+	Closed func() (string, error)
+
 	// Everyone is what everybody who signs in may do, whatever their role:
 	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
 	// the role that the front door read for the request decides.
@@ -149,8 +153,12 @@ type PageData struct {
 	Released map[string]any
 	// Owed is the notice of a payment that is missing, for owners on the hosted service.
 	Owed map[string]any
-	Nav  store.NavCounts
-	DB   DBStatus
+	// ByItself says that the page has no menu, as everything that the menu leads to is closed. Shut
+	// is the name of the suspended organization where the page says so and leads back, "" where not.
+	ByItself bool
+	Shut     string
+	Nav      store.NavCounts
+	DB       DBStatus
 
 	// Degraded means some of the data on this page could not be loaded, so the
 	// page can say so instead of presenting the gaps as facts.
@@ -291,6 +299,19 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		}
 		data.Released, data.Flash = box, nil
 		data.Degraded = data.Degraded || !whole
+	}
+
+	if b.Closed != nil {
+		name, err := b.Closed()
+		if err != nil {
+			log.Printf("page: whether it is suspended: %v", err)
+			data.Degraded = true
+		}
+		// What else the pages of an organization have leads to what is closed.
+		if name != "" {
+			data.ByItself, data.Shut = true, name
+			return data
+		}
 	}
 
 	// The page that puts it right says it all itself.

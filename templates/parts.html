@@ -486,12 +486,14 @@
 <main class="bare">
 <div class="bare-box stack{{if .Wide}} bare-box-wide{{end}}">
   {{if .Brand}}
-  <div class="bare-brand cluster">
-    <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
-    <span class="brand-word">Formward</span>
-  </div>
+  {{template "bare-brand"}}
   {{end}}
 {{end}}
+
+{{define "bare-brand"}}<div class="bare-brand cluster">
+    <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
+    <span class="brand-word">Formward</span>
+  </div>{{end}}
 
 {{define "bare-end"}}
 </div>

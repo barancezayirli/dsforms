@@ -23,6 +23,7 @@ type Mailer struct {
 	From    string
 	BaseURL string
 	Root    string // stands before /admin in a link: empty on a self-hosted install
+	ReplyTo string // where an answer to an email goes, "" to whoever sent it
 	Limits  Limits // left empty by the program
 	// Until ends every send that is under way, and any that is begun after: the
 	// program has to end. nil ends none.
@@ -109,7 +110,7 @@ func (m *Mailer) send(to, subject string, l letter.Letter, date time.Time) error
 	if l.Sender != "" {
 		head = underName(l.Sender, head, m.From, m.User)
 	}
-	msg, err := compose(head, quoted(address), subject, l, date)
+	msg, err := compose(head, quoted(address), m.ReplyTo, subject, l, date)
 	if err != nil {
 		return err
 	}

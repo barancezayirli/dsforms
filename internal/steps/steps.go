@@ -32,7 +32,7 @@ const (
 // Outcome is what came of one try.
 type Outcome struct {
 	Is        Is
-	Why       store.Why // of one that was left out
+	Why       store.Why // of one that was left out, or of Refused where it is not the other program that did
 	Said      string    // one short sentence
 	NotBefore time.Time // of Failed and NotYet, where the other side named a time
 
@@ -140,12 +140,18 @@ var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, tim
 // one at least and fewer than store.RunTries.
 func After(failed int) time.Duration { return after[failed-1] }
 
-// LastAfter is how long after the first try of a step the last one is.
-func LastAfter() (sum time.Duration) {
-	for _, one := range after {
-		sum += one
+// lastDue is when the last try of a claimed run is due by its schedule, where the run waited for a time: ok is
+// false for one that was never put off to one, as one that a person has tried again.
+func lastDue(run store.Run) (last time.Time, ok bool) {
+	if run.NotBefore.IsZero() {
+		return last, false
 	}
-	return sum
+	last = run.NotBefore
+	// The claim has counted the try that is at hand.
+	for _, one := range after[min(max(run.Tries-1, 0), len(after)):] {
+		last = last.Add(one)
+	}
+	return last, true
 }
 
 // Slow says whether a step of a kind asks another program over many calls, which can take
@@ -163,9 +169,9 @@ type Runner struct {
 	Data Data
 	Work *underway.Work
 	Now  func() time.Time // nil is time.Now
-	// Stale says of a message that came then that its steps are not done any more: its own last
-	// try fell into a time in which none was begun. nil says it of none.
-	Stale func(came time.Time) bool
+	// Stale says of a run that waits, whose own last try was due then, that it is not done any more: that
+	// time fell into one in which none was begun. nil says it of none.
+	Stale func(lastDue time.Time) bool
 	// Until ends every try that is under way, and none begins after: the program has to end.
 	// What it cut off was no try. nil ends none.
 	Until context.Context
@@ -691,8 +697,9 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 
 // do has the doer of a run do it.
 func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
-	if r.Stale != nil && r.Stale(sub.CreatedAt) {
-		return Outcome{Is: LeftOut, Why: store.WhyTries, Said: "It waited too long to be done"}
+	// It has failed, as one whose tries are used up, so that a person can have it tried again.
+	if last, ok := lastDue(run); ok && r.Stale != nil && r.Stale(last) {
+		return Outcome{Is: Refused, Why: store.WhyWaited, Untried: true, Said: "It waited too long to be done"}
 	}
 	doer := r.Do[string(run.Kind)]
 	if doer == nil {
@@ -761,7 +768,7 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 					return err
 				}
 			}
-			return r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{})
+			return r.Data.RunFailed(run.ID, cmp.Or(out.Why, store.WhyRefused), out.Said, now, time.Time{})
 		}
 	case LeftOut:
 		said = func() error { return r.Data.RunLeftOut(run.ID, out.Why, out.Said, now) }

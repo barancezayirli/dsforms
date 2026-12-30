@@ -809,22 +809,29 @@ func (b *Background) noteNext(due service.DueNote, next time.Time, seen int) err
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
 // note of its steps away where nothing does, so that nobody opens it for nothing. It opens
 // none: the caller has it open. Where something was counted while it looked, the look is
-// worth nothing, and whoever counted it looks after.
+// worth nothing. Whoever is coming then looks after; else it looks again, as nobody else
+// does: the end of the write of a note looks at nothing.
 func (b *Background) stepsOver(organization string, s *store.Store) {
-	of := b.noteOf(b.stepNotes, organization)
-	counted := of.counted
-	of.letGo()
-	_, waits, err := s.NextRun()
-	if err != nil {
-		log.Printf("organization %s: %v", organization, err)
-		return
-	}
-	of = b.noteOf(b.stepNotes, organization)
-	defer of.letGo()
-	if of.counted == counted {
-		// One that is coming may be stored after this look.
-		of.none = !waits && of.coming == 0
-		b.takeStepsNote(organization, of)
+	for {
+		of := b.noteOf(b.stepNotes, organization)
+		counted := of.counted
+		of.letGo()
+		_, waits, err := s.NextRun()
+		if err != nil {
+			log.Printf("organization %s: %v", organization, err)
+			return
+		}
+		of = b.noteOf(b.stepNotes, organization)
+		same, coming := of.counted == counted, of.coming > 0
+		if same {
+			// One that is coming may be stored after this look.
+			of.none = !waits && !coming
+			b.takeStepsNote(organization, of)
+		}
+		of.letGo()
+		if same || coming {
+			return
+		}
 	}
 }
 
@@ -867,7 +874,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	handler.SendsFreebies(r, confirms, o.Store, b.o.Site, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
-	r.Stale = func(came time.Time) bool { return b.stale(o.ID, came) }
+	r.Stale = func(lastDue time.Time) bool { return b.stale(o.ID, lastDue) }
 	r.Trouble = func(err error) {
 		mu.Lock()
 		defer mu.Unlock()

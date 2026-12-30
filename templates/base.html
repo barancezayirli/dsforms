@@ -35,6 +35,16 @@
 
   {{template "icons"}}{{if .Hosted}}{{template "icons-hosted"}}{{end}}
 
+  {{if .ByItself}}
+  <!-- Of a suspended organization: everything that the menu leads to is closed. -->
+  <main class="bare">
+    <div class="bare-box bare-box-wide stack">
+      {{template "bare-brand"}}
+      {{with .Shut}}<p class="card-body bare-foot"><bdi>{{.}}</bdi> is suspended. <a class="link" href="{{$.Root}}/admin">Go back</a></p>{{end}}
+      {{template "page-body" .}}
+    </div>
+  </main>
+  {{else}}
   <div class="app">
     <aside class="sidebar" id="menu"{{if .Behind}} inert{{end}}>
       <div class="sidebar-top">
@@ -203,6 +213,24 @@
       </header>
 
       <main class="content stack">
+        {{template "page-body" .}}
+      </main>
+    </div>
+  </div>
+  {{end}}
+
+  <div id="drawer-root" class="side-panel"></div>
+  {{template "question" (dict)}}
+  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/question.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/sorted.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/start.js?v={{.AssetVer}}" defer></script>
+</body>
+</html>
+{{end}}
+
+{{define "page-body"}}
         {{if .CurrentUser.IsDefaultPassword}}
         {{template "notice" (dict "Kind" "warning" "Text" "The default password is still in use." "Link" (print $.Root "/admin/account") "LinkText" "Change it now")}}
         {{end}}
@@ -218,19 +246,6 @@
         {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Once" true "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
 
         {{template "content" .}}
-      </main>
-    </div>
-  </div>
-
-  <div id="drawer-root" class="side-panel"></div>
-  {{template "question" (dict)}}
-  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/question.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/sorted.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/start.js?v={{.AssetVer}}" defer></script>
-</body>
-</html>
 {{end}}
 
 {{define "degraded-notice"}}

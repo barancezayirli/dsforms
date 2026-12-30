@@ -368,6 +368,7 @@ func newDoor(d hostedDeps) *door {
 	options.Left = func(ids []string) { h.behind.Left(ids) }
 	options.Open = func(ctx context.Context, id string, do func(*orgs.Org) error) error { return h.orgs.Use(ctx, id, do) }
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
+		m.ReplyTo = d.cfg.Hosted.Contact // of the service's own emails; an organization's have no such head
 		options.Mailer = m
 	}
 	// Wrong passwords are counted once for the whole service: every organization's
@@ -514,6 +515,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 			}
 			return ofservice.TooManyTries
 		}}
+	d.closed = func() (string, error) { return ofservice.SuspendedName(h.main, o.ID) }
 	if h.till != nil {
 		d.owed = h.behind.Owed(o.ID)
 	}

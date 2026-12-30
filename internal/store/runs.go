@@ -33,6 +33,7 @@ const (
 	WhySaidNo     Why = "said_no"     // the address ended these emails itself
 	WhyNoServer   Why = "no_server"   // an install without a mail server
 	WhyTries      Why = "tries"       // each try failed
+	WhyWaited     Why = "waited"      // its organization was suspended past its last try; asked again, it has them all
 	WhyPutOff     Why = "put_off"     // the other program asked for a pause; see RunFailed
 	WhyRefused    Why = "refused"     // no try will change the answer
 	WhyOld        Why = "old"         // of a message from before the update, more than a day old
@@ -444,7 +445,8 @@ const canBeAgain = failedAsItWas +
 // those alone whose step is on and whose message is in the inbox.
 func (s *Store) again(which string, with any) (int, error) {
 	return dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
-		"claimed_until = '', tries = max(tries, ?) WHERE "+which+" AND "+canBeAgain, RunTries, with, stateInbox))
+		"claimed_until = '', tries = CASE why WHEN ? THEN 0 ELSE max(tries, ?) END WHERE "+which+" AND "+canBeAgain,
+		WhyWaited, RunTries, with, stateInbox))
 }
 
 // AgainRun has a run that failed tried once more, and no other. mine is false, and nothing of

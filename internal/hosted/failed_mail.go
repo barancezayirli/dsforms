@@ -50,8 +50,12 @@ func (b *Background) paymentEmail(one service.PaymentEmail) (to string, e email,
 		return "", email{}, false, err
 	}
 	now := b.now()
-	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) || b.suspendedNow(one.Organization) {
+	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) {
 		return "", email{}, false, nil
+	}
+	// It waits out a suspension, and then names the last day of that time. That of a dispute doesn't wait.
+	if !standing.Disputed && b.suspendedNow(one.Organization) {
+		return "", email{}, false, errSuspended
 	}
 	ends, err := b.endsUnpaid(one.Organization, one.Since, standing.Disputed)
 	if err != nil || !now.Before(ends) {

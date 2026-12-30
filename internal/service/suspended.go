@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -50,16 +52,18 @@ const (
 	EndWaits    = "waits"
 )
 
+// DeedOwed begins the note of each who is to be told of the deed that the line with this id is of: their id
+// follows it.
+func DeedOwed(line int64) string { return "deed/" + strconv.FormatInt(line, 10) + "/" }
+
 // LogLine is one line of the log. It has ids and no name, address or message; the reason that a customer is
 // told stands with the organization. About is "" where what was asked for is not here.
 type LogLine struct {
+	ID              int64 // the row's own, which stays
 	At              time.Time
 	By              By
 	Did, About, End string
 }
-
-// mostLogged bounds one reading of the log, which grows by a few lines for each deed.
-const mostLogged = 100000
 
 // pausedOf says of the organization o whether what was last done at Stripe for a deed was to stop its
 // charges.
@@ -116,8 +120,19 @@ func (m *Main) deed(doing, did, organization string, by By, do func(tx *sql.Tx, 
 				return err
 			}
 		}
-		_, err = tx.Exec("INSERT INTO service_log (at, person, agent, did, about, ended) VALUES (?, ?, ?, ?, ?, ?)",
+		line, err := tx.Exec("INSERT INTO service_log (at, person, agent, did, about, ended) VALUES (?, ?, ?, ?, ?, ?)",
 			dbconn.Timestamp(m.now()), by.Person, by.Agent, did, about, end)
+		if err != nil || end != EndDone {
+			return err
+		}
+		// Who is told is settled in the write of the deed: whoever owns it at this moment. Each is a note
+		// beside those of who was told (DeedOwed).
+		id, err := line.LastInsertId()
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec("INSERT INTO stripe_warnings (trouble, told_at) SELECT ? || user_id, ? FROM members "+
+			"WHERE organization_id = ? AND role = ?", DeedOwed(id), dbconn.Timestamp(m.now()), about, Owner)
 		return err
 	})
 	switch {
@@ -162,13 +177,23 @@ func (m *Main) Suspended(organization string) (Suspension, error) {
 	return s, nil
 }
 
-// ServiceLog is every line of the log, the oldest first.
-func (m *Main) ServiceLog() ([]LogLine, error) {
+// ServiceLog is the lines of the deeds and of what was done at Stripe for them, the oldest first: of all, or
+// of the organizations in about. No other line of the log is read for it, however long the log is, and none of
+// these is left out: they grow by a few for each deed.
+func (m *Main) ServiceLog(about ...string) ([]LogLine, error) {
+	query := "SELECT rowid, at, person, agent, did, about, ended FROM service_log WHERE did IN (?, ?, ?, ?)"
+	args := []any{DidSuspend, DidRestore, DidStopCharges, DidCharge}
+	if len(about) > 0 {
+		query += " AND about IN (?" + strings.Repeat(", ?", len(about)-1) + ")"
+		for _, one := range about {
+			args = append(args, one)
+		}
+	}
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (l LogLine, err error) {
-		err = sc.Scan(&l.At, &l.By.Person, &l.By.Agent, &l.Did, &l.About, &l.End)
+		err = sc.Scan(&l.ID, &l.At, &l.By.Person, &l.By.Agent, &l.Did, &l.About, &l.End)
 		l.At = l.At.UTC()
 		return l, err
-	}, "SELECT at, person, agent, did, about, ended FROM service_log ORDER BY rowid LIMIT ?", mostLogged)
+	}, query+" ORDER BY +rowid", args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the log: %w", err)
 	}

@@ -439,6 +439,7 @@ CREATE TABLE IF NOT EXISTS service_log (
     ended  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_service_log_about ON service_log(about);
+CREATE INDEX IF NOT EXISTS idx_service_log_did ON service_log(did, about);
 `
 
 // ownersInvite says whether an invite i is an owner's: one whose sender is an owner now,

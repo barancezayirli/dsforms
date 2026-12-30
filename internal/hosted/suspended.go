@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -14,7 +15,6 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
-	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
@@ -22,7 +22,7 @@ import (
 // server reads what follows from it off the log: what is to be done at Stripe, and whom to tell. What is
 // done at Stripe is done by the look, in the organization's turn, and every step of it can be done twice.
 
-// errSuspended is why an email to a waitlist may not go now.
+// errSuspended is why an email to a waitlist, or about a late payment, may not go now.
 var errSuspended = errors.New("the organization is suspended")
 
 // IsSuspended is the one question of whether an organization is suspended. One that isn't here is not.
@@ -36,6 +36,15 @@ func IsSuspended(main *service.Main, organization string) (bool, error) {
 		return false, err
 	}
 	return !is.At.IsZero(), nil
+}
+
+// SuspendedName is the name of a suspended organization, "" of any other.
+func SuspendedName(main *service.Main, organization string) (string, error) {
+	if is, err := IsSuspended(main, organization); err != nil || !is {
+		return "", err
+	}
+	of, err := main.Organization(organization)
+	return of.Name, err
 }
 
 // ShutPage answers for any page of a suspended organization (org.suspended, design E6): nothing of it is
@@ -149,7 +158,7 @@ func readDeeds(lines []service.LogLine) map[string]deeds {
 }
 
 func (b *Background) deedsOf(organization string) (deeds, error) {
-	lines, err := b.o.Main.ServiceLog()
+	lines, err := b.o.Main.ServiceLog(organization)
 	if err != nil {
 		return deeds{}, err
 	}
@@ -223,9 +232,21 @@ func (b *Background) lookAtDeeds(ctx context.Context) {
 // forDeed does what a deed has to be done at Stripe, after how the organization stands was read. held
 // says that nothing else that was chosen is to be done at Stripe: of a suspended one, and of one that
 // is not yet charged again.
-func (b *Background) forDeed(ctx context.Context, organization string, d deeds, chosen pay.Subscription) (held bool, err error) {
+// Whatever the log says, a pause of ours on an open one is ended: a request to pause can land after it was
+// opened, and a database from a copy knows of no suspension. found are those that go on, as they were read.
+func (b *Background) forDeed(ctx context.Context, organization string, d deeds, chosen pay.Subscription, found []pay.Subscription) (held bool, err error) {
 	since, is := d.suspended()
-	if !is && d.owes != service.DidCharge {
+	ours := false
+	for _, s := range found {
+		switch {
+		case is || !s.Paused:
+		case s.PausedByHand:
+			log.Printf("organization %s: subscription %s has a pause that was set by hand at Stripe, and is left alone", organization, s.ID)
+		default:
+			ours = true
+		}
+	}
+	if !is && d.owes != service.DidCharge && !ours {
 		return false, nil
 	}
 	kept, err := b.o.Main.Standing(organization)
@@ -318,18 +339,28 @@ func (b *Background) stopCharges(ctx context.Context, organization string, since
 		if one.State == pay.Ended && one.Began.Before(since) {
 			continue
 		}
-		failed = append(failed, b.stopOne(ctx, organization, one.ID, since, d))
+		failed = append(failed, b.stopOne(ctx, organization, one, since, d))
 	}
 	return errors.Join(failed...)
 }
 
-func (b *Background) stopOne(ctx context.Context, organization, id string, since time.Time, d deeds) error {
+// stopOne does so with one, listed as the list of its customer has it.
+func (b *Background) stopOne(ctx context.Context, organization string, listed pay.Subscription, since time.Time, d deeds) error {
+	id := listed.ID
+	// pauses one that can't be read in full, or ended: a pause needs no more than its id, and what is left to
+	// do is tried again.
+	pauses := func(failed error) error {
+		if !listed.Paused && listed.State != pay.Ended {
+			failed = errors.Join(failed, b.o.Till.Pause(ctx, id))
+		}
+		return failed
+	}
 	s, err := b.o.Till.Subscription(ctx, id)
 	if errors.Is(err, pay.ErrMissing) {
 		return nil
 	}
 	if err != nil {
-		return err
+		return pauses(err)
 	}
 	// First: under a pause a change that waits for the bank can still be paid.
 	if s.Waiting != nil {
@@ -348,7 +379,7 @@ func (b *Background) stopOne(ctx context.Context, organization, id string, since
 	case !s.Began.Before(since):
 		// It was bought after the deed, on a page that was open: none of it stays.
 		if err := b.endSubscription(ctx, "suspended/"+id, organization, id); err != nil {
-			return err
+			return pauses(err)
 		}
 		s.State = pay.Ended
 	case !s.Paused:
@@ -395,7 +426,7 @@ func (b *Background) chargeAgain(ctx context.Context, organization string, d dee
 			// What was taken and couldn't go back while it was suspended goes now.
 			err = b.giveBackMeanwhile(ctx, organization, s, d)
 		}
-		if err == nil && s.Paused {
+		if err == nil && s.Paused && !s.PausedByHand {
 			err = b.o.Till.GoOn(ctx, s.ID)
 		}
 		failed = append(failed, err)
@@ -403,12 +434,11 @@ func (b *Background) chargeAgain(ctx context.Context, organization string, d dee
 	return errors.Join(failed...)
 }
 
-// stale says that the last try of a step of a message that came then fell into a suspension, after
-// which it is not done any more (design E7).
-func (b *Background) stale(organization string, came time.Time) bool {
+// stale says that the last try of a waiting step was due in a suspension that is over, after which it is not
+// done any more (design E7). Where that can't be read it is done: late, and not lost.
+func (b *Background) stale(organization string, last time.Time) bool {
 	d, err := b.deedsOf(organization)
 	b.say("the steps of before a suspension", organization, err)
-	last := came.Add(steps.LastAfter())
 	return slices.ContainsFunc(d.spans, func(s span) bool { return !s.to.IsZero() && s.from.Before(last) && s.to.After(last) })
 }
 
@@ -435,7 +465,7 @@ func (b *Background) tellDeeds() {
 // is not told of the next one before it. Each goes once under a name of its line in the log.
 func (b *Background) sendDeeds(lines []service.LogLine) error {
 	behind := map[string]bool{}
-	for n, l := range lines {
+	for _, l := range lines {
 		if l.End != service.EndDone || l.Did != service.DidSuspend && l.Did != service.DidRestore ||
 			b.now().Sub(l.At) > deedsTold || b.o.Work.Stopped() {
 			continue
@@ -456,12 +486,20 @@ func (b *Background) sendDeeds(lines []service.LogLine) error {
 			return err
 		}
 		e := b.o.Accounts.deedLetter(l.Did, l.About, of.Name, is.Why)
+		// Those who owned it at the deed, and own it still.
+		owed, err := b.o.Main.WarningsFrom(service.DeedOwed(l.ID))
+		if err != nil {
+			return err
+		}
 		for _, one := range owners(members) {
+			if !slices.Contains(owed, service.DeedOwed(l.ID)+one.UserID) {
+				continue
+			}
 			to := l.About + " " + one.UserID
 			if behind[to] {
 				continue
 			}
-			name := "suspension/" + strconv.Itoa(n) + "/" + one.UserID
+			name := "suspension/" + strconv.FormatInt(l.ID, 10) + "/" + one.UserID
 			if !b.once(name, func() bool {
 				return b.claimed(name+"/sending", func() bool {
 					return b.send("the email of a suspension", one.Email, e, "organization "+l.About+" person "+one.UserID)

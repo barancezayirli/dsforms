@@ -192,6 +192,7 @@ type Subscription struct {
 	State        State
 	Word         string    // Stripe's own for State
 	Paused       bool      // the bills of its months are void, though Stripe says that it is active
+	PausedByHand bool      // the pause has no mark of ours: somebody set it at Stripe, and it is theirs to end
 	Prices       []Price   // the plan and the extras that count now
 	Began        time.Time // Stripe's own start of it
 	PaidUntil    time.Time

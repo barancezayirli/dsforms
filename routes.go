@@ -106,6 +106,7 @@ type serverDeps struct {
 	named   handler.MadeWith
 	unknown *ratelimit.Limiter
 	owed    func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
+	closed  func() (string, error)                    // the name of the organization while it is suspended
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -275,7 +276,7 @@ func routes(d serverDeps) *chi.Mux {
 		base.Team, base.Switching, base.Plan = d.member, d.member, d.member
 		base.Answering = answeringOf(d.member)
 	}
-	base.Owed = d.owed
+	base.Owed, base.Closed = d.owed, d.closed
 
 	// public is base for what answers outside the pages of the app, whose error
 	// pages name no organization.

@@ -438,6 +438,15 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare-dot { margin-inline: 6px 2px; }
 /* What else a page offers, under its main button. */
 .bare-more { margin-top: 8px; }
+@media (min-width: 768px) {
+  .bare-more { margin-top: 18px; }
+}
+/* The page of a suspended organization: a wider card, and two links at its foot, 12 apart with the
+   dot between them. Their height is a button's, so that a finger still hits them. */
+.bare-box:has(> form.bare-foot) { width: min(430px, 100%); }
+form.bare-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 4px; }
+form.bare-foot .btn.link { margin: 0; padding-inline: 0; font-size: 13px; font-weight: 400; }
+form.bare-foot .bare-dot { margin: 0; }
 /* The sheet of a bare page sets its own distances, one by one. */
 .bare .card { gap: 0; padding: 28px; box-shadow: var(--shadow-md); }
 .bare .notice { margin-bottom: 20px; padding: 9px 13px; font-size: 13px; font-weight: 400; }
