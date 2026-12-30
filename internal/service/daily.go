@@ -33,23 +33,22 @@ const (
 	marksKept = MisuseDays
 )
 
-// addToDay adds to the number of a day, and lets go of what is older than is kept.
+// addToDay adds to the number of a day. It is called for each count, so what is old is left to LetGoOfDays:
+// to look for it reads every row of a month, and nobody else can write meanwhile.
 func (m *Main) addToDay(to dbconn.ExecQuerier, at time.Time, what, organization string, mark int64, n int) error {
 	if _, err := to.Exec("INSERT INTO daily (day, what, organization_id, mark, n) VALUES (?, ?, ?, ?, ?) "+
 		"ON CONFLICT (day, what, organization_id, mark) DO UPDATE SET n = n + excluded.n",
 		at.UTC().Format(time.DateOnly), what, organization, mark, n); err != nil {
 		return fmt.Errorf("add to the numbers of a day: %w", err)
 	}
-	return m.letGoOfDays(to)
+	return nil
 }
 
 // LetGoOfDays removes the numbers of a day, and the marks, that are older than are kept. The daily work calls
-// it, so that they go also where nothing is counted.
-func (m *Main) LetGoOfDays() error { return m.letGoOfDays(m.db) }
-
-func (m *Main) letGoOfDays(to dbconn.ExecQuerier) error {
+// it, whether anything is counted or not.
+func (m *Main) LetGoOfDays() error {
 	now := m.now()
-	if _, err := to.Exec("DELETE FROM daily WHERE day < ? OR (what = ? AND day < ?)", now.AddDate(0, 0, -daysKept).Format(time.DateOnly),
+	if _, err := m.db.Exec("DELETE FROM daily WHERE day < ? OR (what = ? AND day < ?)", now.AddDate(0, 0, -daysKept).Format(time.DateOnly),
 		dayRefused, now.AddDate(0, 0, 1-marksKept).Format(time.DateOnly)); err != nil {
 		return fmt.Errorf("let go of old days: %w", err)
 	}

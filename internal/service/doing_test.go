@@ -104,7 +104,8 @@ func TestSomebodyIsNamedFromSoManyOn(t *testing.T) { // LCH-R10
 	}
 }
 
-// TestTheNumbersOfADayGoAfter62Days, which is longer than a month and than misuse is looked for, and not before.
+// TestTheNumbersOfADayGoAfter62Days, which is longer than a month and than misuse is looked for, and not before. The night
+// lets go of them: a count is made for each message, and to look for what is old then would hold everybody up.
 func TestTheNumbersOfADayGoAfter62Days(t *testing.T) { // LCH-R10
 	t.Parallel()
 	w := newWorld(t)
@@ -118,11 +119,16 @@ func TestTheNumbersOfADayGoAfter62Days(t *testing.T) { // LCH-R10
 	}
 	w.now = time.Date(2027, time.May, 15, 23, 59, 59, 0, time.UTC) // 62 days later
 	w.came(id, 2, 0)
+	w.must(w.LetGoOfDays())
 	if got, want := days(), "2027-03-14 3, 2027-05-15 2"; got != want {
 		t.Errorf("LCH-R10 after 62 days the main database has %q, want %q", got, want)
 	}
 	w.now = w.now.Add(time.Second)
 	w.came(id, 6, 0)
+	if got, want := days(), "2027-03-14 3, 2027-05-15 2, 2027-05-16 4"; got != want {
+		t.Errorf("LCH-R10 a count lets go of what is old: the main database has %q, want %q", got, want)
+	}
+	w.must(w.LetGoOfDays())
 	if got, want := days(), "2027-05-15 2, 2027-05-16 4"; got != want {
 		t.Errorf("LCH-R10 after 63 days the main database has %q, want %q", got, want)
 	}
