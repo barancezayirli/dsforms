@@ -323,7 +323,7 @@ jobs:
       SLOW14: '^TestSlow_([A-R]|StoppedWh[a-h]|StoppedWhileAWishWaitsFor[A-T])'
       SLOW15: '^TestSlow_[A-S]'
       SLOW16: '^TestSlow_([A-S]|The[A-L])'
-      SLOW17: '^TestSlow_([A-S]|T[a-h])'
+      SLOW17: '^TestSlow_([A-S]|Th)'
       SLOW18: '^TestSlow_[A-T]'
       SLOW19: '^TestSlow_([A-V]|WhatIsChosenBesideThePlanHoldsAroundTheTurn_1)'
       SLOW20: '^TestSlow_([A-V]|WhatIs[A-C])'

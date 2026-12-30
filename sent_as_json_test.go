@@ -252,6 +252,11 @@ func TestANameThatIsRefusedComesBackCut(t *testing.T) { // TAG-R10, E17, ACT-AC2
 		{"a name with blanks around it", " size ", " size "},
 		{"a name of 200 signs", signs("ö", 200), signs("ö", 200)},
 		{"a name of 201 signs", signs("ö", 201), signs("ö", 200) + "…"},
+		// What a reader sees as one sign is several to a program, and stays whole or is left out.
+		{"a name cut at an accent", signs("w", 199) + "e\u0301", signs("w", 199) + "…"},
+		{"a name cut at an emoji of three", signs("w", 197) + "👩\u200d👩\u200d👧", signs("w", 197) + "…"},
+		{"a name cut at a flag", signs("w", 199) + "🇩🇪", signs("w", 199) + "…"},
+		{"a name of 200 that ends in a flag", signs("w", 198) + "🇩🇪", signs("w", 198) + "🇩🇪"},
 		{"a name of 32,000 signs", signs("<", 32_000), signs("<", 200) + "…"},
 		{"a name of blanks alone", signs(" ", 32_000), ""}, // however it is named
 		{"a name with blanks after it", "size" + signs(" ", 32_000), ""},

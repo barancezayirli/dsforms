@@ -104,7 +104,7 @@ func Cut(s string, limit int) string {
 			apart = false
 		}
 		if r = append(r, c); len(r) > limit {
-			return strings.TrimRight(string(r[:wholeSigns(r, limit)]), " ") + "…"
+			return strings.TrimRight(string(r[:WholeSigns(r, limit)]), " ") + "…"
 		}
 	}
 	return string(r)
@@ -125,9 +125,9 @@ var addsOn = []*unicode.RangeTable{unicode.M, unicode.Other_Grapheme_Extend, uni
 // of emoji, and the signs that join two letters in the scripts of India.
 const takesNext = "\u200d\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d"
 
-// wholeSigns is where to cut r, at limit or a little before it, so that what a
+// WholeSigns is where to cut r, at limit or a little before it, so that what a
 // reader sees as one character is not split.
-func wholeSigns(r []rune, limit int) int {
+func WholeSigns(r []rune, limit int) int {
 	for at := limit; at > 0 && at >= limit-steppedBack; at-- {
 		if beginsSign(r, at) {
 			return at
@@ -221,7 +221,7 @@ func Excerpt(text string, limit int) (start string, cut bool) {
 		at--
 	}
 	if !unicode.IsSpace(r[at]) {
-		at = wholeSigns(r, limit)
+		at = WholeSigns(r, limit)
 	}
 	return strings.TrimRightFunc(string(r[:at]), unicode.IsSpace), true
 }
