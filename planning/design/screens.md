@@ -150,11 +150,12 @@ Status: Approved (owner, 2026-12-30). Only on the hosted service. The website of
 
 | Screen | For what, and what is on it | States | Where | Now | Features |
 |---|---|---|---|---|---|
-| `service.approve` | The service's owner lets an agent in, and chooses what it may do | one | hosted | new | F54 |
+| `service.approve` | The service's owner lets an agent in with their password, and chooses what it may do | one, with errors | hosted | new | F54 |
 | `service.delete` | A deletion an agent prepared, with what goes with it; a person says yes or no | an organization, an account, still pays, deleted, kept, too old or answered | hosted | new | F54 |
 | `terms.changed` | The terms have changed: what is new, and a box to accept | one | hosted | new | F52 |
 | `waitlist.write.address` | The postal address that stands in every email to a waitlist, asked for the first time | empty, left empty | hosted | grows | F17, F52 |
 | `email.service` | To the owner of an organization, with the reason | suspended, open again, deleted | hosted | new | F54 |
+| `email.service.agent` | To the service's owner: what may run it now, and where to end that | one | hosted | new | F54 |
 
 ## Without a design for now
 

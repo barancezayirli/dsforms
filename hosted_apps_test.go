@@ -23,6 +23,7 @@ import (
 // withApps is the service with agents, and with apps that sign in.
 func withApps(d *hostedDeps) {
 	withAgents(d)
+	withOwner(d)
 	d.cfg.MCPOAuth = true
 }
 
@@ -39,28 +40,33 @@ const (
 type app struct {
 	h        *hosted
 	v        *visitor
+	at       string // what stands before its addresses: "" for one of a customer, forTheOwner for the owner's
 	id       string
 	verifier string
 	question string // the address it opens in somebody's browser
 }
 
 // registers asks for an app to be known, from the computer of v.
-func registers(v *visitor, name string) answer {
+func registers(v *visitor, name string) answer { v.t.Helper(); return registersAt(v, "", name) }
+
+func registersAt(v *visitor, at, name string) answer {
 	v.t.Helper()
 	body, err := json.Marshal(map[string]any{"client_name": name, "redirect_uris": []string{callback}})
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	req := httptest.NewRequest("POST", site+"/oauth/register", strings.NewReader(string(body)))
+	req := httptest.NewRequest("POST", site+at+"/oauth/register", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", asJSON)
 	return v.send(req)
 }
 
 // app is one that has registered.
-func (h *hosted) app(name string) *app {
+func (h *hosted) app(name string) *app { h.t.Helper(); return h.appAt("", name) }
+
+func (h *hosted) appAt(at, name string) *app {
 	h.t.Helper()
-	a := &app{h: h, v: h.browser(), verifier: strings.Repeat("v", 43)}
-	a.known(must(h.t, registers(a.v, name), http.StatusCreated))
+	a := &app{h: h, v: h.browser(), at: at, verifier: strings.Repeat("v", 43)}
+	a.known(must(h.t, registersAt(a.v, at, name), http.StatusCreated))
 	return a
 }
 
@@ -75,7 +81,7 @@ func (a *app) known(said answer) {
 	}
 	a.id = client.ID
 	sum := sha256.Sum256([]byte(a.verifier))
-	a.question = approving + "?" + url.Values{"response_type": {"code"}, "client_id": {a.id}, "state": {itsState}, "redirect_uri": {callback},
+	a.question = a.at + approving + "?" + url.Values{"response_type": {"code"}, "client_id": {a.id}, "state": {itsState}, "redirect_uri": {callback},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "scope": {"read write delete"}}.Encode()
 }
 
@@ -93,7 +99,7 @@ type pair struct {
 func (a *app) token(form url.Values) (p pair) {
 	a.h.t.Helper()
 	form.Set("client_id", a.id)
-	req := httptest.NewRequest("POST", site+"/oauth/token", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest("POST", site+a.at+"/oauth/token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", urlencoded)
 	got := a.v.send(req)
 	if err := json.Unmarshal([]byte(got.body), &p); err != nil {
@@ -107,7 +113,7 @@ func (a *app) token(form url.Values) (p pair) {
 // fetches turns the code that a browser was sent back with into access.
 func (a *app) fetches(code string) pair {
 	a.h.t.Helper()
-	return a.token(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {callback}, "code_verifier": {a.verifier}, "resource": {site + "/mcp"}})
+	return a.token(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {callback}, "code_verifier": {a.verifier}, "resource": {site + a.at + "/mcp"}})
 }
 
 func (a *app) renews(refresh string) pair {

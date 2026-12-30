@@ -283,7 +283,7 @@ func TestTheLogHoldsNobodysWords(t *testing.T) { // LCH-R13, LCH-AC13, design §
 	w := newWorld(t)
 	ada := w.account("zz-ada")
 	id := w.organization("zz-Boxworks", ada)
-	_, err := w.Suspend(id, "zz-reason of zz-ada@x.example", service.By{Person: ada.ID})
+	_, err := w.Suspend(id, "zz-reason of zz-ada", service.By{Person: ada.ID})
 	w.must(err)
 	_, err = w.Suspend("zz-nobody@x.example", "zz-reason", service.By{})
 	if !errors.Is(err, service.ErrNotFound) {

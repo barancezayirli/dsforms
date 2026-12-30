@@ -74,6 +74,10 @@ type Worker struct {
 	// have been: with false it surely was not sent. Nil is none.
 	Sent func(handed bool)
 
+	// Failed is told of an email that could not be handed over, but for one that a stop cut off,
+	// once what became of it is noted. Nil is nobody.
+	Failed func(to string, err error)
+
 	// Organization is the name of whose waitlists these are, which stands in each email; one whose
 	// name can't be read waits, with no try counted. Nil is an install, which has none.
 	Organization func() (string, error)
@@ -296,6 +300,9 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	handed := sendErr == nil || errors.As(sendErr, &lost) || errors.Is(sendErr, errPanicked)
 	err = answer()
 	sent(handed)
+	if sendErr != nil && !cut && w.Failed != nil {
+		w.Failed(d.Email, sendErr)
+	}
 	if err != nil {
 		w.keep(answer)
 		return true, err

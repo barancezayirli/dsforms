@@ -589,6 +589,14 @@ func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, t
 			return
 		}
 	}
+	// Whoever runs the service and is in no organization has this for their account page.
+	if user, ok := auth.UserFromContext(r.Context()); ok {
+		var unread bool
+		if d.Agents, unread = handler.AgentRows(user.ID, a.Agents); unread {
+			d.Notice = handler.AgentsUnread
+			d.NoticeKind, d.NoticeIcon = handler.ShownAs("error")
+		}
+	}
 	a.page(w, "organization_name.html", http.StatusOK, d)
 }
 

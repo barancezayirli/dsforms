@@ -610,6 +610,35 @@ func TestWhenAMonthTurnsIsSaidInOnePlace(t *testing.T) { // PAY-R14, design E22;
 	}
 }
 
+// aLineOfTheServicesLog is a statement that writes who did what about whom. That of what is charged writes only where
+// there is no such line yet, in the same statement, and nobody did it.
+var aLineOfTheServicesLog = regexp.MustCompile(`(?is)^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+service_log\b.*\bVALUES\b`)
+
+// TestALineOfTheServicesLogIsWrittenInOnePlace, so that no other way leaves out who it was.
+func TestALineOfTheServicesLogIsWrittenInOnePlace(t *testing.T) { // LCH-R13
+	t.Parallel()
+	is := func(n ast.Node) bool {
+		text, ok := writtenOut(n)
+		return ok && aLineOfTheServicesLog.MatchString(text)
+	}
+	where := whereFound(t, astcheck.Detector{Name: "a line of the service's log", Match: anyNode(is),
+		Positive: map[string]string{"with who it was": inside("x(`INSERT INTO service_log (at, person) VALUES (?, ?)`)"), "in other capitals": inside(`x("insert into service_log (at) values (?)")`)},
+		Negative: map[string]string{"one that reads": inside(`x("SELECT at FROM service_log")`), "another table": inside(`x("INSERT INTO daily (day) VALUES (?)")`)},
+	})
+	files, many := everyFile(t), 0
+	for _, path := range where {
+		ast.Inspect(files[path], func(n ast.Node) bool {
+			if n != nil && is(n) {
+				many++
+			}
+			return true
+		})
+	}
+	if many != 1 {
+		t.Errorf("LCH-R13 a line of the service's log is written in %d places, in %q; want one that all call", many, where)
+	}
+}
+
 // TestASettingIsWrittenInOnePlace: what one writer does with a value that is there, each does.
 func TestASettingIsWrittenInOnePlace(t *testing.T) { // LCH-R17, ACT-AC40
 	t.Parallel()

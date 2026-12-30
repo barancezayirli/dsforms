@@ -569,7 +569,10 @@ type look struct {
 	at      int64
 	changed string
 	tables  map[string]bool // those with a row that is new, gone, or there another number of times
+	lines   []line          // changed, and the table that each line is of
 }
+
+type line struct{ table, says string }
 
 const copied = "zz_kept_"
 
@@ -745,6 +748,23 @@ func (k *Kept) Changed() string {
 	return k.look().changed
 }
 
+// ChangedBut is Changed without what is written into one table, which has to be there.
+func (k *Kept) ChangedBut(table string) (changed string) {
+	k.t.Helper()
+	if !slices.Contains(k.tables, table) {
+		k.t.Fatalf("there is no table %q to leave out", table)
+	}
+	if k.Changed() == "" {
+		return ""
+	}
+	for _, one := range k.look().lines {
+		if one.table != table {
+			changed += one.says
+		}
+	}
+	return changed
+}
+
 // look compares every row, once for all who ask until somebody writes again.
 func (k *Kept) look() look {
 	k.t.Helper()
@@ -762,7 +782,9 @@ func (k *Kept) look() look {
 			"- ": fmt.Sprintf("SELECT * FROM %s%s EXCEPT SELECT * FROM %s", copied, name, name),
 		} {
 			for _, row := range k.rows(query) {
-				now.changed += sign + name + " " + row + "\n"
+				one := line{name, sign + name + " " + row + "\n"}
+				now.changed += one.says
+				now.lines = append(now.lines, one)
 				now.tables[name] = true
 			}
 		}

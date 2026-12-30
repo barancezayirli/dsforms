@@ -222,6 +222,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.AddAddress(id, service.AWaitlist, "w-"+id))
 	w.except(id, planForms(7), noon, "a friend")
 	w.must(w.CopyTally(id, "2027-02", service.Tally{Accepted: 2, Held: 3}))
+	w.must(w.CountFailedStep(id, "refused-"+mark))
 	w.must(support.HasExtra(w.DB(), id, "more", plan.Extra{Emails: 5}, time.Time{}))
 	w.must(third(w.TakeEmail(id)))
 	w.must(w.KeepCustomer(id, "cus_of_"+id))
@@ -374,6 +375,42 @@ func notThere() map[string]func(f *filled) error {
 		},
 		"LookAtNoticeEnd":  func(f *filled) error { return refused(second(f.LookAtNoticeEnd(f.endsNotice))) },
 		"LookAtNoticeLink": func(f *filled) error { return refused(second(f.LookAtNoticeLink(f.notice))) },
+		"FindOrganizations": func(f *filled) error {
+			page, _, _, err := f.FindOrganizations("", "")
+			return none(len(slices.DeleteFunc(page, func(o service.FoundOrganization) bool { return o.ID != f.id })), err)
+		},
+		"FindOrganizations, after one": func(f *filled) error { _, _, _, err := f.FindOrganizations("", f.id); return refused(err) },
+		"FindAccounts": func(f *filled) error {
+			page, _, _, err := f.FindAccounts("", "")
+			var in []string
+			for _, one := range page {
+				in = append(in, one.Organizations...)
+			}
+			return hasNot(f)(in, err)
+		},
+		"FindAccounts, after one": func(f *filled) error {
+			page, _, _, err := f.FindAccounts("", f.ada.ID)
+			var in []string
+			for _, one := range page {
+				in = append(in, one.Organizations...)
+			}
+			return hasNot(f)(in, err)
+		},
+		"Look": func(f *filled) error { return refused(second(f.Look(f.id))) },
+		"MayMisuse": func(f *filled) error {
+			is, err := f.MayMisuse()
+			var named []string
+			for _, one := range is.MostHeld {
+				named = append(named, one.ID)
+			}
+			for _, one := range is.Refused {
+				named = append(named, one.ID)
+			}
+			for _, one := range is.ManyForms {
+				named = append(named, one.ID)
+			}
+			return hasNot(f)(named, err)
+		},
 		"ToLookAt": func(f *filled) error {
 			all, err := f.ToLookAt()
 			return none(len(slices.DeleteFunc(all, func(l service.Look) bool { return l.Organization != f.id })), err)
@@ -423,7 +460,7 @@ func notThere() map[string]func(f *filled) error {
 // refusing are the writes that somebody could still ask for with what they have: each is an
 // error, whichever, and changes nothing.
 var refusing = []string{"SetRole", "RemoveMember", "CreateInvite", "TakeBackInvite", "DeclineInvite", "NewNoticeLink", "AddAddress",
-	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
+	"AskExport", "SetException", "SetLimits", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
 	"KeepCheckout", "KeepPaidChange", "Watch"}
 
 // TestFromTheFirstStepOnNobodyFindsIt, however long the others take: neither a page nor a
@@ -475,7 +512,8 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "StepsNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "DeletedAt", "Sold", "ServiceLog", "GetUserByUsername", "CheckPassword",
 	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched",
-	"ToldOfTerms", "AnnouncementsDue", "AnnouncedTo"}
+	"ToldOfTerms", "AnnouncementsDue", "AnnouncedTo",
+	"HowItIs", "OrganizationThere", "ServiceOwner"} // numbers alone, a yes or no, and an account
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.

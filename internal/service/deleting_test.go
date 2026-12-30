@@ -167,6 +167,8 @@ func aParting(t *testing.T) *parting {
 	p.code = w.code(p.two, p.mia, client)
 	_, err = w.DB().Exec("INSERT INTO oauth_looks (client_id, user_id, until) VALUES (?, ?, '2099-01-01 00:00:00')", client, p.mia.ID)
 	w.must(err)
+	// As an agent that she let run the service leaves it: with a token, a code, a connected app and its question open.
+	w.lets(p.mia)
 	p.reset = w.link(p.mia.ID, service.ResetPassword, time.Hour)
 	p.change, err = w.CreateLink(service.Link{UserID: p.mia.ID, For: service.ChangeEmail, Email: herNext, Until: w.now.Add(time.Hour)})
 	w.must(err)
@@ -322,6 +324,7 @@ var ofAPerson = map[string]string{
 	"email_links.user_id": goes, "email_links.email": goes,
 	"members.user_id": goes, "former_emails.user_id": goes, "former_emails.email": goes,
 	"api_tokens.user_id": goes, "oauth_auth_codes.user_id": goes, "oauth_grants.user_id": goes, "oauth_looks.user_id": goes,
+	"owner_tokens.user_id": goes, "owner_auth_codes.user_id": goes, "owner_grants.user_id": goes, "owner_looks.user_id": goes,
 	"limit_emails.user_id": goes, "announced_to.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
 	"leavers.email":         goes, // once their address is off the forms, which the night sees to
 	"invites.email":         theirWords,
@@ -361,6 +364,13 @@ var ofNobody = map[string]string{
 	"oauth_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at organization_id",
 	"oauth_looks":           "client_id until",
 	"oauth_refresh_tokens":  "token_hash grant_id expires_at used_at",
+	"owner_tokens":          "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id for_none",
+	"owner_auth_codes":      "code_hash client_id redirect_uri code_challenge resource scopes form_ids expires_at used_at grant_id for_none",
+	"owner_clients":         "id name redirect_uris grant_types created_at place",
+	"owner_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at for_none",
+	"owner_looks":           "client_id until",
+	"owner_refresh_tokens":  "token_hash grant_id expires_at used_at",
+	"daily":                 "day what organization_id mark n",                                            // numbers of a day, and for an address that refused an email a number that can't be read back
 	"organizations":         "id name plan made_at as_made to_make leaving_at suspended_at suspended_why", // the reason is about the organization, by whoever runs the service
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale twenty freebie own_name",
 	"rounds":                "id done_at",
@@ -544,4 +554,19 @@ func TestWhatComesInTheMomentOfDeleting(t *testing.T) { // PAY-AC38, PAY-AC39
 			}
 		})
 	}
+}
+
+// lets gives an account all that the agent of whoever runs the service is kept by.
+func (w *world) lets(u access.User) {
+	w.t.Helper()
+	owners := w.Agents
+	client, err := owners.CreateOAuthClient("Runner", []string{"http://127.0.0.1:9/callback"}, []string{"authorization_code"})
+	w.must(err)
+	asked := access.AuthCode{ClientID: client.ID, UserID: u.ID, RedirectURI: "http://127.0.0.1:9/callback", Scopes: []string{"look"}}
+	code, err := owners.CreateAuthCode(asked)
+	w.must(err)
+	_, err = owners.ExchangeAuthCode(code, func(access.AuthCode) bool { return true })
+	w.must(err)
+	w.must(second(owners.CreateAuthCode(asked)))
+	w.must(access.LookedAt(owners, client.ID, u.ID, w.now.Add(time.Hour)))
 }

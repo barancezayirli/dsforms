@@ -691,7 +691,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	failing.goesTo(time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC))
 	owes := failing.forYears(failing.ada)
 	const service = "hosted:"
-	theirs := theService(t, func(d *hostedDeps) { d.templates = templates })
+	theirs := theService(t, func(d *hostedDeps) { d.templates = templates; withOwner(d) })
 	stranger := theirs.browser()
 	link, err := theirs.main.CreateLink(accounts.Link{UserID: theirs.ada.ID, For: accounts.ResetPassword, Email: theirs.ada.Username, Until: theirs.now().Add(time.Hour)})
 	if err != nil {
@@ -753,6 +753,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"role_no.html":           {{path: "/admin/rules", by: keptOut}},
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
+		"service_approve.html":   {{path: theirs.appAt("/service", "Runner").question, by: theirs.as(theirs.ben, theirs.box)}},
 		"success.html":           {page("/success")},
 		"thanks.html":            {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/thanks")},
 		"public_form.html":       {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/form"), page("/f/gone/form")},

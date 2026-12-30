@@ -63,7 +63,9 @@ var credentialTables = []string{
 // does something for them. Every table of that database is in a list of the tests, so a new
 // one that is in neither is noticed. The rows of a purchase that is looked for are not kept in
 // a copy: it is looked for an hour at most, and out of a copy what Stripe has is asked anew.
-var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases"}
+var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases",
+	// The agents of whoever runs the service: each signs in again after a restore, as every app does.
+	"owner_tokens", "owner_clients", "owner_auth_codes", "owner_grants", "owner_refresh_tokens", "owner_looks"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
 // yes of an address is kept, and no copy can say one. So is its end_key, the key of the link that

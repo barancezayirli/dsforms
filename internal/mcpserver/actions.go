@@ -58,7 +58,7 @@ func (s *Server) registerAddAction(srv *mcp.Server) {
 		Title: "Add an action",
 		Description: "Add what follows a message of a form. To a new place it waits until a person " +
 			"turns it on: give them the page. The same action again gives back the one there." + actionKindsSaid(),
-		Annotations: mutating(),
+		Annotations: Mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in addActionIn) (*mcp.CallToolResult, addActionOut, error) {
 		out, err := s.addAction(req, in)
 		return nil, out, err

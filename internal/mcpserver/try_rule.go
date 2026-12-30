@@ -43,7 +43,7 @@ func (s *Server) registerTryBlockRule(srv *mcp.Server) {
 		Name:        "try_block_rule",
 		Title:       "Try a block rule",
 		Description: "What a block rule would have caught among the newest messages. It adds no rule." + untrustedNote,
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in tryRuleIn) (*mcp.CallToolResult, tryRuleOut, error) {
 		if err := requireSetup(req, true); err != nil {
 			return nil, tryRuleOut{}, err

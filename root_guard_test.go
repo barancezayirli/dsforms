@@ -37,7 +37,7 @@ var (
 	goComment   = regexp.MustCompile(`(?s)\{\{-?\s*/\*.*?\*/\s*-?\}\}|<!--.*?-->`)
 	jsComment   = regexp.MustCompile(`(?s)/\*.*?\*/|(?m:(?:^|\s)//.*$)`)
 	ownAttr     = regexp.MustCompile(`[\w-]+=(?:"/|'/)[^"'\s>]*`)
-	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|f|w)/|(?:signup|forgot|verify|reset|address|invite|notify)(?:[/?#]|$))`)
+	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|service|f|w)/|(?:signup|forgot|verify|reset|address|invite|notify)(?:[/?#]|$))`)
 	websiteLink = regexp.MustCompile(`\shref="/(?:self-hosting|pricing|terms|privacy|acceptable-use|data|admin/login)?"`)
 	beginsPart  = regexp.MustCompile(`\{\{-?\s*define\s`)
 	websitePart = regexp.MustCompile(`^\{\{-?\s*define\s+"web-`)

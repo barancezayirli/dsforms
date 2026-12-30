@@ -108,7 +108,7 @@ func (s *Server) registerCreateForm(srv *mcp.Server) {
 		Description: "Make a form, then add its actions with add_action. " +
 			"With fields the form takes these alone. " +
 			"The same call within ten minutes gives back the same form." + kindsSaid(),
-		Annotations: mutating(),
+		Annotations: Mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in createFormIn) (*mcp.CallToolResult, createFormOut, error) {
 		out, err := s.createForm(req, in)
 		return nil, out, err
@@ -209,7 +209,7 @@ func (s *Server) registerChangeForm(srv *mcp.Server) {
 			"Fields given to a form that never had messages are all it takes. " +
 			"A form that has or had messages only gains fields that refuse nothing, none where it takes any field, " +
 			"and texts and colours that nobody chose." + kindsSaid(),
-		Annotations: mutating(),
+		Annotations: Mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in changeFormIn) (*mcp.CallToolResult, messageOut, error) {
 		out, err := s.changeForm(req, in)
 		return nil, out, err

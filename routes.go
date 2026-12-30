@@ -363,6 +363,9 @@ func routes(d serverDeps) *chi.Mux {
 		Pages:   visitors,
 		Work:    d.work,
 	}
+	if counts, is := d.limits.(handler.CountsSends); is {
+		waitlistSubmitHandler.Failed = counts.SendFailed
+	}
 	switch {
 	case d.confirms != nil:
 		waitlistSubmitHandler.Mailer = handler.Signed(d.confirms, named.Sign)

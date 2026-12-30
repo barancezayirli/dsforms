@@ -1,4 +1,4 @@
-{{template "bare-start" (dict "Title" "Name your organization — Formward" "AssetVer" .AssetVer "Brand" true "Hosted" true)}}
+{{template "bare-start" (dict "Title" "Name your organization — Formward" "AssetVer" .AssetVer "Brand" true "Hosted" true "Wide" (not (not .Agents)) "Scripts" (not (not .Agents)))}}
 {{with .Notice}}{{template "notice" (dict "Kind" $.NoticeKind "Icon" $.NoticeIcon "Text" . "Focus" true)}}{{end}}
 <div class="card">
   <h1>Name your organization</h1>
@@ -22,9 +22,11 @@
   <a class="btn btn-secondary btn-block" href="{{.Href}}">See the invite</a>
 </div>
 {{end}}
+{{template "service-agents" (dict "Title" "Agents that run the service" "Grants" .Agents)}}
 <div class="bare-foot"><a class="btn btn-quiet" href="{{$.Root}}/admin/account/delete">Delete my account</a></div>
 <form class="bare-foot" method="POST" action="{{$.Root}}/admin/logout">
   <button class="btn btn-quiet" type="submit">Sign out</button>
 </form>
-{{template "icons-hosted"}}
+{{template "icons-hosted"}}{{if .Agents}}
+{{template "question" (dict)}}{{end}}
 {{template "bare-end"}}

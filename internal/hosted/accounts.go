@@ -119,6 +119,9 @@ type Options struct {
 	Make    func(id string) error // makes the database of a new organization
 
 	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now
+
+	// Agents lists the agents that run the service for this person: none but its owner's. nil is none.
+	Agents func(userID string) ([]access.OAuthGrant, error)
 }
 
 // Accounts answers the pages.

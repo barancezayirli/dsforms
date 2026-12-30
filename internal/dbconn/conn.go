@@ -122,10 +122,10 @@ func alone(query string) bool {
 // transaction, unless the context has its place there already (see DB), and gives
 // SQLite what is left of the limit. leave ends the write.
 func (g *Guarded) enter(ctx context.Context) (leave func(), err error) {
-	from, done := time.Now(), g.pool.turns.leave
+	from, done := time.Now(), g.pool.queue().leave
 	if p, ok := claim(ctx, g.pool); ok {
 		from, done = p.from, p.done
-	} else if err := g.pool.turns.join(ctx, g.limit); err != nil {
+	} else if err := g.pool.queue().join(ctx, g.limit); err != nil {
 		return nil, err
 	}
 	waited := time.Since(from)
@@ -158,6 +158,7 @@ func why(err error) error {
 }
 
 func (g *Guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	query = g.renamed(query)
 	var result driver.Result
 	ask := func() (err error) {
 		result, err = g.driverConn.ExecContext(ctx, query, args)
@@ -182,7 +183,7 @@ func (g *Guarded) ExecContext(ctx context.Context, query string, args []driver.N
 
 // QueryContext is a read, which waits in no queue.
 func (g *Guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	rows, err := g.driverConn.QueryContext(ctx, query, args)
+	rows, err := g.driverConn.QueryContext(ctx, g.renamed(query), args)
 	return rows, why(err)
 }
 

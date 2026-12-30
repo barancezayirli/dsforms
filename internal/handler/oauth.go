@@ -53,6 +53,8 @@ type OAuthHandler struct {
 	// Full is access.ErrManyApps of a person who can't let one more app in, in the
 	// organization that is chosen: nil on an install, which has no number.
 	Full func(userID, clientID string) error
+	// Apart is set where the agents that run the service are let in: nil for everybody else's apps.
+	Apart *Apart
 }
 
 // manyApps is what whoever has as many connected apps as a person may have is told.
@@ -92,7 +94,7 @@ func (h *OAuthHandler) Mount(r chi.Router, requireAuth, limit func(http.Handler)
 // MountForApps registers what an app asks, before and after somebody lets it in. register
 // and token rate-limit the two that are posted to.
 func (h *OAuthHandler) MountForApps(r chi.Router, register, token func(http.Handler) http.Handler) {
-	prm := mcpauth.ProtectedResourceMetadataHandler(oauth.NewResourceMetadata(h.BaseURL, scopeNames()))
+	prm := mcpauth.ProtectedResourceMetadataHandler(oauth.NewResourceMetadata(h.BaseURL, h.scopeNames()))
 	// The path-suffixed form is RFC 9728 §3.1's metadata URL for /mcp, and the
 	// one the 401 names. The bare form is the MCP spec's root fallback for
 	// clients that do not follow resource_metadata; it describes the same
@@ -147,7 +149,7 @@ func scopeNames() []string {
 
 // ServerMetadata serves RFC 8414 authorization server metadata.
 func (h *OAuthHandler) ServerMetadata(w http.ResponseWriter, r *http.Request) {
-	oauth.WriteJSON(w, http.StatusOK, oauth.NewServerMetadata(h.BaseURL, scopeNames()))
+	oauth.WriteJSON(w, http.StatusOK, oauth.NewServerMetadata(h.BaseURL, h.scopeNames()))
 }
 
 // registrationResponse is RFC 7591 §3.2.1, for a public client.
@@ -215,7 +217,11 @@ func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeServerError, Status: http.StatusInternalServerError})
 		return
 	}
-	log.Printf("oauth: registered client %s (%q)", c.ID, c.Name)
+	if h.Apart == nil {
+		log.Printf("oauth: registered client %s (%q)", c.ID, c.Name)
+	} else {
+		log.Printf("service: an agent registered as client %s", c.ID)
+	}
 	oauth.WriteJSON(w, http.StatusCreated, registrationResponse{
 		ClientID:                c.ID,
 		ClientIDIssuedAt:        c.CreatedAt.Unix(),
@@ -262,6 +268,10 @@ type consentData struct {
 	Asked string
 	// Box stands in place of the rights where the plan of the organization has no agents.
 	Box limitBox
+	// The rest is of the page for an agent that runs the service: its boxes, what is wrong with them and
+	// with the password, and that too many passwords were tried.
+	Rights                        []rightBox
+	Wrong, PasswordWrong, TooMany string
 }
 
 // AuthorizePage validates an authorization request and shows the consent page.
@@ -272,7 +282,7 @@ type consentData struct {
 // then are protocol errors sent back to the client, as RFC 6749 §4.1.2.1 asks.
 func (h *OAuthHandler) AuthorizePage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	client, ok := h.trustedClient(w, q.Get("client_id"), q.Get("redirect_uri"))
+	client, ok := h.trustedClient(w, r, q.Get("client_id"), q.Get("redirect_uri"))
 	if !ok {
 		return
 	}
@@ -291,11 +301,11 @@ func (h *OAuthHandler) AuthorizePage(w http.ResponseWriter, r *http.Request) {
 	// What was asked for is shown instead, and the operator ticks the rest.
 	var asked []string
 	for _, s := range req.Scopes {
-		if slices.Contains(scopeNames(), s) && !slices.Contains(asked, s) {
+		if slices.Contains(h.scopeNames(), s) && !slices.Contains(asked, s) {
 			asked = append(asked, s)
 		}
 	}
-	h.renderConsent(w, r, client, req, firstChoice(),
+	h.renderConsent(w, r, client, req, h.atFirst(),
 		strings.Join(asked, ", "), nil, http.StatusOK)
 }
 
@@ -309,7 +319,7 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 
 	// The client is checked again, not trusted from the page: it may have been
 	// pruned or evicted since the page was rendered.
-	client, ok := h.trustedClient(w, r.PostForm.Get("client_id"), r.PostForm.Get("redirect_uri"))
+	client, ok := h.trustedClient(w, r, r.PostForm.Get("client_id"), r.PostForm.Get("redirect_uri"))
 	if !ok {
 		return
 	}
@@ -332,13 +342,12 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 
 	if action != "approve" {
 		// The app is looked at no more. A no that can't be noted is a no all the same.
-		if h.Of != nil {
-			if err := h.Of.LetGo(client.ID, user.ID); err != nil {
+		if looks := h.looks(); looks != nil {
+			if err := looks.LetGo(client.ID, user.ID); err != nil {
 				log.Printf("oauth: letting client %s go: %v", client.ID, err)
 			}
 		}
-		who := h.loggedUser(user)
-		log.Printf("oauth: %s denied client %s (%q)", who, client.ID, client.Name)
+		h.logDecision(user, "denied", client, "")
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeAccessDenied, "")
 		return
 	}
@@ -354,9 +363,15 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	choice := readAccessChoice(r)
-	scopes, formIDs, wrong, _ := choice.validate(h.Store, h.gives(r, h.Of == nil))
+	scopes, formIDs, wrong := h.granted(r, choice)
 	if len(wrong) > 0 {
 		h.again(w, r, client, req, choice, wrong)
+		return
+	}
+
+	// To let an agent run the service takes the password, so that a session somebody else got hold of
+	// isn't enough.
+	if h.Apart != nil && !h.proved(w, r, client, req, choice, user) {
 		return
 	}
 
@@ -366,7 +381,7 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		RedirectURI:   req.RedirectURI,
 		CodeChallenge: req.CodeChallenge,
 		Resource:      req.Resource,
-		Scopes:        scopes.Strings(),
+		Scopes:        scopes,
 		FormIDs:       formIDs,
 	})
 	if err != nil {
@@ -374,9 +389,13 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeServerError, "")
 		return
 	}
-	who := h.loggedUser(user)
-	log.Printf("oauth: %s approved client %s (%q) with scopes %s, %s",
-		who, client.ID, client.Name, scopes, access.ParseFormScope(strings.Join(formIDs, ",")))
+	with := " with scopes " + strings.Join(scopes, ",")
+	if h.Apart == nil {
+		with += fmt.Sprintf(", %s", access.ParseFormScope(strings.Join(formIDs, ",")))
+	} else {
+		h.Apart.LetIn(user, client, h.Apart.labels(scopes))
+	}
+	h.logDecision(user, "approved", client, with)
 
 	h.redirect(w, r, req.RedirectURI, url.Values{
 		"code":  {code},
@@ -387,8 +406,12 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 
 // trustedClient looks up a client and checks the redirect URI is one it
 // registered, rendering a page — never a redirect — when either fails.
-func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (access.OAuthClient, bool) {
+func (h *OAuthHandler) trustedClient(w http.ResponseWriter, r *http.Request, clientID, redirectURI string) (access.OAuthClient, bool) {
 	client, err := h.Store.GetOAuthClient(clientID)
+	if errors.Is(err, store.ErrNotFound) && h.Apart != nil {
+		h.Apart.NotFound(w, r)
+		return access.OAuthClient{}, false
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		h.renderFatal(w, "This app is not registered with this Formward.")
 		return access.OAuthClient{}, false
@@ -403,6 +426,16 @@ func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectUR
 		return access.OAuthClient{}, false
 	}
 	return client, true
+}
+
+// logDecision says who let which app in, or didn't. Of an agent that runs the service the log has the ids
+// and what it may do, in our own words, and nothing that the app calls itself.
+func (h *OAuthHandler) logDecision(user access.User, decided string, client access.OAuthClient, with string) {
+	if h.Apart != nil {
+		log.Printf("service: account %s %s the agent %s%s", user.ID, decided, client.ID, with)
+		return
+	}
+	log.Printf("oauth: %s %s client %s (%q)%s", h.loggedUser(user), decided, client.ID, client.Name, with)
 }
 
 // redirectError sends an error back to a client whose redirect URI has
@@ -437,11 +470,11 @@ func (h *OAuthHandler) again(w http.ResponseWriter, r *http.Request, client acce
 	req.Scopes = strings.Split(r.PostForm.Get("asked"), ", ")
 	// What was ticked was for the organization the page was of, and its forms.
 	if choiceFrom(r.Context()).chosen != req.Organization {
-		choice, wrong = firstChoice(), nil
+		choice, wrong = h.atFirst(), nil
 	}
 	var asked []string
 	for _, s := range req.Scopes {
-		if slices.Contains(scopeNames(), s) && !slices.Contains(asked, s) {
+		if slices.Contains(h.scopeNames(), s) && !slices.Contains(asked, s) {
 			asked = append(asked, s)
 		}
 	}
@@ -469,9 +502,18 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 	user, _ := auth.UserFromContext(r.Context())
 	choosing := choiceFrom(r.Context())
 	req.Organization = choosing.chosen
+	if h.Apart != nil {
+		if err := h.lookedAt(client.ID, user.ID); err != nil {
+			log.Printf("oauth: the page of approving client %s: %v", client.ID, err)
+			h.renderUnchecked(w, http.StatusServiceUnavailable)
+			return
+		}
+		h.renderApart(w, status, user.ID, client, req, choice, wrong, "")
+		return
+	}
 	box, err := h.standsInTheWay(r, client.ID)
-	if err == nil && h.Of != nil {
-		err = h.Of.LookedAt(client.ID, user.ID, time.Now().Add(oauth.ConsentTTL))
+	if err == nil {
+		err = h.lookedAt(client.ID, user.ID)
 	}
 	if err != nil {
 		log.Printf("oauth: the page of approving client %s: %v", client.ID, err)
@@ -486,10 +528,6 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 			log.Printf("oauth: listing forms for the consent page: %v", err)
 		}
 	}
-	host := req.RedirectURI
-	if u, err := url.Parse(req.RedirectURI); err == nil {
-		host = u.Host
-	}
 	fields := newAccessFields(choice, forms).offering(h.gives(r, h.Of == nil))
 	// Without the list, the page must not say there are no forms: on a consent
 	// screen that reads as "this reaches everything you will ever create".
@@ -502,7 +540,7 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 		AskedFor:      boxNames(askedFor),
 		Username:      user.Username,
 		ClientName:    client.Name,
-		RedirectHost:  host,
+		RedirectHost:  hostOf(req.RedirectURI),
 		ClientID:      client.ID,
 		RedirectURI:   req.RedirectURI,
 		State:         req.State,
@@ -518,6 +556,25 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 		data.Asked = askedFor
 	}
 	h.renderPage(w, status, data)
+}
+
+// looks is who keeps note of who has a question open here: nil on an install.
+func (h *OAuthHandler) looks() Looks {
+	switch {
+	case h.Of != nil:
+		return h.Of
+	case h.Apart != nil:
+		return h.Apart.Looks
+	}
+	return nil
+}
+
+// lookedAt notes that userID has the question of an app open for as long as it can be answered.
+func (h *OAuthHandler) lookedAt(clientID, userID string) error {
+	if looks := h.looks(); looks != nil {
+		return looks.LookedAt(clientID, userID, time.Now().Add(oauth.ConsentTTL))
+	}
+	return nil
 }
 
 // What the page says where it goes nowhere.
@@ -576,6 +633,10 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 		clientID, _, _ = r.BasicAuth()
 	}
 	client, err := h.Store.GetOAuthClient(clientID)
+	if errors.Is(err, store.ErrNotFound) && h.Apart != nil {
+		h.Apart.NotFound(w, r)
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		// RFC 6749 §5.2: a client that authenticated with the Authorization
 		// header is told which scheme failed.

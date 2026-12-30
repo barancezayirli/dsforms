@@ -23,6 +23,8 @@ var needNoQuestion = map[string]string{
 	"/oauth/authorize action=approve":           "the page is the question: allow or deny",
 	"/oauth/authorize action=deny":              "the page is the question: allow or deny",
 	"/oauth/authorize action=show":              "shows the forms of another organization, and grants nothing",
+	"/service/oauth/authorize action=approve":   "the page is the question: allow or deny",
+	"/service/oauth/authorize action=deny":      "the page is the question: allow or deny",
 	"/admin/forms/new":                          "adds a form, which can be deleted",
 	"/admin/forms/*/edit":                       "saves what was typed, which can be typed again",
 	"/admin/forms/*/fields":                     "saves what was typed, which can be typed again; a list that is not used is kept",
