@@ -1,6 +1,6 @@
 # Phase 4 · After a submit — report
 
-Status: being finished. Written by the lead.
+Status: finished 2026-12-29. Written by the lead.
 
 ## In short
 
@@ -11,7 +11,7 @@ self-hosted install has all of this, without a limit and without a word about pl
 
 ## 1. Scope
 
-- Range: `a557aeb3..HEAD_SHA` on `feature/phase-4`. Plan: `planning/specs/after-a-submit.md`, `planning/designs/phase-4-after-a-submit.md`,
+- Range: `a557aeb3..cdc5e6e5` on `feature/phase-4`. Plan: `planning/specs/after-a-submit.md`, `planning/designs/phase-4-after-a-submit.md`,
   `planning/epics/phase-4-after-a-submit.md`. How the real Twenty behaves, tried on two versions: `planning/research/phase-4-twenty.md`.
 - 15 tasks, and the rounds of fixes from the phase's end.
 
@@ -62,10 +62,22 @@ Each task had a strict review, Twenty, leaving a waitlist and the freebie's emai
 - **The night round hardly moved on a slow disk while many visitors wrote.** Every message made two small writes of its own to the main database, and the night stood behind them
   in the queue. What waits is written together now: more than ten times as many organizations in the same minute, and the long night test takes 2 minutes in place of more than 15
   (measured in Linux with four processors; one measurement each).
+- **The memory rose over its limit of 800 MB in the very moment in which a mail server that had been away came back.** Two causes: every organization's database kept up to
+  2 MB of pages, and 300 connections stood open to the main database. They keep 10 pages now, and the main database has 64 connections at most. Highest in Linux: 688 MB
+  before 836 to 913; in usual use 417 to 421 MB. The test had ended before that moment and watches to the end now.
+- **With the smaller memory a full disk shows earlier, in the middle of a copy.** A copy that fails takes away all it made, and never touches a file that was there.
+- **A comparison of ours stood on a cliff:** "does a visitor wait longer beside a round?" was asked by the median, which jumps between two groups of answers. It asks the quickest tenth, the
+  mean and the 95th of a hundred now.
+- **Six tests were red in the last days of any month,** when the count of emails begins at 0 again. Found on December 30 (UTC) with the whole clock of the test programs moved to four days.
 
 ## 4. The full gate
 
-GATE_LINES
+GitHub's runs of `cdc5e6e5`: every Go test with `-race` in 39 parts, the 25 parts of the long tests, and the browser tests in Chromium, all green (65 of 65; the usual run of the same commit 41 of 41).
+The highest memory there was 731 MB of 800. `wf trace` and `wf test-check` are green, and no key, account id or price is in what was added.
+
+**One job is red, and it is a count, not a test:** "does each package have its minimum of coverage?" Ten don't, `handler` 62.7% and `steps` 68.7% the furthest. It counts only the tests that stand in the package
+itself, and most tests of this phase go through the finished pages. Counted with all tests, nine of the ten have 94 to 100%; the tenth is the made-up Twenty that the tests talk to. You decided on
+2026-12-29 that every test counts, wherever it stands, with the same minimums (90 and 80%), and that this phase is merged before that is built. The next long run, at the end of phase 5, shows it.
 
 ## 5. By hand
 
@@ -117,6 +129,10 @@ Each has my pick, and nothing waits for them.
 
 Answered on 2026-12-29: `internal/handler/ready.go` always gets a strict review now; a nightly comparison of what was paid with what each organization has comes in phase 6. With the plan of phase 5: a form
 accepts JSON too (T49), and a field of kind Email is the person's address, whatever its name (T50).
+
+**Two limits that I leave as they are:**
+- With more than 500 active organizations on a slow disk, closing one database after another sets the pace. It matters long after the start.
+- Counting an email is one small write of its own to the main database. It can be written together like the notes, when it is needed.
 
 ## 8. What only you can do before this works for real
 
