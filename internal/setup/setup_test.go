@@ -93,6 +93,29 @@ func TestTheNameOfAFormHasTwoHundredLetters(t *testing.T) { // TAG-R13, TAG-R5
 	}
 }
 
+// TestALongNameThatIsKeptStays, so that such a form can still be saved, and no other long one is taken for it.
+func TestALongNameThatIsKeptStays(t *testing.T) { // TAG-R13, T58
+	t.Parallel()
+	old := strings.Repeat("a", 300)
+	kept := func() (string, error) { return old, nil }
+	address := func() (string, error) { return "", nil }
+	unread := func() (string, error) { return "", errors.New("zz-disk") }
+	for what, r := range map[string]setup.Rules{"an install": {}, "the service": {Hosted: true}} {
+		for typed, want := range map[string]int{old: 0, " " + old + " ": 0, "Orders": 0, old + "a": 1, strings.Repeat("b", 201): 1} {
+			if _, wrong, err := r.Basics(store.Form{Name: typed}, kept, address); err != nil || len(wrong) != want || want > 0 && wrong[0].Field != "name" {
+				t.Errorf("TAG-R13 %s: with an old long name %.9q, of %d letters, is refused for %q, %v; want %d mistakes", what, typed, len(typed), texts(wrong), err, want)
+			}
+		}
+		// Whether it was changed is not known: nobody is told that it is wrong, and it is not saved.
+		if _, wrong, err := r.Basics(store.Form{Name: old}, unread, address); err == nil || len(wrong) > 0 {
+			t.Errorf("TAG-R13 %s: the kept name can't be read: %q, %v; want the error alone", what, texts(wrong), err)
+		}
+		if _, wrong, err := r.Basics(store.Form{Name: "Orders"}, unread, address); err != nil || len(wrong) > 0 {
+			t.Errorf("TAG-R13 %s: a short name needs nothing that is kept: %q, %v", what, texts(wrong), err)
+		}
+	}
+}
+
 // TestAnAddressThatIsKeptStaysWhateverItIs: an older version took more, and nobody is kept from
 // giving such a form another name.
 func TestAnAddressThatIsKeptStaysWhateverItIs(t *testing.T) { // TAG-R13, PAY-AC39
@@ -101,21 +124,21 @@ func TestAnAddressThatIsKeptStaysWhateverItIs(t *testing.T) { // TAG-R13, PAY-AC
 	kept := func() (string, error) { return old, nil }
 	unread := func() (string, error) { return "", errors.New("zz-disk") }
 	for what, r := range map[string]setup.Rules{"an install": {}, "the service": {Hosted: true}} {
-		got, wrong, err := r.Basics(store.Form{Name: "New name", EmailTo: " " + old}, kept)
+		got, wrong, err := r.Basics(store.Form{Name: "New name", EmailTo: " " + old}, nil, kept)
 		if err != nil || len(wrong) > 0 || got.EmailTo != old || got.Name != "New name" {
 			t.Errorf("TAG-R13 %s: a kept address gives %+v, %q, %v", what, got, texts(wrong), err)
 		}
-		_, wrong, err = r.Basics(store.Form{Name: "New name", EmailTo: "another, two"}, kept)
+		_, wrong, err = r.Basics(store.Form{Name: "New name", EmailTo: "another, two"}, nil, kept)
 		if err != nil {
 			t.Error(err)
 		}
 		saysOnly(t, what+", another one", wrong, "email_to: Type one email address.")
 		// Whether it was changed is not known: nobody is told that it is wrong.
-		if _, wrong, err = r.Basics(store.Form{Name: "New name", EmailTo: old}, unread); err == nil || len(wrong) > 0 {
+		if _, wrong, err = r.Basics(store.Form{Name: "New name", EmailTo: old}, nil, unread); err == nil || len(wrong) > 0 {
 			t.Errorf("TAG-R13 %s: the kept address can't be read: %q, %v; want the error alone", what, texts(wrong), err)
 		}
 		// One that is right needs nothing that is kept.
-		if got, wrong, err = r.Basics(store.Form{Name: "A", EmailTo: "ada@x.example"}, unread); err != nil || len(wrong) > 0 || got.EmailTo != "ada@x.example" {
+		if got, wrong, err = r.Basics(store.Form{Name: "A", EmailTo: "ada@x.example"}, nil, unread); err != nil || len(wrong) > 0 || got.EmailTo != "ada@x.example" {
 			t.Errorf("TAG-R13 %s: a good address gives %+v, %q, %v", what, got, texts(wrong), err)
 		}
 	}

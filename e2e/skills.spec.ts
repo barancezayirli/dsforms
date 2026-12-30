@@ -76,6 +76,7 @@ test.describe('without a script', () => {
 test('TAG-AC12: by keyboard alone a skill is copied, and taken as a file', async ({ page, context, app }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url });
   await opens(page);
+  for (const title of titles) for (const one of [skill(page, title).getByRole('button'), skill(page, title).getByRole('link')]) await expect(one).toHaveAccessibleDescription(title);
   await page.evaluate(() => navigator.clipboard.writeText(''));
   await tabTo(page, /^Copy for Claude$/);
   await page.keyboard.press('Enter');

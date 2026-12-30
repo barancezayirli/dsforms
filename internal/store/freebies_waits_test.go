@@ -101,15 +101,24 @@ func TestOnlyTheLinkThatWasShownIsTurnedOn(t *testing.T) { // TAG-R6, E9, E12
 			b, _ := inFile(t)
 			first(b)
 			shown := b.linkWaits("f1", newLink)
-			b.linkWaits("f1", newLink+"x")
+			now := b.linkWaits("f1", newLink+"x")
 			was := b.holds("f1")
+			but := func(change func(f *Freebie)) Freebie {
+				f := now
+				change(&f)
+				return f
+			}
 			for what, one := range map[string]Freebie{
 				"the one from before":         shown,
 				"none":                        {FormID: "f1"},
-				"the one that is given":       {FormID: "f1", LinkWaits: oldLink, LinkName: priceName},
-				"it, in capitals of the path": {FormID: "f1", LinkWaits: strings.Replace(newLink, "/lists", "/LISTS", 1) + "x", LinkName: priceName},
-				"it, with another name":       {FormID: "f1", LinkWaits: newLink + "x", LinkName: "The guide"},
-				"it, with no name":            {FormID: "f1", LinkWaits: newLink + "x"},
+				"the one that is given":       but(func(f *Freebie) { f.LinkWaits = oldLink }),
+				"it, in capitals of the path": but(func(f *Freebie) { f.LinkWaits = strings.Replace(newLink, "/lists", "/LISTS", 1) + "x" }),
+				"it, with another name":       but(func(f *Freebie) { f.LinkName = "The guide" }),
+				"it, with no name":            but(func(f *Freebie) { f.LinkName = "" }),
+				"it, with another subject":    but(func(f *Freebie) { f.Subject += "!" }), // T58: a person said yes to the email too
+				"it, with no subject":         but(func(f *Freebie) { f.Subject = "" }),
+				"it, with another text":       but(func(f *Freebie) { f.Text += "\n" }),
+				"it, with no text":            but(func(f *Freebie) { f.Text = "" }),
 			} {
 				if turned, err := b.TurnOnLink(one); turned || !errors.Is(err, ErrLinkChanged) {
 					t.Errorf("TAG-R6 %s was shown: %v, %v; want that it was changed", what, turned, err)

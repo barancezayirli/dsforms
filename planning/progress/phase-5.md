@@ -17,3 +17,5 @@
 - 2026-12-29 21:40 T52 done, merged. TAG-AC4: steps_for_tag_test.go, internal/store/tags_play_test.go; TAG-AC9: steps_waiting_test.go, hosted_steps_waiting_test.go, freebie_waiting_test.go; pictures in planning/qa/phase-5/t52/
 - 2026-12-29 21:55 small batch 3 merged: a yes counts only for what the question named (e2e/asked.spec.ts); an empty list asks for no tags
 - 2026-12-30 01:40 T54 done, merged. TAG-AC8, TAG-AC11: agent_setup_test.go; TAG-AC10: agent_setup_play_test.go, internal/setup/address_test.go
+- 2026-12-30 02:50 T55 done, merged. TAG-AC12: skills_page_test.go, skills_words_test.go, e2e/skills.spec.ts; pictures in planning/qa/phase-5/t55/. Step 2 of the page differs from the drawing ("or add the file as a skill"), as a loose file is no skill in Claude Code
+- 2026-12-30 03:25 small batches 3 to 7 merged. Known limits: a phone number written with letters (1-800-FLOWERS) or read as years passes in a text of an agent

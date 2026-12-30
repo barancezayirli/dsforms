@@ -16,9 +16,9 @@ import (
 type setFreebieIn struct {
 	FormID   string `json:"form_id"`
 	Link     string `json:"link" jsonschema:"what visitors get; it waits until a person turns it on"`
-	LinkName string `json:"link_name,omitempty" jsonschema:"what the page calls the link; no address or link"`
-	Subject  string `json:"subject" jsonschema:"of the email; no address or link"`
-	Text     string `json:"text" jsonschema:"of the email; no address or link"`
+	LinkName string `json:"link_name,omitempty" jsonschema:"what the page calls the link; no address, link or phone number"`
+	Subject  string `json:"subject" jsonschema:"of the email; no address, link or phone number"`
+	Text     string `json:"text" jsonschema:"of the email; no address, link or phone number"`
 }
 
 type setFreebieOut struct {

@@ -119,10 +119,18 @@ func (w *setsUp) newForm(where string, typed store.Form) []setup.Mistake {
 	return wrong
 }
 
-// basics saves the name and the notify address of f1, which has none before and after.
+// basics saves the name and the notify address of f1, which has no address before and after.
 func (w *setsUp) basics(where, name, address string) []setup.Mistake {
 	w.t.Helper()
-	is, wrong, err := w.rules.Basics(store.Form{Name: name, EmailTo: address}, func() (string, error) { return "", nil })
+	kept := func() (name string, err error) {
+		w.in(func(s *store.Store) {
+			var f store.Form
+			f, err = s.GetForm("f1")
+			name = f.Name
+		})
+		return name, err
+	}
+	is, wrong, err := w.rules.Basics(store.Form{Name: name, EmailTo: address}, kept, func() (string, error) { return "", nil })
 	if err != nil {
 		w.t.Errorf("TAG-R13 %s: %v", where, err)
 	}

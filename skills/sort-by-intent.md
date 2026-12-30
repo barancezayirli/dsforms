@@ -17,9 +17,9 @@ If a tool is missing, say which permission your token lacks, and stop.
 1. Call `list_forms`. If the person did not name a form, take each in turn.
 2. A new message is one without a tag. Call `list_submissions` with `form_id`, `untagged` true, `status` "all" and `limit` 100. This gives the newest first.
 3. If no form has such a message, say that no message is new, and stop.
-4. Call `list_tags(form_id)` for the tags in use. Give each message the one that fits best. Where none fits, or no tag is in use yet, think of a short name, such as sales lead, support or other.
+4. Call `list_tags(form_id)` for the tags in use. Give each message the one that fits best. Where none fits, or no tag is in use yet, think of a short name, such as sales lead, support or other: at most 40 letters, digits and blanks.
 5. A tag can start an action, such as an email, and what was sent can't be taken back. So show which message gets which tag, and which are new tags. Then ask once, for the whole run, before you tag.
-6. After a yes, call `tag_submissions(submission_ids, tag)`, one tag at a time. Read `ok` and `message` for each id, and call again for those that were not tried. If a tag is refused, you may put it in other words.
+6. After a yes, call `tag_submissions(submission_ids, tag)`, one tag at a time. Read `ok` and `message` for each id, and call again for those that were not tried. If a tag is refused, ask for another name.
 7. Say how many got which tag, and which you left without one and why.
 8. If an answer had `next`, say how many more messages there may be, going by `received` of the form, and ask whether to go on. To go on, call `list_submissions` again with `after` set to `next` and the same filters.
 

@@ -88,9 +88,9 @@ func (p Places) spelled(target string) (string, bool) {
 }
 
 // SameAction says whether two steps of a form do the same for the same messages, however the
-// place is written.
+// place is written. A chat and a webhook with one address are one: the address says who gets it.
 func SameAction(a, b store.Step) bool {
-	if a.Kind != b.Kind || a.OnlyTag != b.OnlyTag {
+	if a.Kind != b.Kind && !(a.Kind.Called() && b.Kind.Called()) || a.OnlyTag != b.OnlyTag {
 		return false
 	}
 	if a.Kind == store.StepEmail {
@@ -127,10 +127,7 @@ func mailbox(typed string) (string, bool) {
 func (p Places) calls(target string) bool {
 	_, _, ok := apart(target)
 	return ok && p.on(func(s store.Step) bool {
-		if s.Kind != store.StepSlack && s.Kind != store.StepDiscord && s.Kind != store.StepWebhook {
-			return false
-		}
-		return sameWebAddress(s.Target, target)
+		return s.Kind.Called() && sameWebAddress(s.Target, target)
 	})
 }
 
