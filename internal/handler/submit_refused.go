@@ -10,6 +10,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/fields"
 )
 
 // What somebody is told who filled in a form on a website of an owner. They have
@@ -108,9 +109,15 @@ var (
 		advice: goBack + "fill in your email address and send it again." + tellOwner, bare: "email is required"}
 )
 
-// wantsJSON says whether a program asks. Everybody else is somebody with a
-// browser.
+// wantsJSON says whether a visitor's post is answered in JSON: it asks for that, or is JSON
+// itself. Everybody else is somebody with a browser.
 func wantsJSON(r *http.Request) bool {
+	return asksForJSON(r) || saysJSON(r)
+}
+
+// asksForJSON says whether whoever asks says that they take JSON. An address for programs
+// goes by this alone, whatever is sent to it.
+func asksForJSON(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "application/json")
 }
 
@@ -132,7 +139,11 @@ func (p VisitorPages) refuse(w http.ResponseWriter, r *http.Request, sent string
 		if what.why != "" && fromReadyForm(r) {
 			w.Header().Set(whyHeader, what.why)
 		}
-		if what.bare != "" {
+		// A post in JSON gets every error in JSON, also where a program that only asks for
+		// JSON has always had plain words.
+		if what.bare != "" && saysJSON(r) {
+			what.error = what.bare
+		} else if what.bare != "" {
 			http.Error(w, what.bare, what.status)
 			return
 		}
@@ -181,9 +192,13 @@ func (p VisitorPages) show(w http.ResponseWriter, v visitorPage) {
 }
 
 // NotAPost answers whatever is not a post at the address of a form or a
-// waitlist, the same whether there is one or not. Somebody who presses Enter in
-// the address bar after a refusal gets here.
+// waitlist, the same whether there is one or not: a browser that asks before a
+// post gets its yes, and somebody who presses Enter in the address bar after a
+// refusal gets a page.
 func (p VisitorPages) NotAPost(w http.ResponseWriter, r *http.Request) {
+	if mayPost(w, r) {
+		return
+	}
 	w.Header().Set("Allow", http.MethodPost)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -204,10 +219,21 @@ func (p VisitorPages) failed(w http.ResponseWriter, r *http.Request, sent string
 
 // unread answers a post that can't be read.
 func (p VisitorPages) unread(w http.ResponseWriter, r *http.Request, sent string, err error) {
+	var field *badField
+	if errors.As(err, &field) {
+		p.refuseFields(w, r, http.StatusBadRequest, []fields.Problem{field.told})
+		return
+	}
 	what := notReadable
 	var large *http.MaxBytesError
-	if errors.As(err, &large) {
+	switch {
+	case errors.As(err, &large):
 		what = tooLong
+		if saysJSON(r) {
+			what.status, what.bare = http.StatusRequestEntityTooLarge, "too long: 64 KB may be sent"
+		}
+	case saysJSON(r):
+		what.bare = "send one JSON object with simple fields"
 	}
 	p.refuse(w, r, sent, what)
 }
@@ -258,7 +284,7 @@ func (h *WaitlistSubmitHandler) TooMany(w http.ResponseWriter, r *http.Request) 
 
 // TooManyForAProgram answers who asks too often at an address for programs.
 func TooManyForAProgram(w http.ResponseWriter, r *http.Request) {
-	if wantsJSON(r) {
+	if asksForJSON(r) {
 		writeJSON(w, tooMany.status, map[string]string{"error": tooMany.error})
 		return
 	}

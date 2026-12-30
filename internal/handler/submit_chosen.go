@@ -52,7 +52,7 @@ func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form stor
 	if len(wrong) > 0 {
 		// How many, and no name: an owner may name a field by an address.
 		log.Printf("submit: refused submission for form %s from %s (fields not right: %d)", formID, logline.Address(ExtractIP(r)), len(wrong))
-		h.Pages.refuseFields(w, r, wrong)
+		h.Pages.refuseFields(w, r, fieldsWrong.status, wrong)
 		return accepted{}, false
 	}
 	out = accepted{data: data, files: rules.Files(posted), trap: trap}
@@ -73,8 +73,8 @@ type toldField struct {
 }
 
 // refuseFields answers a message that is refused for these fields, naming each: a visitor on a
-// page, a program by the owner's spelling. Nothing that was sent is repeated.
-func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, wrong []fields.Problem) {
+// page, a program by the owner's spelling, with status. No value that was sent is repeated.
+func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, status int, wrong []fields.Problem) {
 	if !wantsJSON(r) {
 		told := make([]toldField, len(wrong))
 		for i, one := range wrong {
@@ -84,7 +84,7 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, wrong
 			}
 			told[i] = toldField{Label: label, Why: one.Why}
 		}
-		p.show(w, visitorPage{Status: fieldsWrong.status, Icon: fieldsWrong.icon, Title: fieldsWrong.title,
+		p.show(w, visitorPage{Status: status, Icon: fieldsWrong.icon, Title: fieldsWrong.title,
 			Text: "Your " + aMessage + " was not sent.", Told: told, Then: fieldsWrong.advice})
 		return
 	}
@@ -102,5 +102,5 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, wrong
 		}
 		said["labels"] = labels
 	}
-	writeJSON(w, fieldsWrong.status, said)
+	writeJSON(w, status, said)
 }

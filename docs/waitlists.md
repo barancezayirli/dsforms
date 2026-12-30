@@ -27,8 +27,20 @@ Any extra fields you include (`name`, say) are stored alongside the entry. The
 A sign-up may also be sent as `multipart/form-data`. Its text fields are read. A
 file is not kept: the entry shows its name with "(file not kept)". The text of a
 post may be 64 KB at most, file names included, and a post with its files 10 MB.
-A script on another website sends it with `fetch` and `mode: "no-cors"`, and
-can't read the answer, so it can't tell whether the sign-up was taken.
+
+A script on any website can send `application/json` and reads the answer:
+
+```js
+await fetch("https://your-formward-host/w/YOUR_WAITLIST_ID", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ email: "ada@example.com" }),
+});
+```
+
+A field may be text, a number, true or false, or a list of these. Nothing nested
+is taken. A script that sends a form, as `FormData` or `URLSearchParams`, adds
+the header `Accept: application/json` so that it gets an answer it reads.
 
 ## What comes back
 
@@ -44,7 +56,8 @@ appended, so you can show "You're #42 on the list".
 A sign-up that is not taken gets a short page that says so, which may stand in a
 frame of your website. A program that asks
 for JSON gets the status, with `{"error": "…"}` for 404, 429, 500 and 503, and a
-line of plain text for 400.
+line of plain text for 400. A post in JSON gets every error as `{"error": "…"}`,
+with 413 for one that is too long.
 
 A duplicate email returns the original position with `"already_joined": true`.
 No second entry is created. Capitals make no difference: `Ada@example.com` and

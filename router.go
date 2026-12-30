@@ -241,8 +241,9 @@ func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp pos
 	// Every method but POST, which is named after it and so takes its place.
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
-	handler.Open(r.With(form.through...), forVisitors).Post("/f/{formID}", form.do)
-	handler.Open(r.With(signUp.through...), forVisitors).Post("/w/{waitlistID}", signUp.do)
+	// Before what limits or looks up, so that the script of another site can read a refusal too.
+	handler.Open(r.With(handler.AnySite).With(form.through...), forVisitors).Post("/f/{formID}", form.do)
+	handler.Open(r.With(handler.AnySite).With(signUp.through...), forVisitors).Post("/w/{waitlistID}", signUp.do)
 	handler.Open(r, forVisitors).Handle(leaveAddress, leave)
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
