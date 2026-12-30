@@ -83,8 +83,15 @@ type StateData struct {
 	Mistakes
 
 	Delete *DeleteQuestion // the page asks whether an account is to be deleted
+	Leave  *LeaveBox       // the button that leaves an organization, after its question
 
 	Foot, FootLink, FootLinkText string
+}
+
+// LeaveBox is the button by which somebody leaves an organization, and what is asked first.
+type LeaveBox struct {
+	Name string
+	Ask  Question
 }
 
 // DeleteQuestion is what is asked before somebody deletes their account.

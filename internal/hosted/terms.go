@@ -4,7 +4,6 @@ package hosted
 // terms.changed). Which addresses stay open before is the front door's.
 
 import (
-	"database/sql"
 	"errors"
 	"log"
 	"net/http"
@@ -63,11 +62,14 @@ func (a *Accounts) termsDue(userID string) (from time.Time, due bool, err error)
 		return from, false, nil
 	}
 	accepted, told, err := a.Store.ToldOfTerms(userID, terms.Version)
+	if err != nil {
+		return from, false, err
+	}
 	if accepted {
 		a.agreed.Store(userID, terms.Version)
 	}
-	if err != nil || accepted || told.IsZero() {
-		return from, false, err
+	if accepted || told.IsZero() {
+		return from, false, nil
 	}
 	from = holdsFrom(terms.From, told)
 	return from, !a.Now().Before(from), nil
@@ -105,7 +107,7 @@ func (a *Accounts) askTerms(w http.ResponseWriter, userID string, from time.Time
 // accepted is the newest version of the terms that somebody accepted, "" for none.
 func (a *Accounts) accepted(userID string) (string, error) {
 	had, err := a.Store.AcceptedTerms(userID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, service.ErrNotFound) {
 		return "", nil
 	}
 	return had.Version, err

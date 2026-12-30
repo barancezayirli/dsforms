@@ -892,7 +892,7 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		ctx := roles.With(r.Context(), who)
 		if suspended {
 			if !goesOnSuspended(r, root, who) {
-				h.accounts.ShutPage(w, id, userID)
+				h.accounts.ShutPage(r.Context(), w, id, userID)
 				return
 			}
 			// What goes on is shown without the menu, and says whose it is.
@@ -1205,7 +1205,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			h.trouble(w)
 			return
 		case is:
-			h.accounts.ShutPage(w, chosen, user.ID)
+			h.accounts.ShutPage(r.Context(), w, chosen, user.ID)
 			return
 		}
 		who, err := inOrganization{h.main, chosen}.Who(user.ID)

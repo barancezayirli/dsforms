@@ -221,9 +221,14 @@
   <script>document.body.classList.add('js');</script>
   {{with .Shut}}<p class="card-body bare-foot"><bdi>{{.}}</bdi> is suspended. <a class="link bare-back" href="{{$.Root}}/admin">Go back</a></p>{{end}}
   {{template "page-body" .}}
-  {{template "page-scripts" .}}
   {{template "icons-hosted"}}
-{{template "bare-end"}}
+<!-- The frame is closed here and not by bare-end: the box of a question and its buttons are no part of what the page says. -->
+</div>
+</main>
+{{template "page-scripts" .}}
+{{template "icons"}}
+</body>
+</html>
 {{end}}
 
 {{/* page-scripts: what makes a page of an organization work, in either frame. */}}

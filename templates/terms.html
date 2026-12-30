@@ -1,4 +1,4 @@
-{{template "bare-start" (dict "Title" "New terms — Formward" "AssetVer" .AssetVer "Brand" true)}}
+{{template "bare-start" (dict "Title" "New terms — Formward" "AssetVer" .AssetVer "Brand" true "Mid" true)}}
 <form class="card" method="POST" action="{{.Send}}">
   <input type="hidden" name="next" value="{{.To}}">
   <input type="hidden" name="version" value="{{.Version}}">

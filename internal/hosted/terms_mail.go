@@ -135,7 +135,8 @@ func (b *Background) tellOneOfMany(one service.Announcement, tried int, told pas
 	return b.tellOnce(b.o.Work, "an announcement", onceEmail{
 		claim: func() (bool, error) { return b.o.Main.ClaimAnnouncement(one, b.now().Add(store.SendingFor), tried) },
 		write: func() (string, email, bool, error) {
-			one.Written = b.now()
+			// In whole seconds, as it is kept: the email, the page and the asking go by one moment.
+			one.Written = b.now().Truncate(time.Second)
 			to, so, err := b.o.Main.AnnouncedTo(one)
 			return to, b.announcementEmail(one), so, err
 		},

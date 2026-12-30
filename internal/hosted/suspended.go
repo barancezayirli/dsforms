@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
@@ -40,8 +41,8 @@ func IsSuspended(main *service.Main, organization string) (bool, error) {
 
 // ShutPage answers for any page of a suspended organization (org.suspended, design E6): nothing of it is
 // shown or done. An owner can write to us and take everything along, anybody else is told whom to ask, and
-// the reason, which went by email, is on neither.
-func (a *Accounts) ShutPage(w http.ResponseWriter, organization, userID string) {
+// the reason, which went by email, is on neither. Whoever isn't its only owner can leave it.
+func (a *Accounts) ShutPage(ctx context.Context, w http.ResponseWriter, organization, userID string) {
 	of, err := a.Store.Organization(organization)
 	if err != nil {
 		a.broke(w, err)
@@ -87,7 +88,28 @@ func (a *Accounts) ShutPage(w http.ResponseWriter, organization, userID string) 
 		d.Also, d.AlsoText = root+"/admin/organization/data", "Export everything"
 		d.Quiet, d.QuietText = root+"/admin/organization/delete", "Delete organization"
 	}
+	if me < 0 || len(owners(members)) > 1 {
+		names, err := a.telling(ctx, organization, userID)
+		if err != nil {
+			a.broke(w, err)
+			return
+		}
+		d.Leave = &handler.LeaveBox{Name: of.Name, Ask: leaving(of.Name, names)}
+	}
 	a.state(w, http.StatusForbidden, d)
+}
+
+// telling names the forms of an organization that write to somebody.
+func (a *Accounts) telling(ctx context.Context, organization, userID string) (names []string, err error) {
+	emails, err := a.Store.AddressesOf(organization, userID)
+	if err != nil {
+		return nil, err
+	}
+	err = a.Open(ctx, organization, func(o *orgs.Org) (err error) {
+		names, err = formsTelling(o.Store, emails)
+		return err
+	})
+	return names, err
 }
 
 // suspendedNow is IsSuspended for what runs behind. Where it can't be read it counts as suspended: what is
