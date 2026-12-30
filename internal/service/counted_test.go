@@ -17,9 +17,10 @@ func TestOfAnOrganizationThatIsBeingDeletedNothingIsCounted(t *testing.T) { // L
 	w.Stepped = func(service.UseStep, string, string) { told++ }
 	counts := func(when string) {
 		t.Helper()
-		for what, does := range map[string]func(string) error{"a form": w.FirstFormMade, "a message": w.FirstMessageCame, "that there were messages": w.HadMessages} {
+		// In this turn: once it is noted that there were messages, none is the first any more.
+		for what, does := range []func(string) error{w.FirstFormMade, w.FirstMessageCame, w.HadMessages} {
 			if err := does(id); err != nil {
-				t.Errorf("E15 %s %s is answered %v", when, what, err)
+				t.Errorf("E15 %s number %d of a form, a message and those from before is answered %v", when, what+1, err)
 			}
 		}
 	}
