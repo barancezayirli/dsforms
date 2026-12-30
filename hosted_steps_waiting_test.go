@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -93,6 +94,38 @@ func TestAFalseEmailAddressIsReadAsOneOnTheService(t *testing.T) { // TAG-AC9, E
 	}
 	if says := notices(done); strings.Contains(says, "@") {
 		tellsLetters(t, "the notice", address, piece(done, "", says))
+	}
+}
+
+// TestAFalseEmailAddressIsReadAsOneWhereItSaysYesOrNo: where it gets no emails yet, and once it said no.
+func TestAFalseEmailAddressIsReadAsOneWhereItSaysYesOrNo(t *testing.T) { // TAG-AC9, E9, ORG-AC36, ACT-R22, T58
+	t.Parallel()
+	for address, reads := range map[string]string{"аda@example.com": "аda@example.com", "ada@exаmple.com": "ada@xn--exmple-4nf.com"} { // each а is Cyrillic
+		t.Run(reads, func(t *testing.T) {
+			t.Parallel()
+			w := spells(t)
+			ada := w.as(w.ada, w.acme)
+			w.saves(ada, w.form(w.acme, "f1"), address)
+			says := func(when, want string) {
+				t.Helper()
+				for where, page := range map[string]answer{"Basics": w.settings(ada, "f1"), "the step's page": ada.opensStep("f1", 1)} {
+					if got := notices(page); !strings.Contains(got, reads+want) {
+						t.Errorf("E9 %s %s says %q, want %q", when, where, got, reads+want)
+					}
+					tellsLetters(t, where+" "+when, address, piece(page, "", notices(page)))
+				}
+			}
+			says("before a yes", " gets no emails yet.")
+			w.saysYes(w.rawLink(address))
+			w.message("f1", "zz-first.")
+			all := w.letters(address)
+			// The email has letters in its head that Open takes from nobody.
+			w.ends(regexp.MustCompile(`/notify/end/\w+`).FindString(strings.NewReplacer("=\r\n", "", "=\n", "").Replace(all[len(all)-1].Raw)))
+			says("after a no", " said no to these emails.")
+			if row := ada.stepAt(ada.theList("f1"), 1); !strings.Contains(row.says, reads+" said no") {
+				t.Errorf("E9 after a no its row says %q, want %q in it", row.says, reads)
+			}
+		})
 	}
 }
 
