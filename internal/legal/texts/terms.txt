@@ -49,7 +49,7 @@ For messages and for emails, we email the owners when most of a month's number i
 ## Your messages stay yours
 What comes in through your forms belongs to you, not to us. We use it only to do what Formward does for you, never for advertising, and we don't sell it or train anything on it.
 
-An owner can export what the organization has in Formward, as files that a spreadsheet opens, also after cancelling and also when we have suspended the organization. What waits over a limit is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
+An owner can export what the organization has in Formward, as files that a spreadsheet opens, also after cancelling and also when we have suspended the organization. What waits over a limit, and what was held as spam over your plan's number, is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
 
 For the people who write to you, you are the one who decides about their data. What that means for both of us stands on the page [Who is responsible for the data](/data), which is part of these terms.
 
@@ -59,11 +59,11 @@ The rules are on the page [Acceptable use](/acceptable-use), which is part of th
 ## When we may stop the service for you
 We may suspend an organization when it breaks the rules of acceptable use, when it puts others or the service in danger, or when the law tells us to. We choose the mildest step that helps. If it can wait, we write first and give you time to put it right.
 
-While an organization is suspended, its forms are closed, nothing is sent, **and you are not charged.** The owners are told by email what happened and why. An owner can still export the organization, or delete it.
+While an organization is suspended, its forms are closed, nothing is sent, **and you are not charged.** What was already paid isn't paid back by that. The owners are told by email what happened and why. An owner can still export the organization, or delete it.
 
 **If you think we are wrong, answer that email.** We will look at it again and tell you what we decided and why. You can also go to a court or an authority.
 
-We may delete an organization for good only when it broke the rules badly or again and again, or when the law asks for it. If we ever stop Formward as a whole, we tell you by email at least 90 days before and pay back what you paid for the time after the end.
+We may delete an organization for good only when it broke the rules badly or again and again, or when the law asks for it. Unless the law forbids it or others would be harmed, we tell the owners at least 14 days before, so that they can export first. If we ever stop Formward as a whole, we tell you by email at least 90 days before and pay back what you paid for the time after the end.
 
 ## Ending
 You can delete your organization and your account in Formward at any time. If you are the only owner of an organization, first make somebody else an owner or delete it. A paid plan has to be cancelled first, so that nothing is charged by mistake. If we have suspended the organization, deleting it ends the plan too. Deleted is deleted: take what you need along before. How long copies still have it stands on the page [Privacy](/privacy).

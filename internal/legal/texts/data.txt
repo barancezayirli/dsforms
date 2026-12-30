@@ -21,7 +21,7 @@ This page is the contract about the messages and sign-ups that we keep for you. 
 - **Secrecy.** Whoever works with the data for us has promised to keep it to themselves.
 - **Safety.** We protect it as the page [Privacy](/privacy) describes, and don't lower that.
 - **Help.** When somebody asks you for their data, wants to see it or have it deleted, you can do that in Formward. If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
-- **Proof.** We give you what you need to see that we keep to this, and let you or somebody you send check it. Tell us in good time, and don't look at what belongs to others.
+- **Proof.** We give you what you need to see that we keep to this, in writing. If that doesn't answer it, or an authority asks for more, you or somebody you send may check it, once a year and at your cost. Tell us in good time, and don't look at what belongs to others.
 
 ## Companies that help us run it
 You allow us to have help. These companies may come near your messages:
@@ -30,7 +30,7 @@ You allow us to have help. These companies may come near your messages:
 {{end}}{{end}}
 Each has promised in writing to protect the data as we do here, and we answer for them as for ourselves.
 
-**Before a new one begins, we email the owners of every organization, at least {{.NoticeDays}} days ahead.** If you have a good reason against it, tell us. If we find no way that suits both, you can leave before it begins, and we pay back what you paid for the time after.
+**Before a new one begins, we email the owners of every organization, at least {{.NoticeDays}} days ahead.** Only if one of them stops working for us and we must replace it at once, we tell you right away instead. If you have a good reason against it, tell us. If we find no way that suits both, you can leave before it begins, and we pay back what you paid for the time after.
 
 The places you connect yourself, such as Twenty, Slack or your own webhook, are your choice and work for you, not for us.
 
@@ -38,7 +38,7 @@ The places you connect yourself, such as Twenty, Slack or your own webhook, are 
 If data that we keep for you gets lost, changed or seen by somebody who shouldn't, we email the owners **without delay once we know,** even while we are still finding out more. We say what happened, whose data it is as far as we know, what it can lead to and what we do about it. Then you can tell the people concerned and your authority in time.
 
 ## When you leave
-Export everything first: you get it in formats that other programs can read. When you delete a message, a form or the organization, it goes from our databases. Our copies for emergencies still have it for {{.BackupDays}} days, and then it is gone there too. We keep only a number that says it was deleted, and what a law makes us keep.
+Export everything first: you get it in formats that other programs can read. When you delete a message, a form or the organization, it goes from our databases. Our copies for emergencies still have it for about {{.BackupDays}} days, and then it is gone there too. We keep only a number that says it was deleted, and what a law makes us keep.
 
 ## Data from other countries
 We are in {{.Law}}. If a law where you are asks for more before data may leave, such as standard clauses for a contract, write to us and we will agree on them.

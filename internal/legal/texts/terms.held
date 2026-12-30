@@ -134,7 +134,7 @@ also after cancelling
 	test TestTheFileIsForOwnersAlone
 and also when we have suspended the organization.
 	waits T62 the export of a suspended organization
-What waits over a limit is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
+What waits over a limit, and what was held as spam over your plan's number, is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
 	test TestNothingInTheFileOpensAnything
 	guide it has the numbers alone
 For the people who write to you, you are the one who decides about their data. What that means for both of us stands on the page [Who is responsible for the data](/data), which is part of these terms.
@@ -147,6 +147,8 @@ We may suspend an organization when it breaks the rules of acceptable use, when 
 	promise when it is done, and what comes before it
 While an organization is suspended, its forms are closed, nothing is sent, **and you are not charged.**
 	waits T62 all three
+What was already paid isn't paid back by that.
+	waits T62 what stays paid
 The owners are told by email what happened and why.
 	waits T62 the email with the reason
 An owner can still export the organization, or delete it.
@@ -154,7 +156,7 @@ An owner can still export the organization, or delete it.
 **If you think we are wrong, answer that email.** We will look at it again and tell you what we decided and why. You can also go to a court or an authority.
 	promise the answer is read, and answered
 	rule what a law says
-We may delete an organization for good only when it broke the rules badly or again and again, or when the law asks for it.
+We may delete an organization for good only when it broke the rules badly or again and again, or when the law asks for it. Unless the law forbids it or others would be harmed, we tell the owners at least 14 days before, so that they can export first.
 	promise when it is done
 If we ever stop Formward as a whole, we tell you by email at least 90 days before and pay back what you paid for the time after the end.
 	promise both
