@@ -166,7 +166,9 @@ func TestNoPhoneNumberIsTakenHoweverItIsWritten(t *testing.T) { // TAG-AC10, E21
 	for _, zero := range []rune{'0', '\u0660', '\u06f0', '\u0966', '\u09e6', '\u0e50', '\uff10', '\U0001d7d8'} {
 		written := strings.Map(func(r rune) rune { return zero + r - '0' }, number)
 		digits := []rune(written)
-		for _, between := range []string{"", " ", "  ", "\n", "\t", "\u00a0", "\u3000", "-", " - ", "\u2011", "\u2013", "\uff0d", ".", ". ", "\u3002", "/", " / ", "(", ") ", "] [", "+", " +", "\u00b7", "_"} {
+		for _, between := range []string{"", " ", "  ", "\n", "\t", "\u00a0", "\u3000", "-", " - ", "\u2011", "\u2013", "\uff0d", ".", ". ", "\u3002", "/", " / ", "(", ") ", "] [", "+", " +", "\u00b7", "_",
+			// What phones and mail programs join (libphonenumber), and signs nobody sees.
+			"\u2010", "\u2012", "\u2014", "\u2015", "\u2212", "\u30fc", "\uff70", "~", "\uff5e", "\u2053", "\u223c", "\uff0e", "\uff0f", "\uff08", "\uff09 ", "\uff3b", "\uff3d", "\u3010", "\u3011"} {
 			for at := 1; at < len(digits); at++ {
 				for _, text := range []string{string(digits[:at]) + between + string(digits[at:]), "Call " + string(digits[:at]) + between + string(digits[at:]) + " now"} {
 					if len(setup.NoAddresses(text)) == 0 || len(setup.NoAddressesAsTheyStand(text)) == 0 {
@@ -181,9 +183,42 @@ func TestNoPhoneNumberIsTakenHoweverItIsWritten(t *testing.T) { // TAG-AC10, E21
 			if text := strings.Join(each, between); len(setup.NoAddresses(text)) == 0 {
 				t.Errorf("TAG-AC10 %q is taken", text)
 			}
+			if strings.Contains(between, "+") {
+				continue // five are enough behind it, see below
+			}
 			if text := strings.Join(each[:3], "") + between + strings.Join(each[3:6], ""); len(setup.NoAddresses(text)) > 0 {
 				t.Errorf("TAG-R5 %q is refused, with six digits", text)
 			}
+		}
+	}
+}
+
+// TestAPlusBeforeDigitsIsAPhoneNumber whatever follows it, from five digits on: no year, date or time is one then.
+func TestAPlusBeforeDigitsIsAPhoneNumber(t *testing.T) { // TAG-AC10, E21, T58
+	t.Parallel()
+	for _, plus := range []string{"+", "\uff0b", "\ufe62", "\u207a", "\u2795", "+ ", "+(", "(+", "+ (", "+\u00a0[", "+\uff08", "+\u200b", "++", "+ + "} {
+		for _, digits := range []string{"49301", "49 301", "4-9-3-0-1", "\u0664\u0669\u0663\u0660\u0661", "2026-2027", "2025/2026", "24.12.2026", "2026-12-31", "10:30 1", "10:30-12:00", "49+30+1"} {
+			for _, text := range []string{plus + digits, "Tea " + plus + digits + " now", "call" + plus + digits} {
+				if len(setup.NoAddresses(text)) == 0 {
+					t.Errorf("TAG-AC10 %q is taken", text)
+				}
+			}
+		}
+	}
+	for _, text := range []string{"+4930", "Tea + 100 boxes", "Tea + bags, 24.12.2026", "Tea + from 24.12.2026", "+1,000,000", "+50%, 24.12.2026", "+: 24.12.2026", "+/- 24.12.2026"} {
+		if said := setup.NoAddresses(text); len(said) > 0 {
+			t.Errorf("TAG-R5 %q is refused: %s", text, said[0].Text)
+		}
+	}
+}
+
+// TestACommaEndsANumber on purpose, and so do a semicolon, quotes, an apostrophe and "&": amounts and lists stay
+// possible, and no phone or mail program makes a number that can be tapped across them.
+func TestACommaEndsANumber(t *testing.T) { // TAG-R5, T58
+	t.Parallel()
+	for _, text := range []string{"1,000,000", "555,123,4567", "555;123;4567", "1'000'000", "1\u2019000\u2019000", "\"555\" \"123\" \"4567\"", "2026 & 2027"} {
+		if said := setup.NoAddresses(text); len(said) > 0 {
+			t.Errorf("TAG-R5 %q is refused: %s", text, said[0].Text)
 		}
 	}
 }
