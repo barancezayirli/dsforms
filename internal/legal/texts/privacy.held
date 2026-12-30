@@ -104,9 +104,13 @@ We set only cookies that a page needs to work, and none for advertising:
 	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
 one that you opened an invite, for {{.InviteDays}} days,
 	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
-and one where you were when an app asked to be let in, for {{.QuestionHours}} hours
+and one where you were when an app asked to be let in,
 	test TestAnAppsQuestionComesBackAfterTheSignIn
 	test TestThePrivacyPageNamesEveryCookie
+or which plan you chose on our website, for {{.QuestionHours}} hours
+	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
+	test TestAChoiceIsKeptAsLongAsThePrivacyPageSays
+	test TestWhatTheCookieOfAQuestionKeepsLastsAsLong
 - one remembers, for {{.UsedLinkMinutes}} minutes, that you used a link from an email
 	test TestThePrivacyPageNamesEveryCookie
 - one remembers a browser that signed in before, for {{.KnownBrowserDays}} days, so that somebody else's wrong passwords don't lock you out

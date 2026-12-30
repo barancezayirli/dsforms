@@ -39,12 +39,21 @@ func (a *Accounts) ForgetQuestion(w http.ResponseWriter, r *http.Request) {
 }
 
 // Onward is where somebody goes who has just come to an organization, or signed in: to the
-// question that was kept, where there is one, and else to home.
-func (a *Accounts) Onward(w http.ResponseWriter, r *http.Request, home string) string {
-	kept, ok := a.fromCookie(r, questionCookie, 1)
-	if !ok {
-		return home
+// question that was kept, where there is one, else to the payment of the plan that was chosen
+// on the website, and else to home. root is what stands before /admin in home.
+func (a *Accounts) Onward(w http.ResponseWriter, r *http.Request, root, home string) string {
+	return a.onward(w, r, root, home, true)
+}
+
+func (a *Accounts) onward(w http.ResponseWriter, r *http.Request, root, home string, mayPay bool) string {
+	if kept, ok := a.fromCookie(r, questionCookie, 1); ok {
+		a.ForgetQuestion(w, r)
+		return kept[0]
 	}
-	a.ForgetQuestion(w, r)
-	return kept[0]
+	plan, chose := a.chosen(r)
+	a.forgetChoice(w, r)
+	if chose && mayPay && a.Sells {
+		return root + "/admin/plan/choose/" + plan
+	}
+	return home
 }

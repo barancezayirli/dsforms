@@ -26,7 +26,7 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick", "styles", "plan-has", "extra-rows", "step", "step-kind", "connection", "stops",
+	"message-fields", "reasons", "field-tick", "styles", "plan-has", "plan-head", "extra-rows", "extras-box", "step", "step-kind", "connection", "stops",
 	"made-with", "settings-tabs", "run-for",
 	"web-start", "web-end", // the frame of every page of the website: its header, its footer and what is between (T61)
 	"pay-shut", "card-note", "cost-unknown", "change-waits", // what two or three pages of payment say, once each (P11)
@@ -536,6 +536,7 @@ func TestWhatTwoPagesShareIsWrittenOnce(t *testing.T) { // T5-AC2
 		"the bar over a list": "data-bulk-all", "the number that is ticked": "data-bulk-count", "the tick box of a row": "data-bulk-item",
 		"a reason a message is held": "ruleLabel",
 		"the tabs of the settings":   `aria-label="Settings"`, // which have no class of their own
+		"what a plan costs":          `class="price"`, "the box of the extras": "Added to any plan.",
 	} {
 		var in []string
 		for file, text := range l.templates {
@@ -549,6 +550,7 @@ func TestWhatTwoPagesShareIsWrittenOnce(t *testing.T) { // T5-AC2
 	}
 	for part, pages := range map[string][]string{
 		"reasons": {"quarantine.html", "submission_detail.html"}, "field-tick": {"quarantine.html", "form_detail.html"},
+		"plan-head": {"plan_choose.html", "web_pricing.html"}, "extras-box": {"plan.html", "plan_choose.html", "web_pricing.html"},
 	} {
 		for _, page := range pages {
 			if !regexp.MustCompile(`\{\{-?\s*template\s+"` + part + `"`).MatchString(l.templates[page]) {

@@ -16,6 +16,17 @@ import (
 func TestTheServiceHasASheetOfItsOwn(t *testing.T) { // ORG-AC29, GRD-R10
 	t.Parallel()
 	const address = "/" + ofTheService
+	// What a plan has and costs is drawn by it alone: no page of an install shows a plan (E2 of phase 6).
+	ofAPlan := regexp.MustCompile(`\.(?:plans?|plan-[a-z]+|has|stops|extra-rows|extras-box|price)\b`)
+	for _, name := range append(stylesheets(t), ofTheService) {
+		text, err := fs.ReadFile(staticFS, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rule := ofAPlan.FindString(string(text)); (rule != "") != (name == ofTheService) {
+			t.Errorf("ORG-AC29 %s has a rule for a plan: %q; they belong in %s alone, which an install doesn't have", name, rule, ofTheService)
+		}
+	}
 	r, _ := testRouter(t)
 	v := admin(t, r)
 	eachPage(t, v, func(path, _ string, a answer) {

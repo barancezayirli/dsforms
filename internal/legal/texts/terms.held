@@ -17,7 +17,8 @@ Formward takes in what people send through the forms on your website, keeps it, 
 	test TestSubmitHoldsSpamInsteadOfDropping
 	test TestAnOpenMessageSaysWhatEachStepDid
 What your plan has, and how much of it, stands on the page "Prices"
-	waits T64 the page
+	test TestTheWebsiteHasThePageOfThePrices
+	test TestTheWebsiteAndChooseAPlanShowTheSame
 and, once you have an account, on the page "Plan".
 	test TestThePlansPageSaysWhatIsUsed
 The free plan costs nothing and has no end date.

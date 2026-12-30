@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -752,10 +753,8 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		theirs = func(p service.Plan) bool { return p.ID == has.plan.ID }
 	}
 	for _, one := range sold {
-		card := handler.PlanCard{ID: one.ID, Name: handler.Unmarked(one.Name), Theirs: theirs(one), Lines: lines(one.Plan, one.Plan)}
-		if one.Sum.Currency != "" {
-			card.Price = one.Sum.Shown()
-		}
+		card := cardOf(one)
+		card.Theirs = theirs(one)
 		switch {
 		case card.Theirs || !one.OnSale:
 		case standing.State == pay.Active && subscribed(standing, o.Behind.now()):
@@ -776,6 +775,39 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o.Render(w, "plan_choose.html", d)
+}
+
+// cardOf is a plan as a page shows it, in the app and on the website alike.
+func cardOf(one service.Plan) handler.PlanCard {
+	card := handler.PlanCard{ID: one.ID, Name: handler.Unmarked(one.Name), Lines: lines(one.Plan, one.Plan)}
+	if one.Sum.Currency != "" {
+		card.Price = one.Sum.Shown()
+	}
+	return card
+}
+
+// ForSale is what the website says is sold: what "Choose a plan" offers to whoever has the
+// free plan. It reads what is kept, in one go, and asks Stripe nothing.
+func ForSale(main interface {
+	OnSale() ([]service.Plan, []service.Extra, error)
+}) (handler.ForSale, error) {
+	plans, extras, err := main.OnSale()
+	if err != nil || len(plans) == 0 {
+		return handler.ForSale{}, err
+	}
+	sold := handler.ForSale{OwnPrice: pay.Money{Currency: plans[0].Sum.Currency}.Shown()}
+	for _, one := range plans {
+		card := cardOf(one)
+		card.Free, card.Choose = one.Sum.Amount == 0, "/signup"
+		if !card.Free {
+			card.Choose += "?" + url.Values{planAsked: {one.ID}}.Encode()
+		}
+		sold.Plans = append(sold.Plans, card)
+	}
+	for _, one := range extras {
+		sold.Extras = append(sold.Extras, offerOf(one))
+	}
+	return sold, nil
 }
 
 // leftUnpaid reads how the page that is kept stands, for somebody who came back without paying,

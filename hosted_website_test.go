@@ -35,7 +35,7 @@ const selfHosting = "/self-hosting"
 
 // notThereYet are the addresses that the website links to and nobody serves yet, each with the task that does. It only
 // gets shorter: a page that is there and still stands here fails.
-var notThereYet = map[string]string{"/pricing": "T64", "/privacy/dont-count": "T69"}
+var notThereYet = map[string]string{"/privacy/dont-count": "T69"}
 
 // ourSource is where the source code is.
 const ourSource = "https://github.com/barancezayirli/formward"
@@ -347,7 +347,7 @@ func TestEveryLinkOfTheWebsiteLeadsSomewhere(t *testing.T) { // LCH-R1
 	}
 }
 
-// TestTheWebsiteNamesNoPrice: what a plan costs and allows is a setting, which T64 shows and nobody writes down.
+// TestTheWebsiteNamesNoPrice: what a plan costs and allows is a setting, which the page of the prices shows and nobody writes down: hosted_prices_test.go.
 func TestTheWebsiteNamesNoPrice(t *testing.T) { // LCH-R1, LCH-R2
 	t.Parallel()
 	h := theService(t, nil)
@@ -467,7 +467,7 @@ func TestTheWebsiteLoadsNothingFromElsewhereAndNeedsNoScript(t *testing.T) { // 
 			}
 		}
 		sheets, _ := loaded(a.body, loadsSheet)
-		if want := append(stylesheets(t), ofTheWebsite); !slices.Equal(sheets, want) {
+		if want := append(stylesheets(t), ofTheService, ofTheWebsite); !slices.Equal(sheets, want) { // the plans are drawn as in the app
 			t.Errorf("LCH-AC1 %s loads the stylesheets %q, want %q", page.Path, sheets, want)
 		}
 	}

@@ -2,7 +2,7 @@ import { contrast, tooPale } from './support/drawn.ts';
 import { aLetter, brokenWords, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, pushedSideways } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
-import { ofExtras, ofPaying, ofThePlan } from './support/hosted.ts';
+import { ofBilling, ofPaying, ofThePlan } from './support/hosted.ts';
 import { addressesIn, ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf, wordsOf, wordsOfTheService } from './support/program.ts';
 import { notSaid, unknownFields } from './support/said.ts';
 import { seed } from './support/seed.ts';
@@ -391,10 +391,10 @@ test.describe('notComeTo', () => {
   });
 
   test('GRD-R11: what a part with a spec of its own says in a template of this one is left to that spec', () => {
-    const [extras] = ofExtras.partsOf['plan.html']!.says;
-    const besides = (parts: (typeof ofExtras)[]) => notComeTo(ofThePlan, { asked: [], seen: '', besides: parts }).filter((one) => one === `templates/plan.html: "${extras}" was not seen`);
+    const [billing] = ofBilling.partsOf['plan.html']!.says;
+    const besides = (parts: (typeof ofBilling)[]) => notComeTo(ofThePlan, { asked: [], seen: '', besides: parts }).filter((one) => one === `templates/plan.html: "${billing}" was not seen`);
     expect(besides([])).toHaveLength(1);
-    expect(besides([ofExtras])).toEqual([]);
+    expect(besides([ofBilling])).toEqual([]);
   });
 
   test('GRD-R11: a template in which the search finds no word is named', () => {

@@ -433,6 +433,6 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, take
 	default:
 		a.keepAnswered(o, "join") // once more: another press that failed may have taken it
 		a.forgetInvite(w, r, o.invite.ID)
-		http.Redirect(w, r, a.Onward(w, r, root+"/admin"), http.StatusSeeOther)
+		http.Redirect(w, r, a.joinedOnward(w, r, o.invite.Role, root), http.StatusSeeOther)
 	}
 }

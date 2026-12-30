@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -274,13 +275,19 @@ func takeExtra(tx *sql.Tx, x pay.Extra) (string, error) {
 // mostSold bounds what a page or a command lists of what is sold.
 const mostSold = 1000
 
-// OnSale is what somebody can choose now, in the order it is shown.
+// OnSale is what somebody can choose now, in the order it is shown. Both lists are of one
+// moment, also while another is taken over, and reading them waits for no turn to write.
 func (m *Main) OnSale() (plans []Plan, extras []Extra, err error) {
-	plans, err = dbconn.All(m.db, scanPlan, "SELECT "+planColumns+" FROM plans p WHERE p.on_sale = 1 ORDER BY p.place, p.cents, p.id LIMIT ?", mostSold)
+	moment, err := dbconn.Reading(context.Background(), m.db.DB)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list what is on sale: %w", err)
+	}
+	defer func() { _ = moment.Rollback() }() // it has written nothing
+	plans, err = dbconn.All(moment, scanPlan, "SELECT "+planColumns+" FROM plans p WHERE p.on_sale = 1 ORDER BY p.place, p.cents, p.id LIMIT ?", mostSold)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list the plans on sale: %w", err)
 	}
-	extras, err = dbconn.All(m.db, scanExtra, "SELECT "+extraColumns+" FROM extras x WHERE x.on_sale = 1 ORDER BY x.place, x.cents, x.id LIMIT ?", mostSold)
+	extras, err = dbconn.All(moment, scanExtra, "SELECT "+extraColumns+" FROM extras x WHERE x.on_sale = 1 ORDER BY x.place, x.cents, x.id LIMIT ?", mostSold)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list the extras on sale: %w", err)
 	}

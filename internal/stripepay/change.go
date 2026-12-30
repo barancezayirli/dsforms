@@ -40,11 +40,12 @@ const (
 // keyed gives a request the key it is asked with.
 func keyed(p *stripe.Params, key string) { p.IdempotencyKey = stripe.String(key) }
 
-// asked is when the choice was made that ctx is of, in the words of the metadata.
+// asked is when the choice was made that ctx is of, in the words of the metadata. Without one it
+// is now, to the second as every choice is kept: else it would look newer than one made after it.
 func (c *Client) asked(ctx context.Context) string {
 	at := pay.Asked(ctx)
 	if at.IsZero() {
-		at = c.now()
+		at = c.now().Truncate(time.Second)
 	}
 	return strconv.FormatInt(at.UnixNano(), 10)
 }

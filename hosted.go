@@ -495,6 +495,9 @@ func newDoor(d hostedDeps) *door {
 	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
 	// At "/" whoever is not signed in gets the website, and whoever is the app.
 	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL, Legal: pages}
+	if d.till != nil {
+		site.ForSale = func() (handler.ForSale, error) { return ofservice.ForSale(d.main) }
+	}
 	site.Routes(r)
 	r.Group(func(r chi.Router) {
 		gate := h.gate(h.leadOn)
@@ -951,6 +954,18 @@ func (h *hosting) websiteOr(website, app http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// lastUsedFor is the organization that leadOn leads to: the one used last, and for the page
+// before a payment the one used last of those whose plan they may change.
+func (h *hosting) lastUsedFor(r *http.Request, userID string) (string, error) {
+	var payers []roles.Role
+	if strings.HasPrefix(r.URL.Path, h.signIns.Root+"/admin/plan/choose/") {
+		payers = slices.DeleteFunc(slices.Clone(roles.All), func(role roles.Role) bool {
+			return !roles.As(role).Can(roles.ChangePlan)
+		})
+	}
+	return h.main.LastUsed(userID, payers...)
+}
+
 // leadOn sends an old link, from a bookmark or an email, on to the organization used
 // last. Nothing is done at one: which organization it would be done in is a guess.
 func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
@@ -973,7 +988,7 @@ func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 		h.notThere(w, r)
 		return
 	}
-	id, err := h.main.LastUsed(user.ID)
+	id, err := h.lastUsedFor(r, user.ID)
 	if errors.Is(err, service.ErrNotFound) {
 		if deleting {
 			h.accounts.AskDelete(h.accounts.BareQuestion)(w, r)

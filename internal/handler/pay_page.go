@@ -16,6 +16,18 @@ type PlanCard struct {
 	To       string // where its button leads; "" where there is nothing to press
 	Down     bool   // the button is "Go down", else "Upgrade"
 	Lines    []PlanLine
+	// On the website, in the place of the two above: the free plan is begun with and another one
+	// is chosen. Where that leads is Choose, for the free one too.
+	Free   bool
+	Choose string
+}
+
+// ForSale is what the page of the prices on the website shows. With no plan, nothing is sold.
+type ForSale struct {
+	Plans  []PlanCard
+	Extras []ExtraOffer
+	// OwnPrice is what a server of one's own costs: nothing, in the currency of the plans.
+	OwnPrice string
 }
 
 // ExtraOffer is one extra that is sold.

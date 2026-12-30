@@ -368,3 +368,24 @@ func TestAChoiceOutOfACopy(t *testing.T) { // PAY-AC32, design E24, E34
 		})
 	}
 }
+
+// TestAPurchaseTakesBackWhatWasNotedInTheSameSecond: what was noted a moment before is
+// the older one, and gives way.
+func TestAPurchaseTakesBackWhatWasNotedInTheSameSecond(t *testing.T) { // PAY-AC13, PAY-R8, design E30
+	t.Parallel()
+	for _, one := range []struct{ name, has, noted, then string }{
+		{"a bigger plan over an end", "small", "nothing", "big"},
+		{"a bigger plan over a stopped extra, which stays stopped", "small mail", "small", "big mail; then big"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, one.has, func(t *testing.T, b *buyer) {
+				b.goesTo(b.now().Truncate(time.Second).Add(1100 * time.Millisecond))
+				b.hasNoted(one.noted)
+				b.goesTo(b.now().Truncate(time.Second).Add(800 * time.Millisecond))
+				b.chooses(ada, "big")
+				b.is("PAY-AC13 Stripe has", b.stripeHas(), one.then)
+			})
+		})
+	}
+}

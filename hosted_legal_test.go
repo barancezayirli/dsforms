@@ -303,7 +303,7 @@ func TestTheNumbersOfTheTextsAreWhatTheProgramDoes(t *testing.T) { // LCH-R3
 		one("a browser that signed in before, for %d days,", in.lastsFor(t, "formward_pass"), day),
 		one("with your link, for %d hours,", signUp.lastsFor(t, "formward_signup"), time.Hour),
 		one("that you opened an invite, for %d days,", invite.lastsFor(t, "formward_invite"), day),
-		one("where you were when an app asked to be let in, for %d hours", asked.lastsFor(t, "formward_question"), time.Hour),
+		one("where you were when an app asked to be let in, or which plan you chose on our website, for %d hours", asked.lastsFor(t, "formward_question"), time.Hour),
 		one("one remembers, for %d minutes, that you used a link from an email", used.lastsFor(t, "formward_done"), time.Minute),
 		"Our copies for emergencies: about 31 days: the next copy after that removes them.", "Lines in our logs: 15 days.", "Visits: 401 days.",
 	} {
@@ -402,7 +402,7 @@ var saidOfCookies = map[string]string{
 	"formward_flash":    "one shows a short note on the next page",
 	"formward_signup":   "one remembers that you wait for the email with your link",
 	"formward_invite":   "one that you opened an invite",
-	"formward_question": "one where you were when an app asked to be let in, for",
+	"formward_question": "one where you were when an app asked to be let in, or which plan you chose on our website, for",
 	"formward_pass":     "one remembers a browser that signed in before",
 	"formward_done":     "minutes, that you used a link from an email",
 }
