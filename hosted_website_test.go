@@ -467,7 +467,7 @@ func TestTheWebsiteLoadsNothingFromElsewhereAndNeedsNoScript(t *testing.T) { // 
 			}
 		}
 		sheets, _ := loaded(a.body, loadsSheet)
-		if want := append(stylesheets(t), ofTheWebsite); !slices.Equal(sheets, want) {
+		if want := append(stylesheets(t), ofTheService, ofTheWebsite); !slices.Equal(sheets, want) { // the plans are drawn as in the app
 			t.Errorf("LCH-AC1 %s loads the stylesheets %q, want %q", page.Path, sheets, want)
 		}
 	}

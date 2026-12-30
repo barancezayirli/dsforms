@@ -317,3 +317,62 @@ test.describe('without a script, on a phone, with an email', () => {
     expect((await stripe.asked()).filter((one) => /POST .*(checkout|subscriptions)/.test(one))).toEqual([]);
   });
 });
+
+/** The row that the plans fill, from edge to edge, by the drawing: 28 px from the window, and at most 1104 px in the middle. */
+const across = (width: number) => ({ from: Math.max(28, (width - 1104) / 2), to: Math.min(width - 28, (width + 1104) / 2) });
+
+test('LCH-AC1: on a tablet the plans and your own server stand two by two', async ({ page }) => {
+  await page.setViewportSize(tablet);
+  await page.goto('/pricing');
+  await isAt(page, prices);
+  const all = await cards(page);
+  expect(all.length).toBe(4);
+  const [a, b, c, d] = all as [(typeof all)[0], (typeof all)[0], (typeof all)[0], (typeof all)[0]];
+  expect([a.top === b.top, c.top === d.top, c.top >= a.top + a.high, a.left === c.left, b.left === d.left, b.left >= a.right], JSON.stringify(all)).toEqual([true, true, true, true, true, true]);
+});
+
+for (const [many, sells] of [['one plan', { Start: sold.Start }], ['two plans', { Start: sold.Start, Middle: sold.Middle }]] as const) {
+  test.describe(`with ${many}`, () => {
+    test.use({ sells });
+    test('LCH-AC1: the cards fill the row, all as wide', async ({ page }) => {
+      for (const width of [1024, desk.width]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto('/pricing');
+        await isAt(page, prices);
+        const all = await cards(page);
+        const where = `${width} px: ${JSON.stringify(all.map((card) => [card.left, card.right, card.top]))}`;
+        expect(all.length, where).toBe(Object.keys(sells).length + 1);
+        expect(new Set(all.map((card) => card.top)).size, where).toBe(1);
+        expect(Math.abs(all[0]!.left - across(width).from), where).toBeLessThanOrEqual(2);
+        expect(Math.abs(all.at(-1)!.right - across(width).to), where).toBeLessThanOrEqual(2);
+        const wide = all.map((card) => card.right - card.left);
+        expect(Math.max(...wide) - Math.min(...wide), where).toBeLessThanOrEqual(2);
+      }
+    });
+  });
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`LCH-AC1: ${colorScheme}, a price and what a plan has are as large and as dark as drawn`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    for (const size of [desk, phone]) {
+      await page.setViewportSize(size);
+      await page.goto('/pricing');
+      await isAt(page, prices);
+      const { ink, sums, lines } = await page.getByRole('main').evaluate((main) => {
+        const probe = main.appendChild(document.createElement('i'));
+        probe.style.color = 'var(--ink)';
+        const ink = getComputedStyle(probe).color;
+        probe.remove();
+        const each = (what: string) => [...main.querySelectorAll(what)].map((el) => getComputedStyle(el));
+        return {
+          ink,
+          sums: each('.price').map((s) => `${s.fontSize} ${s.fontWeight} ${s.letterSpacing} ${s.color}`),
+          lines: each('.plan-has li').map((s) => s.fontSize),
+        };
+      });
+      expect(sums, `${size.width} px`).toEqual(Array(4).fill(`30px 600 -1.2px ${ink}`));
+      expect([...new Set(lines)], `${size.width} px`).toEqual(['14.5px']);
+    }
+  });
+}

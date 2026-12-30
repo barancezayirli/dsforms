@@ -87,7 +87,7 @@ func TestTheWebsiteHasThePageOfThePrices(t *testing.T) { // LCH-AC1, LCH-AC2, we
 	if got, want := headingsOf(a), []string{"1 Free to start, free to host yourself", "2 Start", "2 Small", "2 Big", "2 Your own server", "2 Extras", "2 Questions people ask", "2 Put your first form to work"}; !slices.Equal(got, want) {
 		t.Errorf("LCH-AC1 the headings are %q\nand drawn, with the extras, %q", got, want)
 	}
-	inThisOrder(t, "LCH-AC1", mainOf(a), "Free to start, free to host yourself",
+	inThisOrder(t, "LCH-AC1", mainOf(a), "Free to start, free to host yourself", "Every plan keeps your messages and holds the spam.",
 		"Start", "$0", "3 forms", "Start free",
 		"Small", "$11.00", "a month", "13 forms", "Choose this",
 		"Big", "$33.00", "a month", "31 forms", "Choose this",
@@ -100,11 +100,7 @@ func TestTheWebsiteHasThePageOfThePrices(t *testing.T) { // LCH-AC1, LCH-AC2, we
 		"Does spam count?", "No. What the spam filter holds does not use up your plan.",
 		"Put your first form to work")
 	// The words that the drawing leaves open are none of a page.
-	mainOf(a).saysNone(t, "LCH-AC1", "to be decided", "One line on", "Some forms", "Second plan", "your plan ")
-	_, under, _ := strings.Cut(a.body, "</h1>")
-	if under, _, _ = strings.Cut(under, "data-plan="); len(firstOf(answer{body: under}, "p").reads()) < 20 {
-		t.Errorf("LCH-AC1 under the heading stands %q, and drawn is a line on what every plan has", firstOf(answer{body: under}, "p").reads())
-	}
+	mainOf(a).saysNone(t, "LCH-AC1", "to be decided", "One line on", "Some forms", "Second plan", "your plan ", "passes the real ones on")
 	if to := a.cardOf(t, "Start").link(t, "Start free"); to != "/signup" {
 		t.Errorf("LCH-R2 the free plan leads to %q, want /signup", to)
 	}

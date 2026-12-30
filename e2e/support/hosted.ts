@@ -302,7 +302,7 @@ export const ofExtras: OnlyThere = {
   pages: ['/admin/plan/extras/{extra}'],
   posts: ['/admin/plan/extras/{extra}', '/admin/plan/extras/{extra}/card', '/admin/plan/extras/{extra}/stop', '/admin/plan/extras/{extra}/keep'],
   templates: ['plan_extra.html'],
-  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.'] }, 'parts.html': { says: ['Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
+  partsOf: { 'parts.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.', 'Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 

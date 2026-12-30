@@ -3,10 +3,16 @@ package main
 import (
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/service"
 )
 
 // "Choose this" on the website (T64 of phase 6): from a plan there to the page before its payment, for whoever has no account,
@@ -83,6 +89,13 @@ func TestChooseThisLeadsToThatPlan(t *testing.T) { // LCH-R2, E1
 			v.hold("formward_session", "zz-ended")
 			return v
 		}, func(c *counter, v *visitor, page answer) answer {
+			c.signsUpFrom(v, page, ivy)
+			return v.namesOne("Ivy's")
+		}},
+		"signing up after a look at the page to sign in, and a wrong password there": {ivy, "Ivy's", (*counter).stranger, func(c *counter, v *visitor, page answer) answer {
+			page = must(c.t, v.get(page.link(c.t, "Sign in")), http.StatusOK)
+			page = v.lands(v.press(page, "Sign in", typing{"Email": ivy, "Password": theirPassphrase}))
+			page = must(c.t, v.get(page.link(c.t, "Create an account")), http.StatusOK)
 			c.signsUpFrom(v, page, ivy)
 			return v.namesOne("Ivy's")
 		}},
@@ -299,4 +312,120 @@ func TestTheWayFromTheWebsiteToAPayment(t *testing.T) { // LCH-R2, LCH-AC2
 	c.pays(p)
 	c.comes(v, p.Back)
 	c.is("LCH-R2 after it", c.has(c.acme), onSmall)
+}
+
+// TestAPlanIsChosenWhereTheirRoleMayPay: whoever is in several organizations comes to the plan of one that they own, the
+// last used of those, whichever they used last of all; and who owns none is told that the page is for owners.
+func TestAPlanIsChosenWhereTheirRoleMayPay(t *testing.T) { // LCH-R2, PAY-AC29
+	t.Parallel()
+	const none, acme, box, third = "none", "Acme", "Boxworks", "the third"
+	for what, one := range map[string]struct {
+		role  roles.Role // of Ada in Boxworks; she owns Acme
+		third bool       // whether she owns a third one too
+		used  []string   // one after the other, the last one last
+		want  string
+	}{
+		"a member of the one used last":                    {roles.Member, false, []string{acme, box}, acme},
+		"an admin of the one used last":                    {roles.Admin, false, []string{acme, box}, acme},
+		"an owner of the one used last":                    {roles.Owner, false, []string{acme, box}, box},
+		"an owner of two others, the first used later":     {roles.Member, true, []string{third, acme, box}, acme},
+		"an owner of two others, the second used later":    {roles.Member, true, []string{acme, third, box}, third},
+		"a member who used the one they own never before":  {roles.Member, false, []string{box}, acme},
+		"an owner of none, who is a member of two of them": {roles.Member, false, []string{acme, box}, none},
+	} {
+		for in, way := range map[string]func(c *counter, who access.User) answer{
+			"signed out": func(c *counter, who access.User) answer {
+				v := c.browser()
+				return v.goesOnAs(c.choosesThis(v, "Small"), who.Username, theirPassphrase)
+			},
+			"signed in": func(c *counter, who access.User) answer {
+				v := c.as(who, c.box)
+				page := must(c.t, v.get(thePrices), http.StatusOK)
+				return v.lands(v.get(page.cardOf(c.t, "Small").link(c.t, "Choose this")))
+			},
+		} {
+			t.Run(what+", "+in, func(t *testing.T) {
+				t.Parallel()
+				c := aCounterWithMail(t)
+				who, ids := c.ada, map[string]string{acme: c.acme, box: c.box}
+				if one.want == none {
+					who = c.mia // a member of both
+				} else {
+					c.joinsAs(c.ada, c.box, c.ben, service.Role(one.role))
+				}
+				if one.third {
+					ids[third] = c.organizationOf(c.jon, "The third") // nobody makes a second free one
+					c.joinsAs(c.ada, ids[third], c.jon, service.Owner)
+				}
+				for _, name := range one.used {
+					c.must(c.main.SetLastUsed(ids[name], who.ID))
+				}
+				on := way(c, who)
+				if one.want != none {
+					c.before("as "+what+", "+in+",", plainly(on), ids[one.want], "small")
+					return
+				}
+				if on.status != http.StatusForbidden || !strings.Contains(on.reads(), "This page is for owners") || on.buttonOf(goOn) != nil {
+					t.Errorf("LCH-R2 they are at %s (%d), want that the page is for owners: %.300s", on.path, on.status, mainOf(on).reads())
+				}
+				c.nothingBought("without a role to pay", c.acme)
+			})
+		}
+	}
+}
+
+// signsInBy is a sign-in by a link that names a page to go on to, a look at that page, and a sign-out after it.
+func (v *visitor) signsInBy(link, email string) {
+	v.t.Helper()
+	page := must(v.t, v.get(link), http.StatusOK)
+	there := must(v.t, v.lands(v.press(page, "Sign in", typing{"Email": email, "Password": theirPassphrase})), http.StatusOK)
+	if !strings.HasSuffix(there.path, "/admin/waitlists") {
+		v.t.Fatalf("the link leads to %s, want to the page that it names", there.path)
+	}
+	v.lands(v.press(there, "Sign out", nil))
+}
+
+const toWaitlists = "/admin/login?next=%2Fadmin%2Fwaitlists"
+
+// TestAChoiceEndsWithTheNextSignIn, also with one by a link that names another page: days later nobody expects to be led to
+// a payment. The question of an app is still open then.
+func TestAChoiceEndsWithTheNextSignIn(t *testing.T) { // LCH-R2, ORG-AC15
+	t.Parallel()
+	c := aCounterWithMail(t)
+	v := c.browser()
+	c.choosesThis(v, "Small")
+	v.signsInBy(toWaitlists, c.ada.Username)
+	if on := v.lands(v.signsIn(c.ada.Username, theirPassphrase)); on.status != http.StatusOK || strings.Contains(on.path, "/plan") {
+		t.Errorf("LCH-R2 signed in once by a link to another page, and then plainly, they are at %s (%d), want where a sign-in leads that chose nothing", on.path, on.status)
+	}
+
+	h := theService(t, withApps)
+	a, w := h.app("Assistant"), h.browser()
+	must(t, w.lands(w.get(a.question)), http.StatusOK)
+	w.signsInBy(toWaitlists, h.ada.Username)
+	a.led(t, "signed in once by a link to another page, and then plainly", w.signsIn(h.ada.Username, theirPassphrase))
+}
+
+// TestAChoiceIsKeptAsLongAsThePrivacyPageSays, and no longer.
+func TestAChoiceIsKeptAsLongAsThePrivacyPageSays(t *testing.T) { // LCH-R2, LCH-R3
+	t.Parallel()
+	c := aCounterWithMail(t)
+	says := regexp.MustCompile(`or which plan you chose on our website, for (\d+) hours`).FindStringSubmatch(c.legalPage("/privacy").reads())
+	if says == nil {
+		t.Fatal("LCH-R3 the page about privacy does not say how long a browser keeps the plan that was chosen")
+	}
+	hours, err := strconv.Atoi(says[1])
+	c.must(err)
+	early, late := c.browser(), c.browser()
+	link := must(t, early.get(thePrices), http.StatusOK).cardOf(t, "Small").link(t, "Choose this")
+	early.lands(early.get(link))
+	if lasts := late.get(link).lastsFor(t, "formward_question"); lasts != time.Duration(hours)*time.Hour {
+		t.Errorf("LCH-R3 the browser is told to keep the plan for %v, and the page about privacy says %d hours", lasts, hours)
+	}
+	c.passes(time.Duration(hours)*time.Hour - time.Minute)
+	c.before("a minute before it ends", plainly(early.lands(early.signsIn(c.ada.Username, theirPassphrase))), c.acme, "small")
+	c.passes(2 * time.Minute)
+	if on := late.lands(late.signsIn(c.ada.Username, theirPassphrase)); on.status != http.StatusOK || strings.Contains(on.path, "/plan") {
+		t.Errorf("LCH-R3 a minute after it ends they are at %s (%d), want where a sign-in leads that chose nothing", on.path, on.status)
+	}
 }
