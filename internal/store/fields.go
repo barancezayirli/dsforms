@@ -40,33 +40,35 @@ func (w *Whole) FieldRules(form string) (fields.Rules, error) {
 // with it may miss an address and never takes another one. Such a caller does not say that there
 // is none.
 func (s *Store) AddressRules(forms []string) (map[string]fields.Rules, error) {
-	return addressRules(s.conn(), forms)
-}
-
-func addressRules(q dbconn.Querier, forms []string) (map[string]fields.Rules, error) {
-	type one struct {
-		id     string
-		chosen bool
+	type of struct {
+		id string
+		fieldRow
 	}
 	out := map[string]fields.Rules{}
-	all, err := dbconn.All(q, func(sc dbconn.RowScanner) (f one, err error) {
-		return f, sc.Scan(&f.id, &f.chosen)
-	}, "SELECT id, chosen_fields FROM forms WHERE id"+dbconn.InList, dbconn.List(forms))
+	// One question for all of them, and no row of the list of a form that accepts any field.
+	all, err := dbconn.All(s.conn(), func(sc dbconn.RowScanner) (r of, err error) {
+		return r, sc.Scan(&r.id, &r.chosen, &r.trap, &r.name, &r.kind, &r.required)
+	}, "SELECT id, chosen_fields, trap, name, kind, required FROM "+
+		"(SELECT f.id, f.chosen_fields, f.trap, ff.name, ff.kind, ff.required, ff.place "+
+		"FROM forms f LEFT JOIN form_fields ff ON ff.form_id = f.id AND f.chosen_fields) "+
+		"WHERE id"+dbconn.InList+" ORDER BY id, place", dbconn.List(forms))
 	if err != nil {
 		return out, fmt.Errorf("fields of forms: %w", err)
 	}
 	var failed []error
-	for _, f := range all { // one that was deleted since its messages were read is not among them
-		if !f.chosen {
-			out[f.id] = fields.Rules{Any: true}
-			continue
+	// One that was deleted since its messages were read is not among them.
+	for len(all) > 0 {
+		id := all[0].id
+		var rows []fieldRow
+		for ; len(all) > 0 && all[0].id == id; all = all[1:] {
+			rows = append(rows, all[0].fieldRow)
 		}
-		rules, _, err := accepting(q, f.id)
+		rules, _, err := rulesFrom(rows)
 		if err != nil {
 			failed = append(failed, err)
 			continue
 		}
-		out[f.id] = rules
+		out[id] = rules
 	}
 	return out, errors.Join(failed...)
 }
@@ -93,6 +95,15 @@ func accepting(q dbconn.Querier, form string) (rules fields.Rules, trap string, 
 	if len(rows) == 0 {
 		return fields.Rules{}, "", fmt.Errorf("fields of form: %w", ErrNotFound)
 	}
+	return rulesFrom(rows)
+}
+
+// errDamagedList is of a list that was read and says nothing, unlike one that the database
+// did not give.
+var errDamagedList = errors.New("fields of form: the list is damaged")
+
+// rulesFrom are the rules of a form from its rows, one at least.
+func rulesFrom(rows []fieldRow) (rules fields.Rules, trap string, err error) {
 	rules.Any, trap = !rows[0].chosen, rows[0].trap
 	for _, r := range rows {
 		if r.name == nil {
@@ -101,12 +112,12 @@ func accepting(q dbconn.Querier, form string) (rules fields.Rules, trap string, 
 		name, isText := r.name.(string)
 		kind := fields.Kind(r.kind.String)
 		if !isText || !slices.Contains(fields.Kinds, kind) || !r.required.Valid {
-			return fields.Rules{}, "", errors.New("fields of form: a chosen field is damaged")
+			return fields.Rules{}, "", fmt.Errorf("%w: a chosen field is not one", errDamagedList)
 		}
 		rules.List = append(rules.List, fields.Field{Name: name, Kind: kind, Required: r.required.Bool})
 	}
 	if !rules.Any && len(rules.List) == 0 {
-		return fields.Rules{}, "", errors.New("fields of form: only the chosen ones are accepted, and there are none")
+		return fields.Rules{}, "", fmt.Errorf("%w: only the chosen ones are accepted, and there are none", errDamagedList)
 	}
 	return rules, trap, nil
 }

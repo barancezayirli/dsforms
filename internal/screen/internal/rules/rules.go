@@ -231,7 +231,8 @@ func allValues(data map[string]string) []string {
 }
 
 // senderValues is the sender's field for *allow* rule matching, or nothing when
-// the sender is absent or ambiguous.
+// the sender is absent or ambiguous. It is the field "email", or where there is
+// none the field at, which fields.Rules.Address found.
 //
 // The asymmetry with allValues is the whole point. Submitters choose their own
 // field names, so scanning every field for an allow rule turns any mention of an

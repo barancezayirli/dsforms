@@ -156,14 +156,11 @@ func NewRule(kind, ruleType, value string) (string, error) {
 // holdsOnly is why there is no allow rule for a keyword.
 const holdsOnly = "A keyword can only hold a message, never let one through"
 
-// SenderAddress is the address that a rule about the sender of a message with
-// these fields is made from: the one field "email", in any capitals. There is
-// none when no field or several are called so, or when it holds no address, and
-// none for which a rule would be named as dead.
-func SenderAddress(fields map[string]string) (string, bool) { return SenderAddressAt(fields, "") }
-
-// SenderAddressAt is SenderAddress of a message whose address is in the field at, where it has
-// no field "email". "" is no such field.
+// SenderAddressAt is the address that a rule about the sender of a message with these fields
+// is made from: the one field "email", in any capitals, or where there is no such field the
+// field at, which fields.Rules.Address found. "" is no such field. There is none when several
+// fields are called "email", or when it holds no address, and none for which a rule would be
+// named as dead.
 func SenderAddressAt(fields map[string]string, at string) (string, bool) {
 	raw, state := addr.SenderAt(fields, at)
 	if state != addr.SenderOne {

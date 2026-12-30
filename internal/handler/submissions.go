@@ -244,8 +244,8 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	for i, sub := range subs {
 		ids[i] = sub.ID
 	}
-	rules, rulesErr := h.Store.AddressRules([]string{formID})
-	data.Rules = rules[formID]
+	rules, rulesErr := h.addressRules(form)
+	data.Rules = rules
 	data.Degraded = logged("admin: the fields of "+formID, rulesErr) || data.Degraded
 	links, err := h.Store.LinksAtWork(ids, h.Limits.Now())
 	data.Links, data.Degraded = links, logged("admin: the links of "+formID, err) || data.Degraded
@@ -329,6 +329,15 @@ func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Requ
 	h.deleted(w, r, formID, n)
 }
 
+// addressRules are those of a form that was read: one that accepts any field asks nothing
+// more of the database.
+func (h *AdminHandler) addressRules(form store.Form) (fields.Rules, error) {
+	if !form.OnlyChosen {
+		return fields.Rules{Any: true}, nil
+	}
+	return h.Store.FieldRules(form.ID)
+}
+
 // deleted says how many were deleted, on the page of the list it leads back to.
 func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID string, n int) {
 	if n > 0 {
@@ -356,13 +365,13 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, err := h.Store.AddressRules([]string{id})
+	rules, err := h.addressRules(f)
 	if err != nil {
 		h.Broke(w, fmt.Errorf("export csv: the fields of %s: %w", id, err))
 		return
 	}
 
-	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, rules[id].Theirs, func(s store.Submission) ([]string, map[string]string) {
+	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, rules.Theirs, func(s store.Submission) ([]string, map[string]string) {
 		return []string{s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read)}, s.Data
 	})
 	if err != nil {

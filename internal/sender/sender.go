@@ -163,26 +163,11 @@ func splitsFlag(r []rune, at int) bool {
 	return unicode.Is(unicode.Regional_Indicator, r[at]) && halves%2 == 1 && halves <= steppedBack
 }
 
-// Name is Writer.Name, of a message whose form is not known.
-func Name(data map[string]string) string { return byName(data).Name() }
-
 // Label is Writer.Label, of a message whose form is not known.
 func Label(data map[string]string) string { return byName(data).Label() }
 
 // AddressName is what a field is called, in any capitals, that holds the sender's address.
 const AddressName = "email"
-
-// Email is what was filled in as AddressName, or "".
-func Email(data map[string]string) string { return byName(data).Email() }
-
-// EmailBeside is Writer.EmailBeside, of a message whose form is not known.
-func EmailBeside(data map[string]string) string { return byName(data).EmailBeside() }
-
-// EmailUnder is Writer.EmailUnder, of a message whose form is not known.
-func EmailUnder(data map[string]string) string { return byName(data).EmailUnder() }
-
-// ReplyTo is Writer.ReplyTo, of a message whose form is not known.
-func ReplyTo(data map[string]string) string { return byName(data).ReplyTo() }
 
 // Split separates the text of a message from the other fields,
 // which are returned in a stable order. Every page that shows either asks here.
@@ -197,9 +182,6 @@ func Split(data map[string]string) (fields []Field, text string) {
 	}
 	return fields, text
 }
-
-// Preview is Writer.Preview, of a message whose form is not known.
-func Preview(data map[string]string) string { return byName(data).Preview() }
 
 // NameField is the field that holds the sender's name, when one was filled in.
 func NameField(data map[string]string) (key string, ok bool) {

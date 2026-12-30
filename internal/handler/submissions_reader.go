@@ -182,8 +182,8 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	}
 
 	facts, message := sender.Split(sub.Data)
-	rules, rulesErr := h.Store.AddressRules([]string{formID})
-	writer := rules[formID].Writer(sub.Data)
+	rules, rulesErr := h.addressRules(form)
+	writer := rules.Writer(sub.Data)
 
 	// A restored submission keeps its spam score, so an unreadable breakdown
 	// renders "score 11" with nothing beside it — the inverse of the bug the
@@ -209,7 +209,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		From:          writer.Name(),
 		Email:         writer.EmailBeside(),
 		Fields:        facts,
-		Rules:         rules[formID],
+		Rules:         rules,
 		AddressUnread: rulesErr != nil,
 		Message:       message,
 		Hidden:        hiddenBlocks(sub.Data),

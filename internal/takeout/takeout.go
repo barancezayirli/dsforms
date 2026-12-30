@@ -281,13 +281,9 @@ func (f *file) forms() error {
 	}
 	data := func(s store.Submission) map[string]string { return s.Data }
 	for i, form := range forms {
-		rules, err := f.from.FieldRules(form.ID)
-		if err != nil {
-			return err
-		}
 		if err := records(f, "messages/"+files[i], []string{"form", "id", "submitted_at", "ip", "read", "score"},
 			func(do func(store.Submission) error) error { return f.from.MessagesAsTheyCome(form.ID, do) },
-			func(do func(store.Submission) error) error { return f.from.Messages(form.ID, do) }, data, rules.Theirs,
+			func(do func(store.Submission) error) error { return f.from.Messages(form.ID, do) }, data, rules[i].Theirs,
 			func(s store.Submission) ([]string, error) {
 				return []string{form.Name, s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read), strconv.Itoa(s.SpamScore)}, nil
 			}); err != nil {
@@ -295,7 +291,7 @@ func (f *file) forms() error {
 		}
 		if err := records(f, "held/"+files[i], []string{"form", "id", "submitted_at", "ip", "held_since", "score", "threshold", "reasons"},
 			func(do func(store.Submission) error) error { return f.from.HeldAsTheyCome(form.ID, do) },
-			func(do func(store.Submission) error) error { return f.from.Held(form.ID, do) }, data, rules.Theirs,
+			func(do func(store.Submission) error) error { return f.from.Held(form.ID, do) }, data, rules[i].Theirs,
 			func(s store.Submission) ([]string, error) {
 				why, err := f.from.Reasons(s.ID)
 				if err != nil {

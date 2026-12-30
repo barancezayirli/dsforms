@@ -639,11 +639,14 @@ their address in the field we check.
 **And "canonical" has to be canonical.** The first fix restricted allow rules to
 fields *named* `email`, case-insensitively, which left the hole open: HTTP field
 names are case-sensitive, so `email` and `Email` are two fields one submission
-can carry at once. The sender has a single definition, sealed inside
+can carry at once. What a field `email` says has a single definition, sealed inside
 `internal/screen`, reached by the submit handler through `screen.SenderOK`, and it
 returns three states — none, one, ambiguous. Ambiguous stays unresolved: every tie-break has a side the attacker
 can land on, so two claimants means we do not know who sent this, and a
-permissive rule never fires on a guess.
+permissive rule never fires on a guess. Where a message has no such field, an
+allow rule goes by the field that `fields.Rules.Address` finds, which the handler
+hands to `screen`: the first of the kind Email in the form's chosen list, and
+nobody where that is empty or there twice.
 
 The general form, which is the part worth carrying to the next fix: **closing a
 hole means closing the mechanism, not the reported instance.** The report said

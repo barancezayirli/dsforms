@@ -1012,7 +1012,13 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		}
 		// Read first, so an id in another form is refused before anything moves
 		// and with the same answer a missing one gets.
-		if _, err := s.inScope(req, in.SubmissionID); err != nil {
+		was, err := s.inScope(req, in.SubmissionID)
+		if err != nil {
+			return nil, markSpamOut{}, err
+		}
+		// Also read first: the answer says where its address is.
+		rules, err := s.addressRules(was)
+		if err != nil {
 			return nil, markSpamOut{}, err
 		}
 		sub, err := s.store.HoldByHand(in.SubmissionID, s.actor(req), s.opts.Limits.Allowance())
@@ -1030,10 +1036,6 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		// The message has moved: from here on nothing may say that it failed.
 		// Without the names the answer goes without one.
 		names, err := s.formNames(tokenForms(req))
-		if err != nil {
-			log.Printf("mcp: mark_spam: %v", err)
-		}
-		rules, err := s.addressRules(sub)
 		if err != nil {
 			log.Printf("mcp: mark_spam: %v", err)
 		}
