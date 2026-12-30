@@ -30,12 +30,12 @@ for (const size of [desk, phone]) {
     await page.setViewportSize(size);
     await page.goto('/');
     const steps: string[] = [];
-    // The brand, three links and the button: those of the header, and nothing before them.
-    while (steps.at(-1) !== 'Start free' && steps.length < 6) {
+    // The brand, four links and the button: those of the header, and nothing before them.
+    while (steps.at(-1) !== 'Start free' && steps.length < 7) {
       await page.keyboard.press('Tab');
       steps.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''));
     }
-    expect(steps.filter((one) => !['Formward', 'How it works', 'Prices', 'Host it yourself', 'Start free'].includes(one)), 'before it').toEqual([]);
+    expect(steps.filter((one) => !['Formward', 'How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free'].includes(one)), 'before it').toEqual([]);
     expect(steps.at(-1)).toBe('Start free');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/signup');
@@ -104,8 +104,8 @@ test('LCH-AC1: at 1440 px the header is as wide as it is drawn, 1104 px in the m
 
 test('LCH-AC1: the header has its links once, in the order they are drawn in: the button last at 1440 px, and beside the name on a phone', async ({ page }) => {
   for (const [size, drawn] of [
-    [desk, ['Formward', 'How it works', 'Prices', 'Host it yourself', 'Start free']],
-    [phone, ['Formward', 'Start free', 'How it works', 'Prices', 'Host it yourself']],
+    [desk, ['Formward', 'How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free']],
+    [phone, ['Formward', 'Sign in', 'Start free', 'How it works', 'Prices', 'Host it yourself']],
   ] as const) {
     await page.setViewportSize(size);
     await page.goto('/');

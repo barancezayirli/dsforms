@@ -347,6 +347,9 @@ func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
 		if file == "invite.html" && all == 0 { // the letter's page is below no organization, and may have none
 			visitors = true
 		}
+		if strings.HasPrefix(file, "web_") { // the website's "Sign in" is below no organization
+			all, visitors = all-strings.Count(text, `href="/admin/login"`), true
+		}
 		if all != inside || (all == 0) != visitors || strings.Count(text, "/o/") != inside {
 			t.Errorf("ORG-AC10 %s, %s: %d addresses of the app, %d of them in the organization", file, part, all, inside)
 		}
