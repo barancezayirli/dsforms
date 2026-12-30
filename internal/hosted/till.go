@@ -28,6 +28,8 @@ type Till interface {
 	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
 	// GoneBack are the customers of which money went back or is disputed since then.
 	GoneBack(ctx context.Context, since time.Time) ([]string, error)
+	// PaidSince is one page of the invoices that are paid, down to those made before since.
+	PaidSince(ctx context.Context, since time.Time, after string) (some []pay.Paid, next string, err error)
 	// Unnamed are those of a customer that name no organization, which Subscriptions leaves out.
 	Unnamed(ctx context.Context, customer string) ([]pay.Subscription, error)
 	// Payer is the customer of a payment, for news that names nothing else.

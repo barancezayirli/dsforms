@@ -174,8 +174,9 @@ func (m *Main) Settle(organization string, s pay.Standing) error {
 func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 	var asked int64
 	var paidPlan bool
-	err := tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0) FROM organizations o "+
-		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan)
+	var had string
+	err := tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0), COALESCE(b.prices, 'null') FROM organizations o "+
+		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan, &had)
 	if errors.Is(err, sql.ErrNoRows) {
 		return noOrganization(organization)
 	}
@@ -229,6 +230,13 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		organization, s.Customer, s.Subscription, s.State, kept[0], kept[1], nextAt, nextPlan, kept[2], inNanos(s.PaidUntil),
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls, s.State == pay.Ended); err != nil {
 		return err
+	}
+	// Whoever has other prices than before, as news can have it, is asked about in the next
+	// night, though no list of Stripe's may show anything then (paid_checks.go).
+	if kept[0] != had {
+		if err := paidDue(tx, organization); err != nil {
+			return err
+		}
 	}
 	if err := keepMissing(tx, organization, s); err != nil {
 		return err

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -366,11 +367,12 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 }
 
 // compare holds Stripe's list against what is kept, once a night: what never came as news is
-// found by it. It asks for the list page by page, and then in full about those whose entry
-// there differs from what is kept, those that are marked as gone, and a seventh of the others,
-// so that each is asked about once a week. Where Stripe has too many questions it waits and goes
-// on (patiently); it stops for the night where that doesn't help, or Stripe doesn't answer some
-// in a row.
+// found by it. It asks for the list page by page, and for the one of what was paid lately, and
+// then in full about those whose entry differs from what is kept, those that are marked as gone,
+// those that paid lately, and a seventh of the others, so that each is asked about once a week,
+// in that order. Each that is asked about has what was paid held beside what is there (paid.go).
+// Where Stripe has too many questions it waits and goes on (patiently); it stops for the night
+// where that doesn't help, or Stripe doesn't answer some in a row.
 func (b *Background) compare(ctx context.Context) (found compared) {
 	found.unsettled = map[string]bool{}
 	if b.o.Till == nil {
@@ -379,6 +381,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	found.notes = b.warningNotes()
 	ctx, done := b.endedByStop(ctx)
 	defer done()
+	ctx = pay.Paced(ctx, ratelimit.NewPace(asksASecond).Await)
 	said := func(err error) {
 		if !b.o.Work.Stopped() {
 			b.say("Stripe: its subscriptions couldn't be compared", "", err)
@@ -438,16 +441,21 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	if err != nil {
 		ended = errors.Join(ended, err)
 	}
+	paid, err := b.paidLately(ctx, begun, asked)
+	if err != nil {
+		ended = errors.Join(ended, err)
+	}
 	var missing []unfound
 	var stopped error
 	away, whole := 0, true
-	for n, o := range organizations {
+	var queue []toAsk
+	for _, o := range organizations {
 		if ctx.Err() != nil {
 			return
 		}
 		kept, err := b.o.Main.Standing(o.ID)
 		if err != nil {
-			ended, whole = errors.Join(ended, err), false
+			ended, whole, paid.whole = errors.Join(ended, err), false, false
 			found.unsettled[o.ID] = true
 			continue
 		}
@@ -457,11 +465,12 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		}
 		goes := slices.ContainsFunc(theirs[o.ID], func(s pay.Subscription) bool { return s.State != pay.Ended })
 		if !goes && (kept.Subscription == "" || kept.State == pay.Ended) {
+			ended = errors.Join(ended, b.judged(paid, o.ID, verdict{known: true}))
 			continue
 		}
 		differs, err := b.differs(kept, theirs[o.ID])
 		if err != nil {
-			ended, whole = errors.Join(ended, err), false
+			ended, whole, paid.whole = errors.Join(ended, err), false, false
 			found.unsettled[o.ID] = true
 			continue
 		}
@@ -470,17 +479,34 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		b.mu.Unlock()
 		// Whose paid month is over here may have been charged the next one with no news of it.
 		over := !kept.PaidUntil.IsZero() && !asked.Before(kept.PaidUntil)
-		if !differs && !marked && !over && !slices.Contains(owing, o.ID) && !slices.Contains(back, kept.Customer) && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
+		one := toAsk{organization: o.ID, newest: paid.newest(kept.Customer, theirs[o.ID])}
+		was := paid.kept[o.ID]
+		differed := was.Differs != ""
+		switch {
+		case differs || marked || over || slices.Contains(owing, o.ID) || slices.Contains(back, kept.Customer) || differed && !was.Told:
+		case one.newest.After(was.Looked) || was.Due:
+			one.rank = 1
+		case differed || (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 == 0:
+			one.rank = 2
+		default:
 			continue
 		}
+		queue = append(queue, one)
+	}
+	slices.SortStableFunc(queue, func(a, b toAsk) int { return cmp.Compare(a.rank, b.rank) })
+	for n, one := range queue {
+		if ctx.Err() != nil {
+			return
+		}
+		id := one.organization
 		// Its failure is said by the look, and it is looked at again another night.
 		before := len(missing)
-		err = b.patiently(ctx, begun, func() error {
-			missing = missing[:before] // what a try that is run again noted is not noted twice
-			return b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
-		})
+		err := b.lookAndJudge(ctx, begun, paid, id, why{listed: append([]pay.Subscription{}, theirs[id]...), at: asked, lost: &missing},
+			func() { missing = missing[:before] }) // what a try that is run again noted is not noted twice
 		if err != nil {
-			found.unsettled[o.ID] = true
+			found.unsettled[id], paid.whole = true, false
+		} else {
+			ended = errors.Join(ended, b.askedAbout(paid, id, one.newest))
 		}
 		if errors.Is(err, pay.ErrAway) {
 			away++
@@ -493,10 +519,10 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 				away = 0
 			}
 		}
-		if errors.Is(err, pay.ErrBusy) || away >= mostAway || time.Since(begun) >= b.comparing() {
-			stopped, whole = err, false
-			for _, left := range organizations[n+1:] {
-				found.unsettled[left.ID] = true // whether the list names it or not
+		if n+1 < len(queue) && (errors.Is(err, pay.ErrBusy) || away >= mostAway || time.Since(begun) >= b.comparing()) {
+			stopped, whole, paid.whole = err, false, false
+			for _, left := range queue[n+1:] {
+				found.unsettled[left.organization] = true
 			}
 			break
 		}
@@ -511,6 +537,10 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		found.unsettled[one.organization] = true
 	}
 	found.listed = true
+	said(b.tellDiffering(paid, organizations))
+	if paid.whole {
+		said(b.o.Main.PaidNightDone(asked))
+	}
 	ours, err := b.anySold(all)
 	if err != nil {
 		said(err)
@@ -518,6 +548,14 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	}
 	b.judge(ctx, missing, ours, whole, found.notes)
 	return
+}
+
+// toAsk is one that a comparison asks about in full. Those of a smaller rank come first: what
+// shows that something differs, then who paid lately, then the rest.
+type toAsk struct {
+	organization string
+	rank         int
+	newest       time.Time // the last payment that the list of the night has of it
 }
 
 // comparing is how long a comparison may go on: the night waits for it before it deletes. Who is

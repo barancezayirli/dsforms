@@ -226,6 +226,22 @@ CREATE TABLE IF NOT EXISTS stripe_warnings (
     told_at DATETIME NOT NULL
 );
 
+-- What the nightly look at what was paid keeps of each organization (paid_checks.go), and when
+-- the last night began that was whole. Times are nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS paid_checks (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    looked          INTEGER NOT NULL DEFAULT 0,
+    due             INTEGER NOT NULL DEFAULT 0,
+    differs         TEXT NOT NULL DEFAULT '',
+    month           INTEGER NOT NULL DEFAULT 0,
+    told            INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS paid_night (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    whole INTEGER NOT NULL
+);
+
 -- The organizations that an owner deleted (deleted.go). Kept when the rest of them is gone.
 CREATE TABLE IF NOT EXISTS deleted_organizations (
     id         TEXT PRIMARY KEY,

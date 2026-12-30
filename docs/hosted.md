@@ -360,6 +360,15 @@ it goes.
   news. Messages that waited for room go to the inbox then.
 - Each night Stripe's list of subscriptions is held against what is kept, so what never
   came as news is found by the next morning.
+- Each night what was paid is also held against what each organization has. Where they
+  differ you get one email a night, with a line for each organization by its number, as
+  "paid Big and Email, has Small and Email". A line can also say what Stripe goes on with
+  after this month, or that the subscription is paused at Stripe though the organization
+  is not suspended. A difference is told once, and again if it comes back after it was
+  right. Nothing is changed by it, at Stripe or here: look at the subscription and its
+  invoices in Stripe. For this Stripe is asked at most 25
+  questions a second (money that goes back is not held up), and what one night does not come
+  to is done in the next.
 - A message that has waited for a month is deleted only once that night's list of
   Stripe's subscriptions was read, and not for one that the list names and that
   couldn't be read, nor where news of it came that nobody has looked at. It is kept

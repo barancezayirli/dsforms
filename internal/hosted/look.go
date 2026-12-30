@@ -41,7 +41,8 @@ type why struct {
 	// lost collects, for a round, those for which Stripe has no such subscription: they are
 	// judged when all have been looked at. nil is a look by itself.
 	lost *[]unfound
-	// found, where it is not nil, gets those of the organization that go on.
+	// found, where it is not nil, gets those of the organization that go on, as they were read
+	// before anything was done. It stays nil where how it stands couldn't be read and written.
 	found *[]pay.Subscription
 }
 
@@ -143,6 +144,7 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 		return err
 	}
 	var found []pay.Subscription
+	asker := reason.found
 	reason.found = &found
 	chosen, beside, err := b.ask(ctx, organization, reason)
 	if err != nil {
@@ -153,6 +155,10 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 			return errors.Join(err, stopped)
 		}
 		return errors.Join(err, b.waitsForDeed(organization, d))
+	}
+	// Given also where a later step fails: how it stands is read and written by now.
+	if asker != nil {
+		*asker = append([]pay.Subscription{}, found...)
 	}
 	// Each step goes by itself: what one of them is refused, or can't do now, keeps no other
 	// from its turn.
