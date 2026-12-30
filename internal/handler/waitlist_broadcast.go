@@ -35,6 +35,10 @@ type broadcastNewData struct {
 	// over it.
 	Postal       string
 	PostalUnread bool
+	// PostalShown is what the field had when the page was first shown, at most one: what
+	// is sent as it was says nothing of the address, so that a page that was left open
+	// takes back none that was given meanwhile. None is a send that did not say it.
+	PostalShown []string
 	// Error is why nothing was sent, when no field is the reason.
 	Error string
 
@@ -101,7 +105,15 @@ func (d broadcastNewData) PostalHint() string {
 	case d.Hosted:
 		return "A PO box is fine. We keep it for the next time."
 	}
-	return "A PO box is fine. You can leave it empty."
+	return "A PO box is fine. You can also leave this empty."
+}
+
+// asks sets what is asked before sending where the email does not go now.
+func (d *broadcastNewData) asks(later string) {
+	d.Later = later
+	if d.PostalUnread {
+		d.Later = "The email waits until the postal address can be read."
+	}
 }
 
 // SubjectFocus says whether the focus belongs on the subject.
@@ -125,14 +137,16 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 	data.Broadcasts, data.BroadcastsUnread = past, err != nil
 	var unread error
 	if typed, has := r.PostForm["postal"]; has {
-		data.Postal = typed[0]
+		data.Postal, data.PostalShown = typed[0], r.PostForm["postal_shown"]
 	} else if data.Postal, unread = h.Store.Postal(); unread != nil {
 		log.Printf("broadcast page: %s: %v", logline.ID(wl.ID), unread)
 		data.PostalUnread = true
+	} else {
+		data.PostalShown = []string{data.Postal}
 	}
 	box, degraded := h.noEmailOr(r, toWriteTo(data.EntryCount), toWriteToAdded(data.EntryCount))
 	data.MailBox = box
-	data.Later = h.later(data.EntryCount)
+	data.asks(h.later(data.EntryCount))
 	if box == nil {
 		var unsure bool
 		data.UsedBox, unsure = h.usedUp(r, func(again string) string {
@@ -176,15 +190,27 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	if sender.Blank(body) {
 		wrong = append(wrong, mistake{"body", "Type a text."})
 	}
-	// A page without the field says nothing of the address. An emptied one takes it away
-	// where it may be left out.
+	// A page without the field, or with the field as it was shown, says nothing of the
+	// address. An emptied one takes it away where it may be left out.
 	var postal *string
 	if typed, has := r.PostForm["postal"]; has {
 		address, why := letter.Postal(typed[0])
-		if why != "" && (h.Hosted || !sender.Blank(typed[0])) {
+		switch {
+		case asShown(typed[0], r.PostForm["postal_shown"]):
+			// The service asks where there is nothing to leave as it is, with all else
+			// that is missing.
+			if !h.Hosted || !sender.Blank(typed[0]) || h.postalKept() {
+				why = ""
+			}
+		default:
+			postal = &address
+			if !h.Hosted && sender.Blank(typed[0]) {
+				why = ""
+			}
+		}
+		if why != "" {
 			wrong = append(wrong, mistake{"postal", why})
 		}
-		postal = &address
 	}
 	if len(wrong) > 0 {
 		data := h.compose(w, r, wl, subject, body)
@@ -215,7 +241,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, store.ErrCountChanged):
 		data := h.compose(w, r, wl, subject, body)
 		data.EntryCount, data.RecipientCountKnown = figure(n), true
-		data.Later = h.later(data.EntryCount)
+		data.asks(h.later(data.EntryCount))
 		if !data.AllLeft() {
 			data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
 		}
@@ -236,6 +262,23 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		h.Broadcaster.Notify()
 	}
 	http.Redirect(w, r, h.Root+"/admin/waitlists/"+id+"/broadcasts/"+b.ID, http.StatusFound)
+}
+
+// asShown says that a field was sent as the page first showed it. A browser ends the lines
+// of each in its own way.
+func asShown(typed string, shown []string) bool {
+	lines := func(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
+	return len(shown) > 0 && lines(typed) == lines(shown[0])
+}
+
+// postalKept says that a postal address is kept. One that can't be read counts as kept:
+// the send judges it then.
+func (h *WaitlistHandler) postalKept() bool {
+	kept, err := h.Store.Postal()
+	if err != nil {
+		log.Printf("broadcast create: %v", err)
+	}
+	return err != nil || kept != ""
 }
 
 // notSent answers a send that failed, with what was typed.

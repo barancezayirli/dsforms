@@ -27,7 +27,7 @@ func Postal(typed string) (address, wrong string) {
 	switch {
 	case address == "":
 		return "", "Type the address people can write to."
-	case !utf8.ValidString(address), strings.ContainsFunc(address, unshown), sender.Visible(address) != address:
+	case strings.ContainsFunc(address, unshown), sender.Visible(address) != address:
 		return "", "The address has a character that can't be shown. Type it again."
 	case slices.ContainsFunc(lines, sender.Blank):
 		return "", "Leave no empty line in the address."
@@ -36,7 +36,7 @@ func Postal(typed string) (address, wrong string) {
 	case utf8.RuneCountInString(address) > PostalLongest:
 		return "", fmt.Sprintf("The address is too long: at most %d characters.", PostalLongest)
 	case sender.HoldsLink(address):
-		return "", "Leave out links and email addresses. After a dot, put a space."
+		return "", "Leave out links and email addresses. If there is none, put a space after each dot or colon."
 	}
 	return address, ""
 }

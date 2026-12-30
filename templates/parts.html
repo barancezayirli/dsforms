@@ -489,7 +489,8 @@
 
 {{/* bare-start and bare-end: the whole document of a page without the menu.
      Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
-     product icon in the browser tab), Wide (a wider box). bare-end takes the
+     product icon in the browser tab), Wide (a wider box), Scripts (the script of
+     the app, for a page with a form that it works on). bare-end takes the
      icons of a page that has only some of the sprite. */}}
 {{define "bare-start"}}<!DOCTYPE html>
 <html lang="en"{{with .Look}} data-look="{{.}}"{{end}}>
@@ -502,7 +503,11 @@
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
   {{template "styles" .AssetVer}}{{if .Hosted}}
   <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}{{if .ReadyForm}}
-  <link rel="stylesheet" href="/static/form.css?v={{.AssetVer}}">{{end}}
+  <link rel="stylesheet" href="/static/form.css?v={{.AssetVer}}">{{end}}{{if .Scripts}}
+  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/question.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/start.js?v={{.AssetVer}}" defer></script>{{end}}
 </head>
 <body>
 <main class="bare">

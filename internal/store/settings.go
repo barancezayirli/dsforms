@@ -31,11 +31,14 @@ func (s *Store) ChooseName(on bool) error {
 	if on {
 		value = "on"
 	}
-	return s.write("choose the name", func(tx *sql.Tx) error {
-		_, err := tx.Exec("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-			madeWith, value)
-		return err
-	})
+	return s.write("choose the name", func(tx *sql.Tx) error { return keepSetting(tx, madeWith, value) })
+}
+
+// keepSetting keeps a value under its name, over the one that was there.
+func keepSetting(tx *sql.Tx, name, value string) error {
+	_, err := tx.Exec("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+		name, value)
+	return err
 }
 
 // postalAddress is what stands at the foot of every email to a waitlist.
@@ -62,9 +65,7 @@ func postalIn(from interface {
 func keepPostal(tx *sql.Tx, typed *string, needs bool) error {
 	switch {
 	case typed != nil && *typed != "":
-		_, err := tx.Exec("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-			postalAddress, *typed)
-		if err != nil {
+		if err := keepSetting(tx, postalAddress, *typed); err != nil {
 			return fmt.Errorf("keep the postal address: %w", err)
 		}
 		return nil

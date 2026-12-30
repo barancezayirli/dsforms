@@ -1,7 +1,7 @@
 {{/* Standalone, like the login page: this sits in the middle of a redirect
      flow, and a menu here would abandon the authorization with no way back to
      the client that started it. */}}
-{{template "bare-start" (dict "Title" "Connect a client — Formward" "AssetVer" .AssetVer "Brand" true "Wide" true)}}
+{{template "bare-start" (dict "Title" "Connect a client — Formward" "AssetVer" .AssetVer "Brand" true "Wide" true "Scripts" true)}}
 
 {{if .Fatal}}
 {{/* Nothing here redirects. A request whose client or redirect URI cannot be
@@ -45,10 +45,6 @@
 <p class="bare-foot">You can disconnect it at any time in API tokens.</p>{{end}}
 {{end}}
 <p class="bare-note">Formward {{.Version}}{{if not .Hosted}} · self-hosted{{end}}</p>
-{{if .Organizations}}<script src="/static/app.js?v={{.AssetVer}}" defer></script>
-<script src="/static/panel.js?v={{.AssetVer}}" defer></script>
-<script src="/static/question.js?v={{.AssetVer}}" defer></script>
-<script src="/static/start.js?v={{.AssetVer}}" defer></script>
-{{end}}{{if .Box}}{{template "icons-hosted"}}
+{{if .Box}}{{template "icons-hosted"}}
 {{end -}}
 {{template "bare-end"}}

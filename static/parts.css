@@ -45,6 +45,8 @@
   .card-actions > .btn-icon { width: 36px; }
 }
 .card-body + .cluster { margin-top: 12px; }
+/* A card's words stand further from the field below them than from the title above. */
+.card > .card-body + .field { margin-top: 8px; }
 @media (max-width: 640px) {
   .card { padding: 20px; }
   .card-name { display: flex; align-items: center; min-height: 44px; }
@@ -187,6 +189,8 @@
 .field > label, .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field [aria-invalid="true"] { border: 2px solid var(--ink); }
 .field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+/* A reason keeps this to the edge of the window where a script brings it into sight. */
+.field-error, .notice[id] { scroll-margin-block: 16px; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
 .field-error[hidden], .field-hint[hidden] { display: none; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }

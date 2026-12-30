@@ -16,6 +16,8 @@ const (
 	joiner    = '\u200d'
 	selector  = '\ufe0f' // makes a picture of a sign
 	blackFlag = '\U0001F3F4'
+	// The selectors of the shapes of a letter, from the seventeenth on.
+	firstShape, lastShape = '\U000E0100', '\U000E01EF'
 )
 
 // flagLetter says that r is one of the letters of a flag, such as England's.
@@ -23,7 +25,7 @@ func flagLetter(r rune) bool { return r >= 0xE0020 && r <= 0xE007F }
 
 // Visible is a text without what nobody sees. What is part of a word or of a
 // picture that is seen stays: the joiners between letters or emoji, the selector
-// behind a sign, and the letters of a flag.
+// behind a sign, the selector of a shape behind a Han letter, and the letters of a flag.
 func Visible(text string) string {
 	in := []rune(text)
 	// next[i] is the first character from i on that is seen by itself.
@@ -44,6 +46,11 @@ func Visible(text string) string {
 			last = r
 		case r == joiner || r == nonJoiner:
 			if !joins(last) || !joins(next[i]) {
+				continue
+			}
+		case r >= firstShape && r <= lastShape:
+			// Which shape of a Han letter it is, as names of places are written.
+			if i == 0 || !unicode.Is(unicode.Han, in[i-1]) {
 				continue
 			}
 		case r == selector:
@@ -141,15 +148,16 @@ func HoldsAnyAddress(s string) bool {
 }
 
 // HoldsLink is HoldsAnyAddress for a text in which dots cut words short, such as a postal
-// address: "P.O. Box", "S.p.A." and "Musterstr.5" are no address there. A dot is let pass where
-// what follows it can't be the ending of one: a single letter, or a number after a word. "P.O.Box"
-// stays refused, since ".box" is an ending.
+// address: "P.O. Box", "S.p.A.", "Musterstr.5" and "No:5" are no address there. A dot is let
+// pass where what follows it can't be the ending of one: a single letter, or a number after a
+// word; a colon where a number follows it. "P.O.Box" stays refused, since ".box" is an ending.
 func HoldsLink(s string) bool {
 	r := []rune(plain(s))
 	var apart strings.Builder
 	for i, c := range r {
 		apart.WriteRune(c)
-		if i > 0 && strings.ContainsRune(Dots+otherDots, c) && cutsShort(r, i) {
+		number := c == ':' && i+1 < len(r) && unicode.IsDigit(r[i+1])
+		if number || i > 0 && strings.ContainsRune(Dots+otherDots, c) && cutsShort(r, i) {
 			apart.WriteByte(' ')
 		}
 	}
@@ -172,7 +180,7 @@ func cutsShort(r []rune, at int) bool {
 	for next++; next < len(r) && unicode.IsMark(r[next]); {
 		next++
 	}
-	return next == len(r) || !unicode.IsLetter(r[next]) && !unicode.IsDigit(r[next]) && r[next] != '-'
+	return next == len(r) || !unicode.IsLetter(r[next]) && !unicode.IsDigit(r[next])
 }
 
 // longestEnding is how many letters of Japanese or Chinese an ending of an address has at most.
