@@ -12,3 +12,5 @@
 - 2026-12-29 19:30 T47 done, merged. TAG-AC3, TAG-AC5: internal/tags/tags_test.go, internal/store/tags_*_test.go, internal/steps/tags_test.go. "Run it for every message" for a step that has a tag is left to T52
 - 2026-12-29 19:43 T58 done, merged: every test counts for coverage, minimums unchanged; 57 ordinary and 34 long parts. The job "cover" itself is seen green in the long run at the end of the phase
 - 2026-12-29 20:08 T57 done, merged. TAG-AC19: every_value_test.go. An address keeps its first value; a block rule sees each value
+- 2026-12-29 20:50 T53 done, merged. TAG-AC6: agent_rights_test.go; TAG-AC7: internal/mcpserver/tag_tools_test.go, tag_lists_test.go; pictures in planning/qa/phase-5/t53/
+- 2026-12-29 20:56 T51 done, merged. TAG-AC1: message_tags_test.go; TAG-AC2: inbox_tags_test.go, e2e/tags.spec.ts, e2e/list-behind.spec.ts; pictures in planning/qa/phase-5/t51/

@@ -30,6 +30,8 @@ var toolActions = map[string]roles.Action{
 	"empty_quarantine":   roles.Delete,
 	"list_filter_rules":  roles.Rules,
 	"add_block_rule":     roles.Rules,
+	"list_tags":          roles.Mark,
+	"tag_submissions":    roles.Mark,
 }
 
 // notTheirRole is what an agent is told whose person may not use a tool: who could.

@@ -195,28 +195,12 @@ func NewStepRunner(n Notifier, wh WebhookSender, with Doing, data runs.Data, lim
 // step is begun.
 type Halts interface{ Halted() bool }
 
-// NotesTries is a Limits that keeps note that a step of a message is due, for a data file
-// that nobody may open by then.
-type NotesTries interface {
-	// StepsDue notes that a run is to be tried again then.
-	StepsDue(at time.Time)
-	// Coming notes it before a message is let in, and keeps the note until over is called:
-	// once the message is stored, or is not.
-	Coming(at time.Time) (over func())
-	// Ran takes the note away where nothing waits any more.
-	Ran()
-}
-
-// firstTry is how long after a message is let in the note says that something of it is to be
-// done, in case nobody lived to do it.
-const firstTry = time.Minute
+// NotesTries is a Limits that keeps note that a step of a message is due (runs.NotesTries).
+type NotesTries = runs.NotesTries
 
 // noteTries has that noted before a message is let in. The caller defers over.
 func noteTries(limits Limits) (over func()) {
-	if notes, is := limits.(NotesTries); is {
-		return notes.Coming(limits.Now().Add(firstTry))
-	}
-	return func() {}
+	return runs.Coming(limits, func() time.Time { return limits.Now() }) // asked only of one that notes
 }
 
 // runners holds the runner of a handler that was given none, made at its first use.

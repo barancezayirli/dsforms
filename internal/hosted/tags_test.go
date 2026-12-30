@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"context"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +19,35 @@ import (
 // that do so each have a row in waysIn.
 func TestATagIsNotedWheneverTheProgramIsKilled(t *testing.T) { // TAG-R3, TAG-AC5, E1
 	t.Parallel()
+	tagsAndIsKilled(t, func(r *running) {
+		err := r.orgs.Use(context.Background(), r.ids[0], func(o *orgs.Org) error {
+			limits := r.Limits(o)
+			runner := handler.NewRunner(r.Mail(o.ID, emails{r.outside}), chats{r.outside}, o.Store, limits, o.Work, true)
+			defer limits.Coming(limits.Now().Add(time.Minute))()
+			if _, err := o.Store.Tag("m1", "Sales lead", false, limits.Now()); err != nil {
+				return err
+			}
+			runner.Message("m1")
+			return nil
+		})
+		if err != nil {
+			r.t.Errorf("TAG-R3 the tag is not kept: %v", err)
+		}
+	})
+}
+
+// TestATagFromThePageIsNotedWheneverTheProgramIsKilled is the same for "Add" on an open message.
+func TestATagFromThePageIsNotedWheneverTheProgramIsKilled(t *testing.T) { // TAG-R1, TAG-R3, TAG-AC5, E1
+	t.Parallel()
+	tagsAndIsKilled(t, func(r *running) {
+		r.meetsWith(0, "/admin/submissions/m1/tag", url.Values{"add": {"Sales lead"}}, r.asServed)
+	})
+}
+
+// tagsAndIsKilled has tag put "Sales lead" on m1 of organization 0, whose one step is for it, by a
+// program that is killed at each of its steps.
+func tagsAndIsKilled(t *testing.T, tag func(r *running)) {
+	t.Helper()
 	f := newFolder(t, 1)
 	f.allows(0, 9)
 	f.sql(0, "DELETE FROM steps")
@@ -33,19 +63,7 @@ func TestATagIsNotedWheneverTheProgramIsKilled(t *testing.T) { // TAG-R3, TAG-AC
 		}
 	})
 	killedAtEach(t, f, func(r *running) {
-		err := r.orgs.Use(context.Background(), r.ids[0], func(o *orgs.Org) error {
-			limits := r.Limits(o)
-			runner := handler.NewRunner(r.Mail(o.ID, emails{r.outside}), chats{r.outside}, o.Store, limits, o.Work, true)
-			defer limits.Coming(limits.Now().Add(time.Minute))()
-			if _, err := o.Store.Tag("m1", "Sales lead", false, limits.Now()); err != nil {
-				return err
-			}
-			runner.Message("m1")
-			return nil
-		})
-		if err != nil {
-			r.t.Errorf("TAG-R3 the tag is not kept: %v", err)
-		}
+		tag(r)
 		r.settled()
 	}, func(t *testing.T, f *left) {
 		tags, runs := f.list(0, "SELECT count(*) FROM tags"), f.list(0, "SELECT count(*) FROM runs")

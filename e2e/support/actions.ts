@@ -5,10 +5,10 @@ import type { App } from './app.ts';
 import { comes } from './comes.ts';
 import { aHook, beside, emailsEnded, fiveSteps, pressesAgain, sendsAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
-import { addStep, getsOne, gives, newForm, write } from './made.ts';
+import { addStep, getsOne, gives, newForm, tag, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
 import { hasLeft } from './pages.ts';
-import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, standInOrder, steps } from './parts.ts';
+import { bar, button, field, fieldNames, heldPanel, main, rowOf, rows, says, senders, standInOrder, steps } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
@@ -352,6 +352,34 @@ export const actions: Record<string, Action[]> = {
       await says(page, /^Submission deleted\./);
       await gone(page, `${inbox(d)}/submissions/${d.message.id}`);
     } },
+    { name: 'put a tag on a message, and take it off', post: '/admin/submissions/{id}/tag', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/submissions/${d.message.id}`);
+      await field(page, 'New tag').fill('sales lead');
+      await button(page, 'Add').click();
+      const cross = button(page, 'Remove tag sales lead');
+      await expect(cross).toBeVisible();
+      await page.goto(inbox(d));
+      await expect(rowOf(page, 'A visitor')).toContainText('sales lead');
+      await page.goBack();
+      await cross.click();
+      await expect(cross).toHaveCount(0);
+      await page.goto(inbox(d));
+      await expect(rowOf(page, 'A visitor')).toBeVisible();
+      await expect(main(page)).not.toContainText('sales lead');
+    } },
+    { name: 'show the messages with a tag, and mark those as read', post: '/admin/forms/{id}/read-all', run: async ({ page, d }) => {
+      await write(page, d.form.id, [{ name: 'Ada', message: 'One question' }]);
+      await tag(page, d.message.id, 'sales lead');
+      await page.goto(inbox(d));
+      await main(page).getByRole('link', { name: /^sales lead 1$/ }).click();
+      await expect(rows(page)).toHaveCount(1);
+      await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toBeVisible();
+      await button(page, 'Mark all with this tag read').click();
+      await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toHaveCount(0);
+      await expect(rows(page), 'it stays in the filter').toHaveCount(1);
+      await main(page).getByRole('link', { name: /^All 2$/ }).click();
+      await expect(rowOf(page, 'Ada').getByText('new', { exact: true })).toBeVisible();
+    } },
     { name: 'try a step of a message again', post: '/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again', run: async ({ page, app, d }) => {
       const hook = await aHook();
       try {
@@ -654,6 +682,7 @@ export const hooks: Record<string, string> = {
   'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
   'question-more': 'what stops, in the question about a plan; the page that asks without a script says it too (billing.spec.ts)', 'question-rows': 'as the one before',
   copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
+  'stays-in-panel': 'put a tag on a message, and take it off: the form is sent, and leads to the page of the message',
   drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
   'dropzone-max': 'a file that is too large, which the server refuses by its name and size (freebie.spec.ts)', 'dropzone-over': 'as the one before', 'dropzone-error': 'as the one before',

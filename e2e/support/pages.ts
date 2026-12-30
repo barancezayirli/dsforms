@@ -6,7 +6,7 @@ import type { App } from './app.ts';
 import { comes } from './comes.ts';
 import { everywhere, type Full } from './full.ts';
 import { aHook, beside, emailsEnded, fiveSteps, happened, notSoon, saysAllFive, sendsAgain, steps as whatHappened } from './happened.ts';
-import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, write } from './made.ts';
+import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, tag, write } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
@@ -266,6 +266,28 @@ const waitingAction = async (at: At, ...one: [kind: 'email' | 'slack' | 'webhook
   await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}/turn-on`);
   await expect(button(at.page, 'Turn it on')).toBeVisible();
   return id;
+};
+
+/** As many tags as a message has, each as long as one may be and without a place to break. */
+const tenTags = Array.from({ length: 10 }, (_, n) => `${'w'.repeat(39)}${n}`);
+/** Has the message of `seed` have these tags, beside two others with some of them, and opens its form's list or, with a name, those with that tag. */
+const hasTags = (names: string[], only?: string) => async ({ page, app, d }: At) => {
+  await write(page, d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }, { name: 'Kenji', message: 'Another question' }]);
+  await tag(page, d.message.id, ...names);
+  beside(join(app.folder, 'app.db'), (db) => {
+    // One by an agent, which has no page to set it on.
+    db.prepare("UPDATE tags SET by_agent = 1 WHERE submission_id = ? AND name = ?").run(d.message.id, names[0]!);
+    db.prepare("INSERT INTO tags (submission_id, form_id, key, name, tagged_at) SELECT id, form_id, 'urgent', 'urgent', datetime('now') FROM submissions WHERE form_id = ? AND is_held = 0 AND id <> ?").run(d.form.id, d.message.id);
+  });
+  await page.goto(`/admin/forms/${d.form.id}${only === undefined ? '' : `?tag=${encodeURIComponent(only)}`}`);
+};
+const drawnTags = ['sales lead', 'big order', 'soap & boxes'];
+/** Opens the message of `seed` with these tags. */
+const messageWith = (names: string[]) => async (at: At) => {
+  await hasTags(names)(at);
+  await at.page.goto(`/admin/forms/${at.d.form.id}/submissions/${at.d.message.id}`);
+  await expect(main(at.page).getByRole('button', { name: /^Remove tag / })).toHaveCount(names.length);
+  await expect(main(at.page).getByText('by agent')).toHaveCount(1);
 };
 /** Presses something that is asked about first, and leaves the question open. */
 const asks = (button: string | RegExp) => async ({ page }: At) => {
@@ -844,6 +866,47 @@ export const states: State[] = [
     await row(at.page).locator('label').click();
     await asks('Delete')(at);
   } },
+  { name: 'form, with tags', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags)(at);
+    await expect(main(at.page).getByRole('link', { name: /^urgent 2$/ })).toBeVisible();
+  } },
+  { name: 'form, with ten long tags on a message', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(tenTags)(at);
+    await expect(rows(at.page).filter({ hasText: tenTags[9]! })).toBeVisible();
+  } },
+  { name: 'form, filtered by a tag', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags, 'big order')(at);
+    await expect(rows(at.page)).toHaveCount(1);
+    await expect(button(at.page, 'Mark all with this tag read')).toBeVisible();
+  } },
+  { name: 'form, a tag that nothing has', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags, 'w'.repeat(40))(at);
+    await says(at.page, /Nothing has the tag/);
+  } },
+  { name: 'form, more tags than it shows', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    beside(join(at.app.folder, 'app.db'), (db) => {
+      db.prepare("INSERT INTO submissions (id, form_id, data) WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 25) SELECT 'tagged-' || n, ?, '{\"name\":\"Ada\"}' FROM i").run(at.d.form.id);
+      db.prepare("INSERT INTO tags (submission_id, form_id, key, name) WITH RECURSIVE i(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM i WHERE n < 249) SELECT 'tagged-' || (1 + n / 10), ?, 'tag ' || n, 'tag ' || n FROM i").run(at.d.form.id);
+    });
+    await at.page.goto(`/admin/forms/${at.d.form.id}`);
+    await says(at.page, /200 most used/);
+  } },
+  { name: 'message, with tags', template: 'submission_detail.html', path: '/admin/forms', data: 'own', act: messageWith(drawnTags) },
+  { name: 'message, with ten long tags', template: 'submission_detail.html', path: '/admin/forms', data: 'own', act: messageWith(tenTags) },
+  { name: 'message, with tags, over its list', template: 'submission_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags)(at);
+    await main(at.page).getByRole('link', { name: 'A visitor' }).click();
+    await expect(at.page.getByRole('dialog', { name: 'Submission' }).getByRole('button', { name: /^Remove tag / })).toHaveCount(3);
+  } },
+  { name: 'message, a tag that is refused', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async ({ page }) => {
+    await field(page, 'New tag').fill('<b>');
+    await button(page, 'Add').click();
+    await says(page, "A tag has only letters, digits, blanks and - _ / & . ' in it.");
+  } },
+  { name: 'message, its tags can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
+    await breaks('tags')(at);
+    await expect(main(at.page)).toContainText(/tags can(not|'t|’t) be read/i);
+  } },
   { name: 'message, over its list', template: 'submission_detail.html', path: inbox, data: 'full', act: async ({ page }) => {
     await row(page, 1).locator('.person-name').click();
     await expect(page.getByRole('dialog', { name: 'Submission' })).toBeVisible();
@@ -972,7 +1035,7 @@ export const states: State[] = [
     await main(at.page).getByText('Only the ones I choose').click();
     await send({ Name: '   ' }, 'Make the token', /Type a name|name/i)(at);
   } },
-  { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete`, data: 'full' },
+  { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete+tag+setup`, data: 'full' },
   { name: 'consent, with mistakes', template: 'oauth_consent.html', path: (d) => d.consent.path, data: 'full', act: async ({ page }) => {
     await page.getByRole('checkbox', { name: /^Read / }).uncheck();
     await page.getByText('Only the ones I choose').click();

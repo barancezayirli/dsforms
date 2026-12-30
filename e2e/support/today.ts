@@ -59,7 +59,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   form: {
     words: ['/f/', 'Total', 'Unread', 'Held', 'A visitor', 'visitor-', 'Please call me about order', 'new', '1–1 of 1'],
     controls: ['Export CSV', 'Settings', 'Mark all read', 'review them', 'Select this submission', 'A visitor', 'Delete submission', 'Rows'],
-    headings: ['From', 'Preview', 'Signals', 'Received'],
+    headings: ['From', 'Preview', 'Tags', 'Received'],
     notOnAPhone: ['Delete submission'], // batch-1/messages-phone.png: by ticking, or where the message is read
   },
   'form, no messages': { words: ['/f/', 'inbox zero', 'nothing quarantined', 'No submissions yet'], controls: ['Export CSV', 'Settings', 'Mark all read', 'Get the snippet'] },

@@ -225,7 +225,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, twenty, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, tags, twenty, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
@@ -242,7 +242,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, tags, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, fields, plan, redact, roles, screen, steps, store
+- `mcpserver` → access, fields, logline, plan, redact, roles, screen, sender, steps, store, tags
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → fields, letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender

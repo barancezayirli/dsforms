@@ -46,13 +46,13 @@ func (c command) token(args []string) int {
 			fmt.Fprintf(c.out, "No API tokens for %q.\n", args[1])
 			return 0
 		}
-		fmt.Fprintf(c.out, "%-38s %-20s %-18s %-22s %s\n", "ID", "NAME", "SCOPES", "REACH", "LAST USED")
+		fmt.Fprintf(c.out, "%-38s %-20s %-27s %-22s %s\n", "ID", "NAME", "SCOPES", "REACH", "LAST USED")
 		for _, t := range tokens {
 			lastUsed := "never"
 			if !t.LastUsedAt.IsZero() {
 				lastUsed = t.LastUsedAt.Format("2006-01-02 15:04")
 			}
-			fmt.Fprintf(c.out, "%-38s %-20s %-18s %-22s %s\n",
+			fmt.Fprintf(c.out, "%-38s %-20s %-27s %-22s %s\n",
 				t.ID, t.Name, strings.Join(t.Scopes, ","), t.Scope(), lastUsed)
 		}
 

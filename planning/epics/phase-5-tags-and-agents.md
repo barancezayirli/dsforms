@@ -81,7 +81,7 @@ Builder: logic-builder
 - [x] TAG-AC17
 
 ### T51 · Tags where messages are read
-Status: todo
+Status: done
 Covers: TAG-R1, TAG-R2, TAG-AC1, TAG-AC2, TAG-AC3
 Depends on: T47
 Touches: internal/handler, templates, static, export, e2e
@@ -95,9 +95,9 @@ Builder: screen-builder
 - TAG-R1: without JavaScript → everything works
 
 #### Criteria
-- [ ] TAG-AC1
-- [ ] TAG-AC2
-- [ ] TAG-AC3
+- [x] TAG-AC1
+- [x] TAG-AC2
+- [x] TAG-AC3
 
 ### T52 · Only for a tag, and what waits for a person
 Status: todo
@@ -119,7 +119,7 @@ Builder: screen-builder · strict review
 - [ ] TAG-AC9
 
 ### T53 · Permissions to tag and to set up, and the tools for tags
-Status: todo
+Status: done
 Covers: TAG-R4, TAG-R5, TAG-AC6, TAG-AC7
 Depends on: T47
 Touches: internal/mcpserver, internal/handler (tokens, oauth), internal/cli, templates, docs
@@ -132,8 +132,8 @@ Builder: adapter-builder · strict review
 - TAG-R5: a tag that carries an order, or a text in another's message → E6, E21
 
 #### Criteria
-- [ ] TAG-AC6
-- [ ] TAG-AC7
+- [x] TAG-AC6
+- [x] TAG-AC7
 
 ### T54 · Tools to set up a form
 Status: todo

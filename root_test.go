@@ -187,6 +187,8 @@ func fillWell(t *testing.T, plain http.Handler, s *store.Store) (rule, token, gr
 		t.Fatal(err)
 	}
 	many(t, s, "f1", 60)
+	hasTags(t, s, "f1-1", "sales lead", "big order")
+	hasTags(t, s, "f1-2", "sales lead")
 	alreadyGives(t, s, "f3")
 	lostItsEmail(t, s, "f3", "f3-gift")
 	manyHeld(t, s, "f2", 60)
@@ -380,6 +382,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/freebie/recipients/{message}/again", "/admin/forms/f3/freebie/recipients/f3-gift/again", nil, "/admin/forms/f3/freebie/recipients"},
 		{"/admin/settings/branding", "", url.Values{"show": {"off"}}, "/admin/settings/branding"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
+		{"/admin/submissions/{id}/tag", "/admin/submissions/f1-33/tag?from=2&size=50", url.Values{"add": {"big order"}}, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},
 		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
 		{"/admin/forms/{id}/read-all", "/admin/forms/f1/read-all", nil, "/admin/forms/f1"},

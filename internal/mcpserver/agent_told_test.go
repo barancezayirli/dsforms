@@ -234,7 +234,7 @@ func TestTheServerDeclaresSubmissionContentUntrusted(t *testing.T) {
 }
 
 // wholeAccess is a token's every right.
-var wholeAccess = []string{"read", "write", "delete"}
+var wholeAccess = thePermissions
 
 // TestAnAgentMeetsFormward is GRD-AC2: who the server says it is, and every word
 // an agent is given before it reads a message.
@@ -271,7 +271,8 @@ func TestAnAgentMeetsFormward(t *testing.T) {
 }
 
 // TestTheToolsKeepTheirNames is GRD-AC2. The names are those of docs/mcp.md in
-// 1.3.0; an agent's own instructions call tools by them.
+// 1.3.0; an agent's own instructions call tools by them. Those of a permission that came later
+// (T53) stand apart.
 func TestTheToolsKeepTheirNames(t *testing.T) {
 	t.Parallel()
 	want := []string{
@@ -279,8 +280,11 @@ func TestTheToolsKeepTheirNames(t *testing.T) {
 		"get_submission", "list_filter_rules", "list_forms", "list_quarantine", "list_submissions",
 		"mark_all_read", "mark_read", "mark_spam", "search_submissions",
 	}
-	if got := toolNames(t, newHarness(t, wholeAccess...).connect(t)); !slices.Equal(got, want) {
-		t.Errorf("GRD-AC2 tools = %v, want %v", got, want)
+	if got := toolNames(t, newHarness(t, "read", "write", "delete").connect(t)); !slices.Equal(got, want) {
+		t.Errorf("GRD-AC2, TAG-AC6 tools = %v, want %v", got, want)
+	}
+	if got := toolNames(t, newHarness(t, "tag", "setup").connect(t)); !slices.Equal(got, []string{"list_tags", "tag_submissions"}) {
+		t.Errorf("TAG-R4 the tools of the new permissions are %v", got)
 	}
 }
 

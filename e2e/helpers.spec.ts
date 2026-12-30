@@ -1,5 +1,5 @@
 import { contrast, tooPale } from './support/drawn.ts';
-import { aLetter, brokenWords, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
+import { aLetter, brokenWords, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, pushedSideways } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
 import { ofExtras, ofPaying, ofThePlan } from './support/hosted.ts';
@@ -184,6 +184,15 @@ test.describe('brokenWords', () => {
     expect(await brokenWords(at.locator('main'))).toEqual([]);
     expect((await brokenWords(at.locator('main'), { whole: true })).map((f) => /"(.*?)"/.exec(f)![1])).toEqual(['Anna-Maria']);
   });
+});
+
+test('GRD-AC31: the tags over an inbox alone may be scrolled sideways, and may not be cut', async ({ page }) => {
+  const line = (label: string, overflow: string) =>
+    `<!doctype html><html lang="en"><title>t</title><main><nav aria-label="${label}" style="width:200px;height:48px;overflow-x:${overflow}"><a href="/" style="display:block;width:600px">All</a></nav></main></html>`;
+  for (const [label, overflow, wrong] of [['Filter by tag', 'auto', 0], ['Filter by tag', 'hidden', 1], ['Sections', 'auto', 1]] as const) {
+    await page.setContent(line(label, overflow));
+    expect(await pushedSideways(page.locator('main')), `"${label}", ${overflow}`).toHaveLength(wrong);
+  }
 });
 
 test.describe('expectFitForAFinger', () => {

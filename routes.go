@@ -459,7 +459,7 @@ func routes(d serverDeps) *chi.Mux {
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
 		thanksRoutes{posted{do: thanks.Page}, downloads, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)
-	mountMCP(r, d, public)
+	mountMCP(r, d, public, runner)
 
 	// The pages of the app, whose addresses start at /admin on an install and
 	// below the root of their organization on hosted. What is above stands
@@ -611,6 +611,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
 		may(roles.Mark).Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", adminHandler.TryAgain)
+		may(roles.Mark).Post("/admin/submissions/{id}/tag", adminHandler.TagSubmission)
 		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
 		may(roles.Read).Get("/admin/search", searchHandler.Page)
 		may(roles.Read).Get("/admin/quarantine", quarantineHandler.Page)

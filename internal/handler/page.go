@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
@@ -140,6 +141,8 @@ type PageData struct {
 	AssetVer    string
 	CurrentUser access.User
 	Flash       *FlashData
+	// Retype is what was typed for a tag that the notice refuses.
+	Retype string
 	// Released is the box of what "Not spam" left to wait, in place of a Flash.
 	Released map[string]any
 	// Owed is the notice of a payment that is missing, for owners on the hosted service.
@@ -266,6 +269,12 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		Root:        b.Root,
 		Hosted:      b.Hosted,
 		Who:         b.who(r),
+	}
+
+	if data.Flash != nil && data.Flash.Type == refusedTag {
+		var said string
+		said, data.Retype, _ = strings.Cut(flashMsg, "\n")
+		data.Flash = newFlash("error", said)
 	}
 
 	if data.Flash != nil && data.Flash.Type == waitingNotice {

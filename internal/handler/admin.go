@@ -48,7 +48,14 @@ type AdminStore interface {
 	HeldCountForForm(formID string) (int, error)
 	ListSubmissions(formID string) ([]store.Submission, error)
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
-	MarkAllRead(formID string) error
+	// MarkFilteredRead, CountFiltered and ListSubmissionsFiltered are the inbox of one tag.
+	MarkFilteredRead(formID string, tag store.TagFilter) error
+	CountFiltered(formID string, tag store.TagFilter) (int, error)
+	ListSubmissionsFiltered(formID string, read store.ReadFilter, tag store.TagFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	Tag(submissionID, name string, byAgent bool, now time.Time) (added bool, err error)
+	Untag(submissionID, name string, now time.Time) (gone bool, err error)
+	TagsOf(ids []string) (map[string][]store.Tagged, error)
+	TagCounts(formID string) (counts []store.TagCount, more bool, err error)
 	MarkRead(submissionID string) error
 	Neighbours(formID, subID string, tag store.TagFilter) (newerID, olderID string, position, total int, err error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
@@ -62,7 +69,6 @@ type AdminStore interface {
 	AddStep(one store.Step) (store.Step, error)
 	ChangeStep(one store.Step) error
 	TurnOn(shown store.Step) (bool, error)
-	TagCounts(formID string) ([]store.TagCount, bool, error)
 	SwitchOnStep(id string) error
 	SwitchOffStep(id string) error
 	ShiftStep(id string, by int) error

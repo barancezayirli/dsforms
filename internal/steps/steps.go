@@ -233,6 +233,7 @@ const (
 	fromLook    from = iota // a look for what is due
 	fromSubmit              // it has just come in
 	fromRestore             // somebody gave it back
+	fromTag                 // it got a tag
 )
 
 // Run does what a message waits for, itself, and returns when that has ended: the caller
@@ -391,7 +392,12 @@ func (r *Runner) counted(runs []store.Run) job {
 // Messages is Message for several that were let in together: the emails of each kind that sends
 // one go out one after another, in the order of ids, and nothing else waits for that. It returns
 // at once.
-func (r *Runner) Messages(ids []string) {
+func (r *Runner) Messages(ids []string) { r.together(ids, fromRestore) }
+
+// Tagged is Messages for several that got a tag together.
+func (r *Runner) Tagged(ids []string) { r.together(ids, fromTag) }
+
+func (r *Runner) together(ids []string, by from) {
 	// Counted before this returns, so that no stop misses them.
 	r.Work.Go("", func() {
 		defer r.arrived(ids...)
@@ -402,11 +408,11 @@ func (r *Runner) Messages(ids []string) {
 				r.trouble(fmt.Errorf("steps of submission %s: %w", id, err))
 				continue
 			}
-			if !r.mine(id, fromRestore) {
+			if !r.mine(id, by) {
 				continue
 			}
 			j := r.counted(runs)
-			j.by = fromRestore
+			j.by = by
 			inOrder.join(&j)
 			r.Work.Carry(func() { r.follow(id, j, nil) })
 		}
@@ -776,6 +782,8 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 			of = "submit: form " + form
 		case fromRestore:
 			of = "quarantine: restore"
+		case fromTag:
+			of = "tag"
 		case fromLook:
 		}
 		log.Printf("%s: %s failed for submission %s: %s", of, kindOf(run.Kind), run.SubmissionID, r.Work.Cleaned(out.Err))

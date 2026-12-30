@@ -53,8 +53,7 @@ func TestWhateverIsShortenedIsCutBetweenSigns(t *testing.T) { // T58
 		"pages.go":                                            ownText + ": the number of a version",
 
 		// These wait for the tasks that work on their files.
-		"internal/mcpserver/mcpserver.go truncate": "the name of a token, in the marks of an agent",
-		"internal/oauth/register.go clientName":    "the name of an app, in a package that imports nothing of ours",
+		"internal/oauth/register.go clientName": "the name of an app, in a package that imports nothing of ours",
 	}
 	found := astcheck.Whole(t, ".").Cuts("WholeSigns")
 	for where := range found {

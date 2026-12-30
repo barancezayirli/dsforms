@@ -216,6 +216,19 @@ func (f ReadFilter) clause() (string, bool) {
 // never by interpolating one: the only input that reaches the SQL text is a
 // constant chosen by the switch above.
 func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, tag TagFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
+	return s.ListSubmissionsAfter(formID, read, tag, forms, Place{}, limit, offset)
+}
+
+// Place is where a message stands in the order of a list, the newest first and then by id. A
+// list that goes on behind one misses nothing where messages came or went, also the one it was
+// taken from. The zero Place is the start.
+type Place struct {
+	At time.Time
+	ID string
+}
+
+// ListSubmissionsAfter is ListSubmissionsFiltered from behind a place on.
+func (s *Store) ListSubmissionsAfter(formID string, read ReadFilter, tag TagFilter, forms access.FormScope, after Place, limit, offset int) ([]Submission, error) {
 	readClause, ok := read.clause()
 	if !ok {
 		return nil, fmt.Errorf("list submissions filtered: unknown read filter %q", read)
@@ -241,6 +254,11 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, tag TagF
 	}
 	query += tagClause
 	args = append(args, tagArgs...)
+	if after != (Place{}) {
+		at := dbconn.Timestamp(after.At)
+		query += " AND created_at <= ? AND (created_at < ? OR id > ?)"
+		args = append(args, at, at, after.ID)
+	}
 	// Tie-broken by id: created_at alone is not stable, and submissions arriving
 	// in the same second would let a LIMIT/OFFSET page repeat or skip a row.
 	query += " ORDER BY created_at DESC, id LIMIT ? OFFSET ?"
@@ -263,11 +281,7 @@ func (s *Store) CountAllSubmissions(forms access.FormScope) (int, error) {
 
 // MarkAllRead marks all submissions for a form as read.
 func (s *Store) MarkAllRead(formID string) error {
-	_, err := s.conn().Exec("UPDATE submissions SET read = 1 WHERE form_id = ? AND is_held = 0", formID)
-	if err != nil {
-		return fmt.Errorf("mark all read: %w", err)
-	}
-	return nil
+	return s.MarkFilteredRead(formID, AnyTag())
 }
 
 // DeleteSubmission deletes a submission. ErrNotFound says there was none to
@@ -326,12 +340,7 @@ func (s *Store) ListSubmissionsPaged(formID string, limit, offset int) ([]Submis
 
 // CountSubmissions returns the total number of submissions for a form.
 func (s *Store) CountSubmissions(formID string) (int, error) {
-	var count int
-	err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE form_id = ? AND is_held = 0", formID).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("count submissions: %w", err)
-	}
-	return count, nil
+	return s.CountFiltered(formID, AnyTag())
 }
 
 // UnreadCount returns the number of unread submissions for a form.

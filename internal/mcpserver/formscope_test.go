@@ -66,7 +66,7 @@ func (h *harness) seedTwoForms(t *testing.T) {
 	}
 }
 
-// scopedToolArgs is a valid call for every tool a scoped read+write+delete token
+// scopedToolArgs is a valid call for every tool a scoped token with every permission
 // is offered, against the seed above.
 var scopedToolArgs = map[string]map[string]any{
 	"list_forms":         nil,
@@ -86,6 +86,8 @@ var scopedToolArgs = map[string]map[string]any{
 	// that its count covers only the token's own forms is asserted by
 	// TestEmptyQuarantineStaysInsideTheTokensForms.
 	"empty_quarantine": {"expected_count": 999},
+	"list_tags":        {"form_id": "mine"},
+	"tag_submissions":  {"submission_ids": []any{"m1"}, "tag": "Lead"},
 }
 
 // TestAScopedTokenNeverSeesAnotherForm is the property the whole feature is
@@ -96,7 +98,7 @@ var scopedToolArgs = map[string]map[string]any{
 func TestAScopedTokenNeverSeesAnotherForm(t *testing.T) {
 	t.Parallel()
 
-	h := newHarnessScoped(t, []string{"mine"}, "read", "write", "delete")
+	h := newHarnessScoped(t, []string{"mine"}, thePermissions...)
 	h.seedTwoForms(t)
 	session := h.connect(t)
 

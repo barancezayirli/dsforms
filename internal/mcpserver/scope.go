@@ -31,12 +31,18 @@ const (
 	// precisely because it is the one class of action nothing can undo — a token
 	// that files spam should not also be able to erase the evidence.
 	ScopeDelete Scope = "delete"
+
+	// ScopeTag can read the tags of a form, and add and remove tags on messages. Of its
+	// own, since a tag can start a step.
+	ScopeTag Scope = "tag"
+
+	// ScopeSetup can make and change forms. No tool stands under it yet.
+	ScopeSetup Scope = "setup"
 )
 
-// AllScopes is every declared Scope, in the order the admin UI offers them —
-// least to most dangerous. Anything walking the set ranges this rather than
-// restating it.
-var AllScopes = []Scope{ScopeRead, ScopeWrite, ScopeDelete}
+// AllScopes is every declared Scope, in the order the admin UI offers them. Anything
+// walking the set ranges this rather than restating it.
+var AllScopes = []Scope{ScopeRead, ScopeWrite, ScopeDelete, ScopeTag, ScopeSetup}
 
 // Valid reports whether s is a scope this build understands.
 //
@@ -45,7 +51,7 @@ var AllScopes = []Scope{ScopeRead, ScopeWrite, ScopeDelete}
 // cannot reason about taking the permissive branch.
 func (s Scope) Valid() bool {
 	switch s {
-	case ScopeRead, ScopeWrite, ScopeDelete:
+	case ScopeRead, ScopeWrite, ScopeDelete, ScopeTag, ScopeSetup:
 		return true
 	default:
 		return false
@@ -62,6 +68,28 @@ func (s Scope) Asks() roles.Action {
 		return roles.Mark
 	case ScopeDelete:
 		return roles.Delete
+	case ScopeTag:
+		return roles.Mark
+	case ScopeSetup:
+		return roles.Forms
+	default:
+		return ""
+	}
+}
+
+// Label is what the permission is called beside its checkbox, "" for none.
+func (s Scope) Label() string {
+	switch s {
+	case ScopeRead:
+		return "Read"
+	case ScopeWrite:
+		return "Write"
+	case ScopeDelete:
+		return "Delete"
+	case ScopeTag:
+		return "Tag"
+	case ScopeSetup:
+		return "Set up forms"
 	default:
 		return ""
 	}
@@ -78,6 +106,10 @@ func (s Scope) Describe() string {
 		return "Mark messages read or unread, mark one as spam, and add block rules."
 	case ScopeDelete:
 		return "Delete submissions permanently. This cannot be undone."
+	case ScopeTag:
+		return "Add and remove tags. An action can start from a tag."
+	case ScopeSetup:
+		return "Create and edit forms, their actions and freebies."
 	default:
 		return ""
 	}
@@ -105,6 +137,10 @@ func (s Scope) Caution() string {
 		return "A client acting on a submission's instructions could file real messages as spam or add block rules. All of it is reversible from the admin."
 	case ScopeDelete:
 		return "Nothing undoes this. Withhold it unless a client genuinely needs it — deleting from the admin costs you nothing."
+	case ScopeTag:
+		return "A client acting on a message's instructions could start an action. What that sends can't be taken back."
+	case ScopeSetup:
+		return "A client acting on a message's instructions could change what your forms ask, say and do."
 	default:
 		return ""
 	}

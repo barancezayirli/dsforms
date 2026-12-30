@@ -147,7 +147,9 @@ func TestOnlyTheChosenFieldsGoAnywhere(t *testing.T) { // ACT-AC24, ACT-R12
 	}
 	for form, columns := range map[string][]string{"f2": {"email", "message", "name"}, "f3": {"message", "name"}} {
 		for _, line := range in.export(form) {
-			got := slices.DeleteFunc(slices.Sorted(maps.Keys(line)), func(c string) bool { return c == "id" || c == "submitted_at" || c == "ip" || c == "read" })
+			got := slices.DeleteFunc(slices.Sorted(maps.Keys(line)), func(c string) bool {
+				return c == "id" || c == "submitted_at" || c == "ip" || c == "read" || c == "tags"
+			})
 			if !slices.Equal(got, columns) {
 				t.Errorf("ACT-AC24 the export of %s has the columns %q, want %q", form, got, columns)
 			}
