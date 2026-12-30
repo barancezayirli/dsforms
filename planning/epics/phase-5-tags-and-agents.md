@@ -194,7 +194,7 @@ Builder: adapter-builder · strict review
 - [ ] TAG-AC18
 
 ### T57 · Every ticked box is kept
-Status: todo
+Status: done
 Covers: TAG-R14, TAG-AC19
 Depends on: T49, T50
 Touches: internal/handler (submit_chosen, waitlist_submit), internal/fields, docs
@@ -207,7 +207,7 @@ Builder: logic-builder · strict review
 - TAG-R14: a place that takes the first value by itself fails a test
 
 #### Criteria
-- [ ] TAG-AC19
+- [x] TAG-AC19
 
 ### T58 · Every test counts for coverage, wherever it stands
 Status: done
