@@ -116,11 +116,6 @@ func (s *Server) createForm(req *mcp.CallToolRequest, in createFormIn) (createFo
 	if err := requireSetup(req, true); err != nil {
 		return createFormOut{}, err
 	}
-	// Before anything else: what a name has at most is asked of it before it is read for more.
-	long, _ := setup.NameTooLong(in.Name, nil) // nothing is read, so no error
-	if err := refused(long); err != nil {
-		return createFormOut{}, err
-	}
 	shape, wrong := s.opts.Setup.Rules.Agent(setup.NewShape(), false, setup.Asked{Name: &in.Name, Fields: asFields(in.Fields),
 		OnlyChosen: in.OnlyTheseFields, Title: in.Title, Button: in.Button, Thanks: in.Thanks, Colours: in.Colours, Threshold: in.SpamThreshold})
 	if err := refused(wrong); err != nil {
