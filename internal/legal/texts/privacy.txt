@@ -35,7 +35,7 @@ When you sign up, we keep that day's number with your account. So we see the way
 The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest. **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either. If you sign up that way, the steps after it aren't counted either.
 
 ## What we keep for you
-Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from. With it go your notes, tags, rules and files, and what happened after each message. When something sent through a form is refused, held or dropped, a line in our logs has the internet address it came from, so that misuse can be stopped. Each organization has a database of its own. We do with it only what Formward does for you.
+Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from. With it go your notes, tags, rules and files, and what happened after each message. When something sent through a form is held, dropped or refused, a line in our logs can have the internet address it came from, so that misuse can be stopped. Each organization has a database of its own. We do with it only what Formward does for you.
 
 People at our side look into it only when you ask for help with it, when we have to look at a report of misuse, or when the law makes us.
 

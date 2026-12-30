@@ -5,11 +5,15 @@
 package website
 
 import (
+	"encoding/xml"
 	"html/template"
+	"log"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/legal"
 )
 
@@ -42,8 +46,73 @@ type Site struct {
 	BaseURL   string // BASE_URL, which every whole address is made of, and never a request
 }
 
+// whoReads is why nothing of the website asks for a role.
+const whoReads = "whoever reads our website"
+
 // Home is the page at "/" for whoever is not signed in.
-func (s Site) Home(w http.ResponseWriter, r *http.Request) { panic("todo") }
+func (s Site) Home(w http.ResponseWriter, r *http.Request) { s.show(w, "web_home.html") }
 
 // Routes registers every page but the home page, robots.txt and the sitemap.
-func (s Site) Routes(r chi.Router) { panic("todo") }
+func (s Site) Routes(r chi.Router) {
+	selfHosting := func(w http.ResponseWriter, _ *http.Request) { s.show(w, "web_selfhost.html") }
+	open := handler.Open(r, whoReads)
+	open.Get("/self-hosting", selfHosting)
+	open.Head("/self-hosting", selfHosting)
+	open.Get("/robots.txt", s.robots)
+	open.Head("/robots.txt", s.robots)
+	open.Get("/sitemap.xml", s.sitemap)
+	open.Head("/sitemap.xml", s.sitemap)
+}
+
+// whole is the address of the service, to which a path is added.
+func (s Site) whole() string { return strings.TrimRight(s.BaseURL, "/") }
+
+// show sends a page. The address of the home page is the app's once somebody signs in, so
+// no browser keeps a page without asking again.
+func (s Site) show(w http.ResponseWriter, file string) {
+	w.Header().Set("Cache-Control", "no-cache")
+	data := map[string]any{"AssetVer": s.AssetVer, "Site": s.whole()}
+	if err := handler.WritePage(w, s.Templates[file], file, http.StatusOK, data); err != nil {
+		log.Printf("website: %v", err)
+		handler.ErrorPage(w, s.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", s.AssetVer, "")
+	}
+}
+
+// robots lets robots look at the pages of the website and at the files they are made with,
+// and at nothing else: the app and the forms of customers are not to be listed.
+func (s Site) robots(w http.ResponseWriter, _ *http.Request) {
+	text := "User-agent: *\nDisallow: /\nAllow: /static/\nAllow: /sitemap.xml$\n"
+	for _, page := range Pages {
+		text += "Allow: " + page.Path + "$\n"
+	}
+	text += "\nSitemap: " + s.whole() + "/sitemap.xml\n"
+	send(w, "text/plain; charset=utf-8", []byte(text))
+}
+
+// sitemap lists the pages of the website.
+func (s Site) sitemap(w http.ResponseWriter, _ *http.Request) {
+	type address struct {
+		Loc string `xml:"loc"`
+	}
+	set := struct {
+		XMLName xml.Name  `xml:"http://www.sitemaps.org/schemas/sitemap/0.9 urlset"`
+		URLs    []address `xml:"url"`
+	}{}
+	for _, page := range Pages {
+		set.URLs = append(set.URLs, address{s.whole() + page.Path})
+	}
+	body, err := xml.Marshal(set)
+	if err != nil {
+		log.Printf("website: sitemap: %v", err)
+		http.Error(w, "Something went wrong", http.StatusInternalServerError)
+		return
+	}
+	send(w, "application/xml; charset=utf-8", append([]byte(xml.Header), body...))
+}
+
+func send(w http.ResponseWriter, kind string, body []byte) {
+	w.Header().Set("Content-Type", kind)
+	if _, err := w.Write(body); err != nil {
+		log.Printf("website: %v", err) // the browser has gone
+	}
+}

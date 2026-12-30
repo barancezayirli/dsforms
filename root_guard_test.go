@@ -34,7 +34,8 @@ var (
 	goComment   = regexp.MustCompile(`(?s)\{\{-?\s*/\*.*?\*/\s*-?\}\}|<!--.*?-->`)
 	jsComment   = regexp.MustCompile(`(?s)/\*.*?\*/|(?m:(?:^|\s)//.*$)`)
 	ownAttr     = regexp.MustCompile(`[\w-]+=(?:"/|'/)[^"'\s>]*`)
-	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|f|w)/|(?:signup|forgot|verify|reset|address|invite|notify)\b)`)
+	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|f|w)/|(?:signup|forgot|verify|reset|address|invite|notify|self-hosting|pricing|terms|privacy|acceptable-use|data)\b)`)
+	websiteLink = regexp.MustCompile(`class="web-(?:brand|link)" href="/(?:admin/login)?"`) // its reader is in no organization yet
 	inScript    = regexp.MustCompile("[\"'`]/[A-Za-z][^\"'`]*")
 )
 
@@ -53,7 +54,7 @@ func placeIn(text string, at int) string {
 // bareInTemplate names the addresses in a template that are not written behind the
 // root: those of the app, and an attribute that leads to a path nobody knows as public.
 func bareInTemplate(text string) (bare []string) {
-	text = blanked(text, goComment)
+	text = blanked(blanked(text, goComment), websiteLink)
 	for _, m := range appAddress.FindAllStringIndex(text, -1) {
 		before := text[:m[0]]
 		if !strings.HasPrefix(text[m[0]:], "/admin") || !strings.HasSuffix(before, "{{$.Root}}") && !strings.HasSuffix(before, `(print $.Root "`) {
@@ -339,13 +340,14 @@ func TestABareAddressIsFoundAndItsPlaceNamed(t *testing.T) { // ORG-AC10
 		}
 	}
 	check("a template", map[string]int{
-		`<a href="{{$.Root}}/admin/forms/{{.ID}}">`:                                         0,
-		`<form action="{{$.Root}}/admin">`:                                                  0,
-		`{{template "pager" (dict "URL" (print $.Root "/admin/waitlists/" .ID "?page="))}}`: 0,
-		"{{/* leads to /admin/forms */}}\n<!-- and /admin/rules -->":                        0,
-		`<link href="/static/app.css"><form action="/oauth/authorize">`:                     0,
-		`{{print "/f/" .Form.ID}} <use href="#ph-x"/> <a href="{{.HeldLink}}">`:             0,
-		`<p>an administrator, admin, admins/owners</p>`:                                     0,
+		`<a href="{{$.Root}}/admin/forms/{{.ID}}">`:                                          0,
+		`<form action="{{$.Root}}/admin">`:                                                   0,
+		`{{template "pager" (dict "URL" (print $.Root "/admin/waitlists/" .ID "?page="))}}`:  0,
+		"{{/* leads to /admin/forms */}}\n<!-- and /admin/rules -->":                         0,
+		`<link href="/static/app.css"><form action="/oauth/authorize">`:                      0,
+		`{{print "/f/" .Form.ID}} <use href="#ph-x"/> <a href="{{.HeldLink}}">`:              0,
+		`<p>an administrator, admin, admins/owners</p>`:                                      0,
+		`<a class="web-brand" href="/"> <a class="web-link" href="/admin/login">Sign in</a>`: 0,
 
 		"<p>\n<a href=\"/admin/forms\">":                                      2,
 		"{{/* one\ntwo\n*/}}\n<a href='/admin'>":                              4,
@@ -361,6 +363,9 @@ func TestABareAddressIsFoundAndItsPlaceNamed(t *testing.T) { // ORG-AC10
 		`<a href="/o/{{.Org}}/admin">`:                                        1,
 		`<a href="admin/forms">`:                                              1,
 		`<a href="/">`:                                                        1,
+		`<a class="btn" href="/">`:                                            1,
+		`<a href="/admin/login">Sign in</a>`:                                  1,
+		`<a class="web-link" href="/admin/forms">`:                            1,
 		`<button formaction="/forms/new">`:                                    1,
 		`<a href="//evil.example">`:                                           1,
 	}, bareInTemplate)

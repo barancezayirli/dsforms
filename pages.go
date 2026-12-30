@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -126,15 +127,15 @@ var assetVersion = sync.OnceValue(func() string {
 })
 
 // staticHandler serves the embedded assets. Cached hard, because every URL
-// carries the content hash from assetVersion. The sheet of the hosted service is not there
-// on an install.
+// carries the content hash from assetVersion. What only the hosted service has, its sheets and
+// the pictures of its website, is not there on an install.
 func staticHandler(hosted bool) http.Handler {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		log.Fatalf("static assets: %v", err)
 	}
-	// It is in no listing, so that the folder reads the same on both.
-	sub = without{FS: sub, name: "hosted.css", opens: hosted}
+	// They are in no listing, so that the folder reads the same on both.
+	sub = without{FS: sub, names: []string{"hosted.css", "website.css", "web"}, opens: hosted}
 	fileServer := http.FileServer(http.FS(sub))
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -158,16 +159,17 @@ func embedScript(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-// without is a folder of files that does not list one of them, and unless opens is as if
-// that one were not there.
+// without is a folder of files that does not list some of them, and unless opens is as if
+// those were not there, a folder with all that is in it.
 type without struct {
 	fs.FS
-	name  string
+	names []string
 	opens bool
 }
 
 func (w without) Open(name string) (fs.File, error) {
-	if name == w.name && !w.opens {
+	first, _, _ := strings.Cut(name, "/")
+	if slices.Contains(w.names, first) && !w.opens {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
 	f, err := w.FS.Open(name)
@@ -175,17 +177,17 @@ func (w without) Open(name string) (fs.File, error) {
 		return f, fmt.Errorf("static assets: %w", err)
 	}
 	if dir, ok := f.(fs.ReadDirFile); ok && name == "." {
-		return listedWithout{dir, w.name}, nil
+		return listedWithout{dir, w.names}, nil
 	}
 	return f, nil
 }
 
 type listedWithout struct {
 	fs.ReadDirFile
-	name string
+	names []string
 }
 
 func (l listedWithout) ReadDir(n int) ([]fs.DirEntry, error) {
 	all, err := l.ReadDirFile.ReadDir(n)
-	return slices.DeleteFunc(all, func(e fs.DirEntry) bool { return e.Name() == l.name }), err
+	return slices.DeleteFunc(all, func(e fs.DirEntry) bool { return slices.Contains(l.names, e.Name()) }), err
 }

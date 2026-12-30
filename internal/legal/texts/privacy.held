@@ -76,8 +76,8 @@ Everything that comes in through your forms and waitlists: what people typed, wh
 With it go your notes, tags, rules and files, and what happened after each message.
 	test TestAnOwnerTakesEverythingAlong
 	test TestAnOpenMessageSaysWhatEachStepDid
-When something sent through a form is refused, held or dropped, a line in our logs has the internet address it came from, so that misuse can be stopped.
-	untrue a post that comes too often or is too large, or goes to a form that is not there, is refused without such a line
+When something sent through a form is held, dropped or refused, a line in our logs can have the internet address it came from, so that misuse can be stopped.
+	test TestTheLogNamesAVisitorByAnAddress
 Each organization has a database of its own.
 	test TestEachOrganizationHasADatabaseOfItsOwn
 We do with it only what Formward does for you.

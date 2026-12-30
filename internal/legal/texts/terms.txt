@@ -39,7 +39,7 @@ We don't pay back the rest of a month by ourselves. If something went wrong, wri
 If the law where you live gives you a right to withdraw from a purchase, for example within 14 days, you have it here too. Tell us or Link that you withdraw.
 
 ## When you reach a limit
-For messages and for emails, we email the owners when most of a month's number is used and when all of it is.
+For messages and for emails, we email the owners when most of a month's number is used. We email them again when a first message has to wait, or when all emails are used.
 
 - **Messages and sign-ups:** what comes in over the limit is still taken in and kept, unread, for one month. You see it as soon as there is room: in the next month, or on a bigger plan. What has waited for a month is deleted.
 - **Held as spam:** over your plan's number we keep them, but show how many there are and not what they say.

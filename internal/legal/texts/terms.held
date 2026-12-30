@@ -101,8 +101,11 @@ A payment that is paid back in full ends what it paid for.
 If the law where you live gives you a right to withdraw from a purchase, for example within 14 days, you have it here too. Tell us or Link that you withdraw.
 	rule what a law says
 	promise a withdrawal is paid back by hand
-For messages and for emails, we email the owners when most of a month's number is used and when all of it is.
-	untrue about messages the second email goes out with the first one that waits, not when all of the number is used (TestTheOwnersHearOfALimitTwice)
+For messages and for emails, we email the owners when most of a month's number is used.
+	test TestTheOwnersHearOfALimitTwice
+	test TestTheOwnersHearThatEmailsAreNearlyUsedAndThatTheyAre
+We email them again when a first message has to wait, or when all emails are used.
+	test TestTheOwnersHearOfALimitTwice
 	test TestTheOwnersHearThatEmailsAreNearlyUsedAndThatTheyAre
 - **Messages and sign-ups:** what comes in over the limit is still taken in and kept, unread, for one month.
 	test TestAVisitorCanNotTellThatTheMonthIsFull

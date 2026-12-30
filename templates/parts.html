@@ -154,7 +154,7 @@
 {{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{inPasted .Redirect}}"&gt;
 {{end}}
   &lt;button type="submit"&gt;{{if .Signup}}Join{{else}}Send{{end}}&lt;/button&gt;
-&lt;/form&gt;{{else}}{{.Text}}{{end}}</pre>
+&lt;/form&gt;{{else}}{{.Text}}{{with .Now}}<span class="code-now">{{.}}</span>{{end}}{{.Then}}{{end}}</pre>
   {{if .Copy}}<button class="btn btn-quiet" type="button" data-copy="#{{.ID}}" data-js hidden>
     <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>{{.Copy}}</span>
   </button>{{end}}
@@ -497,6 +497,77 @@
 </div>
 </main>
 {{with .}}{{.}}{{else}}{{template "icons"}}{{end}}
+</body>
+</html>
+{{end}}
+
+{{/* web-start and web-end: the frame of every page of the website. web-start is given AssetVer,
+     Site (the address of the service), Path, Title and Description. web-end is given CTA where
+     the page ends with the box that asks to begin. */}}
+{{define "web-start"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>{{.Title}} — Formward</title>
+  <meta name="description" content="{{.Description}}">
+  <link rel="canonical" href="{{.Site}}{{.Path}}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{.Title}}">
+  <meta property="og:description" content="{{.Description}}">
+  <meta property="og:url" content="{{.Site}}{{.Path}}">
+  <meta property="og:image" content="{{.Site}}/static/web/share.jpg?v={{.AssetVer}}">
+  <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
+  {{template "styles" .AssetVer}}
+  <link rel="stylesheet" href="/static/website.css?v={{.AssetVer}}">
+</head>
+<body>
+<div class="web">
+<header class="web-nav">
+  <a class="web-brand" href="/">
+    <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
+    <span class="brand-word">Formward</span>
+  </a>
+  {{/* The way in stands twice, so that the keyboard goes as the eye does: beside the name on a
+       phone, at the end on a computer. The sheet shows one of them. */}}
+  <div class="web-way-in web-way-in-phone">
+    <a class="web-link" href="/admin/login">Sign in</a>
+    <a class="btn btn-primary" href="/signup">Start free</a>
+  </div>
+  <a class="web-link" href="/">How it works</a>
+  <a class="web-link" href="/pricing">Prices</a>
+  <a class="web-link" href="/self-hosting"{{if eq .Path "/self-hosting"}} aria-current="page"{{end}}>Host it yourself</a>
+  <div class="web-way-in web-way-in-wide">
+    <a class="web-link" href="/admin/login">Sign in</a>
+    <a class="btn btn-primary" href="/signup">Start free</a>
+  </div>
+</header>
+<main>
+{{end}}
+
+{{define "web-end"}}
+  {{if .CTA}}
+  <section class="web-cta">
+    <h2>Put your first form to work</h2>
+    <div class="cluster">
+      <a class="btn btn-primary" href="/signup">Start free</a>
+      <a class="btn web-btn-line" href="/self-hosting">Host it yourself</a>
+    </div>
+  </section>
+  {{end}}
+</main>
+<footer class="web-foot">
+  <span>Formward is open source, AGPL-3.0.</span>
+  <a href="/terms">Terms</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/acceptable-use">Acceptable use</a>
+  <a href="/data">Who is responsible</a>
+  <a href="https://github.com/barancezayirli/formward">Source code</a>
+</footer>
+</div>
+{{template "icons"}}
 </body>
 </html>
 {{end}}

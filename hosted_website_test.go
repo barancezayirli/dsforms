@@ -261,7 +261,7 @@ func TestEveryPageOfTheWebsiteHasTheFrame(t *testing.T) { // LCH-AC1, LCH-R1
 		// end. What is shown, and in which order, is looked at in e2e/website.spec.ts.
 		slices.Sort(top)
 		top = slices.Compact(top)
-		if want := []string{"Formward /", "Host it yourself " + selfHosting, "How it works /", "Prices /pricing", "Start free /signup"}; !slices.Equal(top, want) {
+		if want := []string{"Formward /", "Host it yourself " + selfHosting, "How it works /", "Prices /pricing", "Sign in /admin/login", "Start free /signup"}; !slices.Equal(top, want) {
 			t.Errorf("LCH-AC1 the header of %s has %q\nand is drawn with %q", page.Path, top, want)
 		}
 		if want := map[string][]string{selfHosting: {"Host it yourself"}, "/pricing": {"Prices"}}[page.Path]; !slices.Equal(here, want) {

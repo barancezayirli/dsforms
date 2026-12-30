@@ -80,7 +80,7 @@ Builder: adapter-builder · strict review
 - LCH-R11: twice, by two at once, one that is being deleted, one that is not there → one end, one email (E9)
 - LCH-R13: the service stops between the deed and its line → both are there or neither
 - LCH-AC13: every way in, done and refused → a line with its end; no name, address or text in any (E13)
-- LCH-AC11: owner, admin and member open any page → as drawn; export goes on for the owner alone
+- LCH-AC11: owner, admin and member open any page → as drawn; export and deleting it go on for the owner alone; the only owner can then delete their account (E6)
 - LCH-R11: `formward org suspend` and `org open` for when there is no agent → the same (default)
 
 #### Criteria
@@ -169,6 +169,7 @@ Builder: adapter-builder · strict review
 #### Cases
 - LCH-AC14: paid in the instant between the last look and the note; a lost purchase that lands late; paid back on the last evening while closing fails → told the next night, once, with the number and what differs (E19)
 - LCH-R15: an exception, a free plan, one that is suspended or was for a part of the month, a disputed, failed or ending one, an extra, a price from before → not named
+- LCH-R15: paused at Stripe and not suspended here, as after a backup from before is put back → told, not changed
 - LCH-R15: it differs, is right again, differs anew; the email fails → told, silent, told; tried again the next night
 - LCH-R15: 5,000 that pay, Stripe slow or away → within what Stripe allows; goes on where it stopped (default)
 
