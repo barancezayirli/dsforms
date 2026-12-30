@@ -239,10 +239,10 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
-  that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, tags, urlsafe
+  that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, screen, sender, store, tags, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, fields, logline, plan, redact, roles, screen, sender, steps, store, tags
+- `mcpserver` → access, fields, logline, plan, redact, roles, screen, sender, setup, steps, store, tags
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → fields, letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender

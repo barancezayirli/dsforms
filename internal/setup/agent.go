@@ -1,0 +1,203 @@
+package setup
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// What an agent asks a form to be, and what it may not change once the form has messages
+// (design E11 of phase 5): it may only add there.
+
+// Refused is why nothing is changed: every mistake, in its order.
+type Refused []Mistake
+
+// Error are the sentences, each once.
+func (r Refused) Error() string {
+	var all []string
+	for _, one := range r {
+		if !slices.Contains(all, one.Text) {
+			all = append(all, one.Text)
+		}
+	}
+	return strings.Join(all, " ")
+}
+
+// The sections of a form where a person changes what an agent can't, as Mistake.Field names them
+// on a form with messages.
+const (
+	InBasics  = "edit"
+	InFields  = "fields"
+	InSpam    = "spam"
+	InReady   = "ready"
+	InFreebie = "freebie"
+	InList    = "after"
+)
+
+const (
+	nameStays      = "This form has messages, so an agent can't rename it."                                         // not drawn
+	fieldsStay     = "This form has messages, so an agent can only add fields that are not required to it."         // not drawn
+	filterStays    = "This form has messages, so an agent can't change its spam filter."                            // not drawn
+	wordsStay      = "This form has messages, so an agent writes only the texts and colours that nobody chose yet." // not drawn
+	givenStays     = "This form has messages and gives something already, so an agent can't change that."           // not drawn
+	notYours       = "An agent takes back only an action of its own that waits."                                    // not drawn
+	noSuchColours  = "The colours are light, dark or visitor."                                                      // not drawn
+	noSuchStrength = "The spam filter is a number from 1 to 20, or 0 for the usual one."                            // not drawn
+)
+
+// Asked is what an agent asks a form to have. nil leaves what it has.
+type Asked struct {
+	Name, Title, Button, Thanks, Colours, Trap *string
+	Threshold                                  *int
+	OnlyChosen                                 *bool
+	Fields                                     []fields.Field
+}
+
+// Shape is what an agent can set of a form.
+type Shape struct {
+	Form  store.Form
+	Rules fields.Rules
+}
+
+// NewShape is that of a form before it is made.
+func NewShape() Shape {
+	return Shape{store.Form{Trap: fields.UsualTrap}, fields.Rules{Any: true}}
+}
+
+// Agent is a form as it is after what an agent asks, or everything that stops it. was is the form
+// as it is, hasMessages whether it has or ever had one.
+func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake) {
+	is := was
+	is.Rules.List = slices.Clone(was.Rules.List)
+	var wrong []Mistake
+	set := func(to *string, typed *string) {
+		if typed != nil {
+			*to = *typed
+		}
+	}
+	set(&is.Form.Name, asked.Name)
+	set(&is.Form.ReadyTitle, asked.Title)
+	set(&is.Form.ReadyButton, asked.Button)
+	set(&is.Form.ReadyThanks, asked.Thanks)
+	if asked.Name != nil {
+		_, found, _ := r.Basics(store.Form{Name: is.Form.Name}, nil) // nothing is read, so no error
+		wrong = append(wrong, found...)
+	}
+
+	words, found := Ready(store.Form{ReadyTitle: is.Form.ReadyTitle, ReadyButton: is.Form.ReadyButton, ReadyThanks: is.Form.ReadyThanks})
+	wrong = append(wrong, found...)
+	is.Form.ReadyTitle, is.Form.ReadyButton, is.Form.ReadyThanks = words.ReadyTitle, words.ReadyButton, words.ReadyThanks
+	if asked.Colours != nil && *asked.Colours != "" {
+		chosen, _ := Ready(store.Form{ReadyColours: *asked.Colours})
+		if chosen.ReadyColours == "" {
+			wrong = append(wrong, Mistake{"colours", noSuchColours})
+		} else {
+			is.Form.ReadyColours = chosen.ReadyColours
+		}
+	}
+	if asked.Threshold != nil {
+		if t := *asked.Threshold; t != 0 && (t < screen.MinThreshold || t > screen.MaxThreshold) {
+			wrong = append(wrong, Mistake{"spam_threshold", noSuchStrength})
+		} else {
+			is.Form.SpamThreshold = t
+		}
+	}
+	if asked.Trap != nil {
+		is.Form.Trap = sender.TrimBlank(*asked.Trap)
+	}
+	if asked.OnlyChosen != nil {
+		is.Rules.Any = !*asked.OnlyChosen
+	}
+	if asked.Fields != nil {
+		is.Rules.List = slices.Clone(asked.Fields)
+		for i := range is.Rules.List {
+			is.Rules.List[i].Name = sender.TrimBlank(is.Rules.List[i].Name)
+		}
+	}
+
+	// Only what the agent writes is held to have no address: what a person wrote may have one.
+	var written []string
+	for _, one := range [][2]string{{was.Form.Name, is.Form.Name}, {was.Form.ReadyTitle, is.Form.ReadyTitle},
+		{was.Form.ReadyButton, is.Form.ReadyButton}, {was.Form.ReadyThanks, is.Form.ReadyThanks}, {was.Form.Trap, is.Form.Trap}} {
+		if one[0] != one[1] {
+			written = append(written, one[1])
+		}
+	}
+	for _, f := range is.Rules.List {
+		if !slices.ContainsFunc(was.Rules.List, func(o fields.Field) bool { return o.Name == f.Name }) {
+			written = append(written, f.Name)
+		}
+	}
+	wrong = append(wrong, NoAddresses(written...)...)
+
+	// The fields and the trap are judged whether or not only the chosen ones are accepted: what is
+	// wrong would else be dropped without a word.
+	if asked.Fields != nil || asked.OnlyChosen != nil || asked.Trap != nil {
+		judged := is.Rules
+		judged.Any = false
+		m := fields.Check(judged, is.Form.Trap, false)
+		if len(judged.List) == 0 && is.Rules.Any {
+			m.List = ""
+		}
+		for _, said := range append(m.Rows, m.List, m.Trap) {
+			if said != "" {
+				wrong = append(wrong, Mistake{InFields, string(said)})
+			}
+		}
+	}
+	if hasMessages {
+		wrong = append(wrong, onlyAdds(was, is)...)
+	}
+	return is, wrong
+}
+
+// stays says whether what a person chose, a text or the colours, would be another.
+func stays(was, is string) bool { return was != "" && was != is }
+
+// onlyAdds is what of a change could lose a message, or stands where a person's word stood.
+func onlyAdds(was, is Shape) (wrong []Mistake) {
+	if was.Form.Name != is.Form.Name {
+		wrong = append(wrong, Mistake{InBasics, nameStays})
+	}
+	list := was.Rules.List
+	kept := len(is.Rules.List) >= len(list) && slices.Equal(is.Rules.List[:len(list)], list) &&
+		!slices.ContainsFunc(is.Rules.List[len(list):], func(f fields.Field) bool { return f.Required })
+	if !kept || was.Rules.Any != is.Rules.Any || was.Form.Trap != is.Form.Trap {
+		wrong = append(wrong, Mistake{InFields, fieldsStay})
+	}
+	if was.Form.SpamThreshold != is.Form.SpamThreshold {
+		wrong = append(wrong, Mistake{InSpam, filterStays})
+	}
+	if stays(was.Form.ReadyTitle, is.Form.ReadyTitle) || stays(was.Form.ReadyButton, is.Form.ReadyButton) ||
+		stays(was.Form.ReadyThanks, is.Form.ReadyThanks) || stays(was.Form.ReadyColours, is.Form.ReadyColours) {
+		wrong = append(wrong, Mistake{InReady, wordsStay})
+	}
+	return wrong
+}
+
+// TrapRefused is what the store alone can see of a trap: that messages have filled in a field
+// of its name.
+func TrapRefused(m fields.Mistakes) Refused {
+	return Refused{{InFields, string(m.Trap)}}
+}
+
+// MayGive says whether an agent may set what a form gives: where the form has messages, only
+// where it gives nothing yet. A link of an agent that still waits is nothing.
+func MayGive(hasMessages bool, was store.Freebie) []Mistake {
+	if hasMessages && !was.Empty() {
+		return []Mistake{{InFreebie, givenStays}}
+	}
+	return nil
+}
+
+// MayTakeBack says whether by, an agent, may take this step out of its list.
+func MayTakeBack(step store.Step, by string) []Mistake {
+	if !step.Waits || step.AddedBy != by {
+		return []Mistake{{InList, notYours}}
+	}
+	return nil
+}

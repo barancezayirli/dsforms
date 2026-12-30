@@ -260,7 +260,9 @@ CREATE TABLE forms (
     ready_title    TEXT NOT NULL DEFAULT '',
     ready_button   TEXT NOT NULL DEFAULT '',
     ready_thanks   TEXT NOT NULL DEFAULT '',
-    ready_colours  TEXT NOT NULL DEFAULT ''
+    ready_colours  TEXT NOT NULL DEFAULT '',
+    -- 1 once a message of it was deleted (agent_setup.go): it had one, also when none is left.
+    had_messages   INTEGER NOT NULL DEFAULT 0
 )
 
 table oauth_auth_codes ON oauth_auth_codes
@@ -502,6 +504,9 @@ CREATE TABLE waitlists (
     -- As forms.came_in.
     came_in TEXT NOT NULL DEFAULT ''
 )
+
+trigger forms_had_messages ON submissions
+CREATE TRIGGER forms_had_messages AFTER DELETE ON submissions BEGIN UPDATE forms SET had_messages = 1 WHERE id = old.form_id AND had_messages = 0; END
 
 trigger submissions_fts_ad ON submissions
 CREATE TRIGGER submissions_fts_ad AFTER DELETE ON submissions BEGIN

@@ -113,9 +113,14 @@ func (p *aPlay) next() (tool string, args map[string]any) {
 			is = p.text("dark", "light")
 		case "trap":
 			is = p.text("zz_trap", "website")
-		case "tag":
-			if is = p.text("Lead", "", ""); tool == "tag_submissions" {
+		case "tag": // an action whose tag or kind is refused plays nothing else, so most are good
+			switch {
+			case tool == "tag_submissions":
 				is = p.text("Lead")
+			case c.IntN(4) == 0:
+				is = p.text("Lead")
+			default:
+				is = pickOf(c, "Lead", "", "")
 			}
 		case "take_back":
 			if c.IntN(2) == 0 {
@@ -123,7 +128,9 @@ func (p *aPlay) next() (tool string, args map[string]any) {
 			}
 			is = pickOf(c, append([]string{p.person}, p.own...)...)
 		case "kind":
-			is = p.text(kind, kind, kind)
+			if is = kind; c.IntN(8) == 0 {
+				is = p.text(kind)
+			}
 		case "to":
 			is = p.place(kind)
 		case "link":
@@ -201,7 +208,7 @@ func TestNothingAnAgentDoesReachesANewPlace(t *testing.T) { // TAG-AC10, TAG-R6,
 				chance := rand.New(rand.NewPCG(seed, 10))
 				all := map[string]*aPlay{}
 				taken := 0
-				for n := range 60 {
+				for n := range 200 {
 					p := b.plays(chance, n+1)
 					all[fmt.Sprint(p.n)] = p
 					taken += len(p.own)

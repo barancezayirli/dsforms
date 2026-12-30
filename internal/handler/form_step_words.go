@@ -58,7 +58,7 @@ const (
 	removePage    = "Visitors will land on our thank-you page."                     // not drawn
 
 	visitorsLand = "Visitors land on our thank-you page. To send them to a page of your own, set it first."
-	oursPage     = "Our thank-you page"
+	oursPage     = setup.OursPage
 )
 
 // The words of a step that waits for a person (form_step_waits.go, form_freebie_waits.go). Those

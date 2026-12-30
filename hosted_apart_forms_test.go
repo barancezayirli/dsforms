@@ -111,6 +111,12 @@ func TestATokenOfOneFormFindsNoOther(t *testing.T) { // ORG-AC9, ORG-AC15
 	t.Parallel()
 	var token string
 	w := twoApart(t, false, ofTwoForms, func(w *twins) {
+		// What a tool takes beside a form is of the other form too: its own id and a step of it. A
+		// waitlist is of no form, so there is none of the other one, only one that is nobody's.
+		other := w.ids["other's"]
+		other["form2"] = other["form"]
+		w.in(w.acme, func(s *store.Store) { other["step"] = ofSteps(w.t, s, other["form"], "email eve@people.example")[0] })
+		w.ids["never"]["step"], other["waitlist"] = neverLike(other["step"]), "zz-nowhere-list"
 		var scopes []string
 		for _, one := range mcpserver.AllScopes {
 			scopes = append(scopes, string(one))

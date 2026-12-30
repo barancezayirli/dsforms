@@ -370,7 +370,8 @@ func beforeEachQuery(t *testing.T, s *store.Store, statement string, before, do 
 		aForm(t, s, fmt.Sprintf("own-%d", n), "Orders")
 	}
 	other := anotherWindow(t, s)
-	if _, err := other.ExecContext(t.Context(), "PRAGMA busy_timeout = 0"); err != nil {
+	// It waits a moment: the note that a token was used is written beside the call, and isn't the call's.
+	if _, err := other.ExecContext(t.Context(), "PRAGMA busy_timeout = 250"); err != nil {
 		t.Fatal(err)
 	}
 	q, came := watchQueries(t, s), 0
@@ -482,7 +483,7 @@ func TestAnActionThatIsTurnedOnWhileItsAgentTakesItBack(t *testing.T) { // TAG-R
 		triggers(t, s, "CREATE TABLE zz_late (form TEXT)",
 			"CREATE TRIGGER zz_a AFTER DELETE ON steps WHEN OLD.waits = 0 BEGIN INSERT INTO zz_late VALUES (OLD.form_id); END")
 		id, taken := "", 0
-		beforeEachQuery(t, s, "UPDATE steps SET waits = 0, is_on = 1 WHERE form_id = ?", func(form string) { id, _ = b.adds(form, "webhook", orders, "") }, func(form string) {
+		beforeEachQuery(t, s, "UPDATE steps SET waits = 0, is_on = 1 WHERE form_id = ?", func(form string) { id, _ = b.adds(form, "webhook", orders+"-"+form, "") }, func(form string) {
 			b.asks("change_form", map[string]any{"form_id": form, "take_back": id})
 			if len(b.steps(form)) == 0 {
 				taken++

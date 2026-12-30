@@ -23,7 +23,7 @@ var boxHas = []struct {
 	{"forms", []record{
 		{"id": "f-stays", "name": "zz-stays", "email_to": "eve@people.example", "redirect": "https://zz.example/thanks", "webhook_url": "https://hook.example/zz",
 			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`, "chosen_fields": "1", "trap": "zz_trap",
-			"ready_title": "zz-title", "ready_button": "zz-button", "ready_thanks": "zz-thanks", "ready_colours": "dark"},
+			"had_messages": "1", "ready_title": "zz-title", "ready_button": "zz-button", "ready_thanks": "zz-thanks", "ready_colours": "dark"},
 		{"id": "f-back", "name": "zz-back", "email_to": "ada@people.example", "created_at": "2027-01-03 03:04:05"},
 		{"id": "f-lost", "name": "zz-lost", "email_to": "shop@elsewhere.example", "created_at": "2027-01-04 03:04:05"},
 		{"id": "f-half", "name": "zz-half", "created_at": "2027-01-05 03:04:05"},
@@ -196,7 +196,7 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 // or its table is ofNow. A new column that is in none fails TestEveryColumnOfACopyIsKnown:
 // may something go out because of it, or does it name somebody? Then it is settled.
 var comesBack = map[string]string{
-	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours",
+	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours had_messages",
 	"form_fields":      "form_id place name kind required",
 	"freebies":         "form_id id link name size file subject body since link_waits link_name link_by link_at",
 	"freebie_files":    "freebie_id file piece bytes",

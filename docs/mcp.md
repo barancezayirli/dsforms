@@ -172,7 +172,7 @@ again before it touches the database.
 | `write` | `mark_read`, `mark_all_read`, `mark_spam`, `add_block_rule` |
 | `delete` | `delete_submission`, `delete_quarantined`, `empty_quarantine` |
 | `tag` | `list_tags`, `tag_submissions` |
-| `setup` | none yet |
+| `setup` | `get_form`, `create_form`, `change_form`, `add_action`, `set_freebie`, `try_block_rule` |
 
 `tag` and `setup` are never added to a token or a connected app that exists:
 make a new token, or approve the app again, and tick them.
@@ -323,6 +323,38 @@ quarantine for less than a day to both, however long ago it was submitted, and
 only the forms the token does, and like `delete_quarantined` it never touches
 an inbox.
 
+## Setting up a form
+
+With `setup` a client can set up a form: its fields, its texts, its filter, what
+follows a message, and what it gives to whoever fills it in. Only owners and
+admins can. A token for some forms can't make a form or try a block rule.
+
+**A new place waits for a person.** An action that sends to a place that nothing
+is sent to yet is added switched off. So is a link that a form is to give. The
+answer says which page to open, and a person turns it on there with one click.
+An email address of somebody who has an account here is not new.
+
+**On a form that has, or had, messages a client only adds.** It can add a field
+that is not required, and set a text or colours that nobody chose. It can't
+rename the form, change the spam filter, or change a freebie that a person set.
+It can take back an action of its own that still waits.
+
+**No addresses in texts.** A name, a title, a button, a thank-you text, the name
+of a field, an email's subject and text, and what a link is called take no
+address and no link. A person can add one on the page.
+
+`get_form` says how one form is set up. It never gives the whole address of a
+chat or a webhook. `add_action` with the same kind, target and tag gives back the
+action that is there, and one that a person switched off stays off. The same
+`create_form` again within ten minutes gives back the same form.
+
+`try_block_rule` takes an email address, a domain or a keyword, and counts what
+such a rule would have caught among the newest 1000 messages. It adds no rule,
+and it does not try IP or network rules.
+
+A form whose messages were all deleted before this version was installed counts
+as one that never had any.
+
 ## What can go wrong
 
 Submissions are written by strangers. When a client reads them, that text lands
@@ -341,6 +373,7 @@ So the two risks are not the same shape:
 | Messages misfiled, junk rules added | `write` | noisy, and undoable |
 | Submissions destroyed | `delete` | gone |
 | A step for a tag is started | `tag` | what that step sends is sent |
+| Forms made or changed | `setup` | a new place waits for a person |
 
 Note the first row. `read` is not the safe scope — it is the one that can lose
 everything, and it is the one you would hand out most freely.

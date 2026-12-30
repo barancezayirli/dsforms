@@ -161,6 +161,10 @@ type organizationMember interface {
 	// Answering is which of its forms and waitlists answer under their public address.
 	Answering() (map[string]bool, error)
 	Marks(userID string) (store.Marks, error)
+	// People are the email addresses of everybody who is in it now.
+	People() ([]string, error)
+	// Left are the addresses of those who are out of it and are still to be taken off its forms.
+	Left() ([]string, error)
 }
 
 // answeringOf is nil for an install, where each form and waitlist has its address.

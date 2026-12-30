@@ -26,8 +26,6 @@ const (
 	// ownPlace is before the name of a field of one's own in a choice, which tells it from the
 	// places that every Twenty has.
 	ownPlace = "field:"
-	// messagesRead is how many of the latest messages name fields.
-	messagesRead = 50
 	// A page repeats its choices in every row, and others than the owner choose how many there
 	// are and how long they are: the messages of visitors, and whoever is at the address. All
 	// sizes are in bytes as they are written on a page (choiceBytes).
@@ -41,9 +39,6 @@ const (
 	mostChoices            = 1_400_000
 	mostRows               = 2 * fields.Most
 )
-
-// usualFields are offered where a form has not chosen which fields it accepts.
-var usualFields = []string{"name", "email", "company", "message"}
 
 // mapRow is one field of the form and where it goes.
 type mapRow struct {
@@ -158,45 +153,29 @@ func (h *AdminHandler) loseTwenty(a *asked) {
 	a.conn.LostAt = now
 }
 
-// formFields are the fields of a form that can be chosen: those that it has chosen, or else the
-// usual ones and those of its latest messages that were let in. rules say which of the two.
+// formFields are the fields of a form that can be chosen (setup.Offered), as many as a page has
+// room for. rules say whether the form has chosen which it accepts.
 func (h *AdminHandler) formFields(form string) (all []string, rules fields.Rules, more bool, err error) {
 	rules, err = h.Store.FieldRules(form)
 	if err != nil {
 		return nil, fields.Rules{}, false, err
 	}
-	if !rules.Any {
-		for _, f := range rules.List {
-			all = append(all, f.Name)
+	var latest []store.Submission
+	if rules.Any {
+		if latest, err = h.Store.ListSubmissionsPaged(form, setup.MessagesRead, 0); err != nil {
+			return nil, fields.Rules{}, false, err
 		}
-		return all, rules, false, nil
 	}
-	latest, err := h.Store.ListSubmissionsPaged(form, messagesRead, 0)
-	if err != nil {
-		return nil, fields.Rules{}, false, err
-	}
-	all = slices.Clone(usualFields)
 	size := 0
-	for _, name := range all {
+	all, more = setup.Offered(rules, latest, func(sofar []string, name string) bool {
+		if len(sofar) == 0 {
+			size = 0
+		} else if len(sofar) >= fields.Most || !short(name) || size+choiceBytes(name, name) > namesOfARow {
+			return false
+		}
 		size += choiceBytes(name, name)
-	}
-	for _, one := range latest {
-		names := make([]string, 0, len(one.Data))
-		for name := range one.Data {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
-			if name == "" || slices.Contains(all, name) {
-				continue
-			}
-			if len(all) < fields.Most && short(name) && size+choiceBytes(name, name) <= namesOfARow {
-				all, size = append(all, name), size+choiceBytes(name, name)
-			} else {
-				more = true
-			}
-		}
-	}
+		return true
+	})
 	return all, rules, more, nil
 }
 
@@ -248,7 +227,7 @@ func valueOf(row store.Mapped) string {
 // fields, and those of the step that it has no more.
 func places(a asked, stored []store.Mapped) []Option {
 	var all []Option
-	for _, to := range []string{store.ToName, store.ToEmail, store.ToCompany, store.ToNote} {
+	for _, to := range setup.TwentyPlaces() {
 		all = append(all, Option{Value: to, Label: store.Mapped{To: to}.Called()})
 	}
 	all = append(all, Option{Value: "", Label: doNotSaveWords})

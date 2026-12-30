@@ -265,6 +265,8 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"FormsOfWaitlist":          func(w *world) (any, error) { return w.FormsOfWaitlist("w1") }, // T37
 		"LeaveKey, of who has one": func(w *world) (any, error) { return w.LeaveKey("w1", "amir@example.com") },
 		"Freebie":                  func(w *world) (any, error) { return w.Freebie("f1") },
+		"HasMessages":              func(w *world) (any, error) { return w.HasMessages("f2") },
+		"LastMessages":             func(w *world) (any, error) { return w.LastMessages(10) },
 		"Gift":                     func(w *world) (any, error) { return w.Gift("f1", "zz-key") },
 		"GiftOf":                   func(w *world) (any, error) { return w.GiftOf("s0") },
 		"GiftMail": func(w *world) (any, error) {
@@ -309,9 +311,21 @@ func methods() map[string]dbfail.Method[*world] {
 		"TryMissed":        func(w *world) error { return second(w.TryMissed(StepTwenty)) },
 		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
 		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
-		"SaveBasics":       func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
-		"SaveBasicsSeen":   func(w *world) error { return w.SaveBasicsSeen("f1", "Renamed", "bea@example.com", "ada@example.com") },
-		"SaveStrictness":   func(w *world) error { return w.SaveStrictness("f1", 4) },
+		"MakeForm":         func(w *world) error { return w.MakeForm(Form{ID: "f3", Name: "New", Trap: "zz-trap"}, chosenAnew) },
+		"ChangeForm": func(w *world) error {
+			return w.ChangeForm("f1", Change{Shape: func(now FormNow) (Form, fields.Rules, bool, error) { return now.Form, chosenAnew, true, nil }})
+		},
+		"AddAgentStep": func(w *world) error {
+			_, _, err := w.AddAgentStep(Step{FormID: "f1", Kind: StepWebhook, Target: "https://hooks.example/zz"}, func(one Step, _ []Step, _ bool) Step { return one })
+			return err
+		},
+		"SetWaitingLink": func(w *world) error {
+			_, err := w.SetWaitingLink(Freebie{FormID: "f1", Link: "https://shop.example/zz", Subject: "Yours", Text: "Here."}, func(bool, Freebie) error { return nil })
+			return err
+		},
+		"SaveBasics":     func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
+		"SaveBasicsSeen": func(w *world) error { return w.SaveBasicsSeen("f1", "Renamed", "bea@example.com", "ada@example.com") },
+		"SaveStrictness": func(w *world) error { return w.SaveStrictness("f1", 4) },
 		"SaveReady": func(w *world) error {
 			return w.SaveReady("f1", "Ask us", "Ask", "Thank you", "dark")
 		},

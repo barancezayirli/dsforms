@@ -283,7 +283,7 @@ func TestTheToolsKeepTheirNames(t *testing.T) {
 	if got := toolNames(t, newHarness(t, "read", "write", "delete").connect(t)); !slices.Equal(got, want) {
 		t.Errorf("GRD-AC2, TAG-AC6 tools = %v, want %v", got, want)
 	}
-	if got := toolNames(t, newHarness(t, "tag", "setup").connect(t)); !slices.Equal(got, []string{"list_tags", "tag_submissions"}) {
+	if got := toolNames(t, newHarness(t, "tag", "setup").connect(t)); !slices.Equal(got, []string{"add_action", "change_form", "create_form", "get_form", "list_tags", "set_freebie", "tag_submissions", "try_block_rule"}) {
 		t.Errorf("TAG-R4 the tools of the new permissions are %v", got)
 	}
 }

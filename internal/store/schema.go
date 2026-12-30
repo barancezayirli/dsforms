@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS forms (
     ready_title    TEXT NOT NULL DEFAULT '',
     ready_button   TEXT NOT NULL DEFAULT '',
     ready_thanks   TEXT NOT NULL DEFAULT '',
-    ready_colours  TEXT NOT NULL DEFAULT ''
+    ready_colours  TEXT NOT NULL DEFAULT '',
+    -- 1 once a message of it was deleted (agent_setup.go): it had one, also when none is left.
+    had_messages   INTEGER NOT NULL DEFAULT 0
 );
 
 -- The fields chosen for a form, in the owner's order. Kept also while any field is accepted:
@@ -388,6 +390,7 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE forms ADD COLUMN ready_button TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN ready_thanks TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN ready_colours TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN had_messages INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE submissions ADD COLUMN sent_key TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE steps ADD COLUMN only_tag TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE steps ADD COLUMN on_for_tag INTEGER NOT NULL DEFAULT 0",

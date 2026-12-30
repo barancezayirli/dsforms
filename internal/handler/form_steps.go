@@ -4,12 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"log"
-	"net/url"
 	"slices"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/logline"
-	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
 )
@@ -53,38 +51,6 @@ func rowTitle(kind store.StepKind) string {
 	return page.Title
 }
 
-// endOfAddress is how many signs of an address of a chat or a webhook are shown.
-const endOfAddress = 4
-
-// saysOf is what a row says of where its step goes. The address of a chat or a webhook works like
-// a password, so only its server and its last signs stand there.
-func saysOf(one store.Step) string {
-	switch one.Kind {
-	case store.StepTwenty:
-		if n := len(one.Fields.Rows()); n != 1 {
-			return fmt.Sprintf("%d fields", n)
-		}
-		return "1 field"
-	case store.StepEmail:
-		return readableAddress(one.Target)
-	case store.StepPage:
-		if one.Target == "" {
-			return oursPage
-		}
-		return readableAddress(one.Target)
-	}
-	address := readableAddress(one.Target)
-	end := address
-	if r := []rune(end); len(r) > endOfAddress {
-		end = string(r[sender.WholeSigns(r, len(r)-endOfAddress):])
-	}
-	u, err := url.Parse(address)
-	if err != nil || u.Hostname() == "" || strings.Contains(u.Hostname(), end) {
-		return "Ends in " + end
-	}
-	return u.Hostname() + ", ends in " + end
-}
-
 // stepRow is a step as the list shows it.
 type stepRow struct {
 	store.Step
@@ -126,7 +92,7 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		list.Notices = append(list.Notices, map[string]any{"Kind": "info", "Icon": "robot", "Text": agentAdded})
 	}
 	for i, one := range all {
-		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: saysOf(one), Icon: stepLooks[one.Kind].icon}
+		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: setup.Says(one), Icon: stepLooks[one.Kind].icon}
 		if kind := stepLooks[one.Kind].choices; kind != nil {
 			row.Says = ""
 			// One whose names can't be read is not said to be gone.

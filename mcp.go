@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -60,7 +61,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base, runner mcpserver.Runn
 	// Building the tools costs time and memory. The hosted service has a table for each
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
-		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits, Runner: runner, Now: d.limits.Now,
+		return mcpserver.New(tools, version, mcpserver.Options{Setup: setupOfAgents(d), IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits, Runner: runner, Now: d.limits.Now,
 			SaysHidden: d.people != nil, Hosted: d.people != nil, HiddenMore: hiddenMoreOf(d.member), Marks: marksOf(d.member), Answering: answeringOf(d.member)}).Handler()
 	})
 	if d.people == nil {
@@ -106,6 +107,30 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base, runner mcpserver.Runn
 	if d.people == nil {
 		log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
 	}
+}
+
+// setupOfAgents is what the tools that set up a form go by: the same rules as the pages, and
+// what only the program knows.
+func setupOfAgents(d serverDeps) mcpserver.Setup {
+	of := mcpserver.Setup{Rules: setup.Rules{Hosted: d.people != nil, Judge: d.judge}, Root: d.cfg.BaseURL + d.root, Make: d.limits.Make}
+	if d.member == nil {
+		of.People = func() ([]string, error) {
+			users, err := d.store.ListUsers()
+			names := make([]string, len(users))
+			for i, one := range users {
+				names[i] = one.Username
+			}
+			return names, err
+		}
+		return of
+	}
+	// An organization knows its own members alone, never everybody of the service.
+	of.Rules.Plan, of.People, of.Left = d.member, d.member.People, d.member.Left
+	of.Organization = func() (string, error) {
+		more, err := d.member.More()
+		return more.Organization, err
+	}
+	return of
 }
 
 // resourceMetadata is what a 401 names, which is how a client discovers where to sign in.
@@ -286,6 +311,7 @@ func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userI
 			// the one thing this must not do is grant on a wiring mistake.
 			Extra: map[string]any{
 				mcpserver.TokenNameKey: tok.Name,
+				mcpserver.TokenIDKey:   tok.ID,
 				mcpserver.RoleKey:      who,
 				mcpserver.FormsKey: mcpserver.FormAccess{
 					All: tok.Scope().All(),

@@ -36,7 +36,8 @@ const (
 	// own, since a tag can start a step.
 	ScopeTag Scope = "tag"
 
-	// ScopeSetup can make and change forms. No tool stands under it yet.
+	// ScopeSetup can make and change forms, and try a block rule. What it adds that leads to a
+	// new place waits for a person.
 	ScopeSetup Scope = "setup"
 )
 

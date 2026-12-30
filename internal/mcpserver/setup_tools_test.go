@@ -70,7 +70,7 @@ func TestAnAgentThatHangsUpWhileItSetsUpLeavesAllOrNothing(t *testing.T) { // TA
 				})
 				session, q := h.connect(t), dbfail.Watch(t, h.store.DB())
 				gone := false
-				q.During(func(at int) bool {
+				asked := q.During(func(at int) bool {
 					if at == n {
 						gone = true
 						hangUp()
@@ -90,7 +90,7 @@ func TestAnAgentThatHangsUpWhileItSetsUpLeavesAllOrNothing(t *testing.T) { // TA
 					}
 				})
 				hangUp()
-				if !gone {
+				if !gone || asked == 0 {
 					break
 				}
 				left++
