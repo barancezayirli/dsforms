@@ -620,3 +620,17 @@ func TestThePagesOfPayingAreClosedWhileItIsSuspended(t *testing.T) { // LCH-R14,
 	c.restores(c.acme)
 	c.before("LCH-R2 restored", plainly(must(t, ada.lands(ada.get(choose)), http.StatusOK)), c.acme, "small")
 }
+
+// TestAnOnlyOwnerIsNotSentToAPageThatIsClosed: before their account they have to delete the organization. To make somebody
+// else an owner is on a page that is closed while it is suspended.
+func TestAnOnlyOwnerIsNotSentToAPageThatIsClosed(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	h := theService(t, withContact)
+	h.suspends(h.acme)
+	ada := h.as(h.ada, h.acme)
+	a := must(t, ada.get(ada.root+"/admin/account/delete"), http.StatusOK)
+	ada.hasNoMenu("account/delete", a, h.nameOf(h.acme))
+	if !slices.ContainsFunc(a.elements, func(el element) bool { return el.name == "a" && el.attr("href") == ada.root+removePage }) {
+		t.Errorf("design E6 the page to delete an account doesn't lead to that to delete the organization: %.400q", saidBy(a))
+	}
+}
