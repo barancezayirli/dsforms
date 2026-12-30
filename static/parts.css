@@ -461,10 +461,10 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .tabs-counted bdi { min-width: 0; overflow-wrap: anywhere; }
 .tabs-counted a > span { color: var(--quiet); }
 .tabs-counted a[aria-current] > span { color: inherit; }
-/* Two lines of them and half of a third, so that one sees there is more, and the rest is moved
-   to within: the room for the ring of the focus, two lines of 34 px with 8 px under each, and
-   17 px. That room is kept all round. */
-.tabs-counted { max-height: 105px; overflow-y: auto; margin: -4px; padding: 4px; scroll-padding: 4px; }
+/* Three lines of them, as drawn, and where there are more half of a fourth, so that one sees it.
+   The rest is moved to within: the room for the ring of the focus, three lines of 34 px with
+   8 px under each, and 17 px. That room is kept all round. */
+.tabs-counted { max-height: 147px; overflow-y: auto; margin: -4px; padding: 4px; scroll-padding: 4px; }
 @media (max-width: 640px) {
   .tabs a { min-height: 44px; }
   /* On a phone one line, moved sideways, as drawn. */

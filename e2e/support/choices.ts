@@ -20,12 +20,16 @@ export const withoutABox: Record<string, string> = {
   type: 'the value beside it is of each kind of a rule',
 };
 
-/** The boxes in sight that belong to a choice which is not chosen. */
-export const ofAnotherChoice = (page: Page) =>
-  page.evaluate((boxesOf) =>
+/** The boxes, drawn or not, that belong to a choice which is not chosen, each with why it is not to be there. */
+export const ofChoicesNotMade = (page: Page) =>
+  page.evaluateHandle((boxesOf) =>
     [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]:not(:checked)')].flatMap((radio) => {
       const boxes = boxesOf[radio.name]?.[radio.value];
       return !boxes || !radio.form || !radio.checkVisibility() ? [] : [...radio.form.querySelectorAll<HTMLInputElement>(boxes)]
-        .filter((box) => box.form === radio.form && box.checkVisibility())
-        .map((box) => `${box.name} is there, and ${radio.name} is not "${radio.value}"`);
+        .filter((box) => box.form === radio.form)
+        .map((box) => ({ box, why: `${box.name} is there, and ${radio.name} is not "${radio.value}"` }));
     }), boxesOf);
+
+/** Those of them in sight. */
+export const ofAnotherChoice = async (page: Page) =>
+  (await ofChoicesNotMade(page)).evaluate((all) => all.filter(({ box }) => box.checkVisibility()).map(({ why }) => why));
