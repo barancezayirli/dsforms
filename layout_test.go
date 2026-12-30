@@ -654,8 +654,9 @@ var fromTheData = map[string][]string{
 // askedOfAScope is what a page may ask of one of those: their methods, by name.
 var askedOfAScope = []string{"All", "Allows", "IDs", "Initials", "Scope", "String"}
 
-// methodsOfValues are the methods of the types of a folder, but for those of its one that
-// holds the database: a page has that by the store.
+// methodsOfValues are the methods of the types of a folder that another package can name, but for
+// those of its one that holds the database: a page has that by the store. A type of the folder's own
+// is no value of a page, and its method can have the name of another package's, as Scan has.
 func methodsOfValues(t *testing.T, dir, holds string) (names []string) {
 	t.Helper()
 	_, files := astcheck.Package(t, dir)
@@ -669,7 +670,7 @@ func methodsOfValues(t *testing.T, dir, holds string) (names []string) {
 			if star, ok := of.(*ast.StarExpr); ok {
 				of = star.X
 			}
-			if id, ok := of.(*ast.Ident); ok && id.Name != holds {
+			if id, ok := of.(*ast.Ident); ok && id.IsExported() && id.Name != holds {
 				names = append(names, fn.Name.Name)
 			}
 		}
@@ -735,6 +736,7 @@ func TestAPageTakesNoDatabaseFromBelowTheStore(t *testing.T) { // ORG-AC29
 			"a wrong password":       src(access, `errors.Is(err, access.ErrWrongPassword)`),
 			"another package's":      src(`import "example.com/internal/access"`, `access.In(db)`),
 			"a variable of the name": src("", `access.In(1)`),
+			"the lines of a text":    src(`import "bufio"`, `lines := bufio.NewScanner(r); lines.Scan()`),
 		},
 	}
 	guard.Verify(t)
