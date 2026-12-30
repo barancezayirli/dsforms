@@ -16,7 +16,8 @@ import (
 type Commits struct {
 	t testing.TB
 
-	mu      sync.Mutex
+	asks    Turn       // is had while refuses is asked, and by whoever sets another
+	mu      sync.Mutex // of all below, and nothing is called with it held
 	n       int
 	refuses func() bool
 	waits   chan struct{} // the next one waits until it is closed, nil for none
@@ -47,9 +48,8 @@ func CommitsOf(t testing.TB, path string) *Commits {
 
 // comes is asked by SQLite before each commit, and anything but 0 undoes the write.
 func (c *Commits) comes() int32 {
+	refused := c.isRefused()
 	c.mu.Lock()
-	c.n++
-	refused := c.refuses != nil && c.refuses()
 	waits, isAt := c.waits, c.isAt
 	c.waits, c.isAt = nil, nil
 	c.mu.Unlock()
@@ -61,6 +61,16 @@ func (c *Commits) comes() int32 {
 		return 1
 	}
 	return 0
+}
+
+// isRefused counts a write, and asks about it.
+func (c *Commits) isRefused() bool {
+	defer c.asks.Take()()
+	c.mu.Lock()
+	c.n++
+	refuses := c.refuses
+	c.mu.Unlock()
+	return refuses != nil && refuses()
 }
 
 // During does one thing and says how many writes were to be kept meanwhile, the refused ones too.
@@ -78,6 +88,7 @@ func (c *Commits) During(do func()) int {
 // Refuse has each write from now on undone as it is to be kept where refuses says so, which is asked by
 // one write at a time. nil refuses none.
 func (c *Commits) Refuse(refuses func() bool) {
+	defer c.asks.Take()()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.refuses = refuses
