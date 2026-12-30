@@ -38,6 +38,8 @@ var mayLookForEmail = map[string]string{
 	"internal/handler/waitlist_submit.go WaitlistSubmitHandler.Handle": "a sign-up to a waitlist, which is no form",
 	"internal/screen/internal/addr/addr.go SenderAddress":              "two spellings of the name are nobody",
 	"internal/screen/internal/addr/addr.go DropEmptySender":            "an empty field of that name is as none",
+	"internal/hosted/failed_pages.go Organization.fixData":             "what a plan has, in one word each: emails are one of them",
+	"internal/stripepay/stripetest/pages.go changes":                   "what the test's Stripe can change of a customer",
 }
 
 // mayAskWithoutTheForm are the places that ask internal/sender with a message alone.
@@ -230,7 +232,7 @@ func f() { return who.Label(sub.Data) + who.Of(sub.Data, field) + other.Label(x)
 		}
 		for _, part := range looksForEmail(f) {
 			looks++
-			if mayLookForEmail[name+" "+part] == "" && !slices.ContainsFunc([]string{"internal/hosted/", "internal/stripepay/"}, func(of string) bool { return strings.HasPrefix(name, of) }) {
+			if mayLookForEmail[name+" "+part] == "" {
 				t.Errorf("TAG-R11 %s, %s looks for \"email\" by itself: ask fields.Rules.Address of the message's form", name, part)
 			}
 		}
