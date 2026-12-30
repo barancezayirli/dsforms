@@ -107,7 +107,7 @@ func addressIs(data *formEditData, since string) mistakes {
 	case stored == "":
 		now = addressGone
 	default:
-		now = withLetters(fmt.Sprintf(addressNow, isolate(readableEmail(stored))), stored) + " "
+		now = withLetters(fmt.Sprintf(addressNow, isolate(setup.ReadableEmail(stored))), stored) + " "
 	}
 	return mistakes{{"email_to", since + now + addressAgain}}
 }

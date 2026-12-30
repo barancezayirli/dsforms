@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 )
 
 // TemplatePartials are the shared template files every page is parsed with,
@@ -58,7 +59,7 @@ func TemplateFuncs() template.FuncMap {
 		"unmarked":         unmarked,
 		"breakBeforeAt":    breakBeforeAt,
 		"breakAddress":     breakAddress,
-		"readableEmail":    readableEmail,
+		"readableEmail":    setup.ReadableEmail,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,

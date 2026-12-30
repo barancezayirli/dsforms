@@ -111,12 +111,12 @@ func (h *AdminHandler) stepList(data *formEditData) {
 			// Whoever reads this list may change the form, and has to know the whole address.
 			switch one.Kind {
 			case store.StepEmail, store.StepSlack, store.StepDiscord, store.StepWebhook, store.StepPage:
-				row.Says = cmp.Or(readableTarget(one), oursPage)
+				row.Says = cmp.Or(setup.ReadableTarget(one), oursPage)
 			}
 			row.LookAt, row.Look = h.waitsAt(one), fmt.Sprintf("%s: %s, action %d", lookAtIt, row.Title, row.Index)
 		}
 		if c, no := ended[one.Target]; no && one.Kind == store.StepEmail && !one.Waits {
-			row.Says, row.Failing = readableEmail(c.Address)+saidNo, true
+			row.Says, row.Failing = setup.ReadableEmail(c.Address)+saidNo, true
 		}
 		row.Up, row.Down, row.Switch = moveName("up", row.Title, row.Index), moveName("down", row.Title, row.Index), switchName(row.Title, row.Index)
 		if n := failing[one.ID]; n > 0 {

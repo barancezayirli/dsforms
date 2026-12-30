@@ -61,7 +61,7 @@ func hashed(texts ...string) string {
 
 // waitsAt is the address of the page of a step that waits.
 func (h *AdminHandler) waitsAt(step store.Step) string {
-	return h.Root + "/admin/forms/" + step.FormID + afterSection + "/" + step.ID + "/turn-on"
+	return setup.TurnOnPage(h.Root, step.FormID, step.ID)
 }
 
 // ownStep is theStep for a press on the pages of a step that is on or off. One that waits is led to
@@ -153,7 +153,7 @@ func (h *AdminHandler) leadsTo(data *stepWaitsData, step store.Step) string {
 		return waitlistChoices.GoneRow
 	}
 	if data.May {
-		return readableTarget(step)
+		return setup.ReadableTarget(step)
 	}
 	if step.Kind == store.StepEmail || step.Kind == store.StepPage {
 		return ""
@@ -256,7 +256,7 @@ func (h *AdminHandler) TurnOnStep(w http.ResponseWriter, r *http.Request) {
 // isOn is what is said of a step that was just turned on. Of an address that still has to say yes
 // nothing is promised.
 func (h *AdminHandler) isOn(step store.Step) string {
-	to := readableTarget(step)
+	to := setup.ReadableTarget(step)
 	switch step.Kind {
 	case store.StepSlack, store.StepDiscord, store.StepWebhook:
 		u, err := url.Parse(to)
