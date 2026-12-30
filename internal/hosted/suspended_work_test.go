@@ -433,7 +433,7 @@ func TestTheOwnersAreToldOfEachDeedOnce(t *testing.T) { // LCH-R11, email.servic
 	r.nights(1)
 	deeds("zz-ada: suspended", "zz-ben: suspended", "zz-ada: open again", "zz-ben: open again")
 	letters = f.lettersTo("zz-ben@people.example")
-	for _, words := range []string{"zz-name 0 is open again", "Its forms accept messages again. Everything is as it was before.", "Open zz-name 0"} {
+	for _, words := range []string{"zz-name 0 is open again", "Its forms accept messages again. Everything is as it was before.", "Open zz-name 0", "/o/" + f.ids[0] + "/admin"} {
 		if last := letters[len(letters)-1]; !strings.Contains(last, words) {
 			t.Errorf("email.service it doesn't say %q: %s", words, last)
 		}

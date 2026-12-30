@@ -63,6 +63,8 @@ export interface Hosted extends App {
   uses(organization: string, emails: number): void;
   /** Gives an organization an exception, until so many days from now, as the command for it does. */
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
+  /** Suspends an organization with the command for it, beside the service that runs. */
+  suspends(organization: string): void;
   /**
    * From now on the file with everything of an organization is begun and never done: a small one is there before anybody
    * could look. What it reads of why a message is held has no end, and nothing else but the quarantine reads that. A
@@ -156,6 +158,9 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       const names = Object.keys(columns) as (keyof typeof plenty)[];
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
         id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date((stripe?.now().getTime() ?? Date.now()) + days * 86_400_000).toISOString().slice(0, 10));
+    },
+    suspends: (organization: string) => {
+      execFileSync(binary, ['org', 'suspend', id(organization), 'why=A reason for its owner alone'], { cwd: app.folder, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...clock, HOSTED_DIR: join(app.folder, 'hosted') } });
     },
     neverEndsItsFile: (organization: string) => {
       const db = new DatabaseSync(join(app.folder, 'hosted', 'orgs', `${id(organization)}.db`), { timeout: 5_000 });

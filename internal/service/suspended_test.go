@@ -355,3 +355,42 @@ func TestADatabaseFromBeforeHasNobodySuspended(t *testing.T) { // LCH-R14, desig
 		t.Errorf("design §2 one that the version before made stands as %+v, %v", is, err)
 	}
 }
+
+// suspended has an organization be so.
+func (w *world) suspended(id string) {
+	w.t.Helper()
+	changed, err := w.Suspend(id, "It sent spam.", service.By{})
+	w.must(err)
+	if !changed {
+		w.t.Fatal("LCH-R11 it is not suspended")
+	}
+}
+
+// TestWhoDeletesASuspendedOrganization: an owner, with its name typed, and nobody else. Its lines stay in the log with
+// its number alone.
+func TestWhoDeletesASuspendedOrganization(t *testing.T) { // LCH-R13, LCH-R14, PAY-AC36
+	t.Parallel()
+	w, id := soldWorld(t)
+	by, err := w.GetUserByID(w.anOwner(id, ""))
+	w.must(err)
+	owner := by.ID
+	w.standsAs(id, w.paid("small"))
+	w.suspended(id)
+	for name, role := range map[string]service.Role{"zz-admin": service.Admin, "zz-member": service.Member, "zz-nobody": ""} {
+		who := w.account(name)
+		if role != "" {
+			w.joins(id, by, who, role)
+		}
+		is(t, "PAY-AC36 by "+name, w.DeleteOrganization(id, "One", who.ID), service.ErrMayNot)
+	}
+	is(t, "PAY-AC36 with another name", w.DeleteOrganization(id, "Two", owner), service.ErrOtherName)
+	_, err = w.Suspended(id)
+	is(t, "LCH-R14 refused, it is there", err, nil)
+	is(t, "LCH-R14 by its owner", w.DeleteOrganization(id, "One", owner), nil)
+	w.must(w.OrganizationGone(id))
+	lines, err := w.ServiceLog()
+	w.must(err)
+	if len(lines) != 1 || lines[0].About != id || lines[0].Did != service.DidSuspend || lines[0].End != service.EndDone {
+		t.Errorf("LCH-R13 once it is gone the log has %+v, want the one line of its suspension", lines)
+	}
+}

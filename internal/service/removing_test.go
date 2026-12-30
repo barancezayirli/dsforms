@@ -103,6 +103,26 @@ func TestWhatIsPaidHasToBeCancelledFirst(t *testing.T) { // PAY-AC36, PAY-R21, P
 			s.State = pay.Ended
 			w.standsAs(id, s)
 		}, nil},
+		// The page to cancel is closed to it, so the deletion ends what it pays (T62 of phase 6).
+		"a plan, while it is suspended": {func(w *world, id string) {
+			w.standsAs(id, w.paid("small", "mail"))
+			w.suspended(id)
+		}, nil},
+		"a plan whose payment is missing, while it is suspended": {func(w *world, id string) {
+			s := w.paid("small")
+			s.State, s.Failed = pay.Late, w.now.Add(-time.Hour)
+			w.standsAs(id, s)
+			w.suspended(id)
+		}, nil},
+		"a plan, and it was suspended before": {func(w *world, id string) {
+			w.standsAs(id, w.paid("small"))
+			w.suspended(id)
+			changed, err := w.Restore(id, service.By{})
+			w.must(err)
+			if !changed {
+				w.t.Fatal("LCH-R11 it is not restored")
+			}
+		}, service.ErrPaidFor},
 		"nothing yet, by a customer":           {func(w *world, id string) { w.must(w.KeepCustomer(id, "cus_1")) }, nil},
 		"nothing, on a plan that it was given": {func(w *world, id string) { w.pays(id, "Big (made up)") }, nil},
 	} {

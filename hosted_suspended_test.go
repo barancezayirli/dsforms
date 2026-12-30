@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
 // A suspended organization at the front door (T62 of phase 6): every page of it, every tool of an agent, and what
@@ -27,7 +29,7 @@ var closedToItsPeople = []string{
 	"GET /admin",
 	"GET /admin/forms", "GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{formID}/submissions/{subID}", "POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "GET /admin/forms/{id}", "GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}", "GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/on", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link", "GET /admin/forms/{id}/after/{step}/turn-on", "POST /admin/forms/{id}/after/{step}/turn-on", "GET /admin/forms/{id}/connect", "POST /admin/forms/{id}/delete", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit", "GET /admin/forms/{id}/export", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again", "POST /admin/forms/{id}/freebie/remove", "POST /admin/forms/{id}/freebie/turn-down", "POST /admin/forms/{id}/freebie/turn-on", "POST /admin/forms/{id}/read-all", "GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/send-link", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam", "POST /admin/forms/{id}/submissions/bulk-delete",
 	"GET /admin/members", "GET /admin/members/invite", "POST /admin/members/invite", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back", "POST /admin/members/{id}/remove", "POST /admin/members/{id}/role",
-	"GET /admin/organization", "POST /admin/organization", "GET /admin/organization/delete", "POST /admin/organization/delete",
+	"GET /admin/organization", "POST /admin/organization",
 	"GET /admin/plan",
 	"GET /admin/quarantine", "POST /admin/quarantine/delete", "POST /admin/quarantine/empty", "POST /admin/quarantine/picked", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/{id}/restore",
 	"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete",
@@ -47,9 +49,10 @@ var closedToVisitors = []string{"* /f/{formID}", "* /w/{waitlistID}", "GET /f/{f
 var whatGoesOn = map[string][]string{
 	"a person's own account, whatever they belong to": {"GET /admin/login", "POST /admin/login", "POST /admin/logout", "GET /admin/account", "POST /admin/account/email", "POST /admin/account/password",
 		"GET /admin/account/delete", "POST /admin/account/delete"},
-	"its owner takes everything with them":  {"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"},
-	"a person leaves it, or begins another": {"POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"},
-	"whoever is on a waitlist can leave it": {"GET /w/{waitlistID}/leave/{key}", "POST /w/{waitlistID}/leave/{key}", "* /w/{waitlistID}/leave/{key}"},
+	"its owner takes everything with them":    {"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"},
+	"its owner deletes it, with today's page": {"GET /admin/organization/delete", "POST /admin/organization/delete"},
+	"a person leaves it, or begins another":   {"POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"},
+	"whoever is on a waitlist can leave it":   {"GET /w/{waitlistID}/leave/{key}", "POST /w/{waitlistID}/leave/{key}", "* /w/{waitlistID}/leave/{key}"},
 	"it is of the service, and of no organization": {"GET /", "GET /healthz", "GET /embed.js", "* /static/*", "GET /success", "GET /signup", "POST /signup", "GET /forgot", "POST /forgot",
 		"GET /verify", "GET /verify/", "POST /verify/", "GET /verify/{secret}", "POST /verify/{secret}", "POST /verify/again", "GET /verify/done",
 		"GET /reset/", "POST /reset/", "GET /reset/{secret}", "POST /reset/{secret}", "GET /reset/done", "GET /address/", "POST /address/", "GET /address/{secret}", "POST /address/{secret}", "GET /address/done",
@@ -226,7 +229,7 @@ func TestWhatASuspendedOrganizationShowsToWhom(t *testing.T) { // LCH-AC11, LCH-
 	h.suspends(h.acme)
 	name := h.nameOf(h.acme)
 	const first = "Its forms do not accept messages for now. Nothing is deleted."
-	for _, path := range []string{"/admin", "/admin/forms", "/admin/members", "/admin/plan", "/admin/organization", "/admin/organization/delete", "/admin/zz-no-page"} {
+	for _, path := range []string{"/admin", "/admin/forms", "/admin/members", "/admin/plan", "/admin/organization", "/admin/zz-no-page"} {
 		for _, one := range []struct {
 			who  access.User
 			owns bool
@@ -243,7 +246,7 @@ func TestWhatASuspendedOrganizationShowsToWhom(t *testing.T) { // LCH-AC11, LCH-
 					t.Errorf("org.suspended %s isn't told %q: %s", what, says, words)
 				}
 			}
-			for says, is := range map[string]bool{"We sent the reason to " + h.ada.Username: one.owns, "Write to us": one.owns, "Export everything": one.owns, "the owner, what happened": !one.owns, "Ask " + h.ada.Username: !one.owns} {
+			for says, is := range map[string]bool{"We sent the reason to " + h.ada.Username: one.owns, "Write to us": one.owns, "Export everything": one.owns, removeIt: one.owns, "the owner, what happened": !one.owns, "Ask " + h.ada.Username: !one.owns} {
 				if strings.Contains(words, says) != is {
 					t.Errorf("org.suspended %s is told %q: %v, want %v: %s", what, says, !is, is, words)
 				}
@@ -256,6 +259,13 @@ func TestWhatASuspendedOrganizationShowsToWhom(t *testing.T) { // LCH-AC11, LCH-
 	page := h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin")
 	if to := page.link(t, "Export everything"); !strings.HasSuffix(to, "/admin/organization/data") {
 		t.Errorf("org.suspended Export everything leads to %q", to)
+	}
+	if to := page.link(t, removeIt); to != rootOf(h.acme)+removePage {
+		t.Errorf("org.suspended %q leads to %q", removeIt, to)
+	}
+	// It is quiet, and after what somebody would rather do.
+	if words := saidBy(page); strings.Index(words, "Write to us") > strings.Index(words, "Export everything") || strings.Index(words, "Export everything") > strings.Index(words, removeIt) {
+		t.Errorf("org.suspended it has them in another order: %s", words)
 	}
 	if to := page.link(t, "Write to us"); !strings.HasPrefix(to, "mailto:"+contact) {
 		t.Errorf("org.suspended Write to us leads to %q", to)
@@ -293,6 +303,67 @@ func TestAnOwnerExportsAndLeavesASuspendedOrganization(t *testing.T) { // LCH-R1
 	if is, err := h.main.Members(h.acme); err != nil || len(is) != 2 {
 		t.Errorf("design E6 once Mia left there are %+v, %v, want the two others", is, err)
 	}
+}
+
+// TestAnOwnerDeletesASuspendedOrganization that pays, from the page that says so, with the question of any other one: it
+// names what goes, says that nothing is paid back, and doesn't send them to a page that is closed. Then they can delete
+// their account.
+func TestAnOwnerDeletesASuspendedOrganization(t *testing.T) { // LCH-R14, PAY-AC36, PAY-AC38, org.suspended, org.delete.confirm
+	t.Parallel()
+	shop, _ := aStripe(t)
+	_, price := shop.Sells("Bigger", 1300, map[string]string{"formward": "plan", "place": "3", "forms": "23", "users": "22", "submissions": "270", "held_days": "29", "emails": "0", "agents": "yes"})
+	h := theService(t, func(d *hostedDeps) {
+		withContact(d)
+		d.paidAt(t, shop)
+	})
+	h.later(shop.Now().Add(time.Hour).Sub(h.now())) // so that it is paid an hour before the deed, by either clock
+	hears := h.hearsFrom(shop)
+	hears()
+	customer, paid := shop.Bought(h.acme, stripetest.Good, price)
+	hears()
+	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+	h.suspends(h.acme)
+	ada := h.as(h.ada, h.acme)
+	alone := plainly(must(t, ada.lands(ada.get(deletePage)), http.StatusOK))
+	alone.saysAll(t, "PAY-AC38", acmeName+" needs an owner first")
+
+	first := must(t, ada.get(ada.root+"/admin"), http.StatusForbidden)
+	question := plainly(must(t, ada.get(first.link(t, removeIt)), http.StatusOK))
+	question.saysAll(t, "PAY-AC36", "Delete "+acmeName+"?", noWayBack, "1 form and ", "Access for 3 members and their agents",
+		"The rest of the month you paid for is not paid back.", "Type "+acmeName+" to go on")
+	question.saysNone(t, "LCH-R14", payFirst, "Open payment", itsReason)
+	if back := ada.get(question.link(t, "Cancel")); back.status != http.StatusOK && !isSuspendedPage(back, acmeName) {
+		t.Errorf("PAY-AC36 \"Cancel\" leads to an answer %d: %.200q", back.status, saidBy(back))
+	}
+	plainly(must(t, ada.lands(ada.post(ada.typesName(question, "Acme"))), http.StatusOK)).saysAll(t, "PAY-AC36 with another name", notItsName, "Delete "+acmeName+"?")
+	for _, who := range []access.User{h.jon, h.mia} {
+		v := h.as(who, h.acme)
+		for how, a := range map[string]answer{"asks": v.get(v.root + removePage), "presses": v.post(v.root+removePage, url.Values{"name": {acmeName}})} {
+			if !isSuspendedPage(a, acmeName) {
+				t.Errorf("LCH-R14 %s %s, and is answered %d: %.200q", who.Username, how, a.status, saidBy(a))
+			}
+		}
+	}
+	h.settled()
+	h.isLeft(t, "refused,", h.acme, true)
+
+	plainly(ada.lands(ada.post(ada.typesName(question, acmeName)))).saysAll(t, "PAY-AC36", acmeName+" is deleted")
+	h.settled()
+	h.isLeft(t, "deleted,", h.acme, false)
+	if is := shop.Does("GET", "subscriptions/"+paid)["status"]; is != "canceled" {
+		t.Errorf("LCH-R14 what it paid is %v", is)
+	}
+	charges, _ := shop.Does("GET", "charges", "customer", customer, "limit", "100")["data"].([]any)
+	if len(charges) != 1 || charges[0].(map[string]any)["amount_refunded"] != 0.0 {
+		t.Errorf("LCH-R14 there are these payments: %v, want the one of before, and nothing of it back", charges)
+	}
+	if a := h.as(h.mia, h.box).get(rootOf(h.acme) + "/admin"); a.status != http.StatusNotFound || strings.Contains(saidBy(a), "suspended") {
+		t.Errorf("PAY-AC37 once it is gone somebody who was in it is told %d: %.200q", a.status, saidBy(a))
+	}
+	page := plainly(must(t, ada.lands(ada.get(deletePage)), http.StatusOK))
+	page.saysNone(t, "PAY-AC38 with nothing to own any more", "needs an owner first", acmeName)
+	ada.lands(ada.press(page, deleteMine, typing{herPassword: theirPassphrase})).saysAll(t, "PAY-AC38", isDeleted)
+	h.isGone("PAY-AC38", h.ada.Username)
 }
 
 // TestTheVisitorsOfASuspendedOrganization are told that the form is closed, in the way they asked, and nothing is
@@ -387,9 +458,11 @@ func TestNoRoleOpensAPageOfASuspendedOrganization(t *testing.T) { // LCH-R14, LC
 	for _, role := range []roles.Role{roles.Member, roles.Admin, roles.Owner} {
 		h.becomes(h.mia, h.acme, role)
 		v := h.as(h.mia, h.acme)
-		for _, path := range []string{"/admin/forms/new", "/admin/members/invite", "/admin/organization", "/admin/organization/delete", "/admin/settings/branding"} {
+		for _, path := range []string{"/admin/forms/new", "/admin/members/invite", "/admin/organization", removePage, "/admin/settings/branding"} {
 			a := v.post(rootOf(h.acme)+path, url.Values{"name": {"zz-changed"}, "email": {"zz-new@people.example"}, "role": {"member"}, "show": {"off"}})
-			if !isSuspendedPage(a, h.nameOf(h.acme)) {
+			if path == removePage && role == roles.Owner {
+				plainly(a).saysAll(t, "PAY-AC36 an owner, with another name typed", notItsName)
+			} else if !isSuspendedPage(a, h.nameOf(h.acme)) {
 				t.Errorf("LCH-AC11 a post of a person with the role %q to %s is answered %d, to %q", role, path, a.status, a.to)
 			}
 		}
