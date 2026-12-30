@@ -62,7 +62,8 @@
      chosen. Strength, the least number of letters of a new password, draws
      how strong it is under the field. ID, where the name can't be one; Waits,
      for an error that a script fills in. Rows, of a text area: how many lines
-     it has; it grows with its text where the browser can. */}}
+     it has; it grows with its text where the browser can. Beside, under a tick,
+     is what is to be read and not agreed to, as Words are written. */}}
 {{define "field"}}{{$id := or .ID .Name}}
 <div {{if ne (print .Type) "tick"}}class="field"{{end}}>
   {{if ne (print .Type) "tick"}}<label for="{{$id}}">{{.Label}}</label>{{end}}
@@ -88,6 +89,7 @@
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
   {{if or .Error .Waits}}<span class="field-error" id="{{$id}}-error" {{if not .Error}}hidden{{end}}><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span data-why>{{.Error}}</span></span>{{end}}
+  {{with .Beside}}<p class="field-hint">{{range .}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</p>{{end}}
 </div>
 {{end}}
 
@@ -333,8 +335,16 @@
      With Over it is only the start of a box of the same look that a page or the
      side panel brings, open and over what is behind it: the caller writes its
      heading (id "over-title"), its words, its form or links, one of them marked
-     data-drawer-close, and </dialog>. */}}
-{{define "question"}}{{if .Over}}
+     data-drawer-close, and </dialog>.
+     With Leave it is the button that asks before somebody leaves an organization,
+     below Root: its Name, what it Asks (Ask), and Block for one as wide as its card. */}}
+{{define "question"}}{{if .Leave}}
+<form method="POST" action="{{$.Root}}/admin/organization/leave"
+      data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}" data-confirm-yes="{{.Ask.Yes}}">
+  <input type="hidden" name="ask" value="first" data-ask>
+  <button class="btn btn-secondary{{if .Block}} btn-block{{end}}" type="submit" title="Leave {{isolate .Name}}"><svg class="i" aria-hidden="true"><use href="#ph-sign-out"/></svg><span class="btn-words"><span>Leave </span><span class="truncate" dir="auto">{{.Name}}</span></span></button>
+</form>
+{{- else if .Over}}
 <dialog class="question" aria-modal="true" aria-labelledby="over-title" open>
 {{- else}}
 <dialog class="question" aria-labelledby="question-title question-text" hidden>
@@ -489,7 +499,8 @@
 
 {{/* bare-start and bare-end: the whole document of a page without the menu.
      Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
-     product icon in the browser tab), Wide (a wider box). bare-end takes the
+     product icon in the browser tab), Wide (a wider box), Scripts (the script of
+     the app, for a page with a form that it works on). bare-end takes the
      icons of a page that has only some of the sprite. */}}
 {{define "bare-start"}}<!DOCTYPE html>
 <html lang="en"{{with .Look}} data-look="{{.}}"{{end}}>
@@ -502,7 +513,11 @@
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
   {{template "styles" .AssetVer}}{{if .Hosted}}
   <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}{{if .ReadyForm}}
-  <link rel="stylesheet" href="/static/form.css?v={{.AssetVer}}">{{end}}
+  <link rel="stylesheet" href="/static/form.css?v={{.AssetVer}}">{{end}}{{if .Scripts}}
+  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/question.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/start.js?v={{.AssetVer}}" defer></script>{{end}}
 </head>
 <body>
 <main class="bare">

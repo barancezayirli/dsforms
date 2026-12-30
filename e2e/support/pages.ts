@@ -989,6 +989,20 @@ export const states: State[] = [
     await expect(at.page.getByRole('dialog')).toContainText(at.d.form.name);
   } },
   { name: 'new email, with mistakes, after others', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcast`, data: 'full', act: send({ Subject: '   ', Text: '   ' }, 'Send to 54 people', 'Type a text.') },
+  { name: 'new email, an address that is refused', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async ({ page }) => {
+    await fills(page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\nboxworks.example' });
+    await button(page, 'Send to 1 person').click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+    await says(page, 'Leave out links and email addresses. If there is none, put a space after each dot or colon.');
+  } },
+  { name: 'new email, an address is kept', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
+    await fills(at.page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\n00000 Exampletown' });
+    await button(at.page, 'Send to 1 person').click();
+    await at.page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+    await at.page.waitForURL(/\/broadcasts\/[^/]+$/);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcast`);
+    await expect(field(at.page, 'Postal address')).toHaveValue('1 Sample Street\n00000 Exampletown');
+  } },
   { name: 'new email, nobody to get it', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.emptyWaitlist.id}/broadcast`, data: 'full' },
   { name: 'new email, the people can not be counted', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
     await breaks('waitlist_entries')(at);
@@ -997,6 +1011,10 @@ export const states: State[] = [
   { name: 'new email, what was sent before can not be read', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
     await breaks('broadcasts')(at);
     await says(at.page, "What was sent before can't be read right now.");
+  } },
+  { name: 'new email, the postal address can not be read', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
+    await breaks('settings')(at);
+    await says(at.page, "The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read.");
   } },
   { name: 'email to a waitlist, not to everyone', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.failed}`, data: 'full' },
   { name: 'email to a waitlist, everyone removed', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.nobody}`, data: 'full' },

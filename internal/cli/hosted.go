@@ -30,6 +30,7 @@ Usage:
   formward plan <cmd> [args]    list, set, check
   formward org <cmd> [args]     list, plan, exception, restore, suspend, open
   formward backup <cmd>         create
+  formward tell <file>          email a text to the owners
 `
 
 const (
@@ -48,6 +49,8 @@ const (
 // hosted runs a command where the hosted service is, in dir.
 func (c command) hosted(dir, name string, args []string) int {
 	switch name {
+	case "tell":
+		return c.tell(dir, args)
 	case "plan":
 		return c.plans(dir, args)
 	case "org":

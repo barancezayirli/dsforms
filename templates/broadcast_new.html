@@ -18,10 +18,19 @@
     {{template "notice" .}}{{end}}{{with .UsedBox}}
     {{template "notice" .}}{{end}}
     {{if or (not .MailBox) .Refused}}<form class="stack" method="POST" action="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
-      <input type="hidden" name="people" value="{{.Counted}}">
+      <input type="hidden" name="people" value="{{.Counted}}">{{range .PostalShown}}
+      <input type="hidden" name="postal_shown" value="{{.}}">{{end}}
       <div class="card">
         {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Required" true "Autofocus" .SubjectFocus "Error" (.At "subject"))}}
         {{template "field" (dict "Name" "body" "Label" "Text" "Type" "textarea" "Rows" 9 "Value" .Body "Required" true "Autofocus" (.First "body") "Hint" "You can use {{name}}, {{email}} and {{position}}." "Error" (.At "body"))}}
+      </div>
+      <div class="card">
+        <span class="card-title">Where can people write to you?</span>
+        <p class="card-body">It stands at the end of every email to a waitlist, next to the link to leave it.{{if .Hosted}} The law asks for it.{{end}}</p>
+        {{if .PostalUnread}}<p class="muted">The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read.</p>
+        {{- else}}
+        {{template "field" (dict "Name" "postal" "Label" "Postal address" "Type" "textarea" "Rows" 3 "Value" .Postal "Required" .Hosted "Autofocus" (.First "postal") "Hint" .PostalHint "Error" (.At "postal"))}}
+        {{- end}}
       </div>
       <div class="cluster">
         <!-- The number is in the button and in the question, and is never one

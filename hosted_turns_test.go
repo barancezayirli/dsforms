@@ -196,7 +196,7 @@ func TestWhoeverWaitsToWriteLeavesAConnectionToReaders(t *testing.T) { // ORG-AC
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { m.Close() })
-			ada, err := m.CreateAccount("ada@people.example", theirPassphrase, "2027-01")
+			ada, err := m.CreateAccount("ada@people.example", theirPassphrase, termsNow)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -206,7 +206,7 @@ func TestWhoeverWaitsToWriteLeavesAConnectionToReaders(t *testing.T) { // ORG-AC
 					_, err := m.CreateSession(ada, time.Hour)
 					return err
 				case 1: // in a transaction
-					_, err := m.CreateAccount(fmt.Sprintf("new-%d@people.example", n), theirPassphrase, "2027-01")
+					_, err := m.CreateAccount(fmt.Sprintf("new-%d@people.example", n), theirPassphrase, termsNow)
 					return err
 				}
 				_, err := m.CreateLink(service.Link{UserID: ada.ID, For: service.ResetPassword, Email: ada.Username, Until: time.Now().Add(time.Hour)})

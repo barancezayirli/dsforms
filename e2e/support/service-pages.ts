@@ -106,7 +106,23 @@ const givesOne = (words: string) => async ({ page, hosted }: Here) => {
   await page.goto(section);
   await says(page, words);
 };
+/** Six lines, one of them long, made up. */
+export const postalAddress = ['Boxworks B.V.', 'c/o Wilhelmina Doe', 'Flat 3, 2nd floor', `1 ${'Sample'.repeat(20)} Street`, '00000 Exampletown', 'Nowhereland'].join('\n');
+/** The first email of an organization to a waitlist, on the page to write one. */
+const writesTheFirst = async (page: Page) => {
+  await fills(page, { Subject: 'The doors are open', Text: 'Come in.', 'Postal address': postalAddress });
+  await button(page, /^Send to/).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+  await page.waitForURL(/\/broadcasts\/[^/]+$/);
+};
 const nameSwitch = (page: Page) => main(page).getByRole('switch', { name: /Made with Formward/ });
+/** To the page that asks for the new terms, in the place of this one of the first organization. */
+const isToAccept = async ({ page, hosted, mail, allowStatus }: Here, wanted: string) => {
+  allowStatus(403);
+  await hosted.areToAccept(mail);
+  await page.goto(at(wanted)(hosted));
+  await heading(page, 'Our terms have changed');
+};
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
 
@@ -116,6 +132,12 @@ const toASuspended = async ({ page, hosted, allowStatus }: Here, path: string) =
   hosted.suspends(first);
   await page.goto(at(path)(hosted));
   await heading(page, `${first} is suspended`);
+};
+
+/** The same, to its "Leave". */
+const toItsLeave = async (here: Here) => {
+  await toASuspended(here, '/admin');
+  await expect(button(here.page, /^Leave/)).toBeVisible();
 };
 
 /** To the page before the payment, of the first plan that costs something. */
@@ -539,6 +561,22 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'a link to confirm that is too old', template: 'account_state.html', path: '/verify/', drawn: 'auth.verify.old', act: ({ page }) => heading(page, 'This link is too old') },
 
+  // New terms, asked for in the place of the page that somebody wanted (LCH-AC5).
+  { name: 'new terms, for an owner', template: 'terms.html', who: owner, holds: { ...world, earlier: [owner] }, drawn: 'terms.changed', act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await expect(main(here.page).getByRole('link', { name: 'Export everything', exact: true })).toBeVisible();
+  } },
+  { name: 'new terms, for a member', template: 'terms.html', who: member, holds: { ...world, earlier: [member] }, drawn: { not: '"terms.changed" without the export, which is for owners' }, act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await expect(main(here.page).getByRole('link', { name: 'Export everything', exact: true })).toHaveCount(0);
+  } },
+  { name: 'new terms, without a tick', template: 'terms.html', who: owner, holds: { ...world, earlier: [owner] }, drawn: { not: '"terms.changed" with the error of the box in "auth.signup.errors"' }, act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await sends(here.page, {}, 'Go on');
+    await says(here.page, 'Accept the terms to go on.');
+    await isWrong(here.page, 1);
+  } },
+
   // Signing in, and a new password.
   { name: 'sign in', template: 'login.html', path: '/admin/login', drawn: { not: '"auth.signin", drawn as batch 1 has it, with the two links of the service' } },
   { name: 'sign in, refused', template: 'login.html', path: '/admin/login', drawn: like('auth.signin'), act: async ({ page }) => {
@@ -795,10 +833,25 @@ export const ofTheService: ServiceState[] = [
       await says(here.page, 'Its forms do not accept messages for now. Nothing is deleted.');
       await expect(here.page.getByText('A reason for its owner alone')).toHaveCount(0);
       for (const its of ['Write to us', 'Export everything', 'Delete organization']) await expect(here.page.getByRole('link', { name: its, exact: true }), its).toHaveCount(who === owner ? 1 : 0);
+      await expect(button(here.page, /^Leave/), 'the way to leave, which only an only owner has not').toHaveCount(who === owner ? 0 : 1);
       await expect(here.page.getByRole('link', { name: 'Change organization', exact: true })).toBeVisible();
       await expect(here.page.getByRole('link', { name: 'Sign out', exact: true }).or(here.page.getByRole('button', { name: 'Sign out', exact: true }))).toBeVisible();
     },
   })),
+  { name: 'the organization is suspended, for one of its owners', template: 'account_state.html', who: admin, drawn: { not: '"org.suspended.owner" with the button of "org.leave.admin"' }, act: async (here) => {
+    here.hosted.becomes(admin, first, 'owner');
+    await toItsLeave(here);
+    await expect(here.page.getByRole('link', { name: 'Delete organization', exact: true })).toBeVisible();
+  } },
+  { name: 'the question before leaving a suspended organization', template: 'account_state.html', who: member, drawn: { not: '"org.leave.admin" over "org.suspended.member"' }, act: async (here) => {
+    await toItsLeave(here);
+    await button(here.page, /^Leave/).click();
+    await question(here.page);
+  } },
+  { name: 'the page that asks before leaving a suspended organization', template: 'ask.html', who: member, drawn: { not: 'the words of "org.leave.admin" on a page, for a browser without a script' }, act: async (here) => {
+    await toItsLeave(here);
+    await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), `Leave ${first}?`);
+  } },
   { name: 'the export of a suspended organization, in a frame without the menu', template: 'base.html', who: owner, frame: true, drawn: { not: '"org.suspended", whose frame it has' }, act: async (here) => {
     await toASuspended(here, '/admin');
     await here.page.getByRole('link', { name: 'Export everything', exact: true }).click();
@@ -1472,12 +1525,29 @@ export const ofTheService: ServiceState[] = [
   { name: 'form, after more room', template: 'form_detail.html', who: owner, path: at(`/admin/forms/${form.id}`), drawn: 'limit.waiting.released', holds: with_({}, { forms: [{ ...form, tells: [owner], waits: [{ daysAgo: 1, many: 5 }], cameIn: 5 }] }), act: ({ page }) => notice(page, 'moved to your inbox') },
   { name: 'waitlist, while some wait', template: 'waitlist_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}`), drawn: 'limit.waiting.waitlist', holds: waiting },
   { name: 'new email, with a plan that has none', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.plan', holds: with_({ emails: 0 }) },
-  { name: 'new email', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.empty" with "It goes on after you leave this page."' } },
+  { name: 'new email, the first one', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.address', act: async ({ page }) => {
+    await expect(field(page, 'Postal address')).toHaveValue('');
+    await expect(main(page)).toContainText('It goes on after you leave this page.');
+  } },
+  { name: 'new email, the postal address left empty', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.address.errors', act: async ({ page }) => {
+    await fills(page, { Subject: 'Places open on Monday', Text: 'Hello, the first places open on Monday at nine.', 'Postal address': '   ' });
+    await button(page, 'Send to 2 people').click();
+    await says(page, 'Type the address people can write to.');
+    await isWrong(page, 1);
+  } },
+  { name: 'new email, with everything wrong', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.address.errors" with a reason at each field, and a long line in the address' }, act: async ({ page }) => {
+    await fills(page, { Subject: '   ', Text: '   ', 'Postal address': 'a'.repeat(500) });
+    await button(page, 'Send to 2 people').click();
+    await says(page, 'The address is too long: at most 300 characters.');
+    await isWrong(page, 3);
+  } },
+  { name: 'new email, once an address is kept', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.address" with the address in its field' }, act: async ({ page, hosted }) => {
+    await writesTheFirst(page);
+    await page.goto(at(`/admin/waitlists/${list.id}/broadcast`)(hosted));
+    await expect(field(page, 'Postal address')).toHaveValue(postalAddress);
+  } },
   { name: 'email to a waitlist, on its way', template: 'broadcast_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.sent.sending', holds: with_({}, { waitlists: [{ ...list, people: ['one@silent.example', 'two@silent.example'] }] }), act: async ({ page }) => {
-    await field(page, 'Subject').fill('The doors are open');
-    await field(page, 'Text').fill('Come in.');
-    await button(page, /^Send to/).click();
-    await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+    await writesTheFirst(page);
     await expect(main(page).getByText('It goes on.')).toBeVisible();
   } },
   { name: 'rules', template: 'rules.html', who: owner, path: at('/admin/rules'), drawn: { not: '"spam.rules" with the sentence of the service on the threshold' } },

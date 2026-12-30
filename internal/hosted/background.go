@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/legal"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -63,6 +64,10 @@ type BackgroundOptions struct {
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
 	Site     string // the service's own address, for the links to leave a waitlist and to end emails
+	// Texts are the legal texts of now, the terms first, and Helpers the companies that help to run
+	// the service: whoever is to hear of a new one is told by email. Nil tells nobody.
+	Texts   []legal.Page
+	Helpers []legal.Helper
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
@@ -109,6 +114,9 @@ type Background struct {
 	o     BackgroundOptions
 	now   func() time.Time
 	turns *broadcaster.Turns
+	// telling says that emails to many are being sent: a pass of each minute, and one of a
+	// night, which tries again what was refused.
+	telling [2]atomic.Bool
 	// freed is told when an organization has nothing left to send, so that the next
 	// one that has can be opened.
 	freed chan struct{}
@@ -334,6 +342,7 @@ func (b *Background) Round(ctx context.Context) {
 	// each customer goes on beside the night, which lets in by the limits that are known then: a
 	// Stripe that hangs holds up nothing but the deleting of what a payment could have kept.
 	b.soldAtStripe(ctx, true)
+	b.tellMany(ctx, store.SendTries-1)
 	stripe := make(chan struct{})
 	defer func() { <-stripe }()
 	var found compared
@@ -1249,6 +1258,7 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
 	b.tellDeeds()
+	b.tellMany(ctx, 0)
 	looks, err := b.o.Main.ToLookAt()
 	if err != nil {
 		log.Printf("changes: %v", err)
@@ -1778,7 +1788,7 @@ func (b *Background) Queue(organization string, queue func() error) error {
 }
 
 // Waitlists is the waitlists of an organization as its pages use them: an email that is
-// written to one goes through Queue.
+// written to one goes through Queue, and none is written where no postal address is kept.
 func (b *Background) Waitlists(organization string, s handler.WaitlistStore) handler.WaitlistStore {
 	return queued{s, b, organization}
 }
@@ -1790,6 +1800,7 @@ type queued struct {
 }
 
 func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err error) {
+	one.NeedsPostal = true
 	err = q.b.Queue(q.organization, func() error {
 		var err error
 		n, err = q.WaitlistStore.BroadcastToWaitlist(one, shown)

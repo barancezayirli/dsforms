@@ -17,6 +17,7 @@ import (
 // button that sends it.
 var needNoQuestion = map[string]string{
 	"ask.html /admin/*":                         "the page is the question, and its one button the yes",
+	"terms.html *":                              "the page is the question; who does not agree leaves by its foot",
 	"/admin/login":                              "signing in changes nothing",
 	"/admin/logout":                             "signing in again undoes it",
 	"/oauth/authorize action=approve":           "the page is the question: allow or deny",

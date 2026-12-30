@@ -141,7 +141,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports steps_due stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras service_log paid_checks paid_night")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports steps_due stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras announcements announced_to announced_before service_log paid_checks paid_night")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts watched_purchases")
 )
 
@@ -229,6 +229,10 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	o.must(o.NoteWarned("zz"))
 	o.must(o.KeepPaidCheck(o.box, service.PaidCheck{Looked: then, Differs: "paid Big, has Small", Month: then}))
 	o.must(o.PaidNightDone(then))
+	// Whom an email to many has reached is in a copy, so that a restore tells nobody twice.
+	_, _, err = o.Tell(service.Telling{Subject: "zz-told", Text: "zz-told"})
+	o.must(err)
+	o.must(o.NoteHelpers([]service.Seen{{Name: "zz-helper"}}))
 	// That it is suspended, why, and by whom: a restore opens no organization that was closed.
 	_, err = o.Suspend(o.box, "zz-reason", service.By{Person: o.eve.ID})
 	o.must(err)

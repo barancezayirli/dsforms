@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -127,4 +129,57 @@ func TestAFailureOfAStepForATagIsNotCalledARestore(t *testing.T) { // TAG-R3, TA
 			b.is("TAG-R3 the log of "+id, strings.Contains(logged.String(), "tag: webhook failed for submission "+id), true)
 		}
 	})
+}
+
+// inMemory is one message with a chat for a tag, which waits once the tag is there.
+type inMemory struct {
+	steps.Data
+	tagged, done atomic.Bool
+}
+
+func (m *inMemory) Runs(id string) ([]store.Run, error) {
+	if !m.tagged.Load() || m.done.Load() {
+		return nil, nil
+	}
+	return []store.Run{{ID: "run", SubmissionID: id, StepID: "step", Kind: store.StepSlack, State: store.RunWaits}}, nil
+}
+
+func (m *inMemory) ClaimRun(string, time.Time) (store.Run, store.Submission, bool, error) {
+	return store.Run{ID: "run", Kind: store.StepSlack, Tries: 1}, store.Submission{ID: "m"}, true, nil
+}
+
+func (m *inMemory) GetForm(string) (store.Form, error) { return store.Form{}, nil }
+
+func (m *inMemory) RunDone(string, string, time.Time) error { m.done.Store(true); return nil }
+
+type always struct{}
+
+func (always) Do(context.Context, store.Run, steps.Message) steps.Outcome {
+	return steps.Outcome{Is: steps.Done}
+}
+
+// TestATagInTheInstantAMessageEndsIsUnderWay: whoever waits for all that is under way, as a stop does, waits for the
+// step of a tag that comes while the message is just being let go.
+func TestATagInTheInstantAMessageEndsIsUnderWay(t *testing.T) { // TAG-R4, ACT-AC14, E5
+	t.Parallel()
+	early := 0
+	const times = 20000
+	for range times {
+		data, work := new(inMemory), new(underway.Work)
+		r := &steps.Runner{Data: data, Work: work, Do: map[string]steps.Doer{string(store.StepSlack): always{}}}
+		r.Message("m") // it has nothing to do yet
+		data.tagged.Store(true)
+		r.Tagged([]string{"m"})
+		ctx, stop := context.WithTimeout(t.Context(), support.Hangs)
+		if left := work.Wait(ctx); len(left) > 0 {
+			t.Fatalf("under way for %v: %v", support.Hangs, left)
+		}
+		stop()
+		if !data.done.Load() {
+			early++
+		}
+	}
+	if early > 0 {
+		t.Errorf("ACT-AC14 %d times of %d nothing was said to be under way while the step of the tag was still to be done", early, times)
+	}
 }

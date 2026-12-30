@@ -20,7 +20,8 @@ A waitlist is for people who asked to hear from you.
 	rule for the reader
 	test TestAnEmailToAVisitorComesFromItsOrganization
 its postal address,
-	waits T72 the address
+	test TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress
+	test TestEachEmailHasTheAddressAsItIsNow
 and a link to leave the list.
 	test TestAnEmailToAWaitlistEndsWithTheWayOut
 Don't hide them.
@@ -60,7 +61,7 @@ We tell the organization what the report is about, but not who sent it, unless y
 	promise what is told
 It depends on how bad it is and whether it happened before: we write and ask you to change it, close the organization for a while, or delete it.
 	promise what is chosen
-	waits T62 closing one
+	test TestTheVisitorsOfASuspendedOrganization
 How that works, and how to object, stands in the [terms](/terms).
 	rule where it stands
 If lives are at risk or children are harmed, we tell the police.

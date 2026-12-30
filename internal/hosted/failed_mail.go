@@ -31,14 +31,14 @@ func (b *Background) tellPayments(ctx context.Context, id string, tried int) err
 // sendPayments sends those of due, as tellPayments does.
 func (b *Background) sendPayments(ctx context.Context, id string, tried int, due []service.PaymentEmail) error {
 	return tellEach(ctx, b, id, due, func(o *orgs.Org, one service.PaymentEmail) error {
-		return b.tellOnce(o, "a payment", one.Organization, one.User, onceEmail{
+		return b.tellOnce(o.Work, "a payment", onceEmail{
 			claim:   func() (bool, error) { return b.o.Main.ClaimPayment(one, b.now().Add(store.SendingFor), tried) },
 			write:   func() (string, email, bool, error) { return b.paymentEmail(one) },
 			settle:  func() error { return b.o.Main.SettlePayment(one) },
 			unclaim: func() error { return b.o.Main.UnclaimPayment(one) },
 			sent:    func() error { return b.o.Main.PaymentSent(one) },
 			failed:  func() (int, error) { return b.o.Main.PaymentFailed(one) },
-		})
+		}, "organization "+one.Organization, "person "+one.User)
 	})
 }
 

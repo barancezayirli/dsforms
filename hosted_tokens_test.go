@@ -31,7 +31,7 @@ func withStaff(t *testing.T) staff {
 	s := staff{h, map[string]access.User{"ada": h.ada, "ben": h.ben, "mia": h.mia, "jon": h.jon},
 		map[string]roles.Role{"ada": roles.Owner, "omar": roles.Owner, "ben": roles.Admin, "eve": roles.Admin, "mia": roles.Member, "jon": roles.Member}}
 	for _, name := range []string{"omar", "eve"} {
-		u, err := h.main.CreateAccount(name+"@people.example", theirPassphrase, "2027-01")
+		u, err := h.main.CreateAccount(name+"@people.example", theirPassphrase, termsNow)
 		if err != nil {
 			t.Fatal(err)
 		}

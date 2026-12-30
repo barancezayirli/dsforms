@@ -216,6 +216,10 @@ func (f *file) about(organization string) error {
 	if err != nil {
 		return err
 	}
+	postal, err := f.from.Postal()
+	if err != nil {
+		return err
+	}
 	w, err := f.part("about.txt")
 	if err != nil {
 		return fmt.Errorf("about.txt: %w", err)
@@ -234,6 +238,12 @@ Passwords, access tokens and connected apps are not in this file.
 `, organization, sheet.Stamp(f.made), left.Messages, left.SignUps, left.Held)
 	if err != nil {
 		return fmt.Errorf("about.txt: %w", err)
+	}
+	// What the organization typed to stand in its emails to waitlists.
+	if postal != "" {
+		if _, err := fmt.Fprintf(w, "\nPostal address in emails to your waitlists:\n%s\n", postal); err != nil {
+			return fmt.Errorf("about.txt: %w", err)
+		}
 	}
 	return nil
 }

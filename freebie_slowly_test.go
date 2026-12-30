@@ -119,7 +119,7 @@ func fiveThatGive(t *testing.T, content []byte) (h *hosted, paths []string) {
 	t.Helper()
 	h, first := aServiceThatGives(t, content)
 	paths = append(paths, first)
-	kim, err := h.main.CreateAccount("kim@people.example", theirPassphrase, "2027-01")
+	kim, err := h.main.CreateAccount("kim@people.example", theirPassphrase, termsNow)
 	if err != nil {
 		t.Fatal(err)
 	}

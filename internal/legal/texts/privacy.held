@@ -1,5 +1,5 @@
 This page says what we know about you, why, who else gets it and when it goes. **You don't have to agree to it: it is here so that you know.**
-	waits T65 a tick for the terms alone: until then it says "I accept the terms and the privacy policy" (E20)
+	test TestTheTickIsForTheTermsAlone
 {{.Name}}, {{.Kind}}, runs Formward at {{.Site}} and is in charge of your data. For anything about it write to {{.Contact}}, or by post to {{.Address}}.
 	setting SERVICE_NAME
 	setting SERVICE_KIND
@@ -87,6 +87,11 @@ With it go your notes, tags, rules and files, and what happened after each messa
 	test TestAnOpenMessageSaysWhatEachStepDid
 When something sent through a form is held, dropped or refused, a line in our logs can have the internet address it came from, so that misuse can be stopped.
 	test TestTheLogNamesAVisitorByAnAddress
+The postal address you give for emails to your waitlist.
+	test TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress
+It stands at the foot of each of those emails, so everybody who gets one can read it.
+	test TestEachEmailHasTheAddressAsItIsNow
+	test TestAnInstallSendsWithAnAddressOrWithout
 Each organization has a database of its own.
 	test TestEachOrganizationHasADatabaseOfItsOwn
 We do with it only what Formward does for you.
@@ -215,5 +220,7 @@ Nothing is ever perfectly safe. If data gets into the wrong hands and that could
 Formward is made for people who run a website, not for children. If you think that a child has an account, write to us and we will delete it.
 	promise it is deleted
 If this page changes in a way that matters, we email everybody with an account, at least {{.NoticeDays}} days before.
-	waits T65 the email
+	test TestTheEmailAboutPrivacySaysWhatChanges
+	test TestEachOfManyIsToldOnce
+	promise the day that it holds from is so far ahead when it is put on the server
 	constant internal/legal.NoticeDays

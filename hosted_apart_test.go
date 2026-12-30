@@ -167,7 +167,7 @@ var callsOf = map[string][]call{
 	"GET /admin/waitlists/{id}/export":                    {{path: "/admin/waitlists/<waitlist>/export"}},
 	"POST /admin/waitlists/{id}/entries/{entryID}/delete": {{path: "/admin/waitlists/<waitlist>/entries/<entry>/delete?page=1"}},
 	"GET /admin/waitlists/{id}/broadcast":                 {{path: "/admin/waitlists/<waitlist>/broadcast"}},
-	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2")}},
+	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2", "postal", "zz-new")}},
 	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {{path: "/admin/waitlists/<waitlist>/broadcasts/<letter>"}},
 
 	"GET /admin/skills":        {{no: noID}},
@@ -208,6 +208,7 @@ var callsOf = map[string][]call{
 	"GET /acceptable-use":                    {{no: ofTheDoor}},
 	"GET /data":                              {{no: ofTheDoor}},
 	"GET /robots.txt":                        {{no: ofTheDoor}},
+	"POST /account/terms":                    {{no: ofTheDoor}},
 	"GET /sitemap.xml":                       {{no: ofTheDoor}},
 
 	"* /f/{formID}":                    {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},

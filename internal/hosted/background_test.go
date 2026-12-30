@@ -20,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/hosted"
+	"github.com/barancezayirli/formward/internal/legal"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -208,6 +209,8 @@ type folder struct {
 	asked   string                // whom they ask for more, "" for nobody
 	till    hosted.Till           // Stripe, for a program whose setup names none
 	exports *hosted.ExportOptions // how files with everything of an organization are made, nil makes none
+	texts   []legal.Page          // the legal texts of now (T65), nil tells nobody of them
+	helpers []legal.Helper        // who helps to run it now, nil tells nobody
 	*outside
 }
 
@@ -337,7 +340,7 @@ func (f *folder) isNew(n int) {
 // copied is the same folder again, for another life, with nothing outside.
 func (f *folder) copied(t testing.TB) *folder {
 	t.Helper()
-	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, ada: f.ada, clock: new(atomic.Int64), outside: newOutside(), tells: f.tells, asked: f.asked, till: f.till, exports: f.exports}
+	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, ada: f.ada, clock: new(atomic.Int64), outside: newOutside(), tells: f.tells, asked: f.asked, till: f.till, exports: f.exports, texts: f.texts, helpers: f.helpers}
 	c.later(f.now())
 	c.must(os.CopyFS(c.dir, os.DirFS(f.dir)))
 	return c
@@ -672,7 +675,7 @@ func (f *folder) starts(s setup) *running {
 		r.files = hosted.NewExports(o)
 	}
 	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Until: s.until, Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce, Uncounted: s.keeps, Turns: s.turns, ComparingFor: s.compare,
-		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
+		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till, Texts: f.texts, Helpers: f.helpers,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
 				return nil

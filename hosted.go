@@ -299,6 +299,8 @@ type hostedDeps struct {
 	// many bytes are free in a folder; nil asks the system.
 	takeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
 	room    func(dir string) (free uint64, err error)
+	// texts fills in the legal texts, the terms first; nil is legalPages.
+	texts func(config.Config) ([]legal.Page, error)
 }
 
 // door answers for the whole service.
@@ -364,11 +366,7 @@ const testSendsAMinute = 10
 // legalPages are the legal texts, filled in: who runs the service and who helps from the
 // settings, and each number from what keeps to it.
 func legalPages(cfg config.Config) ([]legal.Page, error) {
-	of := cfg.Hosted
-	helpers := make([]legal.Helper, len(of.Helpers))
-	for i, one := range of.Helpers {
-		helpers[i] = legal.Helper(one)
-	}
+	of, helpers := cfg.Hosted, helpersOf(cfg)
 	var since time.Time
 	const day = 24 * time.Hour
 	return legal.Pages(legal.Values{
@@ -378,6 +376,15 @@ func legalPages(cfg config.Config) ([]legal.Page, error) {
 		SessionDays: int(auth.SessionLife / day), KnownBrowserDays: ofservice.KnownBrowserDays, InviteDays: ofservice.InviteDays,
 		ExportDays: ofservice.ExportDays, VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes,
 	})
+}
+
+// helpersOf are the companies that help to run the service, as the settings name them.
+func helpersOf(cfg config.Config) []legal.Helper {
+	helpers := make([]legal.Helper, len(cfg.Hosted.Helpers))
+	for i, one := range cfg.Hosted.Helpers {
+		helpers[i] = legal.Helper(one)
+	}
+	return helpers
 }
 
 // newDoor opens no organization yet, and doesn't listen.
@@ -397,12 +404,15 @@ func newDoor(d hostedDeps) *door {
 	d.guard.Own = d.cfg.Hosted.Own
 
 	// The settings were checked at the start, so what is left to go wrong is in the program.
-	pages, err := legalPages(d.cfg)
+	if d.texts == nil {
+		d.texts = legalPages
+	}
+	pages, err := d.texts(d.cfg)
 	if err != nil {
 		panic(err)
 	}
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
-		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Terms: pages[0].Version, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
+		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Terms: pages[0].Version, Texts: pages, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
@@ -450,7 +460,7 @@ func newDoor(d hostedDeps) *door {
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
 		// As long as a night may take: the others of the night are done long before.
 		ComparingFor: time.Hour,
-		Webhook:      h.webhook, Turns: h.turns, Accounts: h.accounts, Site: d.cfg.BaseURL, Exports: h.exports, Till: d.till, Until: d.sending,
+		Webhook:      h.webhook, Turns: h.turns, Accounts: h.accounts, Site: d.cfg.BaseURL, Exports: h.exports, Till: d.till, Until: d.sending, Texts: pages, Helpers: helpersOf(d.cfg),
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -576,6 +586,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		d.mailer, d.confirms, d.sendMailer = planned, planned, m
 	}
 	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
+	worker.Organization = d.from
 	h.behind.StartSender(o, worker)
 	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
 	d.sending = h.sending
@@ -876,10 +887,13 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
+		if h.asksTerms(w, r, root, userID) {
+			return
+		}
 		ctx := roles.With(r.Context(), who)
 		if suspended {
 			if !goesOnSuspended(r, root, who) {
-				h.accounts.ShutPage(w, id, userID)
+				h.accounts.ShutPage(r.Context(), w, id, userID)
 				return
 			}
 			// What goes on is shown without the menu, and says whose it is.
@@ -1003,6 +1017,9 @@ func (h *hosting) lastUsedFor(r *http.Request, userID string) (string, error) {
 // last. Nothing is done at one: which organization it would be done in is a guess.
 func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
+	if ok && h.asksTerms(w, r, h.signIns.Root, user.ID) {
+		return
+	}
 	// The one thing that is done outside an organization: naming one.
 	if ok && r.Method == http.MethodPost && r.URL.Path == h.signIns.Root+"/admin/organizations/new" {
 		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(http.HandlerFunc(h.accounts.CreateFirst)).ServeHTTP(w, r)
@@ -1132,6 +1149,9 @@ func (h *hosting) keepingTheQuestion(next http.Handler) http.Handler {
 func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, _ := auth.UserFromContext(r.Context())
+		if h.asksTerms(w, r, h.signIns.Root, user.ID) {
+			return
+		}
 		// The organization is chosen on the page. An app may have a parameter of its own
 		// by that name in its question, which is ignored (RFC 6749, 3.1).
 		var sent url.Values
@@ -1186,7 +1206,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			h.trouble(w)
 			return
 		case is:
-			h.accounts.ShutPage(w, chosen, user.ID)
+			h.accounts.ShutPage(r.Context(), w, chosen, user.ID)
 			return
 		}
 		who, err := inOrganization{h.main, chosen}.Who(user.ID)
