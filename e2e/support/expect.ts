@@ -5,6 +5,8 @@ import { expect } from './test.ts';
 export const phone = { width: 390, height: 844 };
 export const tablet = { width: 768, height: 1024 };
 export const wide = { width: 1280, height: 800 };
+/** What the website is drawn at. */
+export const desk = { width: 1440, height: 900 };
 export const narrow = { width: 320, height: 640 };
 
 /** Fails when the page can be scrolled sideways in its window, naming both widths and what sticks out. */
