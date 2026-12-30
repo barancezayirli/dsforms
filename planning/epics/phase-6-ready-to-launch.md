@@ -80,7 +80,7 @@ Builder: adapter-builder · strict review
 - LCH-R11: twice, by two at once, one that is being deleted, one that is not there → one end, one email (E9)
 - LCH-R13: the service stops between the deed and its line → both are there or neither
 - LCH-AC13: every way in, done and refused → a line with its end; no name, address or text in any (E13)
-- LCH-AC11: owner, admin and member open any page → as drawn; export goes on for the owner alone
+- LCH-AC11: owner, admin and member open any page → as drawn; export and deleting it go on for the owner alone; the only owner can then delete their account (E6)
 - LCH-R11: `formward org suspend` and `org open` for when there is no agent → the same (default)
 
 #### Criteria
@@ -99,6 +99,7 @@ Builder: screen-builder · strict review; the texts by the lead
 - LCH-R3: every sentence about the program → a list beside the text names what holds it, and a sentence without one fails
 - LCH-R3: who helps run the service → the list on the page is that of the settings that are on
 - LCH-AC3: the four pages at three widths, light and dark; links from website, sign-up, invite, app and emails → as drawn, no dead link
+- LCH-R3: the hosted service with a BASE_URL of http:// → does not start and names it, but for this computer's own address (localhost, 127.0.0.1, [::1]); the browser is told to stay with https; an install is as before
 - LCH-R3: today's settings TERMS_URL and PRIVACY_URL → no longer needed; set, they are said to be unused (default)
 
 #### Criteria
@@ -167,6 +168,7 @@ Builder: adapter-builder · strict review
 #### Cases
 - LCH-AC14: paid in the instant between the last look and the note; a lost purchase that lands late; paid back on the last evening while closing fails → told the next night, once, with the number and what differs (E19)
 - LCH-R15: an exception, a free plan, one that is suspended or was for a part of the month, a disputed, failed or ending one, an extra, a price from before → not named
+- LCH-R15: paused at Stripe and not suspended here, as after a backup from before is put back → told, not changed
 - LCH-R15: it differs, is right again, differs anew; the email fails → told, silent, told; tried again the next night
 - LCH-R15: 5,000 that pay, Stripe slow or away → within what Stripe allows; goes on where it stopped (default)
 
@@ -203,6 +205,10 @@ Builder: adapter-builder · strict review
 - LCH-R6: away, slow, answers 500, a flood of visits, the service stops → nobody waits, nothing is sent twice, memory stays small (E16)
 - LCH-R7: asks not to be tracked, pressed "Don't count my visits", known crawlers → not sent (E17)
 - LCH-R7: addresses of both kinds, browsers → cut as E14 says; two visitors of one day are still two in most cases, measured
+- LCH-R6: the number at a visit, a sign-up, an invite, a second account with the same number, a visit before midnight and the sign-up after it, an account from before → as E15 says; never over 64 characters, never as `profileId`
+- LCH-R7: signed up while not to be counted → nothing of the account is ever sent
+- LCH-R7: an account is deleted → its number goes with it; the guide says how its visits are removed from OpenPanel
+- LCH-R6: OpenPanel says 200 with plain text, or that the number was not used → no error; said in the log
 
 #### Criteria
 - [ ] LCH-AC7
