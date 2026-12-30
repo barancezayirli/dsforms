@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -180,6 +182,7 @@ func TestJSONThatIsNoFormIsRefusedWithTheFieldAndWhatToDo(t *testing.T) { // TAG
 		{"a name twice, one of them null", `{"email":"ada@example.org","size":null,"size":"zz-typed"}`, "size", []string{once}},
 		{"a name twice, with empty lists", `{"email":"ada@example.org","size":[],"size":[]}`, "size", []string{once}},
 		{"the address twice", `{"email":"ada@example.org","email":"eve@example.org"}`, "email", []string{once}},
+		{"two names that are no text, and so the same", "{\"email\":\"ada@example.org\",\"\xfe\":1,\"\xff\":2}", "\ufffd", []string{once}},
 		{"the hidden field twice, first empty", `{"email":"ada@example.org","_honeypot":"","_honeypot":"zz-typed"}`, "_honeypot", []string{once}},
 
 		{"a list", `["zz-typed"]`, "", nil},
@@ -190,6 +193,7 @@ func TestJSONThatIsNoFormIsRefusedWithTheFieldAndWhatToDo(t *testing.T) { // TAG
 		{"null", `null`, "", nil},
 		{"nothing at all", ``, "", nil},
 		{"blanks", " \n", "", nil},
+		{"a mark of the byte order before it", "\ufeff" + `{"email":"ada@example.org"}`, "", nil},
 		{"a form that says it is JSON", `email=ada@example.org&message=zz-typed`, "", nil},
 		{"a name without quotes", `{email:"ada@example.org"}`, "", nil},
 		{"other quotes", `{'email':'ada@example.org'}`, "", nil},
@@ -220,6 +224,91 @@ func TestJSONThatIsNoFormIsRefusedWithTheFieldAndWhatToDo(t *testing.T) { // TAG
 		if a := scripts(t, r, n, p.path, `{"email":"ada@example.org"}`); a.status != http.StatusOK {
 			t.Errorf("TAG-R10 after all of these %s answers %d %q", p.what, a.status, a.body)
 		}
+	}
+}
+
+// TestANameThatIsRefusedComesBackCut, as on the page: whoever sends a long one gets no longer answer
+// than anybody. One that is not too long is named as it was sent.
+func TestANameThatIsRefusedComesBackCut(t *testing.T) { // TAG-R10, E17, ACT-AC25
+	t.Parallel()
+	r, s, places := public(t, nil)
+	aForm(t, s, "f2", "Quote")
+	choose(t, s, "f2", usualTrap, needed("topic", fields.Text))
+	const most = 8 << 10 // bytes of an answer, where each sign of a name may be written as six
+	named := func(where, want string, a answer, status int) {
+		t.Helper()
+		var said struct{ Fields map[string]string }
+		if err := json.Unmarshal([]byte(a.body), &said); err != nil || a.status != status || len(said.Fields) != 1 || len(a.body) > most {
+			t.Errorf("TAG-R10 %s: %d with %d bytes and %d fields, %v: %.200q; want %d, one field and at most %d bytes", where, a.status, len(a.body), len(said.Fields), err, a.body, status, most)
+			return
+		}
+		if _, is := said.Fields[want]; want != "" && !is {
+			t.Errorf("TAG-R10 %s: named are %.300q, want %.300q", where, said.Fields, want)
+		}
+	}
+	signs := func(sign string, n int) string { return strings.Repeat(sign, n) }
+	for _, tt := range []struct{ what, name, want string }{
+		{"a short name", "size", "size"},
+		{"a name with blanks around it", " size ", " size "},
+		{"a name of 200 signs", signs("ö", 200), signs("ö", 200)},
+		{"a name of 201 signs", signs("ö", 201), signs("ö", 200) + "…"},
+		{"a name of 32,000 signs", signs("<", 32_000), signs("<", 200) + "…"},
+		{"a name of blanks alone", signs(" ", 32_000), ""}, // however it is named
+		{"a name with blanks after it", "size" + signs(" ", 32_000), ""},
+	} {
+		for _, p := range places {
+			named(tt.what+", nested, to "+p.what, tt.want, newVisitor(t, r).sends(p.path, "*/*", asJSON, `{"`+tt.name+`":{}}`), http.StatusBadRequest)
+			named(tt.what+", twice, to "+p.what, tt.want, newVisitor(t, r).sends(p.path, "*/*", asJSON, `{"`+tt.name+`":1,"`+tt.name+`":1}`), http.StatusBadRequest)
+		}
+	}
+	named("the longest there can be", signs("<", 200)+"…", newVisitor(t, r).sends("/f/f1", "*/*", asJSON, `{"`+signs("<", 65_000)+`":{}}`), http.StatusBadRequest)
+
+	// No page saves such a field, but a copy that is put back can have one.
+	if _, err := s.DB().Exec("UPDATE form_fields SET name = ? WHERE form_id = 'f2'", signs("<", 60_000)); err != nil {
+		t.Fatal(err)
+	}
+	for kind, body := range map[string]string{urlencoded: "other=x", asJSON: `{"other":"x"}`} {
+		for from, says := range map[string]map[string]string{"a script": {"Accept": asJSON}, "the ready-made form": {"Accept": asJSON, "Formward-Form": "1"}} {
+			named("a field that is missing, for "+from+", sent as "+kind, signs("<", 200)+"…", programSends(t, r, "/f/f2", kind, body, says), http.StatusUnprocessableEntity)
+		}
+	}
+}
+
+// TestGoodJSONAtAnAddressThatCanNotBeReadIsNotBlamed: what is wrong stands behind the "?".
+func TestGoodJSONAtAnAddressThatCanNotBeReadIsNotBlamed(t *testing.T) { // TAG-R10, E17
+	t.Parallel()
+	r, s, places := public(t, nil)
+	before := everything(t, s)
+	for _, p := range places {
+		where := "TAG-R10 good JSON to " + p.what + "?x=%zz"
+		said := ownJSON(t, where, newVisitor(t, r).sends(p.path+"?x=%zz", "*/*", asJSON, `{"email":"ada@example.org"}`), http.StatusBadRequest)
+		if blamed := regexp.MustCompile(`(?i)\bJSON\b|\bobject\b|\bfields?\b|\blong\b`).FindString(said); blamed != "" {
+			t.Errorf("%s: a program is told %q, which blames the body with %q", where, said, blamed)
+		}
+	}
+	if after := everything(t, s); after != before {
+		t.Errorf("TAG-R10 something is stored:\n%s\nbefore: %s", after, before)
+	}
+}
+
+// TestJSONThatIsPackedIsNotTaken: nothing unpacks it, so that a small body can't become a large one.
+func TestJSONThatIsPackedIsNotTaken(t *testing.T) { // TAG-R10, E17
+	t.Parallel()
+	r, s, places := public(t, nil)
+	var packed bytes.Buffer
+	w := gzip.NewWriter(&packed)
+	if _, err := io.WriteString(w, `{"email":"ada@example.org"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := everything(t, s)
+	for _, p := range places {
+		ownJSON(t, "TAG-R10 packed, to "+p.what, programSends(t, r, p.path, asJSON, packed.String(), map[string]string{"Content-Encoding": "gzip"}), http.StatusBadRequest)
+	}
+	if after := everything(t, s); after != before {
+		t.Errorf("TAG-R10 something is stored:\n%s\nbefore: %s", after, before)
 	}
 }
 

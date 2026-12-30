@@ -646,6 +646,8 @@ func TestTheGuidesSayHowAFormMayBeSent(t *testing.T) { // GRD-R22, GRD-D26, TAG-
 		if old := regexp.MustCompile(`(?i)(can't|cannot|can\s+not)\s+(read\s+the\s+answer|tell\s+whether)|no-cors`).FindString(text); old != "" {
 			t.Errorf("TAG-R10 %s: the guide still says %q: a script reads the answer now", file, old)
 		}
+		matches(t, text, "TAG-R10 "+file+":", "where it says what comes back when something is not taken, that a post in JSON gets JSON for 400 and 413 too",
+			`(?i)\bis not taken\b`, `(?i)\bposts? in JSON\b`, `\b400\b`, `\b413\b`)
 		matches(t, text, "GRD-D26 "+file+":", "how large a post may be", `\b64 ?KB\b`, `\b10 ?MB\b`)
 	}
 }
