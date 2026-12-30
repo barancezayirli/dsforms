@@ -175,7 +175,7 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in sixty-four parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+test('T2-AC2, F5: the Go tests run in sixty-eight parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   test.setTimeout(150_000); // It asks a Go program of thousands of tests once for each part: 35 s on GitHub.
   const parts = [ordinary, long].flatMap((name) => {
     const job = file.jobs[name];
@@ -183,7 +183,7 @@ test('T2-AC2, F5: the Go tests run in sixty-four parts beside each other, and ev
     expect(steps.map((s) => linesOf(s.run!)), name).toEqual([['scripts/go-part.sh ${{ matrix.tests }}']]);
     const { tests, ...others } = job.strategy!.matrix;
     expect(others, 'nothing else makes parts').toEqual({});
-    expect(tests, name).toHaveLength(name === long ? 25 : 39);
+    expect(tests, name).toHaveLength(name === long ? 25 : 43);
     expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
     return tests.map((part) => ({ part, job: name, command: steps[0].run!, env: { ...file.env, ...job.env, ...steps[0].env } }));
   });
@@ -270,7 +270,7 @@ test('T15-AC1, T32: GitHub holds every package to its minimum by what all parts 
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = (of: Job, name: string) => of.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/${name}-${part}`);
   const [here, there] = [folders(parts, 'counts'), folders(slow, 'counts-slow')];
-  expect([here.length, there.length]).toEqual([39, 25]);
+  expect([here.length, there.length]).toEqual([43, 25]);
   const judge = job.steps.filter((s) => s.run);
   // One of the two runs, whatever became of the long tests: a part that GitHub stops at its limit of time is cancelled, which
   // is no failure here, and with neither step this job would be green. Where they were left out, and nowhere else, the

@@ -251,6 +251,7 @@ func (w *setsUp) refusals() {
 	form("two addresses", store.Form{Name: "A", EmailTo: "a@x.example, b@x.example"}, "email_to: "+oneAddress)
 	form("a page that is none", store.Form{Name: "A", Redirect: "shop.example/thanks"}, "redirect: "+noRedirect)
 	form("a chat that is none", store.Form{Name: "A", WebhookURL: "ftp://hooks.example/x"}, "webhook_url: "+noChat)
+	form("a chat without a computer", store.Form{Name: "A", WebhookURL: "https://"}, "webhook_url: "+noChat)
 	form("everything", store.Form{EmailTo: "sales", Redirect: "javascript:alert(1)", WebhookURL: "hooks.example"},
 		"name: "+noNameOfAForm, "email_to: "+isNoAddress, "redirect: "+noRedirect, "webhook_url: "+noChat)
 	form("nothing but a name", store.Form{Name: "A"})

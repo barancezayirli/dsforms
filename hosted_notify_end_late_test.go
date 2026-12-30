@@ -11,11 +11,12 @@ import (
 )
 
 // noWhenCounted has the address say no at the last moment before an email to it is handed over: with
-// the write that counts the email, which waits its turn behind other writes, and so behind a no.
+// the write that counts the email, which waits its turn behind other writes, and so behind a no. Not with
+// an email of the other organization: whose comes first is chance.
 func (w *writesTo) noWhenCounted(address string) {
 	w.t.Helper()
 	dbfail.WhenCounted(w.t, w.main.DB(), fmt.Sprintf(`UPDATE notice_addresses SET said_no = '2027-01-01 00:00:00', said_yes = NULL, link_hash = NULL, until = NULL, sent_hash = NULL
-		WHERE email = '%s'`, address))
+		WHERE email = '%s' AND organization_id = '%s' AND NEW.organization_id = organization_id`, address, w.acme))
 }
 
 // TestNoEmailGoesAfterTheNoWasAnswered, in whichever way it goes out: whoever pressed the button has read
