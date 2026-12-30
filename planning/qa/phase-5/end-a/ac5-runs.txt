@@ -1,0 +1,12 @@
+A form with a webhook "for the tag VIP Lead", added by an agent; receiver of our own. Calls of the receiver for this form, after each step:
+three messages sent, none tagged .................................. 0
+two messages from before the action tagged (person, agent, again) .. 0
+a new message tagged by a person ................................... 1
+taken off and added again (agent, person, other letters) ........... 1
+another message tagged by an agent ................................. 2
+one message tagged 8 times at once, by agent and person ............ 3
+An email "for the tag later", added by a person afterwards:
+a message from before it gets "later" .............................. 0 emails
+a new one gets it, then another tag ................................ 1 email
+marked as spam and "Not spam" ...................................... 1 email (no more)
+a held message: "A message that is held as spam takes no tag.", no call.
