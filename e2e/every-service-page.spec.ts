@@ -25,7 +25,6 @@ const answers: Record<string, string[]> = {
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html', 'plan_change.html', 'plan_down.html'], '/admin/plan/extras/{extra}': ['plan_extra.html'],
-  '/admin/forms/{id}/freebie/turn-on': ['form_step_waits.html'], // for a member
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],

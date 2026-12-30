@@ -160,7 +160,7 @@ func showsItsOwn(t *testing.T, both bool) {
 			t.Errorf("ORG-AC9 the page of Twenty of %s does not say that it is connected since %s", one.mark, since)
 		}
 		for name := range asksOf(t, table, v.root) {
-			if method, route, _ := strings.Cut(name, " "); method == "GET" && strings.HasPrefix(route, "/admin") && !onlyWithStripe(route) && seen[name] == "" && name != "GET /admin/forms/{id}/freebie/turn-on" { // that is for a member
+			if method, route, _ := strings.Cut(name, " "); method == "GET" && strings.HasPrefix(route, "/admin") && !onlyWithStripe(route) && seen[name] == "" {
 				t.Errorf("no page of %s leads to %s, so nobody looked at it", one.mark, name)
 			}
 		}

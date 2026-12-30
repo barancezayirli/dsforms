@@ -41,7 +41,7 @@ var theTable = []struct {
 }{
 	{"Read messages, held ones and waitlists", true, []string{"GET /admin", "GET /admin/forms", "GET /admin/forms/{id}", "GET /admin/forms/{formID}/submissions/{subID}",
 		"GET /admin/search", "GET /admin/quarantine", "GET /admin/waitlists", "GET /admin/waitlists/{id}"}},
-	{"Read what an agent set up that waits for a person (E9 of phase 5, form.action.waiting.no)", true, []string{"GET /admin/forms/{id}/after/{step}/turn-on", "GET /admin/forms/{id}/freebie/turn-on"}},
+	{"Read what an agent set up that waits for a person (E9 of phase 5, form.action.waiting.no)", true, []string{"GET /admin/forms/{id}/after/{step}/turn-on"}},
 	{`mark; "Not spam"`, true, []string{"POST /admin/forms/{id}/read-all", "POST /admin/quarantine/{id}/restore", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/picked",
 		"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again"}},
 	{"Delete", false, []string{"POST /admin/forms/{id}/submissions/bulk-delete", "POST /admin/submissions/{id}/delete", "POST /admin/quarantine/delete",
@@ -72,7 +72,7 @@ var theTable = []struct {
 }
 
 // ofOrganizations are the routes that only the service has.
-var ofOrganizations = regexp.MustCompile(`( /admin/(members|organizations?|plan)\b|/send-link$|^GET .*/freebie/turn-on$)`)
+var ofOrganizations = regexp.MustCompile(`( /admin/(members|organizations?|plan)\b|/send-link$)`)
 
 // routeAsks is a route of a table: what it asks somebody to be allowed, or why nothing.
 type routeAsks struct {
@@ -472,8 +472,6 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 				}
 			}
 			offers["POST /admin/twenty"] = connectsNothing(mia.root)
-			// For a member alone, and so on no page of an owner.
-			offers["GET /admin/forms/{id}/freebie/turn-on"] = offer{method: "GET", path: mia.root + "/admin/forms/zz-acme-f/freebie/turn-on"}
 			h.in(h.acme, func(s *store.Store) { // what is typed on the page of a step, and a step that can go down
 				all, err := s.Steps("zz-acme-f")
 				if err != nil || len(all) < 2 {

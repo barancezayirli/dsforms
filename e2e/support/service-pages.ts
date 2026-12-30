@@ -15,7 +15,7 @@ import { acceptsTheTerms, asksForAnotherEmail, chosen, forgets, invites, linkTo,
 import { signsIn } from './signin.ts';
 import { adds, atStripe, leaves as leavesUnpaid, pays, paysWith, picks, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
-import { agentAdds, formBuilder, linkWaits } from './waits.ts';
+import { agentAdds, formBuilder } from './waits.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
 // without a blank (ORG-AC33). every-service-page.spec.ts looks at each, and holds the list to the templates, to the
@@ -1476,13 +1476,6 @@ export const ofTheService: ServiceState[] = [
     await says(page, 'hooks.example.net, ends in ders');
     expect(await page.content(), 'not the whole address, in the source either').not.toContain('/orders');
     await says(page, formBuilder);
-    await expect(main(page).getByRole('button')).toHaveCount(0);
-  } },
-  { name: 'a freebie link that waits for a person, for a member', template: 'form_step_waits.html', who: member, drawn: { not: '"form.action.waiting.no" for a link, which is not shown' }, act: async ({ page, hosted }) => {
-    linkWaits(join(hosted.folder, 'hosted', 'orgs', `${hosted.id(first)}.db`), form.id, 'https://files.example.net/new-guide');
-    await page.goto(at(`/admin/forms/${form.id}/freebie/turn-on`)(hosted));
-    await says(page, 'Nothing goes there yet. An owner or an admin of your organization can turn it on.');
-    expect(await page.content(), 'which link it is, in the source either').not.toMatch(/files\.example|new-guide/);
     await expect(main(page).getByRole('button')).toHaveCount(0);
   } },
   { name: 'an action that waits for a person, an address that said nothing yet', template: 'form_edit.html', who: owner, drawn: words('form.notify.waits'), act: async ({ page, hosted }) => {
