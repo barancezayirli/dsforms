@@ -81,7 +81,7 @@ func everyPage(c *crm, message string) (all []string) {
 		"", "/forms", "/forms/new", "/forms/f1", "/forms/f1/edit", "/forms/f1/connect", "/forms/f1/fields", "/forms/f1/spam", "/forms/f1/after", "/forms/f1/after/new",
 		"/forms/f1/freebie", "/forms/f1/freebie/email", "/forms/f1/freebie/recipients", "/forms/f1/ready", "/forms/f1/submissions/" + message, "/twenty",
 		"/search?q=zz", "/quarantine", "/rules", "/waitlists", "/waitlists/new", "/waitlists/w1", "/waitlists/w1/edit", "/waitlists/w1/broadcast",
-		"/tokens", "/tokens/new", "/users", "/users/new", "/account", "/backups",
+		"/tokens", "/tokens/new", "/skills", "/users", "/users/new", "/account", "/backups",
 	} {
 		all = append(all, "/admin"+path)
 	}
@@ -95,7 +95,11 @@ func everyPage(c *crm, message string) (all []string) {
 		c.t.Fatal(err)
 	}
 	for _, one := range steps {
-		all = append(all, "/admin/forms/f1/after/"+one.ID)
+		path := "/admin/forms/f1/after/" + one.ID
+		if one.Waits { // its page is where it is turned on
+			path += "/turn-on"
+		}
+		all = append(all, path)
 	}
 	return all
 }

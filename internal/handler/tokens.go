@@ -320,7 +320,7 @@ func scopeOptions() []scopeOption {
 	out := make([]scopeOption, 0, len(mcpserver.AllScopes))
 	for _, s := range mcpserver.AllScopes {
 		out = append(out, scopeOption{
-			Value: string(s), Label: capitalise(string(s)), Description: s.Describe(), Caution: s.Caution(),
+			Value: string(s), Label: s.Label(), Description: s.Describe(), Caution: s.Caution(),
 		})
 	}
 	return out

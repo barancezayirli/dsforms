@@ -85,6 +85,11 @@ var columnsSince = map[string]string{
 	"waitlists.came_in": "came_in = ''",
 	// Its settings are steps (upgrade_steps_test.go).
 	"forms.steps_made": "steps_made = 1",
+	// No agent made it. Whether a message of it was removed before, nobody can say any more.
+	// The first start removes the one that is held for 31 days, and notes it for its form.
+	"forms.had_messages": "had_messages = 0",
+	"forms.made_by":      "made_by = ''",
+	"forms.made_at":      "made_at = ''",
 }
 
 // madeByTheStart is where the first start on the old data leaves something else in such a column. A link
@@ -92,6 +97,7 @@ var columnsSince = map[string]string{
 // sent what was cut off, and nobody else.
 var madeByTheStart = map[string]string{
 	"waitlist_entries.leave_key": "(leave_key <> '') = (email IN ({pending}) AND waitlist_id = (SELECT waitlist_id FROM broadcasts WHERE id = '{email cut off}'))",
+	"forms.had_messages":         "had_messages = (id = '{contact}' AND name = 'Contact')", // not that of 1.1.0, which has none so old
 }
 
 func inPlace(old *oldInstall, condition string) string {
@@ -405,8 +411,22 @@ func TestTheSettingsAreShownAsTheyWere(t *testing.T) { // GRD-AC3
 // left (design E57 of phase 4).
 var beforeLeaving = regexp.MustCompile(`(?m)^(?:position,email,joined_at|\d+,[^,\n]+,\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)`)
 
-// TestTheDownloadsAreTheSame, to the byte, but for the new column of a waitlist, in which nobody has left.
-func TestTheDownloadsAreTheSame(t *testing.T) { // GRD-AC3, E57
+// beforeTags is the start of each line of a form's download, which has the tags of the message after it (T51).
+var beforeTags = regexp.MustCompile(`(?m)^(?:id,submitted_at,ip,read|[0-9a-f-]{36},\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ,[^,\n]*,(?:true|false))`)
+
+// withColumn is a download with one column more after the start of each line, which is empty but for its name.
+func withColumn(file string, before *regexp.Regexp, last, name string) string {
+	return before.ReplaceAllStringFunc(file, func(start string) string {
+		if strings.HasSuffix(start, ","+last) {
+			return start + "," + name
+		}
+		return start + ","
+	})
+}
+
+// TestTheDownloadsAreTheSame, to the byte, but for the new column of a waitlist, in which nobody has left, and that of a
+// form, in which no message has a tag.
+func TestTheDownloadsAreTheSame(t *testing.T) { // GRD-AC3, E57, TAG-AC3
 	t.Parallel()
 	old, _, after := upgraded(t)
 	r, s := serve(t, after)
@@ -417,12 +437,9 @@ func TestTheDownloadsAreTheSame(t *testing.T) { // GRD-AC3, E57
 	for path, was := range old.Exports {
 		got, want := must(t, owner.get(path), http.StatusOK).body, support.MoveText(was, old.by)
 		if strings.HasPrefix(path, "/admin/waitlists/") {
-			want = beforeLeaving.ReplaceAllStringFunc(want, func(start string) string {
-				if strings.HasSuffix(start, "joined_at") {
-					return start + ",left_at"
-				}
-				return start + ","
-			})
+			want = withColumn(want, beforeLeaving, "joined_at", "left_at")
+		} else {
+			want = withColumn(want, beforeTags, "read", "tags")
 		}
 		if at := difference(got, want); at >= 0 {
 			t.Errorf("GRD-AC3 %s is, from byte %d,\n%.200q\nwas\n%.200q", path, at, got[at:], want[at:])
@@ -443,6 +460,10 @@ func difference(a, b string) int {
 	return -1
 }
 
+// aTokenLine is a line of the list of tokens: the id, the name, the permissions, the forms and the last use. How wide a column
+// is goes by the longest permissions there are, of which a token of before has none (T53).
+var aTokenLine = regexp.MustCompile(`(?m)^(ID|[0-9a-f-]{36}) +(\S.*?) +(SCOPES|(?:read|write|delete|tag|setup)(?:,\w+)*) +(REACH|all forms|[0-9a-f,-]{36,}) +(LAST USED|a date|never)$`)
+
 func TestTheCommandsListTheSame(t *testing.T) { // GRD-AC3: people, and everybody's tokens with their rights and forms
 	t.Parallel()
 	eachOld(t, func(t *testing.T, version string, old *oldInstall, _, after string) {
@@ -455,7 +476,15 @@ func TestTheCommandsListTheSame(t *testing.T) { // GRD-AC3: people, and everybod
 		for words, was := range old.Commands {
 			out, err := p.run(nil, strings.SplitN(words, " ", 3)...).Output()
 			want := lastUsed.ReplaceAllString(support.MoveText(was, old.by), "a date")
-			if got := lastUsed.ReplaceAllString(string(out), "a date"); err != nil || got != want {
+			got := lastUsed.ReplaceAllString(string(out), "a date")
+			if strings.HasPrefix(want, "ID ") { // whoever has no token is told so
+				lines := strings.Count(strings.TrimSpace(want), "\n") + 1
+				if n := len(aTokenLine.FindAllString(want, -1)); n != lines {
+					t.Fatalf("GRD-AC3 %d of the %d lines of the old %q are read:\n%s", n, lines, words, want)
+				}
+				got, want = aTokenLine.ReplaceAllString(got, "$1|$2|$3|$4|$5"), aTokenLine.ReplaceAllString(want, "$1|$2|$3|$4|$5")
+			}
+			if err != nil || got != want {
 				t.Errorf("GRD-AC3 %s: %v\n%s\nwas\n%s", words, err, got, want)
 			}
 		}

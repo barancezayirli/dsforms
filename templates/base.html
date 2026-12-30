@@ -125,6 +125,9 @@
           <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="{{$.Root}}/admin/tokens" title="API tokens">
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
           </a>
+          <a class="nav-item {{if eq .Active "skills"}}on{{end}}" href="{{$.Root}}/admin/skills" title="Agent skills">
+            <svg class="i"><use href="#ph-robot"/></svg><span class="label">Agent skills</span>
+          </a>
           {{- if not .Hosted}}
           <a class="nav-item {{if eq .Active "settings"}}on{{end}}" href="{{$.Root}}/admin/settings/branding" title="Settings">
             <svg class="i"><use href="#ph-sliders-horizontal"/></svg><span class="label">Settings</span>

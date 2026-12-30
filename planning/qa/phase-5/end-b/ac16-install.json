@@ -1,0 +1,1714 @@
+[
+ {
+  "n": 1,
+  "label": "accepted: text, number, big number, true, false, null, list",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Ada Json\",\"email\":\"ada@example.com\",\"message\":\"Hell…(187 chars)"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 2,
+  "label": "accepted: charset in Content-Type",
+  "sent": {
+   "type": "application/json; charset=utf-8",
+   "body": "{\"name\":\"Charset\",\"message\":\"with a charset\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 3,
+  "label": "accepted: Content-Type in capitals",
+  "sent": {
+   "type": "APPLICATION/JSON",
+   "body": "{\"name\":\"Capitals\",\"message\":\"capital type\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 4,
+  "label": "odd field names and values",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Odd\",\"Work  email?\":\"x\",\"ünïcode ☕\":\"café\",\"a.b[0]\"…(175 chars)"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 5,
+  "label": "same name twice in other capitals (any field)",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"lower\",\"Name\":\"Upper\",\"message\":\"capitals of name\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 6,
+  "label": "email and Email both",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"first@example.com\",\"Email\":\"second@example.com\",\"message\":\"two email capitals\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "26",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"invalid email\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "26",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 7,
+  "label": "same name twice, same capitals",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"message\":\"a\",\"message\":\"b\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "115",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"message\":\"Send this name once. For several values, send a list.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "115",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 8,
+  "label": "nested object",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Eve\",\"address\":{\"city\":\"Bonn\"}}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "117",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"address\":\"Send text, a number, true or false, or a list of these.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "117",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 9,
+  "label": "nested list",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Eve\",\"pick\":[[\"a\"]]}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "114",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"pick\":\"Send text, a number, true or false, or a list of these.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "114",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 10,
+  "label": "list of an object",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Eve\",\"pick\":[{\"a\":1}]}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "114",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"pick\":\"Send text, a number, true or false, or a list of these.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "114",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 11,
+  "label": "an array, not an object",
+  "sent": {
+   "type": "application/json",
+   "body": "[{\"name\":\"Eve\"}]"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 12,
+  "label": "a bare string",
+  "sent": {
+   "type": "application/json",
+   "body": "\"hello\""
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 13,
+  "label": "empty body",
+  "sent": {
+   "type": "application/json",
+   "body": ""
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 14,
+  "label": "no body at all",
+  "sent": {
+   "type": "application/json",
+   "body": null
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 15,
+  "label": "empty object",
+  "sent": {
+   "type": "application/json",
+   "body": "{}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "25",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"no form data\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "25",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 16,
+  "label": "all null",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":null,\"message\":null}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "25",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"no form data\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "25",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 17,
+  "label": "broken JSON",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Eve\","
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 18,
+  "label": "text after the object",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Eve\"} and more"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 19,
+  "label": "two objects",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Eve\"}{\"name\":\"Eve2\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 20,
+  "label": "single quotes",
+  "sent": {
+   "type": "application/json",
+   "body": "{'name':'Eve'}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 21,
+  "label": "bad email",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"not-an-address\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "26",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"invalid email\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "26",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 22,
+  "label": "too large (70 KB)",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Big\",\"message\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…(70027 chars)"
+  },
+  "pageRead": {
+   "status": 413,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "40",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"too long: 64 KB may be sent\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 413,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "40",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 23,
+  "label": "just under the size (64000 chars)",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Nearly\",\"message\":\"b b b b b b b b b b b b b b b b …(64030 chars)"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 24,
+  "label": "form that is not there",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Eve\"}"
+  },
+  "pageRead": {
+   "status": 404,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "27",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"form not found\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 404,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "27",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 25,
+  "label": "JSON body but text/plain (no preflight)",
+  "sent": {
+   "type": "text/plain",
+   "body": "{\"name\":\"Plaintype\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-type": "text/html; charset=utf-8"
+   },
+   "body": "\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <meta name=\"color-scheme\" content=\"light dark\">\n  <title>Nothing could be read</title>\n  \n  <link rel=\"preload\" href=\"/static/fonts/inter-latin-wght-normal.f05"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "text/html; charset=utf-8",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "transfer-encoding": "chunked",
+     "x-content-type-options": "nosniff"
+    }
+   }
+  ]
+ },
+ {
+  "n": 26,
+  "label": "JSON body but urlencoded type",
+  "sent": {
+   "type": "application/x-www-form-urlencoded",
+   "body": "{\"name\":\"Urltype\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "unread": "TypeError: Failed to fetch"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 302,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "0",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "location": "/f/1057a658-d1a7-4f6a-8114-073e2975cdf8/thanks",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 27,
+  "label": "urlencoded body but JSON type",
+  "sent": {
+   "type": "application/json",
+   "body": "name=Wrong&message=x"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 28,
+  "label": "text/json type",
+  "sent": {
+   "type": "text/json",
+   "body": "{\"name\":\"Textjson\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-type": "text/html; charset=utf-8"
+   },
+   "body": "\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <meta name=\"color-scheme\" content=\"light dark\">\n  <title>Nothing could be read</title>\n  \n  <link rel=\"preload\" href=\"/static/fonts/inter-latin-wght-normal.f05"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "text/html; charset=utf-8",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "transfer-encoding": "chunked",
+     "x-content-type-options": "nosniff"
+    }
+   }
+  ]
+ },
+ {
+  "n": 29,
+  "label": "no Content-Type",
+  "sent": {
+   "type": "",
+   "body": "{\"name\":\"Notype\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-type": "text/html; charset=utf-8"
+   },
+   "body": "\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <meta name=\"color-scheme\" content=\"light dark\">\n  <title>Nothing could be read</title>\n  \n  <link rel=\"preload\" href=\"/static/fonts/inter-latin-wght-normal.f05"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "text/html; charset=utf-8",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "transfer-encoding": "chunked",
+     "x-content-type-options": "nosniff"
+    }
+   }
+  ]
+ },
+ {
+  "n": 30,
+  "label": "with the address saying ?name=",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Query\",\"message\":\"with a query\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 31,
+  "label": "credentials included (kept back by the browser)",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Cookie\",\"message\":\"with cookies\"}"
+  },
+  "pageRead": {
+   "unread": "TypeError: Failed to fetch"
+  },
+  "onTheWire": []
+ },
+ {
+  "n": 32,
+  "label": "PUT (kept back)",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Put\"}"
+  },
+  "pageRead": {
+   "unread": "TypeError: Failed to fetch"
+  },
+  "onTheWire": []
+ },
+ {
+  "n": 33,
+  "label": "another address of the app (kept back)",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Mallory\"}"
+  },
+  "pageRead": {
+   "unread": "TypeError: Failed to fetch"
+  },
+  "onTheWire": []
+ },
+ {
+  "n": 34,
+  "label": "PAIR plain: accepted",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Pair\",\"message\":\"Could you tell me your hours?\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 35,
+  "label": "PAIR plain: held (link in markup)",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Pair\",\"message\":\"<a href=\\\"http://example.com/offer\\\">look</a>\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 36,
+  "label": "PAIR plain: trap filled",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Pair\",\"message\":\"hello\",\"_honeypot\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "17",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "17",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 37,
+  "label": "PAIR freebie: accepted",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Pair W\",\"Work email\":\"pair@example.com\",\"message\":\"Could you tell me your hours?\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "cache-control": "no-store",
+    "content-length": "119",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks/<key>\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "cache-control": "no-store",
+     "content-length": "119",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 38,
+  "label": "PAIR freebie: held",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Pair W\",\"Work email\":\"pair2@example.com\",\"message\":\"<a href=\\\"http://example.com/offer\\\">look</a>\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "cache-control": "no-store",
+    "content-length": "96",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "cache-control": "no-store",
+     "content-length": "96",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 39,
+  "label": "chosen field missing",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"NoMail\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 422,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "80",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"Work email\":\"This is needed.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 422,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "80",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 40,
+  "label": "chosen Work email wrong",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"BadMail\",\"Work email\":\"nope\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 422,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "94",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"Work email\":\"This is not an email address.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 422,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "94",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 41,
+  "label": "chosen field other capitals",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Caps\",\"work email\":\"caps@example.com\",\"message\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "cache-control": "no-store",
+    "content-length": "96",
+    "content-type": "application/json"
+   },
+   "body": "{\"success\":true,\"thanks\":\"http://localhost:8421/f/dd55da1b-534e-4092-a133-91d06c2339d4/thanks\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "cache-control": "no-store",
+     "content-length": "96",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 42,
+  "label": "chosen field twice in other capitals",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"Both\",\"Work email\":\"a@example.com\",\"work email\":\"b@example.com\",\"message\":\"two capitals on work\"}"
+  },
+  "pageRead": {
+   "status": 422,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "106",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"Work email\":\"This was sent twice, under two spellings.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 422,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "106",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 43,
+  "label": "waitlist: joins",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"join-install@example.com\",\"name\":\"Jo\",\"team\":3,\"beta\":true,\"tools\":[\"a\",\"b\"]}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "53",
+    "content-type": "application/json"
+   },
+   "body": "{\"already_joined\":false,\"position\":1,\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "53",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 44,
+  "label": "waitlist: joins again, other capitals of the address",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"JOIN-install@example.com\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"already_joined\":true,\"position\":1,\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 45,
+  "label": "waitlist: no email",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"name\":\"x\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "30",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"email is required\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "30",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 46,
+  "label": "waitlist: bad email",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"nope\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "26",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"invalid email\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "26",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 47,
+  "label": "waitlist: Email capital only",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"Email\":\"cap-install@example.com\"}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "30",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"email is required\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "30",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 48,
+  "label": "waitlist: email twice in other capitals",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"one-install@example.com\",\"Email\":\"two-install@example.com\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "53",
+    "content-type": "application/json"
+   },
+   "body": "{\"already_joined\":false,\"position\":2,\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "53",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 49,
+  "label": "waitlist: nested",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"n@example.com\",\"a\":{\"b\":1}}"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "111",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"some fields are not right\",\"fields\":{\"a\":\"Send text, a number, true or false, or a list of these.\"}}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "111",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 50,
+  "label": "waitlist: broken",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":"
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 51,
+  "label": "waitlist: empty body",
+  "sent": {
+   "type": "application/json",
+   "body": ""
+  },
+  "pageRead": {
+   "status": 400,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "52",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"send one JSON object with simple fields\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 400,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "52",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 52,
+  "label": "waitlist: too large",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"big@example.com\",\"x\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaa…(70034 chars)"
+  },
+  "pageRead": {
+   "status": 413,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "40",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"too long: 64 KB may be sent\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 413,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "40",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 53,
+  "label": "waitlist: held-like trap",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"trap-install@example.com\",\"_honeypot\":\"bot\"}"
+  },
+  "pageRead": {
+   "status": 200,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "53",
+    "content-type": "application/json"
+   },
+   "body": "{\"already_joined\":false,\"position\":3,\"success\":true}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "53",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ },
+ {
+  "n": 54,
+  "label": "waitlist: not there",
+  "sent": {
+   "type": "application/json",
+   "body": "{\"email\":\"a@example.com\"}"
+  },
+  "pageRead": {
+   "status": 404,
+   "type": "cors",
+   "redirected": false,
+   "readable": {
+    "content-length": "31",
+    "content-type": "application/json"
+   },
+   "body": "{\"error\":\"waitlist not found\"}\n"
+  },
+  "onTheWire": [
+   {
+    "method": "POST",
+    "status": 404,
+    "headers": {
+     "access-control-allow-origin": "*",
+     "content-length": "31",
+     "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+     "content-type": "application/json",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "x-content-type-options": "nosniff",
+     "x-frame-options": "DENY"
+    }
+   }
+  ]
+ }
+]

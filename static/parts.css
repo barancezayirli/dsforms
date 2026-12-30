@@ -186,7 +186,7 @@
 .field:last-child { margin-bottom: 0; }
 .field > label, .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field [aria-invalid="true"] { border: 2px solid var(--ink); }
-.field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; }
+.field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; overflow-wrap: anywhere; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
 .field-error[hidden], .field-hint[hidden] { display: none; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }
@@ -245,7 +245,11 @@
 .lines-sorted .line > .field-hint { flex-basis: 100%; margin: -4px 0 0; }
 .line-moving { background: var(--wash-2); }
 .lines-chosen { display: flex; flex-direction: column; gap: 8px; }
-.card:has(input[name="accept"][value="any"]:checked) .lines-chosen { display: none; }
+/* What belongs to one choice of two is there only while that one is chosen. The two radios are
+   "field-pick-first" and "field-pick-second", what belongs to one is "field-pick-of-first" or
+   "field-pick-of-second", and one card holds them all. */
+.card:has(.field-pick-first:checked) .field-pick-of-second,
+.card:has(.field-pick-second:checked) .field-pick-of-first { display: none; }
 @media (max-width: 640px) {
   .lines-sorted .line { border-top: 1px solid var(--line); padding: 12px 0; }
   .lines-sorted .field-switch { margin-inline-start: 32px; min-height: 44px; }
@@ -253,8 +257,8 @@
 }
 
 /* A choice with what it means under it, and the choices under one of them. */
-.field-picks { margin: 12px 0 16px; }
-.field-picks > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
+.field-picks, .field-pick-group { margin: 12px 0 16px; }
+.field-picks > span:first-child, .field-pick-group > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field-pick { display: flex; gap: 11px; align-items: flex-start; padding: 8px 0; min-height: 44px; font-size: 14.5px; cursor: pointer; }
 .field-pick input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--blue); }
 .field-pick > span { min-width: 0; overflow-wrap: anywhere; }
@@ -274,9 +278,36 @@
 .tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: var(--radius-pill); background: var(--wash); color: var(--ink-2); font-size: 12.5px; font-weight: 550; white-space: nowrap; }
 .tag-blue { background: var(--blue-wash); color: var(--blue-ink); }
 .tag-sm { font-size: 11.5px; padding: 1px 8px; }
+/* One that somebody typed: it breaks where it has to, so that it is read whole. */
+.tag-own, .list .tag.tag-own { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.tag-own bdi { min-width: 0; }
+.tag-own small { flex: none; margin-right: 2px; font-size: inherit; font-weight: 450; color: var(--quiet); }
+.tag-own button { display: grid; flex: none; place-items: center; width: 19px; height: 19px; margin-right: -7px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.tag-own button:focus-visible { outline-offset: -2px; }
+.tag-own button .i { font-size: 11px; }
+/* The tags of an open message, and the field for another. */
+.tag-list { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; max-width: 100%; }
+/* The form of the crosses stands among the tags and the field. */
+.tag-list > form.tag-list { display: contents; }
+.tag-add { display: flex; align-items: center; gap: 6px; }
+.tag-add .input { width: 130px; min-height: 32px; padding-block: 3px; border-radius: var(--radius-pill); font-size: 13px; }
+.tag-add .btn { color: var(--blue-ink); font-weight: 650; }
+.tag-line { display: flex; flex-direction: column; gap: 10px; }
+.tag-line:not(:has(*)) { display: none; }
+@media (max-width: 640px) {
+  .tag-add .input, .tag-add .btn { min-height: 44px; }
+  .tag-list .tag-own { min-height: 44px; }
+  .tag-own button { width: 44px; height: 44px; margin: 0 -10px 0 0; }
+}
 
 /* — notice: the icon and the words say which kind, not a colour — */
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; border-radius: 18px; background: var(--notice); color: var(--notice-ink); font-size: 14px; }
+/* The facts under a notice in a card stand apart from it, as drawn (form.action.waiting). */
+.card > .notice + .field-grid { margin-top: 14px; }
+/* On a phone a long name of a fact goes over two lines, so that an address beside it stays whole. */
+@media (max-width: 640px) {
+  .card > .notice + .field-grid.field-beside { grid-template-columns: fit-content(90px) minmax(0, 1fr); }
+}
 .notice span { flex: 1 1 min(200px, 100% - 40px); min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .notice-info .i { align-self: center; }
 .notice-warning, .notice-error { font-weight: 550; }
@@ -294,7 +325,7 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .empty-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
 .empty-icon .i { font-size: 22px; }
 .empty h1 { font-size: 22px; }
-.empty h2 { font-size: 19px; }
+.empty h2 { max-width: 100%; font-size: 19px; overflow-wrap: anywhere; }
 .bare .empty h1 { font-size: 21px; }
 .bare .empty p { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .empty h3 { font-size: 16px; }
@@ -425,6 +456,18 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tabs a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border-radius: var(--radius-pill); background: var(--sheet); box-shadow: 0 0 0 1px var(--edge); font-size: 13.5px; font-weight: 500; }
 .tabs a[aria-current] { background: var(--blue-wash); color: var(--blue-ink); box-shadow: none; font-weight: 650; }
+/* Each with a number, such as the tags of an inbox. A long name breaks. */
+.tabs-counted a { gap: 6px; max-width: 100%; min-width: 0; }
+.tabs-counted bdi { min-width: 0; overflow-wrap: anywhere; }
+.tabs-counted a > span { color: var(--quiet); }
+.tabs-counted a[aria-current] > span { color: inherit; }
+/* Three lines of them, as drawn, and where there are more half of a fourth, so that one sees it.
+   The rest is moved to within: the room for the ring of the focus, three lines of 34 px with
+   8 px under each, and 17 px. That room is kept all round. */
+.tabs-counted { max-height: 147px; overflow-y: auto; margin: -4px; padding: 4px; scroll-padding: 4px; }
 @media (max-width: 640px) {
   .tabs a { min-height: 44px; }
+  /* On a phone one line, moved sideways, as drawn. */
+  .tabs-counted { flex-wrap: nowrap; max-height: none; overflow-x: auto; }
+  .tabs-counted > * { flex: none; }
 }

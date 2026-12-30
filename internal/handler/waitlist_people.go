@@ -177,7 +177,7 @@ func (h *WaitlistHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at", "left_at"}, entries, func(e store.WaitlistEntry) ([]string, map[string]string) {
+	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at", "left_at"}, entries, nil, func(e store.WaitlistEntry) ([]string, map[string]string) {
 		left := "" // for who is on the list
 		if !e.LeftAt.IsZero() {
 			left = sheet.Stamp(e.LeftAt)

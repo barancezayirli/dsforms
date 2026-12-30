@@ -163,6 +163,8 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[time.Time]():        far,
 		reflect.TypeFor[access.FormScope](): access.AllForms(),
 		reflect.TypeFor[ReadFilter]():       ReadAny,
+		reflect.TypeFor[TagFilter]():        AnyTag(),
+		reflect.TypeFor[Place]():            Place{At: far, ID: id},
 		reflect.TypeFor[HeldFilter]():       HeldFilter{Forms: access.AllForms()},
 		reflect.TypeFor[HeldMark]():         HeldMark{Since: "9999", Count: 1000},
 		reflect.TypeFor[Allowance]():        room,
@@ -184,6 +186,13 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[io.Reader]():        &again{},
 		reflect.TypeFor[io.Writer]():        &told,
 		reflect.TypeOf(always):              always,
+		reflect.TypeFor[Change](): Change{Shape: func(now FormNow) (Form, fields.Rules, bool, error) {
+			return Form{ID: "f1", Name: "Renamed"}, chosenAnew, true, nil
+		}},
+		reflect.TypeFor[func(Step, []Step, bool) Step]():  func(one Step, _ []Step, _ bool) Step { return one },
+		reflect.TypeFor[func(Freebie, Freebie) Freebie](): func(_, asked Freebie) Freebie { return asked },
+		reflect.TypeFor[func([]Step, bool) bool]():        func([]Step, bool) bool { return true },
+		reflect.TypeFor[func(Step, Step) bool]():          func(Step, Step) bool { return false },
 	}
 	text, number := reflect.TypeFor[string](), reflect.TypeFor[int]()
 	people, store := reflect.TypeFor[*access.Accounts](), reflect.ValueOf(w.Store)

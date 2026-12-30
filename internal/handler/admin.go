@@ -48,9 +48,17 @@ type AdminStore interface {
 	HeldCountForForm(formID string) (int, error)
 	ListSubmissions(formID string) ([]store.Submission, error)
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
-	MarkAllRead(formID string) error
+	// MarkFilteredRead, CountFiltered and ListSubmissionsFiltered are the inbox of one tag.
+	MarkFilteredRead(formID string, tag store.TagFilter) error
+	CountFiltered(formID string, tag store.TagFilter) (int, error)
+	ListSubmissionsFiltered(formID string, read store.ReadFilter, tag store.TagFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	Tag(submissionID, name string, byAgent bool, now time.Time) (added bool, err error)
+	Untag(submissionID, name string, now time.Time) (gone bool, err error)
+	TagsOf(ids []string) (map[string][]store.Tagged, error)
+	TagCounts(formID string) (counts []store.TagCount, more bool, err error)
+	HowManyTags(formID string) (int, error)
 	MarkRead(submissionID string) error
-	Neighbours(formID, subID string) (newerID, olderID string, position, total int, err error)
+	Neighbours(formID, subID string, tag store.TagFilter) (newerID, olderID string, position, total int, err error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
@@ -60,7 +68,8 @@ type AdminStore interface {
 	Steps(formID string) ([]store.Step, error)
 	Failing(formID string) (map[string]int, error)
 	AddStep(one store.Step) (store.Step, error)
-	RetargetStep(id, target string) error
+	ChangeStep(one store.Step) error
+	TurnOn(shown store.Step) (bool, error)
 	SwitchOnStep(id string) error
 	SwitchOffStep(id string) error
 	ShiftStep(id string, by int) error
@@ -70,6 +79,8 @@ type AdminStore interface {
 	Freebie(form string) (store.Freebie, error)
 	SaveFreebie(f store.Freebie, file io.Reader) error
 	RemoveFreebie(form string) error
+	TurnOnLink(shown store.Freebie) (bool, error)
+	DropLink(form string) error
 	GiftLines(form string, offset, limit int, now time.Time) ([]store.GiftLine, bool, error)
 	SendFreebieAgain(form, submission string, now time.Time) (run string, sends bool, err error)
 	FreebieFile(f store.Freebie, into io.Writer) error
@@ -85,7 +96,6 @@ type AdminStore interface {
 	Missed(kind store.StepKind) (int, error)
 	TryMissed(kind store.StepKind) (int, error)
 	FormsWithStep(kind store.StepKind) ([]string, error)
-	RemapStep(id string, fields store.Mapping) error
 }
 
 // AdminHandler handles admin dashboard and forms management pages.

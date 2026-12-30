@@ -372,6 +372,7 @@ func TestWhatTheOwnerSendsIsNotCounted(t *testing.T) { // ACT-R17
 var notToAStranger = map[string]string{
 	"internal/broadcaster/broadcaster.go sendOne":  "an email that the owner writes to everyone on a list",
 	"internal/handler/form_people.go FreebieEmail": "\"See the email\" shows it on a page and sends nothing: TestSeeingTheEmailDoesNothing",
+	"internal/setup/address.go asVisitorsGet":      "it looks for an address in what an agent wrote, and sends nothing",
 	"internal/handler/owed.go Confirm":             "of each confirmation, whose callers are the senders",
 }
 

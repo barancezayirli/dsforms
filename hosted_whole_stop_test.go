@@ -22,14 +22,14 @@ import (
 // given back from the quarantine, until a bigger plan has room. What that lets in begins its steps as the
 // program starts, beside new visitors and just before the next stop.
 
-func TestTheServiceIsStoppedAtRandom(t *testing.T) { // ACT-AC48, ACT-AC14, E1, E5, E6
+func TestTheServiceIsStoppedAtRandom(t *testing.T) { // ACT-AC48, ACT-AC14, E1, E5, E6, TAG-AC18, TAG-R3
 	t.Parallel()
 	eachNumber(t, 1, 4, func(t *testing.T, number uint64) {
 		serviceStopsAtRandom(t, number, theTimesOfStops{stops: 3, visitors: 2, held: 1})
 	})
 }
 
-func TestSlow_TheServiceIsStoppedAtRandom(t *testing.T) { // ACT-AC48, ACT-AC14, E1, E5, E6
+func TestSlow_TheServiceIsStoppedAtRandom(t *testing.T) { // ACT-AC48, ACT-AC14, E1, E5, E6, TAG-AC18, TAG-R3
 	t.Parallel()
 	eachNumber(t, 5, 12, func(t *testing.T, number uint64) {
 		serviceStopsAtRandom(t, number, theTimesOfStops{stops: 8, visitors: 5, held: 2})
@@ -62,6 +62,10 @@ func serviceStopsAtRandom(t *testing.T, number uint64, times theTimesOfStops) {
 				}
 				return nil
 			}))
+	})
+	x.ofService(func(main *service.Main, _ *orgs.Orgs) (err error) {
+		x.agent, _, err = main.For(o.acme).CreateAPIToken(o.ada.ID, "Sorter", []string{"read", "tag"}, nil, 0)
+		return err
 	})
 	starts := 0
 	x.before = func() {

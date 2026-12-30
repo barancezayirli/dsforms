@@ -11,6 +11,7 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // refused is in form_fields_page_test.go and form_sections_test.go, every state of the pages in support/pages.ts, and
 // that all of it is done without a script in support/actions.ts.
 
+const notTheirs = 'Name it "email" if it is the address to reply to. Otherwise that is the first field of the kind Email.';
 const three: Row[] = [['name', 'text', true], ['email', 'email', true], ['message', 'long', false]];
 
 /** Takes the last row by its handle and lays it down over the first. */
@@ -45,6 +46,25 @@ for (const javaScriptEnabled of [true, false]) {
       await main(page).getByText('Only the fields I choose', { exact: true }).click();
       await expect(fieldNames(page).filter({ visible: true })).toHaveCount(3);
       await standInOrder(page, ['name', 'email', 'message']);
+    });
+
+    test('Q3 of the check of phase 5, TAG-AC17: that an address is not theirs is said only while the fields are chosen', async ({ page }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      await choose(page, id, [['work', 'email', true], ['home', 'email', false]]);
+      await page.goto(`/admin/forms/${id}/fields`);
+      const words = main(page).getByText(notTheirs);
+      await expect(words.filter({ visible: true })).toHaveCount(1);
+      await main(page).getByText('Accept any field', { exact: true }).click();
+      await expect(words.filter({ visible: true })).toHaveCount(0);
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(words.filter({ visible: true })).toHaveCount(0);
+      await main(page).getByText('Only the fields I choose', { exact: true }).click();
+      await expect(words.filter({ visible: true }), 'at once, also without a script').toHaveCount(1);
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(words.filter({ visible: true })).toHaveCount(1);
     });
   });
 }
@@ -95,48 +115,65 @@ test.describe('in an app of its own', () => {
     });
   }
 
-  const notTheirs = 'Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.';
-
-  test('ACT-AC23, Q1: while the fields are chosen, one that holds an address and is not named "email" says so at once, and stops when one is', async ({ page }) => {
-    const at = (n: number) => main(page).locator('.line').filter({ has: page.getByRole('textbox', { name: 'Field', exact: true }) }).nth(n);
+  test('TAG-AC17, ACT-AC23: while the fields are chosen, one that holds an address and is not that of whoever writes says so at once', async ({ page }) => {
     const kind = (n: number) => main(page).getByRole('combobox', { name: 'Kind' }).nth(n);
-    const said = async (when: string, first: boolean) => {
-      await expect(main(page).locator('.line').getByText(notTheirs).filter({ visible: true }), when).toHaveCount(first ? 1 : 0);
-      if (first) await expect(at(0), `${when}, at its field`).toContainText(notTheirs);
+    const line = (n: number) => main(page).locator('.line').filter({ has: page.getByRole('textbox', { name: 'Field', exact: true }) }).nth(n);
+    /** at is the row where it is said, from 0, or null. */
+    const said = async (when: string, at: number | null) => {
+      await expect(main(page).locator('.line').getByText(notTheirs).filter({ visible: true }), when).toHaveCount(at === null ? 0 : 1);
+      if (at !== null) await expect(line(at).getByText(notTheirs), `${when}, at its field`).toBeVisible();
     };
     await signIn(page);
     const id = await newForm(page, { name: 'Contact' });
-    await choose(page, id, [['work', 'text', true], ['message', 'long', false]]);
+    await choose(page, id, [['work', 'email', true], ['home', 'text', false], ['message', 'long', false]]);
     await page.goto(`/admin/forms/${id}/fields`);
-    await said('a text', false);
-    await kind(0).selectOption({ label: 'Email' });
-    await said('an address', true);
-    await fieldNames(page).nth(0).fill('eMail');
-    await said('named as the address, in any letters', false);
-    await fieldNames(page).nth(0).fill('e-mail');
-    await said('named nearly so', true);
-    await fieldNames(page).nth(1).fill('EMAIL');
+    await said('the only address', null);
     await kind(1).selectOption({ label: 'Email' });
-    await said('beside one that is named so', false);
-    await fieldNames(page).nth(1).fill('message');
-    await kind(1).selectOption({ label: 'Long text' });
-    await said('without that one', true);
+    await said('a second address', 1);
+    await kind(0).selectOption({ label: 'Text' });
+    await said('the first is a text', null);
+    await kind(0).selectOption({ label: 'Email' });
+    await said('an address again', 1);
+    await main(page).getByRole('button', { name: 'Move up home' }).click();
+    await standInOrder(page, ['home', 'work', 'message']);
+    await said('moved up, it is the other one', 1);
+    await fieldNames(page).nth(1).fill('eMail');
+    await said('named as the address, in any letters', null);
+    await fieldNames(page).nth(1).fill('e-mail');
+    await said('named nearly so', 1);
     await button(page, 'Add a field').click();
-    await expect(fieldNames(page)).toHaveCount(3);
-    await said('with a row more', true);
+    await expect(fieldNames(page)).toHaveCount(4);
+    await said('with a row more', 1);
     await main(page).getByRole('button', { name: /^Remove/ }).last().click();
-    await expect(fieldNames(page)).toHaveCount(2);
+    await expect(fieldNames(page)).toHaveCount(3);
     await main(page).getByText('Accept any field', { exact: true }).click();
-    await said('where any field is accepted', false);
-    await main(page).getByText('Only the fields I choose', { exact: true }).click();
+    await said('where any field is accepted', null);
     await button(page, 'Save changes').click();
     await says(page, 'Saved.');
-    await said('once it is saved', true);
-    await kind(0).selectOption({ label: 'Text' });
-    await said('a text again', false);
+    await said('where any field is accepted, saved', null);
+    await main(page).getByText('Only the fields I choose', { exact: true }).click();
+    await said('chosen again', 1);
+    await button(page, 'Save changes').click();
+    await says(page, 'Saved.');
+    await said('once it is saved', 1);
   });
 
-  test('ACT-AC23, Q1: that an address is not named "email" is told politely, once each time it comes to show, and not on load', async ({ page }) => {
+  test('TAG-AC17, ACT-AC23: taken by its handle to another place, a row is judged by where it stands now', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await choose(page, id, [['work', 'email', true], ['message', 'long', false], ['home', 'email', false]]);
+    await page.setViewportSize(wide);
+    await page.goto(`/admin/forms/${id}/fields`);
+    const rows = main(page).locator('.line').filter({ has: page.getByRole('textbox', { name: 'Field', exact: true }) });
+    await expect(rows.nth(2).getByText(notTheirs)).toBeVisible();
+    await expect(main(page).locator('[data-sorted-handle]').filter({ visible: true })).toHaveCount(3);
+    await moveLastUp(page);
+    await standInOrder(page, ['home', 'work', 'message']);
+    await expect(rows.getByText(notTheirs).filter({ visible: true })).toHaveCount(1);
+    await expect(rows.nth(1).getByText(notTheirs), 'at the one that was the first').toBeVisible();
+  });
+
+  test('TAG-AC17, ACT-AC23: that an address is not that of whoever writes is told politely, once each time it comes to show, and not on load', async ({ page }) => {
     const heard = await hears(page);
     const told = async () => (await heard()).filter(({ words }) => words.includes('Name it "email"'));
     const once = { how: 'politely', words: notTheirs };
@@ -152,20 +189,19 @@ test.describe('in an app of its own', () => {
     };
     await signIn(page);
     const id = await newForm(page, { name: 'Contact' });
-    await choose(page, id, [['work', 'email', true], ['message', 'long', false]]);
+    await choose(page, id, [['work', 'email', true], ['home', 'email', false], ['message', 'long', false]]);
     await page.goto(`/admin/forms/${id}/fields`);
     await shown(1);
-    await types(0, 'work address');
-    await types(1, 'what they want');
+    await types(1, 'home address');
+    await types(2, 'what they want');
     expect(await told(), 'it stood there as the page came').toEqual([]);
 
-    await kind(0).selectOption({ label: 'Text' });
-    await shown(0);
-    await kind(0).selectOption({ label: 'Email' });
-    await expect.poll(told, 'once it is an address').toEqual([once]);
-    await types(0, 'reply address');
-    await types(1, 'what they need');
     await kind(1).selectOption({ label: 'Text' });
+    await shown(0);
+    await kind(1).selectOption({ label: 'Email' });
+    await expect.poll(told, 'once it is an address').toEqual([once]);
+    await types(1, 'reply address');
+    await types(2, 'what they need');
     await shown(1);
     await fieldNames(page).nth(0).fill('email');
     await shown(0);
@@ -176,7 +212,7 @@ test.describe('in an app of its own', () => {
     await expect.poll(told, 'once more as it comes back').toEqual([once, once]);
 
     await fieldNames(page).nth(0).fill('email');
-    await kind(1).selectOption({ label: 'Email' });
+    await kind(2).selectOption({ label: 'Email' });
     await shown(0);
     await fieldNames(page).nth(0).pressSequentially('s');
     await shown(2);

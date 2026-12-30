@@ -9,6 +9,27 @@
     return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
   }
 
+  // What only the script can do is shown, and what only a page without it
+  // needs is put away.
+  function forScript() {
+    $$('[data-js]').forEach(function (el) { el.hidden = false; });
+    $$('[data-no-js]').forEach(function (el) { el.hidden = true; });
+  }
+
+  // A tag that the keyboard reaches is brought into its line whole, with its ring: the browser
+  // leaves one that is partly in sight where it is. A click is left alone, as it would move from
+  // under the pointer.
+  document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (el.matches('.tabs-counted a:focus-visible')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!e.defaultPrevented && form.hasAttribute('data-stays-in-panel') && closest(form, '#drawer-root') &&
+        sendFromPanel(form, e.submitter)) e.preventDefault();
+  });
+
   /* — wiring ————————————————————————————————————————————————————————————— */
   document.addEventListener('click', function (e) {
     var el;
@@ -18,7 +39,7 @@
     // following the link can undo.
     if (closest(e.target, '[data-menu-close]') && menuOpen()) { e.preventDefault(); setMenu(false); return; }
 
-    if ((el = closest(e.target, '[data-copy], [data-copy-text]'))) { e.preventDefault(); copyFrom(el); return; }
+    if ((el = closest(e.target, '[data-copy], [data-copy-text], [data-copy-file]'))) { e.preventDefault(); copyFrom(el); return; }
 
     if ((el = closest(e.target, '[data-drawer]'))) {
       // Let modified clicks (new tab, download) behave normally.
@@ -143,7 +164,10 @@
     if (state.drawer) openDrawer(state.drawer, 'none', state.behind);
     else if (state.held) showHeld(state.held);
     else if (state.list) showList(state.row);
-    else closeDrawer(true);
+    else {
+      closeDrawer(true);
+      history.scrollRestoration = 'auto';
+    }
   });
 
   // Leaving a phone's width with the menu open would otherwise strand the
@@ -316,13 +340,11 @@
     lookAgain();
   }
 
-  // What only the script can do is shown, and what only a page without it
-  // needs is put away.
-  $$('[data-js]').forEach(function (el) { el.hidden = false; });
-  $$('[data-no-js]').forEach(function (el) { el.hidden = true; });
+  forScript();
 
   // Initial pass so a server-rendered page with pre-checked rows is consistent.
   $$('[data-bulk]').forEach(refreshBulk);
+  showChosen();
   adoptHeld();
   markRows();
   $$(OVER).forEach(showOver);

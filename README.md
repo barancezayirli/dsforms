@@ -38,6 +38,8 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
 - **After a submit** — for each form, choose what happens: an email, Slack,
   Discord, a webhook, a contact in [Twenty](docs/twenty.md), a place on a
   waitlist, or a page of your own. A failed one is tried again.
+- **Tags** — label your messages, filter by label, and run an action only for
+  messages with a tag ([the guide](docs/tags.md)).
 - **Freebies** — give a file or a link back, on the thank-you page and by email.
 - **A ready-made form** — paste one line on your site, or build your own form.
 - **Waitlists** — unique signups by email, positions, confirmation emails, and
@@ -51,6 +53,9 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
   Revocable bearer tokens, scoped by permission and limitable to particular
   forms, or OAuth sign-in with a consent page for clients that need it; off
   unless you turn it on.
+- **Agent skills** — three ready-made jobs for your own agent, to copy or
+  download: go through the spam, tag messages, build a form
+  ([the guide](docs/mcp.md#agent-skills)).
 - **CLI** for user management, API tokens and snapshots from inside the container.
 - **~20MB image**, health check included.
 
@@ -88,6 +93,10 @@ Create a form in the admin, then paste the snippet it gives you:
 
 That is the whole integration.
 
+Name the address `email`, as here: that is where a reply goes. If a form takes
+only the fields you chose under **Fields** and none has that name, the first
+field of the kind Email is the person's address.
+
 **Ready-made form.** Do not want to write HTML? Open a form, click
 **Ready-made form**, and paste the line it gives you where the form should be.
 The fields come from **Fields**.
@@ -98,8 +107,33 @@ text fields are read. A file is not kept: the message shows its name with
 "(file not kept)", so that you know to ask for it. The text of a post may be
 64 KB at most, file names included, and a post with its files 10 MB.
 
-A script on another website sends it with `fetch` and `mode: "no-cors"`. The
-script can't read the answer, so it can't tell whether the message was taken.
+**JSON.** A script on any website can send `application/json` and reads the
+answer:
+
+```js
+const answer = await fetch("https://your-server.com/f/YOUR_FORM_ID", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ email: "ada@example.com", message: "Hello" }),
+});
+const said = await answer.json(); // {"success": true}
+```
+
+A field may be text, a number, true or false, or a list of these, which counts as
+a field sent [several times](#several-values-of-one-field). Null counts as not sent. Nothing nested is taken, and
+no name twice: the answer is 400 and names the field, or 413 for more than 64 KB.
+The checks, limits and results are those of a form. Cookies are not sent along.
+
+A script that sends a form, as `FormData` or `URLSearchParams`, adds the header
+`Accept: application/json` so that it gets an answer it reads.
+
+## Several values of one field
+
+Ticked boxes of one name, or a list in JSON, are kept together in the order sent,
+joined by ", ": "Design, Hosting, Support". Empty ones are left out and one that
+is there twice is kept once. An address (the field `email`, or one of the kind
+Email) is different: the first that is filled in is kept, and the others do
+nothing. What is joined may be 64 KB at most.
 
 ## HTML form options
 
@@ -145,7 +179,8 @@ until you switch it on, under **Settings**, **Branding**.
 
 **When a message is not taken**, the visitor gets a short page that says so and
 what to do; that page may stand in a frame of your website. A program that asks for JSON gets the status, with `{"error": "…"}`
-for 404, 422, 429, 500 and 503, and a line of plain text for 400.
+for 404, 422, 429, 500 and 503, and a line of plain text for 400. A post in JSON
+gets every error as `{"error": "…"}`, with 413 for one that is too long.
 
 ## Documentation
 
@@ -156,6 +191,7 @@ for 404, 422, 429, 500 and 503, and a line of plain text for 400.
 | **[Upgrading](docs/upgrading.md)** | From DSForms to Formward, and the way back |
 | **[Operations](docs/operations.md)** | Users, backups, and what happens when a restore fails |
 | **[After a submit](docs/after-a-submit.md)** | What a form does with a message, and what happens when it fails |
+| **[Tags](docs/tags.md)** | Labels on messages, filtering, and actions for a tag |
 | **[Waitlists](docs/waitlists.md)** | Signups, positions, confirmations, broadcasts |
 | **[Freebies](docs/freebies.md)** | Giving a file or a link back |
 | **[Twenty](docs/twenty.md)** | Saving who writes as contacts |

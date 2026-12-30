@@ -26,12 +26,18 @@ func TestARowThatCanNotBeReadIsAnError(t *testing.T) { // T15-AC2
 	t.Parallel()
 	w := aWorld(t)
 	w.someWait(t)
+	w.someTagged(t)
 	dbfail.Unreadable(t, w.DB(), w, methods(), map[string][]string{
 		"UPDATE broadcasts SET created_at = 'zz'":                                   {"ListBroadcasts", "GetBroadcast", "GetBroadcastSummary"},
 		"UPDATE deliveries SET attempts = 'zz'":                                     {"ListFailedDeliveries", "NextPendingDeliveries"},
 		"UPDATE filter_rules SET hits = 'zz'":                                       {"ListFilterRules"},
 		"UPDATE forms SET spam_threshold = 'zz', created_at = 'zz' WHERE id = 'f1'": {"GetForm", "ListForms", "Forms"},
 		"UPDATE steps SET target = x'00' WHERE form_id = 'f1' AND kind = 'email'":   {"GetForm", "ListForms", "Forms", "Steps"},
+		"UPDATE steps SET added_at = 'zz' WHERE id = 'zz-asks'":                     {"Steps"},
+		"UPDATE steps SET waits = 'zz' WHERE id = 'zz-asks'":                        {"Steps"},
+		"UPDATE steps SET on_for_tag = 'zz' WHERE id = 'zz-tagged'":                 {"Steps"},
+		"UPDATE tags SET tagged_at = 'zz' WHERE key = 'zz-tag'":                     {"TagsOf"},
+		"UPDATE tags SET by_agent = 'zz' WHERE key = 'zz-tag'":                      {"TagsOf"},
 		"UPDATE runs SET not_before = 'zz' WHERE submission_id = 's1'":              {"Runs", "RunsOf"},
 		"UPDATE freebies SET size = 'zz'":                                           {"Freebie"},
 		"UPDATE gifts SET until = 'zz'":                                             {"Gift", "GiftOf"},

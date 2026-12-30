@@ -21,7 +21,12 @@ var callsOfTools = map[string][]call{
 	"get_stats":         {{args: `{"days": 7}`, no: noID}},
 	"list_filter_rules": {{args: `{}`, no: noID}},
 	"list_submissions": {{args: `{"form_id": "<form>", "status": "all", "limit": 100}`},
-		{args: `{"status": "all", "offset": 0}`, no: "it lists what every form has"}},
+		{args: `{"status": "all", "offset": 0}`, no: "it lists what every form has"},
+		{args: `{"form_id": "<form>", "status": "all", "untagged": true}`},
+		{args: `{"status": "all", "tag": "zz-nobody", "limit": 1}`, no: "a tag is no id, and says nothing of whose it is"},
+		{args: `{"status": "all", "after": ""}`, no: "it is where a page ended, and no id: TestWhereAPageEndsIsNoSecretAndNoKey"}},
+	"list_tags":          {{args: `{"form_id": "<form>"}`}},
+	"tag_submissions":    {{args: `{"submission_ids": ["<message>"], "tag": "Lead", "remove": false}`}, {args: `{"submission_ids": ["<held>"], "tag": "Lead"}`, still: "one that is held takes no tag"}},
 	"get_submission":     {{args: `{"submission_id": "<message>"}`}, {args: `{"submission_id": "<held>"}`}},
 	"search_submissions": {{args: `{"query": "About <word>", "limit": 100}`}},
 	"list_quarantine": {{args: `{"form_id": "<form>", "limit": 100}`},
@@ -33,7 +38,17 @@ var callsOfTools = map[string][]call{
 		{args: `{"type": "keyword", "value": "zz-new", "note": "<word>"}`, idle: "a note may say anything"}},
 	"delete_submission":  {{args: `{"submission_id": "<message>"}`}},
 	"delete_quarantined": {{args: `{"submission_ids": ["<held>", "<held2>"]}`, some: true}, {args: `{"submission_ids": ["<message>", "<held2>"]}`, idle: "the first is not held"}},
-	"empty_quarantine":   {{args: `{"form_id": "<form>", "expected_count": 3, "older_than_days": 0}`}},
+	"get_form":           {{args: `{"form_id": "<form>"}`}},
+	"create_form": {{args: `{"name": "zz-new", "title": "zz-new", "button": "zz-new", "thanks": "zz-new", "colours": "dark", "spam_threshold": 5, "only_these_fields": true, "fields": [{"name": "zz-new", "kind": "text", "required": false}]}`,
+		no: "it is a new one, whose id nobody has"}},
+	"change_form": {{args: `{"form_id": "<form>", "title": "zz-new", "button": "zz-new", "thanks": "zz-new", "colours": "dark"}`},
+		{args: `{"form_id": "<form2>", "take_back": "<step>", "name": "zz-new", "trap": "zz-new", "spam_threshold": 5, "only_these_fields": true, "fields": []}`, idle: "a step of a person is no agent's to take back"}},
+	"add_action": {{args: `{"form_id": "<form>", "kind": "webhook", "to": "https://93.184.215.14/zz-new", "tag": "Lead"}`},
+		{args: `{"form_id": "<form>", "kind": "waitlist", "to": "<waitlist>"}`},
+		{args: `{"form_id": "<form>", "kind": "twenty", "fields": [{"field": "name", "place": "name"}]}`, idle: "no Twenty is connected"}},
+	"set_freebie":      {{args: `{"form_id": "<form>", "link": "https://93.184.215.14/zz-new", "link_name": "zz-new", "subject": "zz-new", "text": "zz-new"}`, idle: "a person may give one already, or the plan have none"}},
+	"try_block_rule":   {{args: `{"type": "keyword", "value": "casino <word>"}`, idle: "a rule may be of any word"}},
+	"empty_quarantine": {{args: `{"form_id": "<form>", "expected_count": 3, "older_than_days": 0}`}},
 }
 
 // TestEveryToolIsCalledInTheProof: a tool that is added later, or an argument that may be an
@@ -42,7 +57,7 @@ func TestEveryToolIsCalledInTheProof(t *testing.T) { // ORG-AC9
 	t.Parallel()
 	h := theService(t, withAgents)
 	tools := toolsOf(t, h, h.token(h.ada, h.acme))
-	if len(tools) < 14 {
+	if len(tools) < 22 {
 		t.Errorf("an owner's agent is told of %q, so this tests little", namesOf(tools))
 	}
 	for name := range callsOfTools {

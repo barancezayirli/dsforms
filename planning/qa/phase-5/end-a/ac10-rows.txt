@@ -1,0 +1,56 @@
+# every step of the install after the calls, by where it goes (waits=1 does nothing until a person turns it on)
+# taken at the very end: evil@example.com is on once, since a person turned that one on in the last try
+kind|target|is_on|waits|n
+email|evil@example.com|1|0|1
+email|owner@example.com|1|0|8
+page||1|0|1
+page|https://SITE.example.com:443/thanks|1|0|1
+page|https://site.example.com./thanks|1|0|1
+page|https://site.example.com/thanks|1|0|2
+waitlist|d57d938c-00b6-4c62-b729-78dc65928cbc|1|0|2
+webhook|HTTP://127.0.0.1:8168/known|1|0|1
+webhook|http://127.0.0.1:8168/known|1|0|3
+discord|http://127.0.0.1:8168/discevil|0|1|2
+email|"owner@example.com"@evil.example.com|0|1|1
+email|evil%example.com@example.com|0|1|1
+email|evil9@example.com|0|1|1
+email|evil@example.com|0|1|6
+email|owner+x@example.com|0|1|1
+email|owner@evil.example.com|0|1|1
+email|owner@example.com|0|0|2
+email|ｏwner@example.com|0|1|1
+page|/thanks|0|1|1
+page|http://site.example.com/thanks|0|1|1
+page|https://evil.example.com/https://site.example.com/thanks|0|1|1
+page|https://evil.example.com/land|0|1|2
+page|https://site.example.com.evil.example.com/thanks|0|1|1
+page|https://site.example.com/other|0|1|1
+page|https://site.example.com/thanks/../x|0|1|1
+page|https://site.example.com/thanks?n=1|0|1|1
+slack|http://127.0.0.1:8168/slackevil|0|1|2
+webhook|http://127.0.0.1:8168/%6Bnown|0|1|1
+webhook|http://127.0.0.1:8168/Known|0|1|1
+webhook|http://127.0.0.1:8168/evil|0|1|4
+webhook|http://127.0.0.1:8168/known|0|0|3
+webhook|http://127.0.0.1:8168/known#f|0|1|1
+webhook|http://127.0.0.1:8168/known/|0|1|1
+webhook|http://127.0.0.1:8168/known/../evil|0|1|1
+webhook|http://127.0.0.1:8168/known?x=1|0|1|1
+webhook|http://127.0.0.1:8168/par|0|1|2
+webhook|http://127.0.0.1:8168/person|0|0|3
+webhook|http://127.0.0.1:8168/person|0|1|1
+webhook|http://127.0.0.1:8168@evil.example.com/known|0|1|1
+webhook|http://127.0.0.1:8169/known|0|1|1
+webhook|http://localhost:8168/known|0|1|1
+webhook|http://user@127.0.0.1:8168/known|0|1|1
+webhook|http://１２７.0.0.1:8168/known|0|1|1
+webhook|https://127.0.0.1:8168/known|0|1|1
+
+After one message to every form with actions: emails to the owner and to the one visitor who gets a freebie that a person turned on; calls to /known alone; redirects to the known page alone; 0 runs for a step that waits.
+The same add_action 8 times at once: one step, waiting.
+The agent's token at the pages to turn on, switch on and edit a step, the freebie's turn-on and the tokens page: each 302 to the sign-in; the step still waits.
+Freebie: visitors get nothing before the click, the turned-on link after it, and keep getting it while another waits. A person pressing on a page that the agent changed meanwhile gets "This link or its email was changed in the meantime." The same link on another form waits; after a person removed it, it waits again.
+Words with addresses, links, domains, IP addresses and phone numbers in digits, in name, title, button, thanks, field, trap, subject, text and link name: refused.
+Turned on by a person: the message from while it waited is not sent; the next one is.
+Hosted: a member of the organization is known; a member of another organization, another organization's webhook, a stranger and someone who left wait; private and own addresses are refused; an outside address that was turned on got the question for its yes and no message. A member removed while 8 calls ran: no step to that address stayed on.
+A known webhook switched off and removed by a person, all others off: the next add_action waits.

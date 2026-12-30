@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
@@ -77,6 +78,11 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 				was.Stored = slices.Clone(was.Stored)
 				was.Stored[0].Score -= 3
 			}
+			if was.What == "more than one value for a field" {
+				// The first alone was kept then, and all are now (TAG-R14).
+				was.Stored = slices.Clone(was.Stored)
+				was.Stored[0].Fields = map[string]string{"message": "first, second"}
+			}
 			if was.Status >= 400 && was.Accept != "application/json" {
 				// A few bare words then, a page that a browser can show now (T14-4). What each
 				// says is in visitor_pages_test.go.
@@ -100,9 +106,9 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 // TestNoOldMessageIsToldAnew: an old version kept of a message whether its email went, and
 // nothing of the chat. Whoever marks one as spam and gives it back sends nothing about one
 // that was told of, and tells once, each way, of one that was not, however often that is done.
-func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
+func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20, TAG-AC18, TAG-R13
 	t.Parallel()
-	eachOld(t, func(t *testing.T, _ string, _ *oldInstall, _, after string) {
+	eachOld(t, func(t *testing.T, _ string, _ *oldInstall, before, after string) {
 		mails, chats, work := make(mailbox, 500), make(mailbox, 500), new(underway.Work)
 		r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: after, BaseURL: oldAddress}, mailer: mails, webhook: chats, work: work})
 		// By now every form tells both ways, so that none is quiet for want of an address.
@@ -125,6 +131,19 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
 			t.Fatalf("the old messages are %v, want some that were told of and some that are held", states)
 		}
 		slices.Sort(untold)
+		// Nor by a tag, whether a step for it is there or not (TAG-R13, E4 of phase 5). The newest message came
+		// just now, and a step that is made in the same second counts as there: this one is made after it.
+		newest, err := time.Parse(time.DateTime, value(t, s.DB(), "SELECT datetime(max(created_at)) FROM submissions"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, form := range formsBefore(t, openRead(t, before)) {
+			if n%2 == 0 {
+				if _, err := s.AddStep(store.Step{FormID: form.id, Kind: store.StepWebhook, On: true, Target: "https://hooks.example.com/zz-lead", OnlyTag: "Lead", AddedAt: newest.Add(time.Second)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		owner := as(t, r, s, "admin")
 		told := map[string][]string{}
 		for range 3 {
@@ -138,6 +157,9 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
 			must(t, owner.post("/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": ids}), http.StatusSeeOther)
 			if held := value(t, s.DB(), "SELECT count(*) FROM submissions WHERE is_held <> 0"); held != "0" {
 				t.Fatalf("%s of %d are still held", held, len(ids))
+			}
+			for _, id := range ids {
+				hasTags(t, s, id, "Lead")
 			}
 			ctx, done := context.WithTimeout(context.Background(), support.Hangs)
 			left := work.Wait(ctx)
@@ -397,8 +419,13 @@ type keys struct {
 // renew has an app ask for new keys with its renewal key, as it does by itself.
 func renew(t *testing.T, do func(*http.Request) (*http.Response, error), client, refresh string) (int, keys) {
 	t.Helper()
-	req, err := http.NewRequest("POST", oldAddress+"/oauth/token", strings.NewReader(url.Values{
-		"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}}.Encode()))
+	return getsKeys(t, do, url.Values{"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}})
+}
+
+// getsKeys sends an app's question for new keys, and gives the answer.
+func getsKeys(t *testing.T, do func(*http.Request) (*http.Response, error), form url.Values) (int, keys) {
+	t.Helper()
+	req, err := http.NewRequest("POST", oldAddress+"/oauth/token", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatal(err)
 	}

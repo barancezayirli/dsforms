@@ -314,11 +314,11 @@ func askForAccess(t *testing.T, v *visitor) string {
 }
 
 // later is what no page may show yet (GRD-R15).
-var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account)\b`)
+var later = regexp.MustCompile(`(?i)\b(?:plans?|organi[sz]ations?|forgot your password|create an account)\b`)
 
 // menuPlaces are the places of the menu, in its order (GRD-AC39).
 var menuPlaces = []string{"Home /admin", "Forms /admin/forms", "Waitlists /admin/waitlists", "Quarantine /admin/quarantine",
-	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Settings /admin/settings/branding", "Backups /admin/backups"}
+	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Agent skills /admin/skills", "Settings /admin/settings/branding", "Backups /admin/backups"}
 
 // asAVisitorGetsIt are the pages that show the owner what a visitor gets, and nothing beside it: the
 // page of thanks with a freebie, and its email.
@@ -444,7 +444,10 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
 	fill(t, v, s)
-	missedTwenty(t, s, value(t, s.DB(), "SELECT form_id FROM submissions WHERE is_held = 0 LIMIT 1"))
+	inUse := value(t, s.DB(), "SELECT form_id FROM submissions WHERE is_held = 0 LIMIT 1")
+	missedTwenty(t, s, inUse)
+	agentAdds(t, s, inUse, "sales lead", "webhook "+ordersHook)
+	linkWaits(t, s, inUse, newGuide)
 
 	opened := map[string]bool{} // the routes that were
 	pages := eachPage(t, v, func(path, from string, a answer) {
@@ -638,6 +641,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	step := find(form+"/after", form+`/after/`+id)
 	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
 	missedTwenty(t, s, strings.TrimPrefix(form, "/admin/forms/"))
+	agentAdds(t, s, strings.TrimPrefix(form, "/admin/forms/"), "", "webhook "+ordersHook)
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
 	onList := strings.TrimPrefix(list, "/admin/waitlists/")
@@ -698,6 +702,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"form_step_new.html":     {page(form + "/after/new")},
 		"recipients.html":        {page(form + "/freebie/recipients")},
 		"form_step_twenty.html":  {page(value(t, s.DB(), "SELECT '/admin/forms/' || form_id || '/after/' || id FROM steps WHERE kind = 'twenty'"))},
+		"form_step_waits.html":   {page(value(t, s.DB(), "SELECT '/admin/forms/' || form_id || '/after/' || id || '/turn-on' FROM steps WHERE waits = 1"))},
 		"twenty.html":            {page("/admin/twenty")},
 		"submission_detail.html": {page(message), piece(message)},
 		"search.html":            {page("/admin/search?q=order")},
@@ -713,6 +718,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"users_new.html":         {page("/admin/users/new"), sent("/admin/users/new", url.Values{"username": {""}})},
 		"account.html":           {page("/admin/account"), sent("/admin/account/password", url.Values{"current_password": {"wrong"}})},
 		"tokens.html":            {page("/admin/tokens")},
+		"skills.html":            {page("/admin/skills")},
 		"token_new.html":         {page("/admin/tokens/new"), piece("/admin/tokens/new"), sent("/admin/tokens", url.Values{"name": {""}})},
 		"backups.html":           {page("/admin/backups")},
 		"role_no.html":           {{path: "/admin/rules", by: keptOut}},

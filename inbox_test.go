@@ -442,6 +442,7 @@ func TestWhatCouldNotBeDoneIsNeverSaidToBeDone(t *testing.T) { // GRD-AC49, GRD-
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Contact")
 	many(t, s, "f1", 4)
+	hasTags(t, s, "f1-4", "big order")
 	v := admin(t, r)
 	q := watchQueries(t, s)
 	for _, tt := range []struct {
@@ -449,6 +450,7 @@ func TestWhatCouldNotBeDoneIsNeverSaidToBeDone(t *testing.T) { // GRD-AC49, GRD-
 		form       url.Values
 		done       func() bool
 	}{
+		{"mark those with a tag read", "/admin/forms/f1/read-all?tag=big+order", nil, func() bool { return isRead(t, s, "f1-4") }},
 		{"mark all read", "/admin/forms/f1/read-all", nil, func() bool { return isRead(t, s, "f1-2") }},
 		{"delete one", "/admin/submissions/f1-1/delete", nil, func() bool { return len(ids(t, s, "f1")) != 4 }},
 		{"delete two", "/admin/forms/f1/submissions/bulk-delete", url.Values{"ids": {"f1-2", "f1-3"}}, func() bool { return len(ids(t, s, "f1")) != 3 }},

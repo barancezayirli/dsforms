@@ -110,7 +110,11 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/export":                              {{path: "/admin/forms/<form>/export"}},
 	"POST /admin/forms/{id}/delete":                             {{path: "/admin/forms/<form>/delete"}},
 	"POST /admin/forms/{id}/read-all":                           {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms/{id}/after/{step}/turn-on":                {{path: "/admin/forms/<form2>/after/<step>/turn-on"}},
+	"POST /admin/forms/{id}/after/{step}/turn-on":               {{path: "/admin/forms/<form2>/after/<step>/turn-on", idle: "it waits for nobody; one that does is in hosted_steps_waiting_test.go"}},
 	"GET /admin/forms/{id}/freebie":                             {{path: "/admin/forms/<form2>/freebie"}},
+	"POST /admin/forms/{id}/freebie/turn-on":                    {{path: "/admin/forms/<form2>/freebie/turn-on", idle: "it does not say what was shown"}},
+	"POST /admin/forms/{id}/freebie/turn-down":                  {{path: "/admin/forms/<form2>/freebie/turn-down"}},
 	"POST /admin/forms/{id}/freebie":                            {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example", "subject", "Yours", "text", "Here")}},
 	"POST /admin/forms/{id}/freebie/remove":                     {{path: "/admin/forms/<form2>/freebie/remove"}},
 	"GET /admin/forms/{id}/freebie/email":                       {{path: "/admin/forms/<form2>/freebie/email"}},
@@ -129,7 +133,10 @@ var callsOf = map[string][]call{
 		{path: "/admin/forms/<form>/submissions/<held>"}},
 	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {{path: "/admin/forms/<form>/submissions/<message>/runs/<run>/again"}},
 	"POST /admin/submissions/{id}/delete":                               {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
-	"GET /admin/search":                                                 {{path: "/admin/search?q=<word>"}},
+	"POST /admin/submissions/{id}/tag": {{path: "/admin/submissions/<message>/tag", fields: fieldsWith("add", "zz-new")},
+		{path: "/admin/submissions/<message>/tag", fields: fieldsWith("remove", "zz-none"), idle: "it has no such tag"},
+		{path: "/admin/submissions/<held>/tag", fields: fieldsWith("add", "zz-new"), idle: "it is held, and takes no tag"}},
+	"GET /admin/search": {{path: "/admin/search?q=<word>"}},
 
 	"GET /admin/quarantine": {{path: "/admin/quarantine?sel=<held2>"}, {path: "/admin/quarantine?focus=<held2>"}},
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
@@ -162,6 +169,9 @@ var callsOf = map[string][]call{
 	"GET /admin/waitlists/{id}/broadcast":                 {{path: "/admin/waitlists/<waitlist>/broadcast"}},
 	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2")}},
 	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {{path: "/admin/waitlists/<waitlist>/broadcasts/<letter>"}},
+
+	"GET /admin/skills":        {{no: noID}},
+	"GET /admin/skills/{file}": {{path: "/admin/skills/sort-by-intent.md", no: "a file that is the same for everybody"}},
 
 	"GET /admin/tokens":     {{no: noID}},
 	"GET /admin/tokens/new": {{no: noID}},
@@ -272,7 +282,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/email|/recipients(/.*)?)?|/ready|/delete|/export|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/turn-on|/turn-down|/email|/recipients(/.*)?)?|/ready|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -280,7 +290,7 @@ var theShares = []struct {
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
 	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan|settings)\b`)},
-	{"tokens", regexp.MustCompile(`^/admin/tokens\b`)},
+	{"tokens", regexp.MustCompile(`^/admin/(tokens|skills)\b`)},
 	{"apps", regexp.MustCompile(`^/(oauth|\.well-known|mcp)\b`)},
 	{"the door", regexp.MustCompile(``)},
 }
@@ -801,10 +811,10 @@ var keyOfAForm = regexp.MustCompile(`value="[\w-]{16,}"`)
 var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 
 // aRowsTime is a time as dbfail writes one, and madeInARow that, an id, the hash of a secret, a
-// number by which a write is known, and the address of a computer that sends asks from.
+// number by which a write is known (of 64 bits by chance, so it can be a short one), and the address of a computer that sends asks from.
 const aRowsTime = "2006-01-02 15:04:05 -0700 MST"
 
-var madeInARow = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000 UTC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|-?\d{15,}|198\.18\.1\d\d\.1\d\d`)
+var madeInARow = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000 UTC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|-?\d{11,}|198\.18\.1\d\d\.1\d\d`)
 
 // aGiftKey is the key of a freebie in a row about who got one, before the next id or the time until which it works.
 var aGiftKey = regexp.MustCompile(`(?m)^([+-] gift.*?)[A-Za-z0-9_-]{22,43}?(zz-|[01]?20\d\d-)`)
@@ -916,6 +926,7 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 						w.in(id, func(s *store.Store) {
 							alreadyGives(t, s, w.ids[whose]["form2"])
 							lostItsEmail(t, s, w.ids[whose]["form2"], w.ids[whose]["gift"])
+							linkWaits(t, s, w.ids[whose]["form2"], newGuide)
 						})
 					}
 				})

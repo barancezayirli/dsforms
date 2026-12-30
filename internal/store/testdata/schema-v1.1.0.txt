@@ -67,6 +67,9 @@ CREATE INDEX idx_submissions_read ON submissions(read)
 index idx_submissions_waiting ON submissions
 CREATE INDEX idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2
 
+index idx_tags_form ON tags
+CREATE INDEX idx_tags_form ON tags(form_id, key, submission_id)
+
 index idx_waitlist_entries_email ON waitlist_entries
 CREATE INDEX idx_waitlist_entries_email ON waitlist_entries(waitlist_id, email COLLATE NOCASE)
 
@@ -137,6 +140,9 @@ index sqlite_autoindex_steps_1 ON steps
 (made by SQLite)
 
 index sqlite_autoindex_submissions_1 ON submissions
+(made by SQLite)
+
+index sqlite_autoindex_tags_1 ON tags
 (made by SQLite)
 
 index sqlite_autoindex_tally_1 ON tally
@@ -243,7 +249,7 @@ CREATE TABLE forms (
     -- Per-form spam sensitivity. 0 means inherit the instance default, not a
     -- literal threshold of zero, which would hold every submission.
     spam_threshold INTEGER NOT NULL DEFAULT 0
-, came_in TEXT NOT NULL DEFAULT '', steps_made INTEGER NOT NULL DEFAULT 0, chosen_fields INTEGER NOT NULL DEFAULT 0, trap TEXT NOT NULL DEFAULT '_honeypot', ready_title TEXT NOT NULL DEFAULT '', ready_button TEXT NOT NULL DEFAULT '', ready_thanks TEXT NOT NULL DEFAULT '', ready_colours TEXT NOT NULL DEFAULT '')
+, came_in TEXT NOT NULL DEFAULT '', steps_made INTEGER NOT NULL DEFAULT 0, chosen_fields INTEGER NOT NULL DEFAULT 0, trap TEXT NOT NULL DEFAULT '_honeypot', ready_title TEXT NOT NULL DEFAULT '', ready_button TEXT NOT NULL DEFAULT '', ready_thanks TEXT NOT NULL DEFAULT '', ready_colours TEXT NOT NULL DEFAULT '', had_messages INTEGER NOT NULL DEFAULT 0, made_by TEXT NOT NULL DEFAULT '', made_at TEXT NOT NULL DEFAULT '')
 
 table oauth_auth_codes ON oauth_auth_codes
 CREATE TABLE oauth_auth_codes (
@@ -304,6 +310,9 @@ CREATE TABLE runs (
     claimed_until DATETIME NOT NULL DEFAULT '',
     said          TEXT NOT NULL DEFAULT '',
     ended_at      DATETIME NOT NULL DEFAULT '',
+    -- 1 of a run that a tag made (tags.go). Every other is owed for its message: its step ran for
+    -- every message, and no tag given, taken off or asked for since changes that.
+    for_tag       INTEGER NOT NULL DEFAULT 0,
     UNIQUE(submission_id, step_id)
 )
 
@@ -343,7 +352,17 @@ CREATE TABLE steps (
     kind    TEXT NOT NULL,
     is_on   INTEGER NOT NULL DEFAULT 1,
     target  TEXT NOT NULL DEFAULT '',
-    fields  TEXT NOT NULL DEFAULT '{}'
+    fields  TEXT NOT NULL DEFAULT '{}',
+    -- The key of the tag that it runs for, '' for every message (tags.go). is_on of such a step is
+    -- 0, for the version before, and on_for_tag says whether it is on.
+    only_tag   TEXT NOT NULL DEFAULT '',
+    on_for_tag INTEGER NOT NULL DEFAULT 0,
+    -- 1 until a person has turned on what an agent set up, and by whom and when it was made.
+    waits      INTEGER NOT NULL DEFAULT 0,
+    added_by   TEXT NOT NULL DEFAULT '',
+    added_at   DATETIME NOT NULL DEFAULT '',
+    -- The token by which it did: an agent takes back only what that one set up.
+    added_token TEXT NOT NULL DEFAULT ''
 )
 
 table submissions ON submissions
@@ -382,6 +401,17 @@ CREATE TABLE 'submissions_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
 
 table submissions_fts_idx ON submissions_fts_idx
 CREATE TABLE 'submissions_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+
+table tags ON tags
+CREATE TABLE tags (
+    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    form_id       TEXT NOT NULL,
+    key           TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    by_agent      INTEGER NOT NULL DEFAULT 0,
+    tagged_at     DATETIME NOT NULL DEFAULT '',
+    PRIMARY KEY(submission_id, key)
+)
 
 table tally ON tally
 CREATE TABLE tally (
@@ -427,6 +457,9 @@ CREATE TABLE waitlists (
     confirm_body    TEXT NOT NULL DEFAULT '',
     created_at      DATETIME NOT NULL DEFAULT (datetime('now'))
 , came_in TEXT NOT NULL DEFAULT '')
+
+trigger forms_had_messages ON submissions
+CREATE TRIGGER forms_had_messages AFTER DELETE ON submissions BEGIN UPDATE forms SET had_messages = 1 WHERE id = old.form_id AND had_messages = 0; END
 
 trigger submissions_fts_ad ON submissions
 CREATE TRIGGER submissions_fts_ad AFTER DELETE ON submissions BEGIN
@@ -481,7 +514,13 @@ CREATE TABLE freebies (
     file    TEXT NOT NULL DEFAULT '',
     subject TEXT NOT NULL DEFAULT '',
     body    TEXT NOT NULL DEFAULT '',
-    since   DATETIME NOT NULL DEFAULT ''
+    since   DATETIME NOT NULL DEFAULT '',
+    -- A link that an agent, link_by, set at link_at, and that nobody is given until a person has
+    -- turned it on. link_name is what visitors read for it then.
+    link_waits TEXT NOT NULL DEFAULT '',
+    link_name  TEXT NOT NULL DEFAULT '',
+    link_by    TEXT NOT NULL DEFAULT '',
+    link_at    DATETIME NOT NULL DEFAULT ''
 )
 
 table gift_keys ON gift_keys

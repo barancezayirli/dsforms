@@ -71,7 +71,6 @@ func TestThePlanIsForOwnersAndAdmins(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-
 		if in := slices.ContainsFunc(places, isThePlan); in != (role != roles.Member) {
 			t.Errorf("ORG-AC17 the menu of %s has the plan: %v (%q)", role, in, places)
 		}
-		home.saysNone(t, "ORG-D11", "Agent skills")
 		a := v.get(path)
 		if role == roles.Member {
 			if is := isRefusal(v, "GET", a); is != "" {
@@ -109,7 +108,7 @@ func TestAnInstallHasNoPlan(t *testing.T) { // ORG-AC29
 		t.Errorf("ORG-AC29 /admin/plan answers %d in an install, want 404", a.status)
 	}
 	aForm(t, s, "f1", "Contact")
-	for _, path := range []string{"/admin", "/admin/forms", "/admin/forms/f1", "/admin/forms/new", "/admin/waitlists", "/admin/quarantine", "/admin/tokens"} {
+	for _, path := range []string{"/admin", "/admin/forms", "/admin/forms/f1", "/admin/forms/new", "/admin/waitlists", "/admin/quarantine", "/admin/tokens", "/admin/skills"} {
 		a := must(t, v.get(path), http.StatusOK)
 		if places, _ := menu(a); slices.ContainsFunc(places, isThePlan) {
 			t.Errorf("ORG-AC29 the menu of %s has a plan", path)

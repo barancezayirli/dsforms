@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -29,10 +30,18 @@ type Freebie struct {
 	Size          int64  // of the file
 	Subject, Text string // of its email
 	Since         time.Time
+	// LinkWaits is a link that LinkBy, an agent, set, and that nobody is given until a person has
+	// turned it on. Visitors read LinkName for it then, and LinkAt is when it was set. SaveFreebie
+	// leaves all four as they are.
+	LinkWaits, LinkName, LinkBy string
+	LinkAt                      time.Time
 	// file is the number of the file that was read with the rest: the bytes are those of it, or
 	// none.
 	file string
 }
+
+// Empty says that nothing is given: there is but a link that waits.
+func (f Freebie) Empty() bool { return f.Link == "" && f.file == "" }
 
 // Gives says whether the key of a gift still gives this, the freebie that the form has now: not
 // one that came after a removed one, and no program, which nobody is given.
@@ -117,10 +126,11 @@ var (
 // filePiece is how much of a file one row holds, so that no more of it is in memory.
 const filePiece = 256 << 10
 
-const freebieColumns = "form_id, id, link, name, size, file, subject, body, since"
+const freebieColumns = "form_id, id, link, name, size, file, subject, body, since, link_waits, link_name, link_by, link_at"
 
 func scanFreebie(row dbconn.RowScanner) (f Freebie, err error) {
-	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since))
+	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since),
+		(*text)(&f.LinkWaits), (*text)(&f.LinkName), (*text)(&f.LinkBy), (*when)(&f.LinkAt))
 	return f, err
 }
 
@@ -167,7 +177,7 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 			return err
 		}
 		if f.Link == "" && put == nil {
-			if was.ID == "" || was.Link != "" {
+			if was.Empty() || was.Link != "" {
 				return ErrNoFile
 			}
 			_, err := tx.Exec("UPDATE freebies SET subject = ?, body = ? WHERE form_id = ?", f.Subject, f.Text, f.FormID)
@@ -395,6 +405,15 @@ func (s *Store) GiftOf(submission string) (Gift, error) {
 	return g, nil
 }
 
+// soundWork refuses a database, attached to ours as theirs, with a freebie or a tag that this
+// version would not have written.
+func soundWork(ours *sql.DB) error {
+	if err := soundFreebies(ours); err != nil {
+		return err
+	}
+	return soundTags(ours)
+}
+
 // soundFreebies refuses a database, attached to ours as theirs, with a freebie that this version
 // could not have saved: a file that is not whole or is too large, or a link that can't be given.
 // What a file is called is not asked: what counts as a program grows, and is judged when a file
@@ -406,7 +425,8 @@ func soundFreebies(ours *sql.DB) error {
 				(SELECT freebie_id, file, count(*) AS rows, count(DISTINCT piece) AS numbers, min(piece) AS first,
 					max(piece) AS last, sum(length(bytes)) AS total FROM theirs.freebie_files GROUP BY freebie_id, file) p
 				ON p.freebie_id = f.id AND p.file = f.file
-			WHERE coalesce(f.link, '') = '' AND (typeof(f.size) <> 'integer' OR f.size NOT BETWEEN 1 AND ?
+			WHERE coalesce(f.link, '') = ''
+				AND NOT (coalesce(f.link_waits, '') <> '' AND coalesce(f.file, '') = '' AND coalesce(f.size, 0) = 0) AND (typeof(f.size) <> 'integer' OR f.size NOT BETWEEN 1 AND ?
 				OR p.total IS NOT f.size OR p.first <> 1 OR p.last <> p.rows OR p.numbers <> p.rows))`,
 		filePiece, freebie.Most).Scan(&wrong)
 	if err != nil {
@@ -421,7 +441,7 @@ func soundFreebies(ours *sql.DB) error {
 				return fmt.Errorf("%w: in the link of a freebie", sqlfile.ErrWrongValue)
 			}
 			return nil
-		}, "SELECT link FROM theirs.freebies WHERE link <> ''")
+		}, "SELECT link FROM theirs.freebies WHERE link <> '' UNION ALL SELECT link_waits FROM theirs.freebies WHERE link_waits <> ''")
 	if err != nil {
 		return fmt.Errorf("the links of its freebies: %w", err)
 	}
@@ -441,7 +461,10 @@ func (a Allowance) WithoutFreebie() Allowance {
 // and it gets nothing later either.
 func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage bool) error {
 	var freebieID string
-	err := tx.QueryRow("SELECT id FROM freebies WHERE form_id = ?", formID).Scan(&freebieID)
+	var chosen bool
+	err := tx.QueryRow( // One with a link that waits and nothing else gives nothing yet.
+		"SELECT g.id, f.chosen_fields FROM freebies g JOIN forms f ON f.id = g.form_id "+
+			"WHERE g.form_id = ? AND (g.link <> '' OR g.file <> '')", formID).Scan(&freebieID, &chosen)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
@@ -456,18 +479,26 @@ func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage boo
 	if a.noFreebie {
 		return noteFreebieRun(tx, formID, submissionID, RunIsOut, WhyPlan, "", dbconn.Timestamp(orNow(a.now)))
 	}
-	var fields map[string]string
-	if err := json.Unmarshal([]byte(data), &fields); err != nil {
+	var typed map[string]string
+	if err := json.Unmarshal([]byte(data), &typed); err != nil {
 		// It is let in all the same, as one with nothing to read.
-		fields = nil
+		typed = nil
+	}
+	// Only a form that takes chosen fields has a list to read, on this connection, and what
+	// can't be read is never "no address".
+	rules := fields.Rules{Any: true}
+	if chosen {
+		if rules, _, err = accepting(tx, formID); err != nil {
+			return fmt.Errorf("whose address it has: %w", err)
+		}
 	}
 	key, err := randomKey()
 	if err != nil {
 		return err
 	}
-	email := sender.Email(fields)
+	email := rules.Writer(typed).Email()
 	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+", person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
-		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
+		submissionID, formID, freebieID, sender.NameTyped(typed), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
 	if err != nil {
 		return fmt.Errorf("write its gift: %w", err)
 	}
@@ -484,6 +515,64 @@ func noteFreebieRun(tx *sql.Tx, formID, submissionID string, state RunState, why
 		"SELECT "+newRunID+", ?, ?, ?, coalesce(max(place), 0) + 1, ?, ?, ?, ? FROM steps WHERE form_id = ?",
 		submissionID, StepFreebie, StepFreebie, state, why, said, ended, formID); err != nil {
 		return fmt.Errorf("write the run of its freebie: %w", err)
+	}
+	return nil
+}
+
+// ErrLinkChanged says that the link that waits, or its email, is another by now than was shown.
+var ErrLinkChanged = errors.New("the link or its email was changed in the meantime")
+
+// TurnOnLink is a person who has a form give the link that waits, as it was shown to them, in place
+// of what it gives: ErrLinkChanged where another one waits by now, or its email has other words,
+// which a person says yes to as well. turned is false where none
+// waits any more, and nothing changes. The words of its email stay, and a file that was given
+// before is gone. ErrNotFound says that the form gives nothing and has none that waits.
+func (s *Store) TurnOnLink(shown Freebie) (turned bool, err error) {
+	err = s.write("turn link on", func(tx *sql.Tx) error {
+		now, err := scanFreebie(tx.QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", shown.FormID))
+		if err != nil || now.LinkWaits == "" {
+			return err
+		}
+		if now.LinkWaits != shown.LinkWaits || now.LinkName != shown.LinkName || now.Subject != shown.Subject || now.Text != shown.Text {
+			return ErrLinkChanged
+		}
+		if _, err := tx.Exec("UPDATE freebies SET link = link_waits, name = link_name, "+
+			"size = 0, file = '', since = ?, link_waits = '', link_name = '', link_by = '', link_at = '' WHERE form_id = ?",
+			dbconn.Timestamp(time.Now()), shown.FormID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM freebie_files WHERE freebie_id = ?", now.ID); err != nil {
+			return err
+		}
+		turned = true
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("turn on the link of %s: %w", shown.FormID, err)
+	}
+	return turned, nil
+}
+
+// DropLink is a person who says no to the link that waits. What the form gives stays; where it
+// gives nothing yet, nothing is left. ErrNotFound says that none waits.
+func (s *Store) DropLink(form string) error {
+	err := s.write("drop link", func(tx *sql.Tx) error {
+		now, err := scanFreebie(tx.QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", form))
+		if err != nil {
+			return err
+		}
+		if now.LinkWaits == "" {
+			return ErrNotFound
+		}
+		drop := "UPDATE freebies SET link_waits = '', link_name = '', link_by = '', link_at = '' WHERE form_id = ?"
+		if now.Empty() {
+			drop = "DELETE FROM freebies WHERE form_id = ?"
+		}
+		_, err = tx.Exec(drop, form)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("drop the link of %s: %w", form, err)
 	}
 	return nil
 }

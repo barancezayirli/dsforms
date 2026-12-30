@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -123,7 +124,7 @@ var internalFields = fields.Own
 // Handle processes a form submission.
 // Flow:
 //  1. Look up form by ID → 404 if missing
-//  2. Read the fields, sent either way (see readPost)
+//  2. Read the fields, however they were sent (see readPost)
 //  3. Resolve the redirect once, before anything else can exit (see
 //     redirectTarget)
 //  4. Filter internal fields and the trap, and keep what the form accepts → else 422 where a
@@ -180,14 +181,14 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, files := got.data, got.files
+	data := got.data
 
 	// Both rejections below are logged for the same reason the honeypot drop is:
 	// a site posting via fetch and checking only for a network error shows the
 	// visitor a success message while the submission is gone. Without a log line
 	// "I submitted and never heard back" has nothing to correlate against.
 	// Field values are not logged, only the reason.
-	if !h.Screener.SenderOK(data, files) || !h.Screener.DropEmptyAddress(data, got.posted) {
+	if !h.Screener.SenderOK(data, got.files) || !h.Screener.DropEmptyAddress(data, got.posted) {
 		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, logline.Address(ExtractIP(r)))
 		h.Pages.refuse(w, r, aMessage, badAddress)
 		return
@@ -222,7 +223,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// review. It stays a drop because the honeypot catches the highest-volume
 	// bot traffic and quarantining it would bury the queue it exists to keep
 	// reviewable.
-	if trapped(r, got.trap, "submit: dropped submission for form "+formID) {
+	if trapped(r, files, got.trap, "submit: dropped submission for form "+formID) {
 		taken("")
 		return
 	}
@@ -239,7 +240,9 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		Try:       tryOf(key, data),
 		FormID:    formID,
 		Fields:    data,
-		Files:     files,
+		Files:     got.named,
+		Apart:     got.apart,
+		Sender:    got.at,
 		IP:        ip,
 		Rules:     rules,
 		Threshold: h.effectiveThreshold(form),
@@ -385,7 +388,7 @@ func (h *SubmitHandler) gives(formID string) bool {
 		return false
 	}
 	// A copy that was put back can have a program, which nobody is given.
-	return (f.Link != "" || !freebie.Program(f.Name, nil)) && h.Limits.Allowance().Freebie()
+	return !f.Empty() && (f.Link != "" || !freebie.Program(f.Name, nil)) && h.Limits.Allowance().Freebie()
 }
 
 // keyOfSent is the key of what the first try of a filled-in form got, "" for nothing.
@@ -419,8 +422,9 @@ func (h *SubmitHandler) runner() *runs.Runner {
 // every check of a post, so that the field changes no answer, and before anything
 // is judged, counted or stored. It leaves a trace, under ctx: password managers
 // are known to fill such a field, and then somebody never hears back.
-func trapped(r *http.Request, trap, ctx string) bool {
-	if r.FormValue(trap) == "" {
+func trapped(r *http.Request, files sentFiles, trap, ctx string) bool {
+	// Any value of it springs it, but for the false of a box in JSON that nobody ticked.
+	if files.unticked[trap] || !slices.ContainsFunc(sentAs(r, trap), func(value string) bool { return value != "" }) {
 		return false
 	}
 	log.Printf("%s from %s (honeypot)", ctx, logline.Address(ExtractIP(r)))

@@ -190,7 +190,7 @@ func TestWhatAnAppAsksForIsItsOwn(t *testing.T) { // ORG-AC15
 	}
 	next := mia.lands(mia.answers(page, showForms, func(f url.Values) { f.Set("asked", "read, zz-anything, delete, delete, <b>") }))
 	next.saysNone(t, "ORG-AC15", "zz-anything", "<b>")
-	if next.status == http.StatusOK && !strings.Contains(next.words, "asked for read, delete") {
+	if next.status == http.StatusOK && !strings.Contains(next.words, "asked for Read, Delete") {
 		t.Errorf("ORG-AC15 the page does not say what the app asked for: %.600s", next.reads())
 	}
 }
@@ -337,11 +337,11 @@ func TestAnAppIsOfferedWhatARoleMayDoThere(t *testing.T) { // ORG-AC15, ORG-R9
 		}
 		a, mia := h.app("Assistant"), h.as(h.mia, h.acme)
 		member := mia.askedBy(a)
-		if got := scopesOn(member); !slices.Equal(got, []string{"read", "write"}) {
-			t.Errorf("ORG-R9 a member is offered %q for an app, want no deleting", got)
+		if got := scopesOn(member); !slices.Equal(got, []string{"read", "write", "tag"}) {
+			t.Errorf("ORG-R9 a member is offered %q for an app, want no deleting and no setting up", got)
 		}
 		admin := mia.shows(member, "Boxworks zz-box")
-		if got := scopesOn(admin); !slices.Equal(got, []string{"read", "write", "delete"}) {
+		if got := scopesOn(admin); !slices.Equal(got, []string{"read", "write", "delete", "tag", "setup"}) {
 			t.Errorf("ORG-R9 where she is an admin she is offered %q for an app", got)
 		}
 		before := h.granted()
@@ -516,7 +516,7 @@ func TestAnInstallAsksForNoOrganization(t *testing.T) { // ORG-AC29, ORG-R18
 	v := admin(t, r)
 	page := must(t, v.get(askForAccess(t, v)), http.StatusOK)
 	page.saysNone(t, "ORG-R18", "Organization", "organization", showForms)
-	if aSelect.MatchString(page.body) || !slices.Equal(scopesOn(page), []string{"read", "write", "delete"}) || !strings.Contains(page.words, "self-hosted") {
+	if aSelect.MatchString(page.body) || !slices.Equal(scopesOn(page), []string{"read", "write", "delete", "tag", "setup"}) || !strings.Contains(page.words, "self-hosted") {
 		t.Errorf("ORG-R18 the page of an install is %.900s, with the rights %q", page.reads(), scopesOn(page))
 	}
 	anApp(t, v)

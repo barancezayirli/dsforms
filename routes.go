@@ -161,6 +161,10 @@ type organizationMember interface {
 	// Answering is which of its forms and waitlists answer under their public address.
 	Answering() (map[string]bool, error)
 	Marks(userID string) (store.Marks, error)
+	// People are the email addresses of everybody who is in it now.
+	People() ([]string, error)
+	// Left are the addresses of those who are out of it and are still to be taken off its forms.
+	Left() ([]string, error)
 }
 
 // answeringOf is nil for an install, where each form and waitlist has its address.
@@ -459,7 +463,7 @@ func routes(d serverDeps) *chi.Mux {
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
 		thanksRoutes{posted{do: thanks.Page}, downloads, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)
-	mountMCP(r, d, public)
+	mountMCP(r, d, public, runner)
 
 	// The pages of the app, whose addresses start at /admin on an install and
 	// below the root of their organization on hosted. What is above stands
@@ -583,9 +587,14 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/on", adminHandler.SwitchStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/move", adminHandler.MoveStep)
 		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/remove", adminHandler.RemoveStep)
+		// Whoever may read the form sees what waits for a person; whoever may change it turns it on.
+		may(roles.Read).Get("/admin/forms/{id}/after/{step}/turn-on", adminHandler.WaitingStep)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/turn-on", adminHandler.TurnOnStep)
 		may(roles.Forms).Get("/admin/forms/{id}/freebie", adminHandler.FreebiePage)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie/remove", adminHandler.RemoveFreebie)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/turn-on", adminHandler.TurnOnLink)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/turn-down", adminHandler.TurnDownLink)
 		may(roles.Forms).Get("/admin/forms/{id}/freebie/email", adminHandler.FreebieEmail)
 		may(roles.Forms).Get("/admin/forms/{id}/freebie/recipients", adminHandler.FreebiePeople)
 		may(roles.Forms).Post("/admin/forms/{id}/freebie/recipients/{message}/again", adminHandler.FreebieAgain)
@@ -606,6 +615,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
 		may(roles.Mark).Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", adminHandler.TryAgain)
+		may(roles.Mark).Post("/admin/submissions/{id}/tag", adminHandler.TagSubmission)
 		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
 		may(roles.Read).Get("/admin/search", searchHandler.Page)
 		may(roles.Read).Get("/admin/quarantine", quarantineHandler.Page)
@@ -631,6 +641,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Send).Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
 		may(roles.Name).Get("/admin/settings/branding", brandingHandler.Page)
 		may(roles.Name).Post("/admin/settings/branding", brandingHandler.Save)
+		may(roles.OwnTokens).Get("/admin/skills", tokensHandler.SkillsPage)
+		may(roles.OwnTokens).Get("/admin/skills/{file}", tokensHandler.SkillFile)
 		may(roles.OwnTokens).Get("/admin/tokens", tokensHandler.Page)
 		may(roles.OwnTokens).Get("/admin/tokens/new", tokensHandler.NewPage)
 		may(roles.OwnTokens).Post("/admin/tokens", tokensHandler.Create)

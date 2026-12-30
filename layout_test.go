@@ -77,18 +77,21 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest"}
+var forTests = []string{"e2e/support/agentruns", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest"}
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name. The Stripe and the Twenty of the browser tests are
-// programs of their own, and since each is a main no other one can import it. Those packages may use each other:
-// none of them can be linked in without a file that is named here.
+// programs of their own, and so is what tries the skills with a real agent. Since each is a main no
+// other one can import it. Those packages may use each other: none of them can be linked in without
+// a file that is named here.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
 	return slices.DeleteFunc(whoImports(t, base, forTests), func(one string) bool {
 		file, _, _ := strings.Cut(one, " ")
 		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" ||
-			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" || slices.Contains(forTests, path.Dir(file))
+			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" ||
+			one == "e2e/support/agentruns/run/main.go imports e2e/support/agentruns" ||
+			one == "e2e/support/agentruns/run/main.go imports internal/ownprocess" || slices.Contains(forTests, path.Dir(file))
 	})
 }
 
@@ -226,10 +229,14 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
 		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
 		"planning/progress/same.go":   "package main\n\nimport " + old + "\n",
-		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t" + old + "\n)\n",
+		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t\"example.com/x/internal/ownprocess\"\n\t" + old + "\n)\n",
 		"e2e/support/twenty/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/twenty/twentytest\"\n\t" + old + "\n)\n",
 	}
-	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
+	// What tries the skills ends what it started, also when it is killed. No other program of these is let do that.
+	const runs, ends = "\"example.com/x/e2e/support/agentruns\"", "\"example.com/x/internal/ownprocess\""
+	files["e2e/support/agentruns/run/main.go"] = "package main\n\nimport (\n\t" + runs + "\n\t" + ends + "\n\t" + old + "\n)\n"
+	files["internal/c/runs.go"] = "package c\n\nimport " + runs + "\n"
+	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/stripe/main.go imports internal/ownprocess", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
 	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest", "twenty/twentytest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"
@@ -654,8 +661,10 @@ var fromTheData = map[string][]string{
 // askedOfAScope is what a page may ask of one of those: their methods, by name.
 var askedOfAScope = []string{"All", "Allows", "IDs", "Initials", "Scope", "String"}
 
-// methodsOfValues are the methods of the types of a folder, but for those of its one that
-// holds the database: a page has that by the store.
+// methodsOfValues are the methods of the types of a folder, but for those of its one that holds the
+// database, which a page has by the store, and of andThen, which reads a row inside internal/access and
+// whose Scan is called as that of bufio. Of any other type a page can be given a value, also where it
+// can't name it.
 func methodsOfValues(t *testing.T, dir, holds string) (names []string) {
 	t.Helper()
 	_, files := astcheck.Package(t, dir)
@@ -669,7 +678,7 @@ func methodsOfValues(t *testing.T, dir, holds string) (names []string) {
 			if star, ok := of.(*ast.StarExpr); ok {
 				of = star.X
 			}
-			if id, ok := of.(*ast.Ident); ok && id.Name != holds {
+			if id, ok := of.(*ast.Ident); ok && id.Name != holds && id.Name != "andThen" {
 				names = append(names, fn.Name.Name)
 			}
 		}
@@ -735,6 +744,7 @@ func TestAPageTakesNoDatabaseFromBelowTheStore(t *testing.T) { // ORG-AC29
 			"a wrong password":       src(access, `errors.Is(err, access.ErrWrongPassword)`),
 			"another package's":      src(`import "example.com/internal/access"`, `access.In(db)`),
 			"a variable of the name": src("", `access.In(1)`),
+			"the lines of a text":    src(`import "bufio"`, `lines := bufio.NewScanner(r); lines.Scan()`),
 		},
 	}
 	guard.Verify(t)

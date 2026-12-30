@@ -14,6 +14,7 @@ package addr
 
 import (
 	"net/mail"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -75,6 +76,18 @@ func SenderAddress(data map[string]string) (string, SenderState) {
 	default:
 		return "", SenderAmbiguous
 	}
+}
+
+// SenderAt is SenderAddress, where the form says that the address of a message without the
+// field "email" stands in the field at.
+func SenderAt(data map[string]string, at string) (string, SenderState) {
+	value, state := SenderAddress(data)
+	if state == SenderNone && at != "" {
+		if value, ok := data[at]; ok {
+			return value, SenderOne
+		}
+	}
+	return value, state
 }
 
 // Canonical reduces a value to the one form addresses are compared in,
@@ -143,34 +156,35 @@ func Dotless(v string) string {
 // quotes before the "@". It only compares, so it is wider than Canonical, which
 // says what may become a rule.
 func InDomain(v, domain string) bool {
-	v = strings.TrimSpace(v)
-	if d := Dotless(v); d != v && inDomain(d, domain) {
-		return true
-	}
-	return inDomain(v, domain)
+	return slices.ContainsFunc(Hosts(v), func(host string) bool { return Below(host, domain) })
 }
 
-// inDomain is InDomain for a value as it stands.
-func inDomain(v, domain string) bool {
+// Hosts are the domains of the addresses that InDomain reads in a value, for who asks about
+// several domains and reads the value once. The dot at the end of a whole domain is left out, as
+// no rule has it.
+func Hosts(v string) (out []string) {
+	v = Dotless(strings.TrimSpace(v))
 	if a, err := mail.ParseAddress(v); err == nil {
 		v = a.Address
 		at := strings.LastIndex(v, "@")
-		if strings.ContainsAny(v[:max(at, 0)], " \t@") && below(sender.ASCIILower(v[at+1:]), domain) {
-			return true
+		if strings.ContainsAny(v[:max(at, 0)], " \t@") {
+			out = append(out, sender.ASCIILower(v[at+1:]))
 		}
 	}
 	// Prose that mentions an address, or a list of them, is no address.
 	v = sender.ASCIILower(v)
 	if strings.Count(v, "@") != 1 || strings.ContainsAny(v, " \t\n") {
-		return false
+		return out
 	}
-	host := v[strings.Index(v, "@")+1:]
-	return strings.Contains(host, ".") && below(host, domain)
+	if host := v[strings.Index(v, "@")+1:]; strings.Contains(host, ".") {
+		out = append(out, host)
+	}
+	return out
 }
 
-// below says whether a host is the domain or one below it. It is anchored on a
+// Below says whether a host is the domain or one below it. It is anchored on a
 // dot, so that "example.ru" does not take "notexample.ru" with it.
-func below(host, domain string) bool {
+func Below(host, domain string) bool {
 	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
@@ -194,9 +208,9 @@ func shaped(v string) (string, bool) {
 // DropEmptySender takes away the sender's field when it was sent empty: that is
 // no address at all, so the message is as one without the field. Ask SenderValid
 // first, which refuses fields under two names, such as "email" and "Email".
-// posted is every value that was sent under each name, of which fields holds the
-// first. Under one name the first counts: an address followed by an empty one is
-// taken, while an empty one followed by anything says false, and takes nothing.
+// posted is every value that was sent under each name, of which fields holds what
+// is kept: the first that is filled in. It says false, and takes nothing, for a
+// field kept empty under a name with a value that is filled in.
 func DropEmptySender(fields map[string]string, posted map[string][]string) bool {
 	if value, state := SenderAddress(fields); state != SenderOne || !sender.Blank(value) {
 		return true
@@ -205,7 +219,7 @@ func DropEmptySender(fields map[string]string, posted map[string][]string) bool 
 		if !strings.EqualFold(k, "email") {
 			continue
 		}
-		if len(posted[k]) > 1 {
+		if slices.ContainsFunc(posted[k], func(v string) bool { return !sender.Blank(v) }) {
 			return false
 		}
 		delete(fields, k)

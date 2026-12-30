@@ -10,8 +10,7 @@
 .dropzone input { max-width: 100%; }
 /* With the script the zone says what was chosen, and the field lies over all of it, unseen. */
 .dropzone-live input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-/* — the freebie: a file or a link, and only what is chosen is asked for — */
-.give:has(input[name="give"][value="file"]:checked) .give-link, .give:has(input[name="give"][value="link"]:checked) .give-file { display: none; }
+/* — the freebie — */
 .gift { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; font-size: 14.5px; }
 .give-file .connection { margin-bottom: 0; }
 .gift > span:nth-child(2) { flex: 1 1 12ch; min-width: 0; overflow-wrap: anywhere; }
@@ -44,11 +43,17 @@
 .step:not(:last-child)::before { content: ""; position: absolute; left: 18px; top: 52px; bottom: -9px; width: 2px; background: var(--edge); }
 .step-i { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
 .step-i .i { font-size: 19px; }
+.skill { display: flex; align-items: flex-start; gap: 14px; flex: 1; font-size: 14.5px; line-height: 1.55; color: var(--ink-2); }
+.skill p { min-width: 0; overflow-wrap: anywhere; }
+.skill + .cluster { margin-top: 12px; }
+.skill + .cluster > .btn { max-width: 100%; white-space: normal; }
 .step-t { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
 .step strong, .step-kind strong { display: block; font-weight: 600; }
 .step small, .step-kind small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; font-weight: 400; }
 .step.off .step-i { background: var(--wash); color: var(--quiet); }
 .step.off strong { color: var(--quiet); }
+.step-waits { display: block; margin-top: 5px; }
+.step small .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .step.start .step-i { background: var(--button); color: var(--on-button); }
 .step-acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .step-moves { display: flex; gap: 2px; }

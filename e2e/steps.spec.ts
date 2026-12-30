@@ -12,6 +12,7 @@ import { button, field, heading, main, notices, says, steps, tabsTo } from './su
 import { linkTo } from './support/people.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
+import { agentAdds } from './support/waits.ts';
 
 // What happens after a submit (T34 of phase 4; planning/design/batch-3, form.actions and form.action): what only a
 // browser shows. What is saved, sent and refused is in form_steps_test.go and beside it, every state of the pages in
@@ -162,6 +163,59 @@ for (const javaScriptEnabled of [true, false]) {
       });
     });
   }
+}
+
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`for a tag, and what waits for a person, with JavaScript ${javaScriptEnabled ? 'on' : 'off'}, on a phone`, () => {
+    test.use({ ...inOwnApp, javaScriptEnabled, viewport: phone });
+
+    test('TAG-R3, TAG-AC4, form.action.tag: a chat is saved for one tag, and the list says so', async ({ page }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Quote request' });
+      await page.goto(`/admin/forms/${id}/after/new/slack`);
+      const [every, tagged] = [main(page).getByRole('radio', { name: /^Every message/ }), main(page).getByRole('radio', { name: /^Only messages with a tag/ })];
+      await expect(every, 'a new one is for every message').toBeChecked();
+      await field(page, 'Webhook address').fill('https://hooks.example.com/services/zz9f3k');
+      await tagged.check();
+      await button(page, 'Save action').click();
+      await says(page, 'Type a tag, or choose "Every message".');
+      await expect(tagged, 'what was picked stays').toBeChecked();
+      await expect(field(page, 'Webhook address')).toHaveValue('https://hooks.example.com/services/zz9f3k');
+      await field(page, 'Tag').fill('sales lead');
+      await button(page, 'Save action').click();
+      await says(page, 'Saved.');
+      await expect(steps(page)).toContainText('only with the tag');
+      await expect(steps(page)).toContainText('sales lead');
+      if (javaScriptEnabled) await expectNoSidewaysScroll(page);
+    });
+
+    test('TAG-AC9, form.action.waiting: the whole of a long address can be read before it is turned on', async ({ page, ownApp }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Quote request' });
+      const long = `https://hooks.example.net/${'orders-'.repeat(60)}end`;
+      agentAdds(join(ownApp.folder, 'app.db'), id, 'webhook', long);
+      await page.goto(`/admin/forms/${id}/after`);
+      await says(page, long);
+      if (javaScriptEnabled) await expectNoSidewaysScroll(page);
+      await main(page).getByRole('link', { name: /^Look at it/ }).click();
+      await says(page, long);
+      if (javaScriptEnabled) {
+        await expectNoSidewaysScroll(page);
+        // Nothing of it is cut off, which its words alone would not tell.
+        const cut = await main(page).getByText('orders-end').last().evaluate((el) => {
+          for (let at: Element | null = el; at && at.tagName !== 'MAIN'; at = at.parentElement) {
+            const style = getComputedStyle(at);
+            if ((style.overflow !== 'visible' || style.textOverflow === 'ellipsis') && (at.scrollWidth > at.clientWidth + 1 || at.scrollHeight > at.clientHeight + 1)) return at.outerHTML.slice(0, 200);
+          }
+          return '';
+        });
+        expect(cut, 'the address is cut off in').toBe('');
+      }
+      await button(page, 'Turn it on').click();
+      await says(page, 'It is on. New messages go to hooks.example.net from now on.');
+      expect(path(page)).toBe(`/admin/forms/${id}/after`);
+    });
+  });
 }
 
 test.describe('with a script', () => {
@@ -332,6 +386,35 @@ test.describe('with a script', () => {
     await says(page, /Start the address with https:\/\//);
     await expect(field(page, 'Webhook address')).toBeFocused();
     await expect(field(page, 'Webhook address')).toHaveValue('hooks.example.com');
+  });
+
+  test('TAG-AC4: with a tag that is none the focus is at the tag, unless the address is wrong too', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Quote request' });
+    await page.goto(`/admin/forms/${id}/after/new/slack`);
+    await main(page).getByRole('radio', { name: /^Only messages with a tag/ }).check();
+    await field(page, 'Tag').fill('<b>');
+    await field(page, 'Webhook address').fill('hooks.example.com');
+    await button(page, 'Save action').click();
+    await expect(field(page, 'Tag')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field(page, 'Webhook address')).toBeFocused();
+    await field(page, 'Webhook address').fill('https://hooks.example.com/services/zz9f3k');
+    await button(page, 'Save action').click();
+    await expect(field(page, 'Tag')).toBeFocused();
+    await expect(field(page, 'Tag')).toHaveValue('<b>');
+  });
+
+  test('TAG-AC9: an action is looked at and turned on with the keyboard alone', async ({ page, ownApp }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Quote request' });
+    agentAdds(join(ownApp.folder, 'app.db'), id, 'webhook', 'https://hooks.example.net/orders');
+    await page.goto(`/admin/forms/${id}/after`);
+    await tabsTo(page, /^Look at it/);
+    await page.keyboard.press('Enter');
+    await says(page, 'https://hooks.example.net/orders');
+    await tabsTo(page, 'Turn it on');
+    await page.keyboard.press('Enter');
+    await says(page, 'It is on. New messages go to hooks.example.net from now on.');
   });
 });
 

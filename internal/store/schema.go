@@ -30,7 +30,12 @@ CREATE TABLE IF NOT EXISTS forms (
     ready_title    TEXT NOT NULL DEFAULT '',
     ready_button   TEXT NOT NULL DEFAULT '',
     ready_thanks   TEXT NOT NULL DEFAULT '',
-    ready_colours  TEXT NOT NULL DEFAULT ''
+    ready_colours  TEXT NOT NULL DEFAULT '',
+    -- 1 once a message of it was deleted (agent_setup.go): it had one, also when none is left.
+    had_messages   INTEGER NOT NULL DEFAULT 0,
+    -- The token of the agent that made it, and when: create_form gives it back for a while.
+    made_by        TEXT NOT NULL DEFAULT '',
+    made_at        TEXT NOT NULL DEFAULT ''
 );
 
 -- The fields chosen for a form, in the owner's order. Kept also while any field is accepted:
@@ -54,7 +59,17 @@ CREATE TABLE IF NOT EXISTS steps (
     kind    TEXT NOT NULL,
     is_on   INTEGER NOT NULL DEFAULT 1,
     target  TEXT NOT NULL DEFAULT '',
-    fields  TEXT NOT NULL DEFAULT '{}'
+    fields  TEXT NOT NULL DEFAULT '{}',
+    -- The key of the tag that it runs for, '' for every message (tags.go). is_on of such a step is
+    -- 0, for the version before, and on_for_tag says whether it is on.
+    only_tag   TEXT NOT NULL DEFAULT '',
+    on_for_tag INTEGER NOT NULL DEFAULT 0,
+    -- 1 until a person has turned on what an agent set up, and by whom and when it was made.
+    waits      INTEGER NOT NULL DEFAULT 0,
+    added_by   TEXT NOT NULL DEFAULT '',
+    added_at   DATETIME NOT NULL DEFAULT '',
+    -- The token by which it did: an agent takes back only what that one set up.
+    added_token TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_steps_form_id ON steps(form_id, place);
 
@@ -108,6 +123,18 @@ CREATE TABLE IF NOT EXISTS submissions (
     sent_key       TEXT NOT NULL DEFAULT ''
 );
 
+-- The tags on messages (tags.go). One row for each message and key.
+CREATE TABLE IF NOT EXISTS tags (
+    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    form_id       TEXT NOT NULL,
+    key           TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    by_agent      INTEGER NOT NULL DEFAULT 0,
+    tagged_at     DATETIME NOT NULL DEFAULT '',
+    PRIMARY KEY(submission_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_tags_form ON tags(form_id, key, submission_id);
+
 -- One step of one message (runs.go). It stays when its step is removed, so step_id refers
 -- to nothing.
 CREATE TABLE IF NOT EXISTS runs (
@@ -123,6 +150,9 @@ CREATE TABLE IF NOT EXISTS runs (
     claimed_until DATETIME NOT NULL DEFAULT '',
     said          TEXT NOT NULL DEFAULT '',
     ended_at      DATETIME NOT NULL DEFAULT '',
+    -- 1 of a run that a tag made (tags.go). Every other is owed for its message: its step ran for
+    -- every message, and no tag given, taken off or asked for since changes that.
+    for_tag       INTEGER NOT NULL DEFAULT 0,
     UNIQUE(submission_id, step_id)
 );
 CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
@@ -146,7 +176,13 @@ CREATE TABLE IF NOT EXISTS freebies (
     file    TEXT NOT NULL DEFAULT '',
     subject TEXT NOT NULL DEFAULT '',
     body    TEXT NOT NULL DEFAULT '',
-    since   DATETIME NOT NULL DEFAULT ''
+    since   DATETIME NOT NULL DEFAULT '',
+    -- A link that an agent, link_by, set at link_at, and that nobody is given until a person has
+    -- turned it on. link_name is what visitors read for it then.
+    link_waits TEXT NOT NULL DEFAULT '',
+    link_name  TEXT NOT NULL DEFAULT '',
+    link_by    TEXT NOT NULL DEFAULT '',
+    link_at    DATETIME NOT NULL DEFAULT ''
 );
 
 -- The bytes of the file, in pieces from 1. Every file that is saved has a number of its own, so
@@ -359,7 +395,21 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE forms ADD COLUMN ready_button TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN ready_thanks TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN ready_colours TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN had_messages INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE forms ADD COLUMN made_by TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN made_at TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE submissions ADD COLUMN sent_key TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE steps ADD COLUMN only_tag TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE steps ADD COLUMN on_for_tag INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE steps ADD COLUMN waits INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE steps ADD COLUMN added_by TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE steps ADD COLUMN added_at DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE steps ADD COLUMN added_token TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE freebies ADD COLUMN link_waits TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE freebies ADD COLUMN link_name TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE freebies ADD COLUMN link_by TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE freebies ADD COLUMN link_at DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE runs ADD COLUMN for_tag INTEGER NOT NULL DEFAULT 0",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on
@@ -375,6 +425,32 @@ func runAlterMigrations(db *sql.DB) error {
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_leave_key ON waitlist_entries(waitlist_id, leave_key) WHERE leave_key <> ''",
 	}
 	return dbconn.Alter(db, alters, indexes)
+}
+
+// offForBefore switches off again, for the version before, what it switched on of the steps that
+// it must not run: it knows no tag, and nothing of a step that waits for a person. A database
+// without the columns is no work of ours, and whoever judges it says so (Usable).
+func offForBefore(db *sql.DB) error {
+	const on = " FROM steps WHERE is_on <> 0 AND (only_tag <> '' OR waits = 1) OR on_for_tag <> 0 AND waits = 1"
+	q := dbconn.Queued(db)
+	var columns int
+	if err := q.QueryRow("SELECT COUNT(*) FROM pragma_table_info('steps') WHERE name IN ('is_on', 'on_for_tag', 'only_tag', 'waits')").Scan(&columns); err != nil {
+		return fmt.Errorf("steps for the version before: %w", err)
+	}
+	if columns < 4 {
+		return nil
+	}
+	var any bool
+	if err := q.QueryRow("SELECT EXISTS (SELECT 1" + on + ")").Scan(&any); err != nil {
+		return fmt.Errorf("steps for the version before: %w", err)
+	}
+	if !any {
+		return nil
+	}
+	if _, err := q.Exec("UPDATE steps SET is_on = 0, on_for_tag = CASE WHEN waits = 1 THEN 0 ELSE on_for_tag END WHERE id IN (SELECT id" + on + ")"); err != nil {
+		return fmt.Errorf("steps for the version before: %w", err)
+	}
+	return nil
 }
 
 // runSearchMigrations creates the FTS5 index and its triggers, then brings the

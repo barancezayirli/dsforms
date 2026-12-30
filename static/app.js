@@ -102,16 +102,14 @@
      which only worked for one specific DOM shape. Now a button names its source
      explicitly with data-copy="#selector" (or data-copy-text="literal"). */
   function copyFrom(btn) {
+    if (btn.hasAttribute('data-copy-file')) return copyFile(btn);
     var text = btn.getAttribute('data-copy-text');
     if (!text) {
       var target = $(btn.getAttribute('data-copy'));
       if (!target) return;
       text = target.innerText || target.textContent || '';
     }
-    var done = function () {
-      sayOnButton(btn, 'Copied', 1500, '#ph-check');
-      btn.setAttribute('aria-label', 'Copied');
-    };
+    var done = function () { sayCopied(btn); };
     // navigator.clipboard is undefined on any non-secure origin except
     // localhost, and this project explicitly supports plain-http deployments.
     // Swallowing that left a button labelled "Copy" doing literally nothing —
@@ -124,6 +122,29 @@
       return;
     }
     selectInstead(btn, text);
+  }
+
+  function sayCopied(btn) {
+    sayOnButton(btn, 'Copied', 1500, '#ph-check');
+    btn.setAttribute('aria-label', 'Copied');
+  }
+
+  // copyFile copies what the address in data-copy-file gives, to the last byte. The write is
+  // asked for within the press, with the text still to come, or a browser may refuse it. A
+  // sign-in page that answers in place of the file is redirected to, and is not copied.
+  function copyFile(btn) {
+    var cant = function (err) {
+      console.warn('Formward: the file was not copied', err);
+      sayOnButton(btn, "Can't copy here. Use Download.", 4000);
+    };
+    if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) return cant('no clipboard');
+    var text = fetch(btn.getAttribute('data-copy-file'), { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (answer) {
+        if (!answer.ok || answer.redirected) throw new Error('the file could not be had');
+        return answer.blob();
+      })
+      .then(function (file) { return file.slice(0, file.size, 'text/plain'); });
+    navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]).then(function () { sayCopied(btn); }, cant);
   }
 
   // selectInstead selects the source text and tells the user to copy it
@@ -214,9 +235,10 @@
   }
 
   /* — an address that is not named as the address ————————————————————————
-     Each row of the fields has the words, hidden. They show where its kind is Email and no row
-     has the name that data-not-theirs gives, as the server draws them. A screen reader is told
-     when they come at a field, and not again while they stay. */
+     Each row of the fields has the words, hidden. They show where its kind is Email, another row
+     of that kind stands before it and no row has the name that data-not-theirs gives, as the
+     server draws them. A screen reader is told when they come at a field, and not again while
+     they stay. */
 
   // Where it is told. It is on the page from the start, since a status that is new says
   // nothing, and outside what the page is of, so that the words stand there once.
@@ -228,22 +250,27 @@
     document.body.appendChild(hintStatus);
   }
 
-  document.addEventListener('input', function (e) {
-    var form = closest(e.target, 'form');
+  // judgeAddresses shows and takes away the words of a form's rows, as they now stand.
+  function judgeAddresses(form) {
     var notes = form ? $$('[data-not-theirs]', form) : [];
     if (!notes.length) return;
     var named = $$('.line-name input', form).some(function (box) {
       return withoutBlankEnds(box.value).toLowerCase() === notes[0].getAttribute('data-not-theirs');
     });
     var come = null;
+    var first = true; // of the kind Email, which is whoever wrote where no row has the name
     notes.forEach(function (note) {
       var kind = $('select', note.parentNode);
+      var another = kind.value === 'email' && !first;
+      if (kind.value === 'email') first = false;
       var was = note.hidden;
-      note.hidden = named || kind.value !== 'email';
+      note.hidden = named || !another;
       if (was && !note.hidden) come = note;
       if (note.hidden) kind.removeAttribute('aria-describedby');
       else kind.setAttribute('aria-describedby', note.id);
     });
     if (come) hintStatus.textContent = come.textContent;
     else if (notes.every(function (note) { return note.hidden; })) hintStatus.textContent = '';
-  });
+  }
+
+  document.addEventListener('input', function (e) { judgeAddresses(closest(e.target, 'form')); });

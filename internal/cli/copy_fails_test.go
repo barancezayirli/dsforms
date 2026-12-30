@@ -43,6 +43,22 @@ func TestACopyOfWhatIsThereThatIsNotFinishedLeavesNothing(t *testing.T) { // T32
 			t.Errorf("the label was refused %d times, want once", n)
 		}
 	})
+	t.Run("SQLite leaves files beside it", func(t *testing.T) {
+		o, given, unfinished := begin(t)
+		n := 0
+		labelling(unfinished, func() bool {
+			n++
+			there, err := filepath.Glob(filepath.Join(o.backups, ".unfinished-*.db"))
+			o.must(err)
+			for _, copied := range there {
+				o.must(errors.Join(os.WriteFile(copied+"-wal", []byte("zz"), 0o600), os.WriteFile(copied+"-shm", []byte("zz"), 0o600)))
+			}
+			return len(there) == 1
+		}).during(func() { o.failsToPutBack(given, "say whose the copy is") })
+		if n != 1 {
+			t.Errorf("the label was refused %d times, want once", n)
+		}
+	})
 	t.Run("the disk is full by then", func(t *testing.T) {
 		if !ownprocess.Is(t) { // the limit is one for a whole process
 			return
@@ -99,4 +115,27 @@ func TestACopyOfTheServiceHasNothingHalfMade(t *testing.T) { // T32, ORG-AC31
 	folder := filepath.Join(o.backups, left[0])
 	o.isWhole(folder, []string{o.acme, o.pub})
 	o.hasOnly(folder, o.acme, o.pub)
+}
+
+// TestWhyACopyFailedIsSaidWhereWhatIsLeftStaysToo: the copy of one organization can't be told whose it is, and
+// what stands beside it can't be taken away. Whoever asked reads the first, which is what they can mend.
+func TestWhyACopyFailedIsSaidWhereWhatIsLeftStaysToo(t *testing.T) { // T32, ORG-AC31
+	o := newOffices(t)
+	copied := filepath.Join(o.backups, "*", "orgs", o.box+".db")
+	var out, errOut string
+	var code int
+	labelling(func(path string) bool { is, err := filepath.Match(copied, path); o.must(err); return is }, func() bool {
+		there, err := filepath.Glob(copied)
+		o.must(err)
+		for _, one := range there {
+			o.must(os.MkdirAll(filepath.Join(one+"-shm", "zz"), 0o700))
+		}
+		return len(there) == 1
+	}).during(func() { out, errOut, code = run("backup", "create") })
+	if code != 1 || !strings.Contains(errOut, "say whose the copy is") || !strings.Contains(errOut, o.box+".db-shm") || strings.Contains(out, "created") {
+		t.Errorf("ORG-AC31 it ended with %d, %q and %q; want 1, why the copy failed, and what is left", code, out, errOut)
+	}
+	if left := o.whole(); len(left) > 0 {
+		t.Errorf("ORG-AC31 it leaves %q, which has the name of a whole copy", left)
+	}
 }

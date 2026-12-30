@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -80,15 +81,15 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// submit.go: both ways out of this handler send the browser somewhere.
 	redirectURL := redirectTarget(r, "waitlist submit: "+waitlistID, wl.Redirect, h.BaseURL, ExtractIP(r))
 
-	email := strings.TrimSpace(r.FormValue("email"))
+	email := strings.TrimSpace(fields.First(sentAs(r, "email")))
 	// Extra fields → JSON data (exclude email + internal fields).
-	data := make(map[string]string)
+	extra := url.Values{}
 	for key, values := range r.PostForm {
-		if key == "email" || internalFields[key] || len(values) == 0 {
-			continue
+		if key != "email" && !internalFields[key] {
+			extra[key] = values
 		}
-		data[key] = values[0]
 	}
+	data := fields.Every(extra)
 	if email == "" {
 		what := noAddress
 		if len(data) == 0 && !r.PostForm.Has("email") {
@@ -99,16 +100,22 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.Pages.refuse(w, r, aSignup, what)
 		return
 	}
-	_, isFile := files["email"]
+	_, isFile := files.named["email"]
 	email, ok := listAddress(email)
 	if !ok || isFile {
 		h.Pages.refuse(w, r, aSignup, badAddress)
 		return
 	}
 
+	if tooLongToKeep(data, r.PostForm) {
+		log.Printf("waitlist submit: %s: a field is too long", waitlistID)
+		h.Pages.unread(w, r, aSignup, &http.MaxBytesError{Limit: maxText})
+		return
+	}
+
 	// Somebody caught is told what a new sign-up would be. The address is never
 	// looked up, or this would say who is on the list, and leave no trace.
-	if trapped(r, store.UsualTrap, "waitlist submit: dropped sign-up for "+waitlistID) {
+	if trapped(r, files, store.UsualTrap, "waitlist submit: dropped sign-up for "+waitlistID) {
 		next, err := h.Store.NextPosition(waitlistID)
 		if err != nil {
 			log.Printf("waitlist submit: next position of %s: %v", waitlistID, err)

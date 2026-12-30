@@ -33,8 +33,8 @@ func TestAToolThatBreaksIsAnErrorOfThatCall(t *testing.T) { // ORG-AC15, ORG-AC2
 		name  string
 		stand func(t *testing.T) *harness
 	}{
-		{"of the service", func(t *testing.T) *harness { return newHarnessFor(t, roles.As(roles.Owner), "read", "write", "delete") }},
-		{"of an install", func(t *testing.T) *harness { return newHarness(t, "read", "write", "delete") }},
+		{"of the service", func(t *testing.T) *harness { return newHarnessFor(t, roles.As(roles.Owner), thePermissions...) }},
+		{"of an install", func(t *testing.T) *harness { return newHarness(t, thePermissions...) }},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()

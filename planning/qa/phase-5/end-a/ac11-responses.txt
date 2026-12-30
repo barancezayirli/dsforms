@@ -1,0 +1,6 @@
+On a form with a message, change_form, each "Nothing was changed. A person can do it here: <page>":
+rename (/edit); remove, empty, reorder fields; a field made required or of another kind; another spelling; a new required field; a number or text field where only chosen fields are taken; the trap's name; only_these_fields false (/fields); spam_threshold 1 and 20 (/spam); another or emptied title or thanks (/ready); several at once: all three pages.
+Taken: a long field that is not required, colours and a button that nobody had chosen, spam_threshold 0 where it was 0.
+take_back: of its own waiting action taken; of a person's action, of one that is on, or of another token's: "An agent takes back only an action of its own that waits." (/after).
+After every message was deleted: rename and fewer fields still refused.
+set_freebie on a freebie that is given, with other words: "What a person set stays as it is".

@@ -19,6 +19,7 @@ var Pages = []Page{
 	{File: "form_step.html"},
 	{File: "form_step_new.html"},
 	{File: "form_step_twenty.html"},
+	{File: "form_step_waits.html"},
 	{File: "twenty.html"},
 	{File: "form_detail.html"},
 	{File: "submission_detail.html"},
@@ -36,6 +37,7 @@ var Pages = []Page{
 	{File: "account.html"},
 	{File: "tokens.html"},
 	{File: "token_new.html"},
+	{File: "skills.html"},
 	{File: "backups.html"},
 	{File: "role_no.html"},
 	// The hosted service's own, which an install never shows.

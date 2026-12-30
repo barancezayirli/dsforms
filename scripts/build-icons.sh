@@ -48,7 +48,7 @@ gauge gear-six github-logo hard-drives
 link list list-numbers lock-key
 magnifying-glass megaphone
 package paper-plane-tilt plugs plugs-connected plus plus-circle prohibit
-question
+question robot
 selection-slash shield-check shield-warning sidebar-simple sign-out slack-logo
 sliders-horizontal star
 terminal-window text-aa trash tray tray-arrow-down
@@ -58,7 +58,7 @@ warning warning-circle webhooks-logo x
 
 # The icons of the hosted service's own pages that the others do not have. They are a
 # sprite of their own, so that a page of an install does not carry them.
-HOSTED_ICONS="hourglass-medium clock buildings users robot receipt handshake credit-card paint-brush"
+HOSTED_ICONS="hourglass-medium clock buildings users receipt handshake credit-card paint-brush"
 
 check_mode=0
 [ "${1:-}" = "--check" ] && check_mode=1

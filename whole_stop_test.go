@@ -1,13 +1,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -26,18 +29,21 @@ import (
 // once more ten minutes later (E5). So each step may have been done once more for each time that it was cut off,
 // and no more often. Twenty has nothing twice (E6), and a waitlist nobody. In the end all is well, so nothing is
 // lost either: only what a mail server refuses for good, or was tried five times, may have failed.
+//
+// Meanwhile an agent and a person put tags on the messages and take them off (T56; TAG-AC18): the step for a tag
+// is held to the same, by the messages that were given it, and one that waits for a person is never done.
 
 // theTimesOfStops is how much of it one test does.
 type theTimesOfStops struct{ stops, visitors, held int }
 
-func TestAnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6
+func TestAnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6, TAG-AC18, TAG-R3
 	t.Parallel()
 	eachNumber(t, 1, 4, func(t *testing.T, number uint64) {
 		stopsAtRandom(t, number, theTimesOfStops{stops: 3, visitors: 3, held: 1})
 	})
 }
 
-func TestSlow_AnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6
+func TestSlow_AnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6, TAG-AC18, TAG-R3
 	t.Parallel()
 	eachNumber(t, 5, 12, func(t *testing.T, number uint64) {
 		stopsAtRandom(t, number, theTimesOfStops{stops: 8, visitors: 6, held: 2})
@@ -116,7 +122,20 @@ type aVisit struct {
 	id        string // of one that was held
 	sent      bool   // the visitor, or whoever pressed "Not spam", was told that it worked
 	page      string // where the visitor landed
+
+	// tag says who gives it the tag, "" for nobody: "agent", "person", "both" at once, or an agent whose tag a
+	// person takes off again, "off", which the agent then gives once more, at once, "again", or once its step is
+	// done, "later".
+	tag    string
+	asked  bool // somebody has sent that
+	tagged bool // and was told that it has the tag
+	off    bool // or that it is off again, and of "again" and "later" that it is on after that
 }
+
+// whoTags are the ways in which a message may get its tag. Some get none.
+var whoTags = []string{"", "", "agent", "person", "both", "off", "again", "later"}
+
+const forLeads = "Sales lead"
 
 // stopping is a program that is stopped at random, with all that was sent to it: an install, or the hosted
 // service with one organization (hosted_whole_stop_test.go).
@@ -132,7 +151,9 @@ type stopping struct {
 	o      *beyond
 	chance *rand.Rand
 	owner  *session
+	agent  string // a token that reads and tags
 	visits []*aVisit
+	sorted atomic.Int64   // how often an agent has asked, each time from a computer of its own
 	cut    map[string]int // how often a run was cut off
 	saved  string         // how many are to be done in Twenty before the next stop
 }
@@ -147,7 +168,11 @@ func stopsAtRandom(t *testing.T, number uint64, times theTimesOfStops) {
 		t.Fatal(err)
 	}
 	x.makes(s, times.stops*times.held)
-	if err := s.Close(); err != nil {
+	ada, err := s.GetUserByUsername("ada")
+	if err == nil {
+		x.agent, _, err = s.CreateAPIToken(ada.ID, "Sorter", []string{"read", "tag"}, nil, 0)
+	}
+	if err := errors.Join(err, s.Close()); err != nil {
 		t.Fatal(err)
 	}
 	x.goesThrough(times)
@@ -161,7 +186,12 @@ func newStopping(t *testing.T, number uint64, p *program) *stopping {
 		}
 	})
 	x := &stopping{program: p, t: t, o: newBeyond(t).onThisComputer(), chance: rand.New(rand.NewPCG(number, 46)), cut: map[string]int{}}
-	x.last = append(mailingBy(x.o.box), "RATE_BURST=10000", "RATE_PER_MINUTE=10000")
+	x.last = append(mailingBy(x.o.box), "RATE_BURST=10000", "RATE_PER_MINUTE=10000", "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
+	for _, who := range []string{"leads", "nobody"} { // whom the step for a tag tells, and the one that waits for a person
+		srv := httptest.NewServer(x.o.takes(who))
+		t.Cleanup(srv.Close)
+		x.o.at[who] = srv.URL
+	}
 	return x
 }
 
@@ -193,6 +223,16 @@ func (x *stopping) makes(s *store.Store, held int) {
 	ids := ofSteps(x.t, s, "f1", "email "+theOwner, "slack "+x.o.at["slack"], "discord "+x.o.at["discord"], "webhook "+x.o.at["webhook"], "waitlist w1", "twenty")
 	savesIn(x.t, s, ids[5], x.o.Twenty, x.o.at["twenty"])
 	givesFile(x.t, s, "f1", "Price list 2027.pdf", priceList)
+	for _, one := range []store.Step{
+		{Kind: store.StepWebhook, On: true, Target: x.o.at["leads"], OnlyTag: forLeads},
+		{Kind: store.StepWebhook, Target: x.o.at["nobody"], Waits: true, AddedBy: formBuilder},
+		{Kind: store.StepWebhook, Target: x.o.at["nobody"], OnlyTag: forLeads, Waits: true, AddedBy: formBuilder},
+	} {
+		one.FormID, one.AddedAt = "f1", time.Now().Add(-2*time.Hour) // before any message came
+		if _, err := s.AddStep(one); err != nil {
+			x.t.Fatal(err)
+		}
+	}
 	for n := range held {
 		v := x.somebody()
 		v.id = fmt.Sprintf("held-%03d", n)
@@ -212,6 +252,7 @@ func (x *stopping) somebody() *aVisit {
 	case by < 3 && n > 0:
 		v.who = x.visits[x.chance.IntN(n)].who
 	}
+	v.tag = pickOf(x.chance, whoTags...)
 	x.visits = append(x.visits, v)
 	return v
 }
@@ -222,7 +263,7 @@ func (x *stopping) somebody() *aVisit {
 func (x *stopping) round(times theTimesOfStops) {
 	x.t.Helper()
 	x.tenMinutesLater()
-	for _, who := range []string{"slack", "discord", "webhook", "twenty", "mail"} {
+	for _, who := range []string{"slack", "discord", "webhook", "twenty", "mail", "leads"} {
 		status := 0
 		if x.chance.IntN(8) == 0 {
 			status = http.StatusServiceUnavailable
@@ -287,9 +328,21 @@ func (x *stopping) round(times theTimesOfStops) {
 		}
 		return byForce
 	})
+	var left []*aVisit // what the stop before had left, chosen before any of them is under way
+	for _, v := range x.visits {
+		if v.asked && !slices.Contains(visits, v) {
+			left = append(left, v)
+		}
+	}
 	var all sync.WaitGroup
 	for i, v := range visits {
-		all.Go(func() { x.comes(site, v, len(x.visits)*10+i) })
+		all.Go(func() {
+			x.comes(site, v, len(x.visits)*10+i)
+			x.tags(site, v)
+		})
+	}
+	for _, v := range left {
+		all.Go(func() { x.tags(site, v) })
 	}
 	all.Wait()
 	x.goesOn(ended)
@@ -362,6 +415,73 @@ func (x *stopping) comes(site string, v *aVisit, computer int) {
 	v.page = resp.Header.Get("Location")
 }
 
+// isSorted says whether its tag is as v.tag wants it.
+func (v *aVisit) isSorted() bool {
+	return v.tag == "" || v.off || v.tagged && !slices.Contains([]string{"off", "again", "later"}, v.tag)
+}
+
+// tags has a message get its tag as v.tag says, and says what was answered. Whoever was not answered, since the
+// program was gone or the message is not in the inbox, asks again the next time.
+func (x *stopping) tags(site string, v *aVisit) {
+	if v.isSorted() {
+		return
+	}
+	calls := func(tool string, args map[string]any) map[string]any {
+		_, said, err := support.Ask(func(r *http.Request) (*http.Response, error) {
+			r.Header.Set("X-Forwarded-For", fmt.Sprintf("2001:db8:56::%x", x.sorted.Add(1)))
+			return (&http.Client{Timeout: longest, Transport: &http.Transport{DisableKeepAlives: true}}).Do(r)
+		}, site, x.agent, tool, args)
+		if err != nil {
+			return nil
+		}
+		return said
+	}
+	var id string
+	for _, one := range list(calls("list_submissions", map[string]any{"form_id": "f1", "status": "all", "limit": 100}), "submissions") {
+		if fields, _ := one["fields"].(map[string]any); fields["message"] == v.text {
+			id = fmt.Sprint(one["id"])
+		}
+	}
+	if id == "" {
+		return
+	}
+	presses := func(what, name string) bool {
+		resp, err := x.owner.client.PostForm(site+x.root+"/admin/submissions/"+id+"/tag", url.Values{what: {name}})
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusSeeOther
+	}
+	asks := func(name string) bool {
+		of := list(calls("tag_submissions", map[string]any{"submission_ids": []string{id}, "tag": name}), "results")
+		return len(of) == 1 && of[0]["ok"] == true
+	}
+	v.asked = true
+	switch v.tag {
+	case "agent":
+		v.tagged = asks(forLeads)
+	case "person":
+		v.tagged = presses("add", " sales  LEAD ")
+	case "both":
+		var both sync.WaitGroup
+		var one, other bool
+		both.Go(func() { one = asks(forLeads) })
+		both.Go(func() { other = presses("add", "SALES LEAD") })
+		both.Wait()
+		v.tagged = one || other
+	case "off":
+		v.tagged = v.tagged || asks(forLeads)
+		v.off = v.tagged && presses("remove", forLeads)
+	case "again", "later":
+		v.tagged = v.tagged || asks(forLeads)
+		if v.tag == "later" && len(x.rows(x.t, "SELECT id FROM runs WHERE for_tag = 1 AND state = 'waits' AND submission_id = '"+id+"'")) > 0 {
+			return // the rest comes the next time
+		}
+		v.off = v.tagged && presses("remove", forLeads) && asks(" SALES lead")
+	}
+}
+
 // goesOn waits until every step was tried, or the program has ended, or two more were saved in Twenty: a program
 // that was just started does so at once, and has the third wait for its turn for seconds.
 func (x *stopping) goesOn(ended func(time.Duration) (int, error)) {
@@ -400,7 +520,12 @@ func (x *stopping) goesOnToTheEnd() {
 		x.tenMinutesLater()
 		x.owner.site = x.start(x.t)
 		x.goesOn(x.ended)
-		if x.rows(x.t, "SELECT (SELECT count(*) FROM runs WHERE state = 'waits') + (SELECT count(*) FROM submissions WHERE is_held = 2)")[0] == "0" {
+		for _, v := range x.visits {
+			x.tags(x.owner.site, v)
+		}
+		x.goesOn(x.ended)
+		sorted := !slices.ContainsFunc(x.visits, func(v *aVisit) bool { return v.asked && !v.isSorted() })
+		if sorted && x.rows(x.t, "SELECT (SELECT count(*) FROM runs WHERE state = 'waits') + (SELECT count(*) FROM submissions WHERE is_held = 2)")[0] == "0" {
 			return
 		}
 		x.stop()
@@ -448,7 +573,7 @@ func (x *stopping) isAllDone() {
 		wrote[v.who] = wrote[v.who] || in
 		runs := map[string]string{}
 		if in {
-			for _, row := range x.rows(x.t, "SELECT kind, id, tries, state, why || said FROM runs WHERE submission_id = '"+strings.Fields(got[0])[0]+"'") {
+			for _, row := range x.rows(x.t, "SELECT kind, id, tries, state, why || said FROM runs WHERE for_tag = 0 AND submission_id = '"+strings.Fields(got[0])[0]+"'") {
 				kind, rest, _ := strings.Cut(row, " ")
 				runs[kind] = rest
 			}
@@ -456,6 +581,7 @@ func (x *stopping) isAllDone() {
 				x.t.Errorf("ACT-AC50 the message %s has the steps %q, want one of each of the %d", v.text, runs, len(theWholeWay))
 			}
 		}
+		x.isTagged(v, in, got)
 		came := map[string]int{"email": told[v.text], "twenty": notes[v.text]}
 		for _, way := range []string{"slack", "discord", "webhook"} {
 			for _, body := range x.o.got(way) {
@@ -519,6 +645,17 @@ func (x *stopping) isAllDone() {
 			x.t.Errorf("ACT-AC50 the page of %s speaks of an email, and none went", v.who)
 		}
 	}
+	if told := x.o.got("nobody"); len(told) > 0 {
+		x.t.Errorf("TAG-R6 a step that waits for a person ran %d times", len(told))
+	}
+	for _, way := range []string{"agent", "person", "both", "off", "again", "later"} {
+		if !slices.ContainsFunc(x.visits, func(v *aVisit) bool { return v.tag == way && v.tagged }) {
+			x.t.Logf("no message was tagged by %q with this number", way)
+		}
+	}
+	if !slices.ContainsFunc(x.visits, func(v *aVisit) bool { return v.tagged }) {
+		x.t.Error("nobody tagged anything, so this tests little")
+	}
 	people := map[string]int{}
 	for _, one := range x.o.Live(twentytest.People) {
 		people[one.Text("emails.primaryEmail")]++
@@ -527,6 +664,55 @@ func (x *stopping) isAllDone() {
 		if n != 1 {
 			x.t.Errorf("E6 in Twenty %s is there %d times", who, n)
 		}
+	}
+}
+
+// isTagged looks at the tag of one message, and at what came of the step for it: once for whoever got the tag,
+// however often and by whomever it was given, and with a reason where it was left out.
+func (x *stopping) isTagged(v *aVisit, in bool, got []string) {
+	x.t.Helper()
+	came := 0
+	for _, body := range x.o.got("leads") {
+		if strings.Contains(x.o.read("leads", body), v.text) {
+			came++
+		}
+	}
+	if !in || v.tag == "" {
+		if came > 0 {
+			x.t.Errorf("TAG-R3 the message %s went out %d times by the step for a tag, and never had one", v.text, came)
+		}
+		return
+	}
+	id := strings.Fields(got[0])[0]
+	tags := x.rows(x.t, "SELECT key FROM tags WHERE submission_id = '"+id+"'")
+	runs := x.rows(x.t, "SELECT id, tries, state, why || said FROM runs WHERE for_tag = 1 AND submission_id = '"+id+"'")
+	if want := map[bool][]string{false: {"sales lead"}}[v.tag == "off"]; !v.tagged || v.off == slices.Contains([]string{"agent", "person", "both"}, v.tag) || !slices.Equal(tags, want) {
+		x.t.Errorf("TAG-AC5 the message %s, tagged by %q (told that it is: %v, that it is off: %v), has the tags %q, want %q", v.text, v.tag, v.tagged, v.off, tags, want)
+	}
+	if len(runs) != 1 {
+		x.t.Errorf("TAG-R3 the message %s got a tag, and its step has the runs %q, want one", v.text, runs)
+		return
+	}
+	run, rest, _ := strings.Cut(runs[0], " ")
+	if x.cut[run] > 0 {
+		x.t.Logf("the step for the tag of %s was cut off", v.text)
+	}
+	tries, stands, _ := strings.Cut(rest, " ")
+	state, why, _ := strings.Cut(stands, " ")
+	least, most := 1, 1+x.cut[run]
+	switch {
+	case state == "failed" && tries >= fmt.Sprint(store.RunTries):
+		least = 0
+	case state == "left_out" && v.tag == "off":
+		least, most = 0, x.cut[run]
+	case state != "done":
+		x.t.Errorf("TAG-R3 the step for the tag of %s is %q after %s tries, want it done, as all is well", v.text, stands, tries)
+	}
+	if state != "done" && strings.TrimSpace(why) == "" {
+		x.t.Errorf("TAG-AC18 the step for the tag of %s is %q, and nothing says why", v.text, state)
+	}
+	if came < least || came > most {
+		x.t.Errorf("TAG-R3 the message %s went out %d times by the step for its tag, want %d to %d (the step is %q)", v.text, came, least, most, stands)
 	}
 }
 

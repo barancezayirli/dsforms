@@ -55,13 +55,14 @@ func (s *Store) saveBasics(form, name, emailTo string, shown *string) error {
 	})
 }
 
-// firstAddress is that of the first email step of a form that is on, "" where there is none.
+// firstAddress is that of the first email step of a form that is on, for every message, "" where
+// there is none.
 func firstAddress(tx *sql.Tx, form string) (string, error) {
 	all, err := stepsOf(tx, form)
 	if err != nil {
 		return "", err
 	}
-	if at := slices.IndexFunc(all, func(o Step) bool { return o.On && o.Kind == StepEmail }); at >= 0 {
+	if at := slices.IndexFunc(all, func(o Step) bool { return ofForm(o) && o.Kind == StepEmail }); at >= 0 {
 		return all[at].Target, nil
 	}
 	return "", nil

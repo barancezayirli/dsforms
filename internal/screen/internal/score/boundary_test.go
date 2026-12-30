@@ -3,7 +3,11 @@ package score
 import (
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
+
+func truncateMatch(s string) string { return sender.Head(s, maxMatchRunes) }
 
 // The tests here pin boundaries a mutation sweep found unguarded: flipping the
 // comparison at each one kept the whole suite green. A heuristic whose threshold
@@ -39,6 +43,20 @@ func TestTruncateMatchBoundary(t *testing.T) {
 		}
 		if !isValidUTF8(got) {
 			t.Error("truncation split a multi-byte character")
+		}
+	})
+
+	t.Run("T58 cuts between what a reader sees as signs", func(t *testing.T) {
+		t.Parallel()
+		for before, sign := range map[int]string{maxMatchRunes - 1: "e\u0301", maxMatchRunes - 3: "👩\u200d👩\u200d👧", maxMatchRunes - 2: "x🇩🇪"} {
+			start := strings.Repeat("a", before)
+			want := start
+			if sign[0] == 'x' {
+				want += "x"
+			}
+			if got := truncateMatch(start + sign + " and more"); got != want {
+				t.Errorf("T58 of %d letters and %+q this keeps %+q", before, sign, got[min(len(got), before):])
+			}
 		}
 	})
 }

@@ -48,13 +48,13 @@
       </button>
     </form>
     {{- end}}
-    {{with replyTo .Submission.Data}}
+    {{with .Writer.ReplyTo}}
     <a class="btn btn-primary" href="{{.}}">
       <svg class="i" aria-hidden="true"><use href="#ph-arrow-bend-up-left"/></svg>Reply
     </a>
-    {{else}}
+    {{else}}{{if not .AddressUnread}}
     <span class="muted">no email address</span>
-    {{end}}
+    {{end}}{{end}}
   </div>
 </div>
 {{end}}
@@ -72,6 +72,34 @@
   <hr class="hr">
 
   {{template "message-fields" (dict "Fields" .Fields "Message" .Message "Hidden" .Hidden)}}
+
+  <div class="message-tags">
+    <div class="field-key message-label">tags</div>
+    {{- if .Fragment}}{{with .Flash}}
+    {{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message)}}
+    {{- end}}{{end}}
+    {{- if .TagsUnread}}
+    <p class="rule-field">The tags can't be read right now.</p>
+    {{- else}}
+    <!-- Two forms, so that Enter in the field adds, and takes nothing off. -->
+    <div class="tag-list">
+      {{- with .Tags}}
+      <form method="POST" action="{{$.Root}}/admin/submissions/{{$.Submission.ID}}/tag" class="tag-list" data-stays-in-panel>
+        {{- template "list-place" $.At}}
+        {{- range .}}
+        <span class="tag tag-own"><bdi>{{.Name}}</bdi>{{if .ByAgent}} <small>by agent</small>{{end}}
+          <button type="submit" name="remove" value="{{.Name}}" title="Remove tag" aria-label="Remove tag {{.Name}}"><svg class="i" aria-hidden="true"><use href="#ph-x"/></svg></button></span>
+        {{- end}}
+      </form>
+      {{- end}}
+      <form method="POST" action="{{$.Root}}/admin/submissions/{{.Submission.ID}}/tag" class="tag-add" data-stays-in-panel>
+        {{- template "list-place" .At}}
+        <input class="input" name="add" value="{{.Retype}}" placeholder="New tag" aria-label="New tag" autocomplete="off"{{if .AtTags}} autofocus{{end}}>
+        <button class="btn btn-quiet" type="submit">Add</button>
+      </form>
+    </div>
+    {{- end}}
+  </div>
 </div>
 
 {{template "happened" .}}
@@ -142,8 +170,7 @@
         {{if .Done}}<svg class="i" role="img" aria-label="Done"><use href="#ph-check-circle"/></svg>{{end}}
         {{if .Again}}
         <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/submissions/{{$.Submission.ID}}/runs/{{.Again}}/again">
-          {{if gt $.At.Page 1}}<input type="hidden" name="from" value="{{$.At.Page}}">{{end}}
-          {{if $.At.Size}}<input type="hidden" name="size" value="{{$.At.Size}}">{{end}}
+          {{- template "list-place" $.At}}
           <button class="btn btn-primary" type="submit" aria-label="Try again: {{.Name}}">Try again</button>
         </form>
         {{end}}
@@ -155,3 +182,10 @@
 </section>
 {{end}}{{end}}
 {{end}}
+
+{{/* The place in the list that a message was opened from, for a form that sends it as fields. */}}
+{{define "list-place"}}
+{{- if gt .Page 1}}<input type="hidden" name="from" value="{{.Page}}">{{end}}
+{{- if .Size}}<input type="hidden" name="size" value="{{.Size}}">{{end}}
+{{- with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
+{{- end}}

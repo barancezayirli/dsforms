@@ -20,6 +20,9 @@ const (
 type RunNow struct {
 	Run
 	Step StepNow
+	// TagGone says that a tag made it and its message has that tag no more, so that it can't be
+	// tried (canBeAgain).
+	TagGone bool
 }
 
 // RunsOf is what each step did of a message, in the order of the list as it was, for whoever
@@ -31,12 +34,13 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	}
 	// What its step is now, and whether the run's person was taken off a waitlist since.
 	type now struct {
-		id             string
-		there, on, off bool
+		id                      string
+		there, on, off, tagGone bool
 	}
 	found, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (one now, err error) {
-		return one, row.Scan(&one.id, &one.there, &one.on, &one.off)
-	}, "SELECT r.id, s.id IS NOT NULL, COALESCE(s.is_on, 0), "+runIsTakenOff+
+		return one, row.Scan(&one.id, &one.there, &one.on, &one.off, &one.tagGone)
+	}, "SELECT r.id, s.id IS NOT NULL, COALESCE("+stepOn+", 0), "+runIsTakenOff+
+		", NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = r.id AND "+tagThere+")"+
 		" FROM runs r LEFT JOIN steps s ON s.id = r.step_id WHERE r.submission_id = ?", submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("the steps of its runs: %w", err)
@@ -47,7 +51,7 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	}
 	all := make([]RunNow, 0, len(runs))
 	for _, one := range runs {
-		n := RunNow{Run: one}
+		n := RunNow{Run: one, TagGone: of[one.ID].tagGone}
 		switch is := of[one.ID]; {
 		case one.StepID == string(StepFreebie): // it is of no step that could be off or gone
 		case !is.there:

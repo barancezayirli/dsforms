@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -29,6 +30,7 @@ import (
 // SubmitStore reads the rules and bumps a hit counter, but cannot add or delete
 // one.
 type QuarantineStore interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error)
 	ClearShownHeld(m store.HeldMark) (deleted, left int, err error)
 	DeleteFilterRule(id string) (bool, error)
@@ -88,6 +90,7 @@ type heldRow struct {
 	store.Submission
 	FormName string
 	Signals  []store.SpamSignal
+	Accepts  fields.Rules // the form's, for whose address the message has
 	From     string
 	Age      string
 
@@ -99,12 +102,15 @@ type heldRow struct {
 	SignalsFailed bool
 }
 
+// Writer is who wrote the message.
+func (r heldRow) Writer() sender.Writer { return r.Accepts.Writer(r.Data) }
+
 // FromWhole is the sender's name for the panel of the one that is open.
 func (r heldRow) FromWhole() string {
 	if r.Hidden {
 		return hiddenSender
 	}
-	return sender.Name(r.Data)
+	return r.Writer().Name()
 }
 
 // hiddenSender stands where a sender who can't be read would.
@@ -127,7 +133,7 @@ type writtenFields struct {
 // Sender is the address a rule about this sender is made from, or "" when the
 // screener takes none for the sender.
 func (r heldRow) Sender() string {
-	address, _ := screen.SenderAddress(r.Data)
+	address, _ := screen.SenderAddressAt(r.Data, r.Writer().At)
 	return address
 }
 
@@ -306,7 +312,9 @@ func (d quarantineData) ListPlace() string {
 func (d quarantineData) place() Place { return Place{Page: d.Pager.Page, Size: d.Pager.PageSize} }
 
 // PagesURL is the address of a page of the list, up to the page's number.
-func (d quarantineData) PagesURL() string { return pagesURL(quarantinePath(d.Root), d.Pager.PageSize) }
+func (d quarantineData) PagesURL() string {
+	return pagesURL(quarantinePath(d.Root), "", d.Pager.PageSize)
+}
 
 // quarantinePath is the address of the quarantine of the organization at root.
 func quarantinePath(root string) string { return root + "/admin/quarantine" }
@@ -343,9 +351,14 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	names, namesFailed := h.formNames()
 	reasons := h.reasonsOf(r, h.Store)
 	signalsFailed := false
+	forms := make([]string, len(held))
+	for i, sub := range held {
+		forms[i] = sub.FormID
+	}
+	rules, rulesErr := h.Store.AddressRules(forms)
 	rows := make([]heldRow, 0, len(held))
 	for _, sub := range held {
-		row := h.row(reasons, sub, names)
+		row := h.row(reasons, sub, names, rules[sub.FormID])
 		signalsFailed = signalsFailed || row.SignalsFailed
 		rows = append(rows, row)
 	}
@@ -393,7 +406,9 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 			h.Broke(w, fmt.Errorf("quarantine: get %s: %w", logline.ID(wanted), err))
 			return
 		default:
-			row := h.row(reasons, sub, names)
+			of, err := h.Store.AddressRules([]string{sub.FormID})
+			rulesErr = errors.Join(rulesErr, err)
+			row := h.row(reasons, sub, names, of[sub.FormID])
 			signalsFailed = signalsFailed || row.SignalsFailed
 			selected = &row
 		}
@@ -475,6 +490,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		heldLinks, heldErr = h.Store.HeldLinksAtWork(h.Limits.Now())
 	}
 	data.Links, data.HeldLinks = links, heldLinks
+	data.Degraded = logged("quarantine: the fields of the forms", rulesErr) || data.Degraded
 	data.Degraded = logged("quarantine: the links of the listed", linksErr) || data.Degraded
 	data.Degraded = logged("quarantine: the links of the held", heldErr) || data.Degraded
 	// The list has its notice over the panel that is read, which the focus may be on.
@@ -548,7 +564,7 @@ func (h *QuarantineHandler) hiddenBox(r *http.Request, sub store.Submission) (bo
 }
 
 // row is a held message with its reasons, as reasons reads them for whoever asks.
-func (h *QuarantineHandler) row(reasons func(id string) ([]store.SpamSignal, error), sub store.Submission, names map[string]string) heldRow {
+func (h *QuarantineHandler) row(reasons func(id string) ([]store.SpamSignal, error), sub store.Submission, names map[string]string, rules fields.Rules) heldRow {
 	signals, err := reasons(sub.ID)
 	if err != nil {
 		// Rendering a hold with no stated reason reads as "the filter is
@@ -556,7 +572,7 @@ func (h *QuarantineHandler) row(reasons func(id string) ([]store.SpamSignal, err
 		// so an unreadable breakdown says so instead of showing nothing.
 		log.Printf("quarantine: signals for %s: %v", sub.ID, err)
 	}
-	from := sender.Label(sub.Data)
+	from := rules.Writer(sub.Data).Label()
 	if sub.Hidden {
 		from = hiddenSender
 	}
@@ -569,6 +585,7 @@ func (h *QuarantineHandler) row(reasons func(id string) ([]store.SpamSignal, err
 		Submission: sub,
 		FormName:   name,
 		Signals:    signals,
+		Accepts:    rules,
 		From:       from,
 		// Time in quarantine, not time since it was submitted: this is read
 		// against "Auto-deleted after N days", and it is the age the retention

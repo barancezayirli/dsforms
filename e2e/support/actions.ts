@@ -5,14 +5,16 @@ import type { App } from './app.ts';
 import { comes } from './comes.ts';
 import { aHook, beside, emailsEnded, fiveSteps, pressesAgain, sendsAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
-import { addStep, getsOne, gives, newForm, write } from './made.ts';
+import { addStep, getsOne, gives, newForm, tag, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
 import { hasLeft } from './pages.ts';
-import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, standInOrder, steps } from './parts.ts';
+import { bar, button, field, fieldNames, fileOf, heldPanel, main, rowOf, rows, says, senders, standInOrder, steps } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
+import { downloaded, skill } from './skills.ts';
 import { expect } from './test.ts';
 import { aTwenty, connects, savesPeople } from './twenty.ts';
+import { agentAdds, linkWaits } from './waits.ts';
 
 /** What an action has to work with: an app of its own, filled by `seed`, and a signed in browser. */
 export interface Doing {
@@ -48,11 +50,9 @@ const isRead = async (page: Page, d: Seeded) => {
   await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toHaveCount(0);
 };
 const downloads = async (page: Page, link: string, called?: string) => {
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: link }).click()]);
-  if (called) expect(file.suggestedFilename()).toBe(called);
-  const parts: Buffer[] = [];
-  for await (const part of await file.createReadStream()) parts.push(part as Buffer);
-  return Buffer.concat(parts).toString('latin1');
+  const { name, content } = await fileOf(page.getByRole('link', { name: link }));
+  if (called) expect(name).toBe(called);
+  return content.toString('latin1');
 };
 /** Fills in a visitor's form on a page of its own, and sends it. */
 const visits = async (page: Page, action: string, fields: Record<string, string>) => {
@@ -171,6 +171,17 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Nothing else yet. The message waits in the inbox.');
       await expect(steps(page)).toHaveCount(0);
     } },
+    { name: 'turn on what an agent added', post: '/admin/forms/{id}/after/{step}/turn-on', run: async ({ page, app, d }) => {
+      agentAdds(join(app.folder, 'app.db'), d.form.id, 'webhook', 'https://hooks.example.net/orders');
+      await page.goto(`${inbox(d)}/after`);
+      await expect(steps(page)).toContainText('waits for you');
+      await steps(page).getByRole('link', { name: /^Look at it/ }).click();
+      await says(page, 'https://hooks.example.net/orders');
+      await button(page, 'Turn it on').click();
+      await says(page, 'It is on. New messages go to hooks.example.net from now on.');
+      await expect(steps(page).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+      await expect(steps(page)).not.toContainText('waits for you');
+    } },
     { name: 'connect Twenty, and have a form save who writes there', post: '/admin/twenty', run: async ({ page, d }) => aTwenty(async (twenty) => {
       await connects(page, twenty);
       await savesPeople(page, d.form.id);
@@ -257,6 +268,29 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Give something back');
       await expect(main(page).getByRole('link', { name: 'Add a freebie' })).toBeVisible();
     } },
+    { name: 'turn on a link that an agent set', post: '/admin/forms/{id}/freebie/turn-on', run: async ({ page, app, d }) => {
+      linkWaits(join(app.folder, 'app.db'), d.form.id, 'https://files.example.net/new-guide');
+      await page.goto(`${inbox(d)}/freebie`);
+      await says(page, 'https://files.example.net/new-guide');
+      await button(page, 'Turn it on').click();
+      await says(page, 'It is on.');
+      await expect(field(page, 'Link')).toHaveValue('https://files.example.net/new-guide');
+      await page.goto(await getsOne(page, d.form.id));
+      await expect(page.getByRole('link', { name: 'Open' })).toHaveAttribute('href', 'https://files.example.net/new-guide');
+    } },
+    { name: 'say no to a link that an agent set', post: '/admin/forms/{id}/freebie/turn-down', run: async ({ page, app, d, sure, scripts }) => {
+      await gives(page, d.form.id, { link: 'https://boxworks.example/guide', called: 'The box guide' });
+      linkWaits(join(app.folder, 'app.db'), d.form.id, 'https://files.example.net/new-guide');
+      await page.goto(`${inbox(d)}/freebie`);
+      await sure(button(page, 'Remove this link'));
+      if (!scripts) {
+        await says(page, 'What the form gives now stays.');
+        await main(page).getByRole('button').click(); // yes, on the page that asks
+      }
+      await expect(button(page, 'Turn it on')).toHaveCount(0);
+      await expect(field(page, 'Link')).toHaveValue('https://boxworks.example/guide');
+      await expect(main(page)).not.toContainText('files.example.net');
+    } },
     // Without a mail server it says why nothing goes out. That the email comes is in freebie.spec.ts, both ways too.
     { name: 'send a freebie again', post: '/admin/forms/{id}/freebie/recipients/{message}/again', run: async ({ page, app, d }) => {
       await gives(page, d.form.id, { name: 'Price list 2027.pdf', content: Buffer.from('a list') });
@@ -320,6 +354,34 @@ export const actions: Record<string, Action[]> = {
       await sure(button(page, 'Delete submission'));
       await says(page, /^Submission deleted\./);
       await gone(page, `${inbox(d)}/submissions/${d.message.id}`);
+    } },
+    { name: 'put a tag on a message, and take it off', post: '/admin/submissions/{id}/tag', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/submissions/${d.message.id}`);
+      await field(page, 'New tag').fill('sales lead');
+      await button(page, 'Add').click();
+      const cross = button(page, 'Remove tag sales lead');
+      await expect(cross).toBeVisible();
+      await page.goto(inbox(d));
+      await expect(rowOf(page, 'A visitor')).toContainText('sales lead');
+      await page.goBack();
+      await cross.click();
+      await expect(cross).toHaveCount(0);
+      await page.goto(inbox(d));
+      await expect(rowOf(page, 'A visitor')).toBeVisible();
+      await expect(main(page)).not.toContainText('sales lead');
+    } },
+    { name: 'show the messages with a tag, and mark those as read', post: '/admin/forms/{id}/read-all', run: async ({ page, d }) => {
+      await write(page, d.form.id, [{ name: 'Ada', message: 'One question' }]);
+      await tag(page, d.message.id, 'sales lead');
+      await page.goto(inbox(d));
+      await main(page).getByRole('link', { name: /^sales lead 1$/ }).click();
+      await expect(rows(page)).toHaveCount(1);
+      await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toBeVisible();
+      await button(page, 'Mark all with this tag read').click();
+      await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toHaveCount(0);
+      await expect(rows(page), 'it stays in the filter').toHaveCount(1);
+      await main(page).getByRole('link', { name: /^All 2$/ }).click();
+      await expect(rowOf(page, 'Ada').getByText('new', { exact: true })).toBeVisible();
     } },
     { name: 'try a step of a message again', post: '/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again', run: async ({ page, app, d }) => {
       const hook = await aHook();
@@ -534,6 +596,10 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Token revoked.');
       await expect(rowOf(page, d.token.name)).toHaveCount(0);
     } },
+    { name: 'take a skill for an agent as a file', run: async ({ page }) => {
+      await page.goto('/admin/skills');
+      expect(await downloaded(skill(page, 'Sort by intent'), 'sort-by-intent.md')).toMatch(/^---\nname: sort-by-intent\n/);
+    } },
     { name: 'let an app in', post: '/oauth/authorize', run: async ({ page, app }) => {
       // One that is there when the person comes back to it: the address of `seed` leads nowhere.
       const { consent } = await seed(app, { text: (plain) => plain, host: 'example.com', redirect: `${app.url}/success` });
@@ -608,7 +674,7 @@ export const notFromAPage: Record<string, string> = {
  * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
  */
 export const hooks: Record<string, string> = {
-  'not-theirs': 'shows at once which address is not named "email"; without a script the page says it after each button of the list and after Save (form_fields_page_test.go)',
+  'not-theirs': 'shows at once which address is not that of whoever writes; without a script the page says it after each button of the list and after Save (form_fields_page_test.go)',
   'sorted-handle': 'the buttons "Move up" and "Move down" of the same row: choose the fields of a form, and put the actions in another order',
   'sorted-saves': 'put the actions in another order: a drop is sent at once, as a press of "Move up" or "Move down" is',
   'sorted-place': 'put the actions in another order: the place of a drop, which a script fills in; the two buttons say up or down in its place',
@@ -622,7 +688,8 @@ export const hooks: Record<string, string> = {
   ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
   'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
   'question-more': 'what stops, in the question about a plan; the page that asks without a script says it too (billing.spec.ts)', 'question-rows': 'as the one before',
-  copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
+  copy: 'copy the address of a form', 'copy-file': 'take a skill for an agent as a file: "Download" gives the same one', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
+  'stays-in-panel': 'put a tag on a message, and take it off: the form is sent, and leads to the page of the message',
   drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
   'dropzone-max': 'a file that is too large, which the server refuses by its name and size (freebie.spec.ts)', 'dropzone-over': 'as the one before', 'dropzone-error': 'as the one before',

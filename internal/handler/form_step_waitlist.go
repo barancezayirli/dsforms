@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -35,7 +36,7 @@ type WaitlistDoer struct {
 const (
 	alreadyOnList  = "Already on the list"
 	noConfirmed    = ", without a confirmation"
-	waitlistIsGone = "This waitlist is gone. Choose another"
+	waitlistIsGone = setup.WaitlistGone
 )
 
 // Do implements steps.Doer.
@@ -45,10 +46,9 @@ func (d WaitlistDoer) Do(ctx context.Context, run store.Run, m runs.Message) run
 		return d.failedAt(run.Target, err)
 	}
 	email := ""
-	if key, ok := sender.EmailField(m.Data); ok {
-		email, ok = listAddress(strings.TrimSpace(m.Data[key]))
-		if !ok {
-			email = ""
+	if m.AddressField != "" {
+		if typed, ok := listAddress(strings.TrimSpace(m.Data[m.AddressField])); ok {
+			email = typed
 		}
 	}
 	if email == "" {

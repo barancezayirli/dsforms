@@ -122,7 +122,9 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, ACT-AC3, f
 
 		page := v.adds("f1", kind)
 		page.saysAll(t, "form.action", kind.pick, "All actions", saveAction)
-		notSaid(t, "form.action", "the page of "+kind.pick, page.words, "Run it for", "Every message", "Only messages with a tag")
+		if asks := strings.Contains(page.words, runItFor); asks != (kind.kind != store.StepPage) {
+			t.Errorf("TAG-R3 the page of %q asks which messages it runs for: %v", kind.pick, asks)
+		}
 		if has := page.buttonOf(sendATest) != nil; has != kind.tried {
 			t.Errorf("ACT-R3 the page of %q has a test: %v, want %v", kind.pick, has, kind.tried)
 		}
@@ -738,7 +740,7 @@ var sinceOpened = map[string]struct {
 	"removed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) },
 		aSlack + ", email " + mineAt, aSlack},
 	"changed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error {
-		return s.RetargetStep(ids[0], "theirs@people.example")
+		return goesTo(s, ids[0], "theirs@people.example")
 	}, "email " + mineAt + ", " + aSlack + ", " + twoAt, aSlack + ", " + twoAt},
 	"the only one, removed": {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) },
 		"email " + mineAt + ", " + aSlack, aSlack},
@@ -844,7 +846,7 @@ func TestAfterTheWarningASecondPressSaves(t *testing.T) { // ACT-AC4, ACT-AC1, E
 		eachTab(t, []string{oneAt, aSlack}, func(t *testing.T, b *tabOfBasics) {
 			page, typed := b.page, typing{basicsName: "zz-new", basicsTo: mineAt}
 			for _, theirs := range []string{"theirs@people.example", "again@people.example"} {
-				b.changes(func(s *store.Store, _ string, ids []string) error { return s.RetargetStep(ids[0], theirs) })
+				b.changes(func(s *store.Store, _ string, ids []string) error { return goesTo(s, ids[0], theirs) })
 				page = b.saves(page, typed)
 				if name, steps := b.is(); name != "Quote request" || steps != "email "+theirs+", "+aSlack {
 					t.Fatalf("ACT-AC4 over %s the form is %q, and the steps are %q", theirs, name, steps)
@@ -955,13 +957,13 @@ func TestBasicsIsSavedWhileItsAddressIsChanged(t *testing.T) { // ACT-AC4, E68
 				if _, err := s.DB().Exec("UPDATE forms SET name = 'Quote request' WHERE id = 'f1'"); err != nil {
 					t.Fatal(err)
 				}
-				if err := s.RetargetStep(id, "one@people.example"); err != nil {
+				if err := goesTo(s, id, "one@people.example"); err != nil {
 					t.Fatal(err)
 				}
 			})
 			return v.press(page, "Save changes", typed)
 		}, func(int) {
-			if err := theirs.RetargetStep(id, "theirs@people.example"); err != nil {
+			if err := goesTo(theirs, id, "theirs@people.example"); err != nil {
 				t.Error(err)
 			}
 		}, func(where string, _ int, a answer) {
@@ -1000,5 +1002,59 @@ func TestTheNoticeHoldsForEachWayOfFailing(t *testing.T) { // ACT-AC1, E65, form
 				t.Errorf("ACT-AC1 of an email the notice is %q, want that it was not sent", says)
 			}
 		}
+	}
+}
+
+// TestTheNoticeStandsWhereAMessageHasTheButton, and only there: it says that the message can be tried again.
+func TestTheNoticeStandsWhereAMessageHasTheButton(t *testing.T) { // P5E-1, ACT-AC1, ACT-AC13, TAG-R3
+	t.Parallel()
+	const says = "You can try it again on that message."
+	for what, does := range map[string]func(s *store.Store, step store.Step) error{
+		"nothing happened since": nil,
+		"the tag was taken off": func(s *store.Store, _ store.Step) error {
+			_, err := s.Untag("m1", "Sales lead", time.Now())
+			return err
+		},
+		"the step is for another tag": func(s *store.Store, step store.Step) error {
+			step.OnlyTag = "big order"
+			return s.ChangeStep(step)
+		},
+		"it was marked as spam": func(s *store.Store, _ store.Step) error {
+			_, err := s.HoldByHand("m1", "ada", store.NoLimit())
+			return err
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			r, s := testRouterWith(t, func(d *serverDeps) { d.work = noRounds() })
+			v, now := admin(t, r), time.Now().UTC().Truncate(time.Second)
+			aForm(t, s, "f1", "Quote request")
+			step, err := s.AddStep(store.Step{FormID: "f1", Kind: store.StepWebhook, On: true, Target: "https://hooks.example/zz", OnlyTag: "sales lead", AddedAt: now.Add(-time.Hour)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.TakeSubmission(store.Submission{ID: "m1", FormID: "f1", RawData: `{"name":"Ada"}`, CreatedAt: now.Add(-time.Minute)}, store.NoLimit()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Tag("m1", "Sales lead", false, now); err != nil {
+				t.Fatal(err)
+			}
+			endsAs(t, s, "m1", step.ID, "fails", now)
+			if does != nil {
+				if err := does(s, step); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list, message := v.theList("f1"), must(t, v.lands(v.get("/admin/forms/f1/submissions/m1")), http.StatusOK)
+			missed, err := s.Missed(store.StepWebhook)
+			if err != nil {
+				t.Fatal(err)
+			}
+			button := message.buttonOf("Try again") != nil
+			if want := does == nil; button != want || (missed == 1) != want || strings.Contains(notices(list), says) != want || strings.Contains(list.reads(), "failing") != want {
+				t.Errorf("P5E-1 %s: the message has the button: %v, %d can be tried again, and the list says %q, and its steps are %.300s; want all of it: %v",
+					what, button, missed, notices(list), list.reads(), want)
+			}
+		})
 	}
 }

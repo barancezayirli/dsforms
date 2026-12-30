@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { ofChoicesNotMade } from './choices.ts';
 
 export interface Read {
   /** Every word a person can see, one space between them. Not the menu's. */
@@ -11,10 +12,11 @@ export interface Read {
 
 /**
  * Reads the open page as a person would, all but the menu (an <aside>). A control is tried where it is, after
- * scrolling to it. What the page hides on purpose (`hidden`, a closed <details>) counts as not there.
+ * scrolling to it. What the page hides on purpose (`hidden`, a closed <details>) counts as not there. A box of a choice
+ * that is not chosen is one of the controls, and is not drawn until it is.
  */
 export async function readPage(page: Page): Promise<Read> {
-  return page.evaluate(() => {
+  return (await ofChoicesNotMade(page)).evaluate((notMade) => {
     // The marks that keep the direction of a name to itself are not read.
     const tidy = (s: string | null | undefined) => (s ?? '').replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ').trim();
     const left = (el: Element) => {
@@ -55,7 +57,8 @@ export async function readPage(page: Page): Promise<Read> {
         if (spots.some((s) => s.contains(hit))) return '';
         return `under <${hit.tagName.toLowerCase()} class="${hit.getAttribute('class') ?? ''}">`;
       });
-      if (!why.includes('')) outOfReach.push(`"${name}" (<${el.tagName.toLowerCase()}>): ${why[0]}`);
+      const waits = why.every((one) => one === 'not drawn') && notMade.some(({ box }) => box === el);
+      if (!waits && !why.includes('')) outOfReach.push(`"${name}" (<${el.tagName.toLowerCase()}>): ${why[0]}`);
     }
     return { text: words.join(' '), controls, outOfReach };
   });

@@ -48,6 +48,7 @@
     moving = null;
     if (!row) return;
     row.classList.remove('line-moving');
+    judgeAddresses(closest(row, 'form')); // another row can be the first of its kind now
     var list = row.parentNode;
     var to = rows(list).indexOf(row);
     if (!list.hasAttribute('data-sorted-saves') || to === from) return;
@@ -58,7 +59,10 @@
   document.addEventListener('pointerup', putDown);
   // A drag that the browser took away sends nothing.
   document.addEventListener('pointercancel', function () {
-    if (moving) moving.classList.remove('line-moving');
+    if (moving) {
+      moving.classList.remove('line-moving');
+      judgeAddresses(closest(moving, 'form'));
+    }
     moving = null;
   });
 

@@ -47,9 +47,14 @@ func (h *harness) seedChats(t *testing.T) {
 	}
 }
 
-// tellsNoAddress fails the test if a part of the address is in an answer or a log.
+// tellsNoAddress fails the test if a part of the address is in an answer or a log. What get_form
+// says of it, as the list of a form does (T54), is the name of the server and the last four
+// signs, and nothing else of it.
 func tellsNoAddress(t *testing.T, where, said string) {
 	t.Helper()
+	if strings.HasPrefix(where, "get_form") {
+		said = strings.ReplaceAll(said, "qqxhost.example, ends in xend", "")
+	}
 	if at := strings.Index(strings.ToLower(said), part); at >= 0 {
 		t.Errorf("L1 %s tells the address of a webhook: …%.120q", where, said[max(0, at-40):])
 	}
@@ -106,7 +111,7 @@ func TestListFormsSaysWhetherAWebhookIsSetAndNeverItsAddress(t *testing.T) { // 
 func TestNoAnswerToAnAgentHasTheAddressOfAWebhook(t *testing.T) { // L1
 	logged := ownprocess.LogOf(t)
 	for _, c := range toolCalls {
-		h := newHarnessWithIPs(t, "read", "write", "delete")
+		h := newHarnessWithIPs(t, thePermissions...)
 		h.seedChats(t)
 		kept := dbfail.Keep(t, h.store.DB())
 		session := h.connect(t)

@@ -75,7 +75,9 @@ var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = 
 // CopyTo is a copy of the database of an organization in the file path, which is not there
 // yet, stripped like a snapshot, and one that the account which runs the program reads,
 // and no other. The database may be in use. on is the disk, where it is not as the system has
-// it; a copy that it has no room for is not begun (OutOfRoom).
+// it; a copy that it has no room for is not begun (OutOfRoom). One that fails takes away what
+// stands at path and beside it, so also a journal or log that somebody else has beside the
+// free name: a copy goes to a folder or a name of one's own.
 func CopyTo(db *sql.DB, path string, on ...Disk) error { return copyTo(db, path, on) }
 
 // CopyServiceTo is CopyTo for the main database of the hosted service.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
@@ -17,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -139,6 +141,10 @@ type PageData struct {
 	AssetVer    string
 	CurrentUser access.User
 	Flash       *FlashData
+	// Retype is what was typed for a tag that the notice refuses.
+	Retype string
+	// AtTags says that a tag was just put on or taken off, so that the page begins at the tags.
+	AtTags bool
 	// Released is the box of what "Not spam" left to wait, in place of a Flash.
 	Released map[string]any
 	// Owed is the notice of a payment that is missing, for owners on the hosted service.
@@ -206,6 +212,7 @@ var navGroups = map[string]string{
 	"rules":      "Moderate",
 	"users":      "System",
 	"tokens":     "System",
+	"skills":     "System",
 	"account":    "System",
 	"backups":    "System",
 	"settings":   "System",
@@ -265,6 +272,16 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		Root:        b.Root,
 		Hosted:      b.Hosted,
 		Who:         b.who(r),
+	}
+
+	if data.Flash != nil && data.Flash.Type == refusedTag {
+		var said string
+		said, data.Retype, _ = strings.Cut(flashMsg, "\n")
+		data.Flash = newFlash("error", said)
+	}
+
+	if data.Flash != nil && data.Flash.Type == changedTag {
+		data.AtTags, data.Flash = true, nil
 	}
 
 	if data.Flash != nil && data.Flash.Type == waitingNotice {
@@ -566,6 +583,14 @@ func (b *Base) Render(w http.ResponseWriter, file string, data any) {
 
 // mistake is what stops something from being saved, and the field it is about.
 type mistake struct{ Field, Text string }
+
+// ofRules are what internal/setup says is wrong, as a page shows it.
+func ofRules(found []setup.Mistake) (wrong mistakes) {
+	for _, one := range found {
+		wrong = append(wrong, mistake(one))
+	}
+	return wrong
+}
 
 // Mistake and Mistakes are those two for the pages of the hosted service.
 type (

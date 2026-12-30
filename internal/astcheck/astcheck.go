@@ -62,10 +62,11 @@ func Package(t *testing.T, dir string) (*token.FileSet, map[string]*ast.File) {
 }
 
 // Types is what the files of one package say of its expressions: the value of a
-// constant, and the type of whatever the package itself declares. What is imported is
-// not looked up, so anything that comes from there has no type here.
+// constant, the type of whatever the package itself declares, and what each name there
+// stands for. What is imported is not looked up, so anything that comes from there has no
+// type here.
 func Types(fset *token.FileSet, files ...*ast.File) types.Info {
-	found := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	found := types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
 	_, _ = (&types.Config{Error: func(error) {}}).Check("checked", fset, files, &found)
 	return found
 }

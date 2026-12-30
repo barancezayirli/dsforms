@@ -123,7 +123,7 @@ Usage:
   formward token <cmd> [args]   list, create, revoke
 `
 	tokenHelp = `Usage: formward token create <username> <name> <scopes> [days] [form-ids]
-  scopes is a comma-separated list: read,write,delete
+  scopes is a comma-separated list: read,write,delete,tag,setup
   days is optional; omit it, or pass 0, for a token that never expires
   form-ids is a comma-separated list of form ids; omit it to reach every form.
     It comes after days because both are positional, so pass 0 for days if you
@@ -166,7 +166,7 @@ func TestACommandThatCannotWork(t *testing.T) {
 		// As the page does: a token without a name can't be told from another one.
 		{"token|create|ada||read", "Error: a token needs a name\n"},
 		{"token|create|ada| \t\uFEFF|read", "Error: a token needs a name\n"},
-		{"token|create|ada|laptop|raed", "Error: unknown scope \"raed\" (valid scopes are read,write,delete)\n"},
+		{"token|create|ada|laptop|raed", "Error: unknown scope \"raed\" (valid scopes are read,write,delete,tag,setup)\n"},
 		{"token|create|ada|laptop|read|ninety", "Error: days must be a whole number of days, got \"ninety\"\n"},
 		{"token|create|ada|laptop|read|1.5", "Error: days must be a whole number of days, got \"1.5\"\n"},
 		{"token|create|ada|laptop|read| 90", "Error: days must be a whole number of days, got \" 90\"\n"},
@@ -268,6 +268,8 @@ func TestTheTokenCommands(t *testing.T) {
 		{[]string{"zero", "read,write,delete", "0"}, `Token "zero" created for ada with scopes read,write,delete, reaching all forms, never expires.`, nil, 0},
 		{[]string{"quarter", "read,write", "90"}, `Token "quarter" created for ada with scopes read,write, reaching all forms, expires WHEN UTC.`, nil, 90},
 		{[]string{"narrow", "read", "1", " contact ,contact"}, `Token "narrow" created for ada with scopes read, reaching contact, expires WHEN UTC.`, []string{"contact"}, 1},
+		{[]string{"sorter", "read,tag,setup"}, `Token "sorter" created for ada with scopes read,tag,setup, reaching all forms, never expires.`, nil, 0}, // TAG-R4
+		{[]string{"all", "read,write,delete,tag,setup"}, `Token "all" created for ada with scopes read,write,delete,tag,setup, reaching all forms, never expires.`, nil, 0},
 	} {
 		t.Run("GRD-R6 "+tc.args[0], func(t *testing.T) {
 			from := time.Now().UTC().Truncate(time.Second)
@@ -309,19 +311,26 @@ func TestTheTokenCommands(t *testing.T) {
 	}
 
 	list := strings.Split(works(t, "token", "list", "ada"), "\n")
-	if list[0] != "ID                                     NAME                 SCOPES             REACH                  LAST USED" || len(list) != 6 {
+	if list[0] != "ID                                     NAME                 SCOPES                      REACH                  LAST USED" || len(list) != 8 {
 		t.Errorf("GRD-R6 the list is:\n%s", strings.Join(list, "\n"))
 	}
 	tokens := in.tokens(t, "ada")
+	reach, used := strings.Index(list[0], "REACH"), strings.Index(list[0], "LAST USED")
 	for _, tok := range tokens {
+		// Also where a token has every scope, each column stands under its header.
+		if want := strings.Join(tok.Scopes, ",") + " "; !slices.ContainsFunc(list, func(line string) bool {
+			return strings.HasPrefix(line, tok.ID) && len(line) == used+len("never") && strings.HasPrefix(line[strings.Index(list[0], "SCOPES"):], want) && line[reach-1] == ' ' && line[reach] != ' '
+		}) {
+			t.Errorf("TAG-R4 the columns of %s do not stand under their headers:\n%s", tok.Name, strings.Join(list, "\n"))
+		}
 		if !slices.ContainsFunc(list, func(line string) bool {
 			return strings.HasPrefix(line, tok.ID+"   "+tok.Name+" ") && strings.HasSuffix(line, " never")
 		}) {
 			t.Errorf("GRD-R6 %s is not in the list:\n%s", tok.Name, strings.Join(list, "\n"))
 		}
 	}
-	if len(tokens) != 4 {
-		t.Fatalf("GRD-R6 there are %d tokens, want 4", len(tokens))
+	if len(tokens) != 6 {
+		t.Fatalf("GRD-R6 there are %d tokens, want 6", len(tokens))
 	}
 
 	// Another person's token is not hers to revoke, and that is no failure.
@@ -329,13 +338,13 @@ func TestTheTokenCommands(t *testing.T) {
 	if got := works(t, "token", "revoke", "admin", id); got != "No token "+id+" belongs to \"admin\" — nothing was revoked.\n" {
 		t.Errorf("GRD-R6 revoking somebody else's said %q", got)
 	}
-	if got := len(in.tokens(t, "ada")); got != 4 {
-		t.Fatalf("GRD-R6 there are %d tokens after another person's revoke, want 4", got)
+	if got := len(in.tokens(t, "ada")); got != 6 {
+		t.Fatalf("GRD-R6 there are %d tokens after another person's revoke, want 6", got)
 	}
 	if got := works(t, "token", "revoke", "ada", id); got != "Token "+id+" revoked. Any client using it is refused from now on.\n" {
 		t.Errorf("GRD-R6 revoke said %q", got)
 	}
-	if left := in.tokens(t, "ada"); len(left) != 3 || slices.ContainsFunc(left, func(tok access.APIToken) bool { return tok.ID == id }) {
+	if left := in.tokens(t, "ada"); len(left) != 5 || slices.ContainsFunc(left, func(tok access.APIToken) bool { return tok.ID == id }) {
 		t.Errorf("GRD-R6 after revoke these are left: %+v", left)
 	}
 }

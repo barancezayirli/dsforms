@@ -169,7 +169,7 @@ func TestAnEmptyAddressOpensNoOtherDoor(t *testing.T) { // GRD-D27
 		{"an empty one first", "/f/f1", []typed{{"email", ""}, {"Email", ada}, hello}, "Check the email address", "invalid email\n"},
 		{"an empty one last", "/f/f1", []typed{{"email", ada}, {"EMAIL", ""}, hello}, "Check the email address", "invalid email\n"},
 		{"one of blanks first", "/f/f1", []typed{{"Email", "  "}, {"email", ada}, hello}, "Check the email address", "invalid email\n"},
-		{"the same field twice, empty first", "/f/f1", []typed{{"email", ""}, {"email", ada}, hello}, "Check the email address", "invalid email\n"},
+		{"the same field twice, no address first", "/f/f1", []typed{{"email", ""}, {"email", "call me"}, {"email", ada}, hello}, "Check the email address", "invalid email\n"},
 		{"nothing but an empty one", "/f/f1", []typed{{"email", ""}}, "Nothing could be read", "no form data\n"},
 		{"nothing but one of blanks", "/f/f1", []typed{{"Email", " \t"}}, "Nothing could be read", "no form data\n"},
 		{"a waitlist, empty", "/w/w1", []typed{{"email", ""}, {"name", "Ada"}}, "An email address is needed", "email is required\n"},
@@ -191,9 +191,9 @@ func TestAnEmptyAddressOpensNoOtherDoor(t *testing.T) { // GRD-D27
 	}
 }
 
-// The first of two fields with one name counts. An address with an empty one after
-// it is taken as if it came alone; an empty one with an address after it is refused.
-func TestOfAnAddressSentTwiceTheFirstCounts(t *testing.T) { // GRD-D27
+// Of an address that was sent several times the first that is filled in counts: it is taken as if it came
+// alone, with an empty one before or after it, and with another one after it.
+func TestOfAnAddressSentTwiceTheFirstFilledInCounts(t *testing.T) { // GRD-D27, TAG-R14, E23, E24
 	t.Parallel()
 	in := newInside(t)
 	if err := in.s.CreateForm(store.Form{ID: "f", Name: "Contact"}); err != nil {
@@ -209,7 +209,12 @@ func TestOfAnAddressSentTwiceTheFirstCounts(t *testing.T) { // GRD-D27
 	}{
 		{"the address alone", []typed{{"email", ada}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
 		{"the address, then empty", []typed{{"email", ada}, {"email", ""}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
-		{"empty, then the address", []typed{{"email", ""}, {"email", ada}, hello}, ""},
+		{"empty, then the address", []typed{{"email", ""}, {"email", ada}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
+		{"the address twice", []typed{{"email", ada}, {"email", ada}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
+		{"empty twice", []typed{{"email", ""}, {"email", " "}, hello}, `{"message"="Is there parking?"}`},
+		{"the address, then another", []typed{{"email", ada}, {"email", "eve@example.com"}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
+		{"empty, the address, then another", []typed{{"email", ""}, {"email", ada}, {"email", "eve@example.com"}, hello}, `{"email"="ada@example.com" "message"="Is there parking?"}`},
+		{"no address, then the address", []typed{{"email", "call me"}, {"email", ada}, hello}, ""},
 	} {
 		for _, inParts := range []bool{false, true} {
 			for _, program := range []bool{false, true} {

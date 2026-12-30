@@ -7,17 +7,15 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/logline"
-	"github.com/barancezayirli/formward/internal/reach"
-	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -61,7 +59,11 @@ type stepFormData struct {
 	Gone     bool
 	Differs  bool // what is typed is not what is stored
 	NotYet   string
+	Run      runFor // for which messages, of a kind that sends something
 }
+
+// Asks says whether the page asks for which messages the step runs.
+func (d stepFormData) Asks() bool { return d.Kind.Kind != store.StepPage }
 
 // StepPath is what of the address of the page's form stands after "after/".
 func (d stepFormData) StepPath() string {
@@ -126,8 +128,13 @@ func (h *AdminHandler) gone(w http.ResponseWriter, r *http.Request, form string)
 	h.toList(w, r, form)
 }
 
+// toList leads to the list, and to the form where the list is not for whoever asks.
 func (h *AdminHandler) toList(w http.ResponseWriter, r *http.Request, form string) {
-	http.Redirect(w, r, h.Root+"/admin/forms/"+form+afterSection, http.StatusFound)
+	to := h.Root + "/admin/forms/" + form
+	if h.Can(r, roles.Forms) {
+		to += afterSection
+	}
+	http.Redirect(w, r, to, http.StatusFound)
 }
 
 // hasKind says whether a list has a step of a kind.
@@ -205,12 +212,15 @@ func (h *AdminHandler) NewStep(w http.ResponseWriter, r *http.Request) {
 	if !h.chooses(w, &data, "") {
 		return
 	}
+	if data.Asks() {
+		data.Run = h.runsFor(&data.PageData, form.ID, "")
+	}
 	h.Render(w, "form_step.html", data)
 }
 
 // StepPageOf shows a step that is there.
 func (h *AdminHandler) StepPageOf(w http.ResponseWriter, r *http.Request) {
-	form, step, ok := h.theStep(w, r)
+	form, step, ok := h.ownStep(w, r)
 	if !ok {
 		return
 	}
@@ -227,6 +237,9 @@ func (h *AdminHandler) StepPageOf(w http.ResponseWriter, r *http.Request) {
 	h.shows(&data, step.Target)
 	if !h.chooses(w, &data, step.Target) {
 		return
+	}
+	if data.Asks() {
+		data.Run = h.runsFor(&data.PageData, form.ID, step.OnlyTag)
 	}
 	h.Render(w, "form_step.html", data)
 }
@@ -258,7 +271,7 @@ func (h *AdminHandler) CreateStep(w http.ResponseWriter, r *http.Request) {
 
 // SaveStepPage saves what is typed on the page of a step, or tries it.
 func (h *AdminHandler) SaveStepPage(w http.ResponseWriter, r *http.Request) {
-	form, step, ok := h.theStep(w, r)
+	form, step, ok := h.ownStep(w, r)
 	if !ok {
 		return
 	}
@@ -284,16 +297,26 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 	if !h.chooses(w, &data, stored.Target) {
 		return
 	}
-	var target, wrong string
-	if data.Choosing != nil {
-		target, wrong = data.chosen(typed)
-	} else {
-		target, wrong = h.checkStep(kind.Kind, typed, own, testing && kind.Tested, stored)
+	asked := setup.Step{Kind: kind.Kind, Target: typed, Ours: !own, Trying: testing && kind.Tested, Stored: stored}
+	for _, one := range data.Choices {
+		asked.Among = append(asked.Among, one.ID)
+	}
+	target, wrong := h.rules().Step(asked)
+	var tag string
+	var noTag []setup.Mistake
+	var otherTag bool
+	if data.Asks() {
+		data.Run = h.runsFor(&data.PageData, form.ID, stored.OnlyTag)
+		tag, noTag, otherTag = data.Run.sent(r, stored)
 	}
 	// What is on the page and not stored is asked about before it is lost.
-	data.Differs = typed != "" && target != stored.Target || kind.Kind == store.StepPage && !own && stored.Target != ""
-	if wrong != "" {
-		data.mistakes = mistakes{{"target", wrong}}
+	data.Differs = typed != "" && target != stored.Target || kind.Kind == store.StepPage && !own && stored.Target != "" || otherTag
+	if !testing { // a test sends at once, whatever the tag
+		data.Run.refused(noTag, len(wrong) == 0)
+		wrong = append(wrong, noTag...)
+	}
+	if len(wrong) > 0 {
+		data.mistakes = ofRules(wrong)
 		h.Render(w, "form_step.html", data)
 		return
 	}
@@ -309,20 +332,21 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 	}
 	var err error
 	if stored.ID == "" {
-		_, err = h.Store.AddStep(store.Step{FormID: form.ID, Kind: kind.Kind, On: true, Target: target})
+		_, err = h.Store.AddStep(store.Step{FormID: form.ID, Kind: kind.Kind, On: true, Target: target, OnlyTag: tag})
 	} else {
-		err = h.Store.RetargetStep(stored.ID, target)
+		err = h.Store.ChangeStep(store.Step{ID: stored.ID, Target: target, OnlyTag: tag})
 	}
 	switch {
-	case errors.Is(err, store.ErrStepsFull):
-		data.Notice = map[string]any{"Kind": "warning", "Text": stepsFull}
-	case errors.Is(err, store.ErrStepTwice):
-		data.Notice = map[string]any{"Kind": "warning", "Text": pageTwice}
+	case setup.StepRefused(kind.Kind, err) != "":
+		data.Notice = map[string]any{"Kind": "warning", "Text": setup.StepRefused(kind.Kind, err)}
 	case errors.Is(err, store.ErrNotFound) && stored.ID != "":
 		h.gone(w, r, form.ID)
 		return
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
+		return
+	case errors.Is(err, store.ErrStepWaits):
+		http.Redirect(w, r, h.waitsAt(stored), http.StatusFound)
 		return
 	case err != nil:
 		log.Printf("steps: save step %s of form %s: %v", logline.ID(stored.ID), logline.ID(form.ID), err)
@@ -339,53 +363,6 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 		return
 	}
 	h.Render(w, "form_step.html", data)
-}
-
-// checkStep gives the target of a step as it is stored, or what is wrong with what was typed. An
-// address of a chat or a webhook is judged as every call to it is.
-func (h *AdminHandler) checkStep(kind store.StepKind, typed string, own, testing bool, stored store.Step) (target, wrong string) {
-	trimmed := strings.TrimSpace(typed)
-	switch kind {
-	case store.StepEmail:
-		if sender.Blank(typed) {
-			return "", noEmailTyped
-		}
-		var old func() (string, error)
-		if stored.ID != "" {
-			old = func() (string, error) { return stored.Target, nil }
-		}
-		f, bad, _ := checkBasics(store.Form{Name: "-", EmailTo: typed}, !h.Hosted, old)
-		for _, m := range bad {
-			return "", m.Text
-		}
-		return f.EmailTo, ""
-	case store.StepPage:
-		switch {
-		case !own:
-			return "", ""
-		case trimmed == "":
-			return "", noPageTyped
-		case !urlsafe.ConfiguredRedirect(trimmed):
-			return "", notAPage
-		}
-		return trimmed, ""
-	}
-	switch {
-	case trimmed == "":
-		return "", noAddressTyped
-	case !strings.Contains(trimmed, "://") && !strings.HasPrefix(trimmed, "/"):
-		return "", noHTTPS
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
-		return "", notWebAddress
-	}
-	// A test calls the address, which judges where a name leads and says no more than that it
-	// could not be reached. So only what is inside by itself is refused at the field of a test.
-	if h.Judge != nil && errors.Is(h.Judge(trimmed, !testing), reach.ErrRefused) {
-		return "", insideAddress
-	}
-	return trimmed, ""
 }
 
 // tryStep sends a made-up message to what is typed, and says how it went.
@@ -451,7 +428,7 @@ func (h *AdminHandler) tryMail(ctx context.Context, form store.Form, sub store.S
 	var held *HeldBackFor
 	switch {
 	case err == nil:
-		return true, fmt.Sprintf(mailTested, to)
+		return true, withLetters(fmt.Sprintf(mailTested, setup.ReadableEmail(to)), to)
 	case errors.As(err, &left) && left.Reason == store.WhyNotAgreed:
 		return false, mailNotAgreed
 	case errors.As(err, &left) && left.Reason == store.WhySaidNo:
@@ -514,7 +491,7 @@ func (h *AdminHandler) testFailed(err error) string {
 // SendStepLink is the button of the notice on the page of a step: the address that is saved there is
 // sent the link again. Of another kind of step nobody is asked anything.
 func (h *AdminHandler) SendStepLink(w http.ResponseWriter, r *http.Request) {
-	form, step, ok := h.theStep(w, r)
+	form, step, ok := h.ownStep(w, r)
 	if !ok {
 		return
 	}
@@ -526,7 +503,7 @@ func (h *AdminHandler) SendStepLink(w http.ResponseWriter, r *http.Request) {
 
 // SwitchStep switches a step on or off, to what the page it was pressed on asked for.
 func (h *AdminHandler) SwitchStep(w http.ResponseWriter, r *http.Request) {
-	form, step, ok := h.theStep(w, r)
+	form, step, ok := h.ownStep(w, r)
 	if !ok {
 		return
 	}
@@ -575,7 +552,10 @@ func (h *AdminHandler) RemoveStep(w http.ResponseWriter, r *http.Request) {
 // removeQuestion is what is asked before a step goes.
 func removeQuestion(step store.Step) Question {
 	text := removeAsks
-	if step.Kind == store.StepPage {
+	switch {
+	case step.Waits:
+		text = removeWaiting
+	case step.Kind == store.StepPage:
 		text = removePage
 	}
 	return Question{Title: removeTitle, Text: text, Yes: "Remove"}

@@ -15,6 +15,7 @@ import { acceptsTheTerms, asksForAnotherEmail, chosen, forgets, invites, linkTo,
 import { signsIn } from './signin.ts';
 import { adds, atStripe, leaves as leavesUnpaid, pays, paysWith, picks, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
+import { agentAdds, formBuilder } from './waits.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
 // without a blank (ORG-AC33). every-service-page.spec.ts looks at each, and holds the list to the templates, to the
@@ -1442,6 +1443,10 @@ export const ofTheService: ServiceState[] = [
   // Agents.
   { name: 'tokens, with a plan that has no agents', template: 'tokens.html', who: owner, path: at('/admin/tokens'), drawn: 'settings.tokens.plan', holds: noAgents },
   { name: 'tokens, with a plan that has no agents, for a member', template: 'tokens.html', who: member, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with whom to ask in place of the button' }, holds: noAgents },
+  { name: 'skills', template: 'skills.html', who: owner, path: at('/admin/skills'), drawn: 'settings.skills.on' },
+  { name: 'skills, for a member', template: 'skills.html', who: member, path: at('/admin/skills'), drawn: { not: '"settings.skills.on" with who can help in place of the buttons of what only owners and admins do' } },
+  { name: 'skills, with a plan that has no agents', template: 'skills.html', who: owner, path: at('/admin/skills'), drawn: { not: '"settings.skills.off" with the box of "settings.tokens.plan"' }, holds: noAgents },
+  { name: 'skills, with a plan that has no agents, for a member', template: 'skills.html', who: member, path: at('/admin/skills'), drawn: { not: '"settings.skills.off" with the box of "settings.tokens.plan", and whom to ask in place of its button' }, holds: noAgents },
   { name: 'an app asks, of somebody in two organizations', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: 'settings.approve.org', act: asked },
   { name: 'an app asks, with mistakes', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: { not: '"settings.approve.errors" with the choice of "settings.approve.org"' }, act: async (here) => {
     await asked(here);
@@ -1466,6 +1471,24 @@ export const ofTheService: ServiceState[] = [
     fiveSteps(join(hosted.folder, 'hosted', 'orgs', `${hosted.id(first)}.db`), form.id, `${form.id}-1`, { hosted: true });
     await page.reload();
     await saysAllFive(page);
+  } },
+  // What an agent added, which a member reads and cannot turn on (T52 of phase 5).
+  { name: 'an action that waits for a person, for a member', template: 'form_step_waits.html', who: member, drawn: 'form.action.waiting.no', act: async ({ page, hosted }) => {
+    const id = agentAdds(join(hosted.folder, 'hosted', 'orgs', `${hosted.id(first)}.db`), form.id, 'webhook', 'https://hooks.example.net/orders');
+    await page.goto(at(`/admin/forms/${form.id}/after/${id}/turn-on`)(hosted));
+    await says(page, 'Nothing goes there yet. An owner or an admin of your organization can turn it on.');
+    await says(page, 'hooks.example.net, ends in ders');
+    expect(await page.content(), 'not the whole address, in the source either').not.toContain('/orders');
+    await says(page, formBuilder);
+    await expect(main(page).getByRole('button')).toHaveCount(0);
+  } },
+  { name: 'an action that waits for a person, an address that said nothing yet', template: 'form_edit.html', who: owner, drawn: words('form.notify.waits'), act: async ({ page, hosted }) => {
+    agentAdds(join(hosted.folder, 'hosted', 'orgs', `${hosted.id(first)}.db`), form.id, 'email', stranger);
+    await page.goto(at(`/admin/forms/${form.id}/after`)(hosted));
+    await steps(page).getByRole('link', { name: /^Look at it/ }).click();
+    await button(page, 'Turn it on').click();
+    await notice(page, 'It is on.');
+    await notice(page, `We sent a link to ${stranger}`);
   } },
   { name: 'form, a member may not delete', template: 'form_detail.html', who: admin, path: at(`/admin/forms/${form.id}`), drawn: 'role.no.action', act: async ({ page, hosted }) => {
     hosted.becomes(admin, first, 'member');

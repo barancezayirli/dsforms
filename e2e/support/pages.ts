@@ -6,14 +6,16 @@ import type { App } from './app.ts';
 import { comes } from './comes.ts';
 import { everywhere, type Full } from './full.ts';
 import { aHook, beside, emailsEnded, fiveSteps, happened, notSoon, saysAllFive, sendsAgain, steps as whatHappened } from './happened.ts';
-import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, write } from './made.ts';
+import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, tag, write } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
+import { manyTags } from './many-tags.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { signsIn } from './signin.ts';
 import { expect, type Allows } from './test.ts';
 import { connects, savesPeople, startTwenty, type AtTwenty } from './twenty.ts';
+import { agentAdds, agentChanges, linkWaits } from './waits.ts';
 
 export interface PageEntry {
   /** The page and its state, as a test's title says it. */
@@ -50,6 +52,7 @@ export const pages: PageEntry[] = [
   { name: 'quarantine, nothing held', route: '/admin/quarantine', path: '/admin/quarantine', ...empty },
   { name: 'rules, none', route: '/admin/rules', path: '/admin/rules', ...empty },
   { name: 'tokens, none', route: '/admin/tokens', path: '/admin/tokens', ...empty },
+  { name: 'skills', route: '/admin/skills', path: '/admin/skills', ...empty },
   { name: 'search, no words', route: '/admin/search', path: '/admin/search', ...empty },
   { name: 'new form', route: '/admin/forms/new', path: '/admin/forms/new', ...empty },
   { name: 'new waitlist', route: '/admin/waitlists/new', path: '/admin/waitlists/new', ...empty },
@@ -110,7 +113,7 @@ export const templates: Record<string, string> = {
   '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
-  '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html',
+  '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html', '/admin/skills': 'skills.html',
   '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html', '/admin/twenty': 'twenty.html',
 };
 
@@ -258,6 +261,35 @@ const lostTwenty = async (at: Pick<At, 'page' | 'd'>): Promise<AtTwenty> => {
   await write(at.page, at.d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }]);
   await comes(at.page, button(at.page, 'Connect again'), { at: '/admin/twenty' });
   return twenty;
+};
+/** Opens the page of an action that an agent added and nobody turned on, and says which it is. */
+const waitingAction = async (at: At, ...one: [kind: 'email' | 'slack' | 'webhook' | 'twenty', target: string, more?: { tag?: string; fields?: string }]): Promise<string> => {
+  const id = agentAdds(join(at.app.folder, 'app.db'), at.d.form.id, ...one);
+  await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}/turn-on`);
+  await expect(button(at.page, 'Turn it on')).toBeVisible();
+  return id;
+};
+
+/** As many tags as a message has, each as long as one may be and without a place to break. */
+const tenTags = Array.from({ length: 10 }, (_, n) => `${'w'.repeat(39)}${n}`);
+/** Has the message of `seed` have these tags, beside two others with some of them, and opens its form's list or, with a name, those with that tag. */
+const hasTags = (names: string[], only?: string) => async ({ page, app, d }: At) => {
+  await write(page, d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }, { name: 'Kenji', message: 'Another question' }]);
+  await tag(page, d.message.id, ...names);
+  beside(join(app.folder, 'app.db'), (db) => {
+    // One by an agent, which has no page to set it on.
+    db.prepare("UPDATE tags SET by_agent = 1 WHERE submission_id = ? AND name = ?").run(d.message.id, names[0]!);
+    db.prepare("INSERT INTO tags (submission_id, form_id, key, name, tagged_at) SELECT id, form_id, 'urgent', 'urgent', datetime('now') FROM submissions WHERE form_id = ? AND is_held = 0 AND id <> ?").run(d.form.id, d.message.id);
+  });
+  await page.goto(`/admin/forms/${d.form.id}${only === undefined ? '' : `?tag=${encodeURIComponent(only)}`}`);
+};
+const drawnTags = ['sales lead', 'big order', 'soap & boxes'];
+/** Opens the message of `seed` with these tags. */
+const messageWith = (names: string[]) => async (at: At) => {
+  await hasTags(names)(at);
+  await at.page.goto(`/admin/forms/${at.d.form.id}/submissions/${at.d.message.id}`);
+  await expect(main(at.page).getByRole('button', { name: /^Remove tag / })).toHaveCount(names.length);
+  await expect(main(at.page).getByText('by agent')).toHaveCount(1);
 };
 /** Presses something that is asked about first, and leaves the question open. */
 const asks = (button: string | RegExp) => async ({ page }: At) => {
@@ -627,10 +659,86 @@ export const states: State[] = [
     await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}`);
     await asks('Remove')(at);
   } },
+  { name: 'an action, for a tag', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    const id = await addStep(at.page, at.d.form.id, 'slack', 'https://hooks.example.com/services/zz9f3k');
+    beside(join(at.app.folder, 'app.db'), (db) => {
+      const tags = db.prepare('INSERT INTO tags (submission_id, form_id, key, name) VALUES (?, ?, ?, ?)');
+      for (const one of ['sales lead', 'support', 'w'.repeat(40)]) tags.run(at.d.message.id, at.d.form.id, one, one);
+    });
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}`);
+    await main(at.page).getByText('Only messages with a tag').click();
+    await field(at.page, 'Tag').fill('sales lead');
+    await button(at.page, 'Save action').click();
+    await says(at.page, 'Saved.');
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}`);
+    await expect(field(at.page, 'Tag')).toHaveValue('sales lead');
+    await says(at.page, /Used on this form: .*sales lead/);
+  } },
+  { name: 'an action, a tag that is none', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/email`, data: 'seeded', act: async ({ page }) => {
+    await field(page, 'To').fill('sales@example.com');
+    await main(page).getByText('Only messages with a tag').click();
+    await button(page, 'Save action').click();
+    await says(page, 'Type a tag, or choose "Every message".');
+    await expect(field(page, 'Tag')).toHaveAttribute('aria-invalid', 'true');
+  } },
+  { name: 'an action, for a tag that is none, in Twenty', template: 'form_step_twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    await inTwenty(at);
+    const [step] = (await stepsOf(at.page, at.d.form.id)).slice(-1);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${step}`);
+    await main(at.page).getByText('Only messages with a tag').click();
+    await field(at.page, 'Tag').fill('<b>');
+    await button(at.page, 'Save action').click();
+    await expect(field(at.page, 'Tag')).toHaveAttribute('aria-invalid', 'true');
+    await expect(field(at.page, 'Tag')).toHaveValue('<b>');
+  } },
+  { name: 'form after a submit, one that waits for a person', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await addStep(at.page, at.d.form.id, 'email', 'sales@example.com');
+    agentAdds(join(at.app.folder, 'app.db'), at.d.form.id, 'webhook', `https://hooks.example.net/${'w'.repeat(200)}`);
+    agentAdds(join(at.app.folder, 'app.db'), at.d.form.id, 'slack', 'https://hooks.example.com/services/T0', { tag: 'sales lead' });
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after`);
+    await expect(main(at.page).getByRole('link', { name: /^Look at it/ })).toHaveCount(2);
+    await says(at.page, 'Nothing goes there until you turn it on.');
+  } },
+  { name: 'form after a submit, one is turned on', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await waitingAction(at, 'webhook', 'https://hooks.example.net/orders');
+    await button(at.page, 'Turn it on').click();
+    await says(at.page, 'It is on. New messages go to hooks.example.net from now on.');
+  } },
+  { name: 'an action that waits for a person', template: 'form_step_waits.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await waitingAction(at, 'webhook', 'https://hooks.example.net/orders');
+    await says(at.page, 'Do you know this address?');
+  } },
+  { name: 'an action that waits, with a long address and a tag', template: 'form_step_waits.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await waitingAction(at, 'slack', `https://hooks.example.com/services/${'w'.repeat(900)}`, { tag: 'w'.repeat(40) });
+    await says(at.page, 'w'.repeat(900));
+  } },
+  { name: 'an action that waits, for Twenty', template: 'form_step_waits.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await waitingAction(at, 'twenty', '', { fields: '{"rows":[{"from":"email","to":"email"},{"from":"message","to":"note"}]}' });
+    await says(at.page, /note/i);
+  } },
+  { name: 'an action that waits, changed since it was opened', template: 'form_step_waits.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    const id = await waitingAction(at, 'webhook', 'https://hooks.example.net/orders');
+    agentChanges(join(at.app.folder, 'app.db'), id, 'https://other.example/zz-new');
+    await button(at.page, 'Turn it on').click();
+    await says(at.page, 'https://other.example/zz-new');
+    await expect(button(at.page, 'Turn it on')).toBeVisible();
+  } },
+  { name: 'form freebie, a link that waits for a person', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    linkWaits(join(at.app.folder, 'app.db'), at.d.form.id, `https://files.example.net/${'w'.repeat(200)}`, 'N'.repeat(200), 'S'.repeat(200), `Hi {{name}},\n\n${'T'.repeat(300)}\n\n${'here is what you asked for. '.repeat(60)}`);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/freebie`);
+    await expect(button(at.page, 'Turn it on')).toBeVisible();
+  } },
+  { name: 'form freebie, a link that waits beside the one that is given', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await gives(at.page, at.d.form.id, { link: 'https://boxworks.example/guide', called: 'The box guide' });
+    linkWaits(join(at.app.folder, 'app.db'), at.d.form.id, 'https://files.example.net/new-guide');
+    await at.page.goto(`/admin/forms/${at.d.form.id}/freebie`);
+    await expect(field(at.page, 'Link')).toHaveValue('https://boxworks.example/guide');
+    await expect(button(at.page, 'Remove this link')).toBeVisible();
+  } },
   { name: 'form fields, chosen', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: accepts(someFields) },
-  { name: 'form fields, an address that is not named so', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
-    await accepts([['name', 'text', true], ['work_email', 'email', true], ['message', 'long', false]])(at);
-    await says(at.page, 'Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.');
+  { name: 'form fields, an address that is not theirs', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts([['name', 'text', true], ['work_email', 'email', true], ['home_email', 'email', false], ['message', 'long', false]])(at);
+    await says(at.page, 'Name it "email" if it is the address to reply to. Otherwise that is the first field of the kind Email.');
   } },
   { name: 'form fields, with mistakes', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await accepts(someFields)(at);
@@ -760,6 +868,44 @@ export const states: State[] = [
     await row(at.page).locator('label').click();
     await asks('Delete')(at);
   } },
+  { name: 'form, with tags', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags)(at);
+    await expect(main(at.page).getByRole('link', { name: /^urgent 2$/ })).toBeVisible();
+  } },
+  { name: 'form, with ten long tags on a message', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(tenTags)(at);
+    await expect(rows(at.page).filter({ hasText: tenTags[9]! })).toBeVisible();
+  } },
+  { name: 'form, filtered by a tag', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags, 'big order')(at);
+    await expect(rows(at.page)).toHaveCount(1);
+    await expect(button(at.page, 'Mark all with this tag read')).toBeVisible();
+  } },
+  { name: 'form, a tag that nothing has', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags, 'w'.repeat(40))(at);
+    await says(at.page, /Nothing has the tag/);
+  } },
+  { name: 'form, more tags than it shows', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    manyTags(join(at.app.folder, 'app.db'), at.d.form.id);
+    await at.page.goto(`/admin/forms/${at.d.form.id}`);
+    await says(at.page, /200 most used/);
+  } },
+  { name: 'message, with tags', template: 'submission_detail.html', path: '/admin/forms', data: 'own', act: messageWith(drawnTags) },
+  { name: 'message, with ten long tags', template: 'submission_detail.html', path: '/admin/forms', data: 'own', act: messageWith(tenTags) },
+  { name: 'message, with tags, over its list', template: 'submission_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await hasTags(drawnTags)(at);
+    await main(at.page).getByRole('link', { name: 'A visitor' }).click();
+    await expect(at.page.getByRole('dialog', { name: 'Submission' }).getByRole('button', { name: /^Remove tag / })).toHaveCount(3);
+  } },
+  { name: 'message, a tag that is refused', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async ({ page }) => {
+    await field(page, 'New tag').fill('<b>');
+    await button(page, 'Add').click();
+    await says(page, "A tag has only letters, digits, blanks and - _ / & . ' in it.");
+  } },
+  { name: 'message, its tags can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
+    await breaks('tags')(at);
+    await expect(main(at.page)).toContainText(/tags can(not|'t|’t) be read/i);
+  } },
   { name: 'message, over its list', template: 'submission_detail.html', path: inbox, data: 'full', act: async ({ page }) => {
     await row(page, 1).locator('.person-name').click();
     await expect(page.getByRole('dialog', { name: 'Submission' })).toBeVisible();
@@ -888,7 +1034,9 @@ export const states: State[] = [
     await main(at.page).getByText('Only the ones I choose').click();
     await send({ Name: '   ' }, 'Make the token', /Type a name|name/i)(at);
   } },
-  { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete`, data: 'full' },
+  { name: 'skills, agents switched off', template: 'skills.html', path: '/admin/skills', data: 'new', env: { MCP_ENABLED: 'false', MCP_OAUTH: 'false' } },
+  { name: 'skills, where no app can ask to be let in', template: 'skills.html', path: '/admin/skills', data: 'new', env: { MCP_OAUTH: 'false' } },
+  { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete+tag+setup`, data: 'full' },
   { name: 'consent, with mistakes', template: 'oauth_consent.html', path: (d) => d.consent.path, data: 'full', act: async ({ page }) => {
     await page.getByRole('checkbox', { name: /^Read / }).uncheck();
     await page.getByText('Only the ones I choose').click();

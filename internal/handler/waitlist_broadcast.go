@@ -357,15 +357,6 @@ func (h *WaitlistHandler) whyHere(kept string, tries int) string {
 
 const unreached = "The mail server could not be reached."
 
-// startOf is the start of a reason, cut between letters.
-func startOf(reason string) string {
-	letters := []rune(reason)
-	if len(letters) <= reasonShown {
-		return reason
-	}
-	return string(letters[:reasonShown]) + "…"
-}
-
 // BroadcastDetail renders a single broadcast's progress.
 func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -410,7 +401,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 			data.NotSentUnread, data.Degraded = true, true
 		}
 		for i := range list {
-			list[i].Error = startOf(h.whyHere(list[i].Error, list[i].Attempts))
+			list[i].Error = sender.HeadDots(h.whyHere(list[i].Error, list[i].Attempts), reasonShown)
 		}
 		data.NotSent = list
 	}

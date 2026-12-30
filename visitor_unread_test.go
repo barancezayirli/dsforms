@@ -13,9 +13,9 @@ func TestASignUpThatCannotBeReadIsNotTheVisitorsMistake(t *testing.T) { // T14-4
 	r, _, places := public(t, nil)
 	list := places[1]
 	for what, sent := range map[string]struct{ kind, body string }{
-		"sent as plain text": {"text/plain", "email=ada@example.org"},
-		"sent as JSON":       {"application/json", `{"email":"ada@example.org"}`},
-		"with no fields":     {urlencoded, ""},
+		"sent as plain text":           {"text/plain", "email=ada@example.org"},
+		"sent as JSON of another kind": {"application/ld+json", `{"email":"ada@example.org"}`},
+		"with no fields":               {urlencoded, ""},
 	} {
 		a := newVisitor(t, r).sends(list.path, chrome, sent.kind, sent.body)
 		ownPage(t, what, a, http.StatusBadRequest, notSent(list.noun), `(?i)\bnothing could be read\b`, `was not sent\. Please tell the owner of the website\.$`)

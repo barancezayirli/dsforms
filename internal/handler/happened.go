@@ -33,7 +33,7 @@ type happenedLine struct {
 	Icon, Title, Why, At string
 	Done, Failed         bool
 	// Again is the run that "Try again" asks for, or "": only of one that failed, whose step is
-	// on, for whoever may.
+	// on, for whoever may, and whose tag, where a tag made it, is still there.
 	Again, Name string
 }
 
@@ -114,7 +114,7 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 			line.At = run.At.UTC().Format(lineTime)
 		}
 		// That of a freebie is sent again from "Who got it".
-		if may && run.State == store.RunFails && run.Step == store.StepIsOn && run.Kind != store.StepFreebie {
+		if may && run.State == store.RunFails && run.Step == store.StepIsOn && run.Kind != store.StepFreebie && !run.TagGone {
 			line.Again, line.Name = run.ID, runs.Name(run.Kind)
 		}
 		data.Lines = append(data.Lines, line)
@@ -276,9 +276,10 @@ func (h *AdminHandler) whyNot(w http.ResponseWriter, run store.Run) (there bool)
 		h.tell(w, "error", stepRemoved)
 	case now.State == store.RunWaits:
 		h.tell(w, "success", alreadySent)
-	case now.State == store.RunFails: // somebody else's try, which ended before this was read
+	// Somebody else's try, which ended before this was read.
+	case now.State == store.RunFails && now.Tries > run.Tries:
 		h.tell(w, "error", triedAndFailed)
-	case now.State == store.RunIsOut:
+	case now.State == store.RunFails, now.State == store.RunIsOut:
 		h.tell(w, "error", nothingSent)
 	}
 	return true

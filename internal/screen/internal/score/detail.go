@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // maxMatchRunes bounds Signal.Match. The matched text is attacker-controlled: it
@@ -132,14 +134,11 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 	if len(extraKeywords) > 0 {
 		// Deduplicate against the built-in list and against itself, or a
 		// keyword supplied twice would score twice for one hit.
-		seen := make(map[string]bool, len(spamKeywords)+len(extraKeywords))
-		for _, kw := range spamKeywords {
-			seen[kw] = true
-		}
+		seen := make(map[string]bool, len(extraKeywords))
 		keywords = append([]string(nil), spamKeywords...)
 		for _, kw := range extraKeywords {
-			kw = strings.ToLower(strings.TrimSpace(kw))
-			if kw == "" || seen[kw] {
+			kw = asCounted(kw)
+			if kw == "" || seen[kw] || CountsAlready(kw) {
 				continue
 			}
 			seen[kw] = true
@@ -197,7 +196,7 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 		if nameFieldKeys[strings.ToLower(key)] && containsLink(lower) {
 			score += urlInNameWeight
 			signals = append(signals, Signal{
-				Check: CheckURLInName, Field: key, Match: truncateMatch(value), Weight: urlInNameWeight,
+				Check: CheckURLInName, Field: key, Match: sender.Head(value, maxMatchRunes), Weight: urlInNameWeight,
 			})
 		}
 
@@ -211,7 +210,7 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 		if token, ok := gibberishToken(value, counted); ok {
 			score += gibberishWeight
 			signals = append(signals, Signal{
-				Check: CheckGibberish, Field: key, Match: truncateMatch(token), Weight: gibberishWeight,
+				Check: CheckGibberish, Field: key, Match: sender.Head(token, maxMatchRunes), Weight: gibberishWeight,
 			})
 		}
 	}
@@ -225,14 +224,4 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 	}
 
 	return score, signals
-}
-
-// truncateMatch bounds submitter-supplied text at maxMatchRunes, counting runes
-// rather than bytes so a multi-byte value is never cut mid-character.
-func truncateMatch(s string) string {
-	runes := []rune(s)
-	if len(runes) <= maxMatchRunes {
-		return s
-	}
-	return string(runes[:maxMatchRunes])
 }

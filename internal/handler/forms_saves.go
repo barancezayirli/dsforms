@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -49,7 +50,10 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	f, wrong, err := checkBasics(typed, !h.Hosted, func() (string, error) {
+	f, found, err := h.rules().Basics(typed, func() (string, error) {
+		saved, err := h.Store.GetForm(id)
+		return saved.Name, err
+	}, func() (string, error) {
 		if saw {
 			return shown, nil // unchanged, it changes no step
 		}
@@ -57,8 +61,8 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		return saved.EmailTo, err
 	})
 	switch {
-	case len(wrong) > 0:
-		refuse(wrong, "")
+	case len(found) > 0:
+		refuse(ofRules(found), "")
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
@@ -73,8 +77,8 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 			err = h.Store.SaveBasics(id, f.Name, f.EmailTo)
 		}
 		switch {
-		case errors.Is(err, store.ErrStepsFull):
-			refuse(mistakes{{"email_to", basicsFull}}, "")
+		case setup.AddressRefused(err) != nil:
+			refuse(ofRules(setup.AddressRefused(err)), "")
 			return
 		case errors.Is(err, store.ErrAddressChanged):
 			// Now the page shows the address as it is, so that another press saves knowingly.
@@ -103,7 +107,7 @@ func addressIs(data *formEditData, since string) mistakes {
 	case stored == "":
 		now = addressGone
 	default:
-		now = fmt.Sprintf(addressNow, isolate(stored))
+		now = withLetters(fmt.Sprintf(addressNow, isolate(setup.ReadableEmail(stored))), stored) + " "
 	}
 	return mistakes{{"email_to", since + now + addressAgain}}
 }

@@ -27,6 +27,8 @@ type toCopy struct {
 	// moments is how many there are at which a file can be too large: taking out who is signed in
 	// needs none that is larger than the copy was before.
 	moments int
+	// coarse is by how much more room there is each time until it could be enough, and fine from there on.
+	coarse, fine uint64
 }
 
 // holds is what tells one content of it from another.
@@ -99,17 +101,23 @@ func standsIn(t *testing.T, folder string) (names []string) {
 	return names
 }
 
-// TestACopyOnAFullDiskLeavesNothing, whenever the disk is full: at every size of a page while the
-// content is written, and in small steps from there on until it is enough, as what lets somebody in
-// is taken out. What is copied stays as it is.
+// TestACopyOnAFullDiskLeavesNothing, whenever the disk is full: page by page while the content is written, of the
+// main database every four pages, and in small steps from there on until it is enough, as what lets somebody in is
+// taken out. What is copied stays as it is.
 func TestACopyOnAFullDiskLeavesNothing(t *testing.T) { // T32, ORG-AC31
 	t.Parallel()
+	const page = 4096
 	for name, makes := range map[string]func(t *testing.T) toCopy{
-		"of an organization": func(t *testing.T) toCopy { return toCopy{inUse(t, largeWork(t)), backup.CopyTo, "submissions", 2} },
-		"of it, as the service's": func(t *testing.T) toCopy {
-			return toCopy{inUse(t, largeWork(t)), backup.CopyServiceTo, "submissions", 2}
+		"of an organization": func(t *testing.T) toCopy {
+			return toCopy{inUse(t, largeWork(t)), backup.CopyTo, "submissions", 2, page, page / 16}
 		},
-		"of the main database": func(t *testing.T) toCopy { return toCopy{mainInUse(t), backup.CopyServiceTo, "users", 1} },
+		"of it, as the service's": func(t *testing.T) toCopy {
+			return toCopy{inUse(t, largeWork(t)), backup.CopyServiceTo, "submissions", 2, page, page / 16}
+		},
+		// Each takes far longer here.
+		"of the main database": func(t *testing.T) toCopy {
+			return toCopy{mainInUse(t), backup.CopyServiceTo, "users", 1, 4 * page, page}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -130,12 +138,11 @@ func TestACopyOnAFullDiskLeavesNothing(t *testing.T) { // T32, ORG-AC31
 
 			folder := t.TempDir()
 			to := filepath.Join(folder, "copy.db")
-			const page, little = 4096, 256
 			moments, left := map[string]int{}, map[string][]string{}
 			size := uint64(0)
-			for ; ; size += page {
+			for ; ; size += c.coarse {
 				if size >= whole {
-					size -= page - little
+					size -= c.coarse - c.fine
 				}
 				back := ownprocess.FilesUpTo(t, size)
 				err := c.copies(c.db, to)
@@ -165,7 +172,7 @@ func TestACopyOnAFullDiskLeavesNothing(t *testing.T) { // T32, ORG-AC31
 				t.Errorf("ORG-AC31 on a disk that is full %s it leaves %d files in %d failures, the first and the last: %s, %s",
 					moment, len(names), moments[moment], names[0], names[len(names)-1])
 			}
-			if len(moments) != c.moments || size <= whole-page {
+			if len(moments) != c.moments || size <= whole-c.coarse {
 				t.Errorf("it failed %v, and there was enough with %d of %d bytes; want %d moments, or this tests less than it says", moments, size, whole, c.moments)
 			}
 			if is := standsIn(t, folder); !slices.Equal(is, []string{"copy.db"}) {
@@ -243,6 +250,27 @@ func TestACopyThatIsNotMadeLeavesNothing(t *testing.T) { // T32, ORG-AC31
 				t.Errorf("ORG-AC31 it leaves %q", is)
 			}
 		})
+	}
+}
+
+// TestWantOfRoomIsSaidWhereWhatIsLeftStaysToo: the copy isn't begun for want of room, and what stands beside
+// its name can't be taken away. Whoever asked reads how much is missing all the same.
+func TestWantOfRoomIsSaidWhereWhatIsLeftStaysToo(t *testing.T) { // T32, ORG-AC31, N8
+	t.Parallel()
+	db := inUse(t, largeWork(t))
+	for name, copies := range map[string]func(*sql.DB, string, ...backup.Disk) error{"of an organization": backup.CopyTo, "of the service": backup.CopyServiceTo} {
+		to := filepath.Join(t.TempDir(), "copy.db")
+		stays := filepath.Join(to+"-wal", "zz")
+		if err := os.MkdirAll(stays, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := copies(db, to, backup.Disk{Free: func(string) (uint64, error) { return 0, nil }})
+		if short, out := backup.OutOfRoom(err); !out || short <= 0 {
+			t.Errorf("ORG-AC31 %s: it says %v, and that %d bytes are missing (%v); want how many there are", name, err, short, out)
+		}
+		if err == nil || !strings.Contains(err.Error(), to+"-wal") {
+			t.Errorf("ORG-AC31 %s: it says %v, and not what is left there", name, err)
+		}
 	}
 }
 

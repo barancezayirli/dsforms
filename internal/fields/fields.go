@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -44,8 +45,8 @@ type Rules struct {
 	List []Field // in the owner's order
 }
 
-// Posted is what a visitor sent: every value under each name, and those names whose value stands
-// for a file, each with the file's name alone.
+// Posted is what a visitor sent: every value under each name, and those names whose first filled
+// value stands for a file, each with the names of its files.
 type Posted struct {
 	Values url.Values
 	Files  map[string]string
@@ -77,27 +78,33 @@ func (r Rules) Judge(posted Posted) (kept map[string]string, wrong []Problem) {
 	kept = map[string]string{}
 	if r.Any {
 		for name, values := range posted.Values {
-			if len(values) > 0 {
-				kept[name] = values[0]
+			switch {
+			case len(values) == 0:
+			case (Field{Name: name}).holdsAddress():
+				kept[name] = First(values)
+			default:
+				kept[name] = Joined(values)
 			}
 		}
 		return kept, nil
 	}
 	sent := spellings(posted.Values)
 	for _, f := range r.List {
-		names := sent[folded(f.Name)]
-		if len(names) > 1 {
+		names, ok := f.spelled(sent)
+		if !ok {
 			wrong = append(wrong, Problem{f.Name, SentTwice})
 			continue
 		}
-		value, file := "", false
-		if len(names) == 1 {
-			value = posted.Values[names[0]][0]
-			_, file = posted.Files[names[0]]
+		var values []string
+		file := false
+		for _, name := range names {
+			values = append(values, posted.Values[name]...)
+			_, is := posted.Files[name]
+			file = file || is
 		}
-		if why := judge(f, value, file); why != "" {
+		if value, why := f.keeps(values, file); why != "" {
 			wrong = append(wrong, Problem{f.Name, why})
-		} else if len(names) == 1 {
+		} else if len(names) > 0 {
 			kept[f.Name] = value
 		}
 	}
@@ -108,17 +115,23 @@ func (r Rules) Judge(posted Posted) (kept map[string]string, wrong []Problem) {
 }
 
 // Files is those of what Judge keeps whose value stands for a file, each with the file's name,
-// by the names that Judge gives.
+// by the names that Judge gives. A chosen field that holds an address keeps no file, and one that
+// came in several spellings is a file only where each is: what is typed in one has to be read.
 func (r Rules) Files(posted Posted) map[string]string {
 	if r.Any {
 		return posted.Files
 	}
 	sent, out := spellings(posted.Values), map[string]string{}
 	for _, f := range r.List {
-		if names := sent[folded(f.Name)]; len(names) == 1 {
-			if file, is := posted.Files[names[0]]; is {
-				out[f.Name] = file
+		names, _ := f.spelled(sent)
+		var files []string
+		for _, name := range names {
+			if file, is := posted.Files[name]; is {
+				files = append(files, file)
 			}
+		}
+		if len(files) > 0 && len(files) == len(names) && !f.holdsAddress() {
+			out[f.Name] = Joined(files)
 		}
 	}
 	return out
@@ -138,6 +151,18 @@ func spellings(values url.Values) map[string][]string {
 	return out
 }
 
+// spelled are the names of sent that are this field, in one order whatever theirs is. ok is false
+// where there are several and one would have to be picked. A field that refuses nothing keeps what
+// each has: a message with both was taken before the field was chosen.
+func (f Field) spelled(sent map[string][]string) (names []string, ok bool) {
+	names = sent[folded(f.Name)]
+	if len(names) > 1 && !f.RefusesNothing() {
+		return nil, false
+	}
+	slices.Sort(names)
+	return names, true
+}
+
 // lineBreaks are what ends a line.
 const lineBreaks = "\n\r\v\f\u0085\u2028\u2029"
 
@@ -152,7 +177,7 @@ func judge(f Field, value string, file bool) Why {
 		return ""
 	}
 	// A field named "email" is who wrote, whatever its kind.
-	if f.Kind == Email || strings.EqualFold(f.Name, "email") {
+	if f.holdsAddress() {
 		if file || !isAddress(value) {
 			return NotEmail
 		}

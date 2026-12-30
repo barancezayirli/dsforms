@@ -30,8 +30,10 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,6 +46,7 @@ import (
 // is not a handler and main.go's assertion block is read by a test that requires
 // every handler field to be wired.
 type Store interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	// Reads. Every one that can span forms takes a access.FormScope, so that
 	// bounding a token to a form is a property of the statement rather than of
 	// whoever remembered to filter the rows afterwards.
@@ -54,12 +57,14 @@ type Store interface {
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
-	ListSubmissionsFiltered(formID string, read store.ReadFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	ListSubmissionsAfter(formID string, read store.ReadFilter, tag store.TagFilter, forms access.FormScope, after store.Place, limit, offset int) ([]store.Submission, error)
 	NavCounts(forms access.FormScope) (store.NavCounts, error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 	SubmissionsPerDay(days int, forms access.FormScope) ([]store.DayCounts, error)
+	TagCounts(formID string) ([]store.TagCount, bool, error)
+	TagsOf(ids []string) (map[string][]store.Tagged, error)
 	TopSpamSignals(days int, forms access.FormScope) ([]store.SignalTally, error)
 
 	// Writes.
@@ -68,6 +73,25 @@ type Store interface {
 	MarkRead(submissionID string) error
 	HoldByHand(id, actor string, a store.Allowance) (store.Submission, error)
 	MarkUnread(submissionID string) error
+	Tag(submissionID, name string, byAgent bool, now time.Time) (added bool, err error)
+	Untag(submissionID, name string, now time.Time) (gone bool, err error)
+
+	// Setting up a form (setup.go).
+	AddAgentStep(one store.Step, same func(has, asked store.Step) bool, judge func(one store.Step, every []store.Step, connected bool) store.Step) (store.Step, bool, error)
+	ChangeForm(id string, change store.Change) error
+	Connection(kind store.StepKind) (store.Connection, bool, error)
+	FieldRules(form string) (fields.Rules, error)
+	Freebie(form string) (store.Freebie, error)
+	GetForm(id string) (store.Form, error)
+	HasMessages(form string) (bool, error)
+	LastMessages(after store.Place, limit int) ([]store.Submission, error)
+	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
+	ListWaitlists() ([]store.WaitlistSummary, error)
+	SwitchOnAgentStep(form, step string, known func(every []store.Step, connected bool) bool) (bool, error)
+	MadeBy(token, name string, since time.Time) (string, error)
+	MakeForm(f store.Form, rules fields.Rules, by string, at time.Time) error
+	SetWaitingLink(f store.Freebie, keep func(was, asked store.Freebie) store.Freebie) (store.Freebie, error)
+	Steps(formID string) ([]store.Step, error)
 
 	// Destructive.
 	DeleteHeld(ids []string, forms access.FormScope) (int, error)
@@ -116,8 +140,16 @@ type Options struct {
 	Everyone roles.Who
 
 	// Limits is what holds for a message that is marked as spam: whoever makes the server says
-	// it, on a self-hosted install too.
+	// it, on a self-hosted install too. One that keeps note of steps (steps.NotesTries) is told
+	// before a tag can have one wait.
 	Limits Limits
+
+	// Runner is told of the messages that a tool has tagged. nil leaves their steps to the next
+	// look for what is due.
+	Runner Runner
+
+	// Setup is what the tools that set up a form go by.
+	Setup Setup
 
 	// Marks says, on the hosted service, whose each mark is to whoever is userID, and a mark
 	// made there names its person by their id. nil on an install, where each is written and
@@ -138,6 +170,11 @@ type Options struct {
 	// Answering are, on the hosted service, the ids of the forms and waitlists that answer
 	// under their public address. nil on an install, where each has its own.
 	Answering func() (map[string]bool, error)
+}
+
+// Runner does the steps that wait after a tag.
+type Runner interface {
+	Tagged(ids []string)
 }
 
 // Limits is what an organization may do now, asked at each call.
@@ -180,6 +217,10 @@ type Server struct {
 	// is not the security boundary — each handler checks again — but a client
 	// that is shown a tool and then refused has been told two different things.
 	byScope map[string]func() *mcp.Server
+
+	// making is held while create_form looks for the form that it made before and makes one,
+	// so that of two at once one is made. trying is held while a rule is tried.
+	making, trying sync.Mutex
 }
 
 // New builds the server. version is reported to clients in the initialize
@@ -285,6 +326,9 @@ func (s *Server) Handler() http.Handler {
 		Stateless:           true,
 		JSONResponse:        true,
 		MaxRequestBodyBytes: MaxRequestBody,
+		// A tool's context ends when the client hangs up. The SDK does so only for protocol
+		// 2026-07-28 and later: with an older client a long call ends at longestTagging.
+		PropagateRequestCancellation: true,
 		// DNS-rebinding protection is deliberately left at the SDK default (on).
 	})
 }
@@ -444,19 +488,7 @@ func (s *Server) actor(req *mcp.CallToolRequest) string {
 
 	name, _ := info.Extra[TokenNameKey].(string)
 	// An unnamed token is not worth an empty pair of brackets.
-	return truncate(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
-}
-
-// truncate bounds a string by runes, so a multi-byte name cannot be cut in half.
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return string(r[:max])
+	return sender.Head(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
 }
 
 // clampLimit bounds a client-supplied page size.

@@ -41,8 +41,9 @@ var theTable = []struct {
 }{
 	{"Read messages, held ones and waitlists", true, []string{"GET /admin", "GET /admin/forms", "GET /admin/forms/{id}", "GET /admin/forms/{formID}/submissions/{subID}",
 		"GET /admin/search", "GET /admin/quarantine", "GET /admin/waitlists", "GET /admin/waitlists/{id}"}},
+	{"Read what an agent set up that waits for a person (E9 of phase 5, form.action.waiting.no)", true, []string{"GET /admin/forms/{id}/after/{step}/turn-on"}},
 	{`mark; "Not spam"`, true, []string{"POST /admin/forms/{id}/read-all", "POST /admin/quarantine/{id}/restore", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/picked",
-		"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again"}},
+		"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "POST /admin/submissions/{id}/tag"}},
 	{"Delete", false, []string{"POST /admin/forms/{id}/submissions/bulk-delete", "POST /admin/submissions/{id}/delete", "POST /admin/quarantine/delete",
 		"POST /admin/quarantine/empty", "POST /admin/waitlists/{id}/entries/{entryID}/delete"}},
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
@@ -51,6 +52,7 @@ var theTable = []struct {
 		"GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}",
 		"GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/on",
 		"POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link",
+		"POST /admin/forms/{id}/after/{step}/turn-on", "POST /admin/forms/{id}/freebie/turn-on", "POST /admin/forms/{id}/freebie/turn-down",
 		"GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie/remove",
 		"GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link",
 		"GET /admin/twenty", "POST /admin/twenty", "POST /admin/twenty/again", "POST /admin/twenty/disconnect",
@@ -67,6 +69,7 @@ var theTable = []struct {
 	{"Delete the organization, which an owner alone does (PAY-R21, PAY-AC36)", false, []string{"GET /admin/organization/delete", "POST /admin/organization/delete"}},
 	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},
 	{"Access tokens and connected apps: own ones", true, []string{"GET /admin/tokens", "GET /admin/tokens/new", "POST /admin/tokens", "POST /admin/tokens/{id}/delete", "POST /admin/tokens/grants/{id}/delete"}},
+	{"The skills for one's own agent, which are the same for everybody (TAG-R8)", true, []string{"GET /admin/skills", "GET /admin/skills/{file}"}},
 }
 
 // ofOrganizations are the routes that only the service has.
@@ -239,7 +242,7 @@ func (o offer) send(v *visitor) answer {
 }
 
 // fillIns is what somebody writes into the fields that a page leaves empty.
-var fillIns = url.Values{"name": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "email": {"zz-new@people.example"}, "password": {"another long passphrase"}}
+var fillIns = url.Values{"name": {"zz-new"}, "add": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "email": {"zz-new@people.example"}, "password": {"another long passphrase"}}
 
 // offersOf opens every page there is, as somebody who follows every link, with what the side
 // panel shows, and gives the first offer of each route: of a link, and of a form with what
@@ -283,7 +286,7 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 						fields.Set(other.attr("name"), other.attr("value"))
 					}
 				}
-				if fields.Has("name") {
+				if fields.Has("name") && !fields.Has("shown") { // which says what was read beside it
 					fields.Set("name", "") // settings that are sent as they stand change nothing
 				}
 				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "text": "zz-new"} {
@@ -458,6 +461,8 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			h.in(h.acme, func(s *store.Store) {
 				hasFailed(t, s, "zz-acme-1", "zz-acme-r1")
 				missedTwenty(t, s, "zz-acme-f")
+				agentAdds(t, s, "zz-acme-f", "", "webhook "+ordersHook)
+				linkWaits(t, s, "zz-acme-f", newGuide)
 			})
 			offers := offersOf(t, mia, table, func(string, answer) {})
 			for name, id := range map[string]string{"/admin/members/{id}/role": h.jon.ID, "/admin/members/{id}/remove": h.jon.ID,

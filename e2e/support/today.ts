@@ -33,6 +33,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
     controls: ['Email', 'Domain', 'IP', 'CIDR', 'Rule to block', 'Block', 'Keyword to add', 'Add', 'Address to allow', 'Why this address is allowed', 'Allow'],
   },
   'tokens, none': { words: ['What your agents and apps may do here.', 'No agent has access', '/mcp', 'Connected apps', 'No apps connected'], controls: ['New token'] },
+  skills: { words: ['Ready-made jobs for your own agent. They use your access token.', 'Spam that learns', 'Sort by intent', 'Build a form', 'How to add one', 'Give it access', 'Add the skill', 'Ask for it'], controls: ['Copy for Claude', 'Download'] }, // T55 of phase 5, settings.skills.on
   'search, no words': { words: ['Search submissions', 'Matches are across every field of every accepted submission.'], controls: [] },
   // Its landing page and its chat address are chosen once it is there (planning/design/batch-3, form.new).
   'new form': { words: ['A name is all it needs. The rest can wait.', 'Leave it empty to only keep messages here.', 'You get an address to put in it.', 'You paste one line into your site.'], controls: ['Name', 'Send an email to', 'I have my own HTML', 'Give me a ready-made form', 'Create form', 'Cancel'] },
@@ -59,7 +60,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   form: {
     words: ['/f/', 'Total', 'Unread', 'Held', 'A visitor', 'visitor-', 'Please call me about order', 'new', '1–1 of 1'],
     controls: ['Export CSV', 'Settings', 'Mark all read', 'review them', 'Select this submission', 'A visitor', 'Delete submission', 'Rows'],
-    headings: ['From', 'Preview', 'Signals', 'Received'],
+    headings: ['From', 'Preview', 'Tags', 'Received'],
     notOnAPhone: ['Delete submission'], // batch-1/messages-phone.png: by ticking, or where the message is read
   },
   'form, no messages': { words: ['/f/', 'inbox zero', 'nothing quarantined', 'No submissions yet'], controls: ['Export CSV', 'Settings', 'Mark all read', 'Get the snippet'] },

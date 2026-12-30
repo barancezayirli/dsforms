@@ -14,7 +14,7 @@ import (
 var docPages = []string{
 	"README.md", "docs/configuration.md", "docs/deployment.md", "docs/development.md", "docs/hosted.md", "docs/index.html", "docs/mcp.md",
 	"docs/operations.md", "docs/upgrading.md", "docs/waitlists.md",
-	"docs/after-a-submit.md", "docs/freebies.md", "docs/twenty.md",
+	"docs/after-a-submit.md", "docs/freebies.md", "docs/tags.md", "docs/twenty.md",
 }
 
 var (

@@ -6,8 +6,6 @@ package sender
 
 import (
 	"maps"
-	"net/mail"
-	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -106,7 +104,7 @@ func Cut(s string, limit int) string {
 			apart = false
 		}
 		if r = append(r, c); len(r) > limit {
-			return strings.TrimRight(string(r[:wholeSigns(r, limit)]), " ") + "…"
+			return strings.TrimRight(string(r[:WholeSigns(r, limit)]), " ") + "…"
 		}
 	}
 	return string(r)
@@ -127,9 +125,9 @@ var addsOn = []*unicode.RangeTable{unicode.M, unicode.Other_Grapheme_Extend, uni
 // of emoji, and the signs that join two letters in the scripts of India.
 const takesNext = "\u200d\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d"
 
-// wholeSigns is where to cut r, at limit or a little before it, so that what a
+// WholeSigns is where to cut r, at limit or a little before it, so that what a
 // reader sees as one character is not split.
-func wholeSigns(r []rune, limit int) int {
+func WholeSigns(r []rune, limit int) int {
 	for at := limit; at > 0 && at >= limit-steppedBack; at-- {
 		if beginsSign(r, at) {
 			return at
@@ -155,6 +153,21 @@ func Letters(s string) (n int) {
 	return n
 }
 
+// First is the start of s with so many characters as a reader sees them, each with its marks. One that
+// is made of very many is cut.
+func First(s string, letters int) string {
+	r, most := []rune(s), letters*steppedBack
+	for at := range r {
+		if beginsSign(r, at) {
+			letters--
+		}
+		if letters < 0 || at == most {
+			return string(r[:at])
+		}
+	}
+	return s
+}
+
 // splitsFlag says whether at is between the two halves of a flag, which are
 // counted from the first half in the row.
 func splitsFlag(r []rune, at int) bool {
@@ -165,70 +178,31 @@ func splitsFlag(r []rune, at int) bool {
 	return unicode.Is(unicode.Regional_Indicator, r[at]) && halves%2 == 1 && halves <= steppedBack
 }
 
-// Name is who wrote, whole, for the open message: their name, then their
-// address, and when there is neither, whatever they filled in.
-func Name(data map[string]string) string {
-	if k, ok := filledIn(data, senderKinds...); ok {
-		return data[k]
+// Head is the start of s with at most most runes. It never splits what a reader sees as one character.
+func Head(s string, most int) string {
+	r := []rune(s)
+	if len(r) <= most {
+		return s
 	}
-	for _, k := range slices.Sorted(maps.Keys(data)) {
-		if !Blank(data[k]) {
-			return data[k]
-		}
-	}
-	return "Submission"
+	return string(r[:WholeSigns(r, most)])
 }
 
-// Label is the sender's name in a list.
-func Label(data map[string]string) string {
-	return Cut(Name(data), nameShown)
+// HeadDots is Head, with "…" after what was cut.
+func HeadDots(s string, most int) string {
+	if head := Head(s, most); head != s {
+		return head + "…"
+	}
+	return s
 }
+
+// Between stands between the values of a field that was sent several, as they are kept.
+const Between = ", "
+
+// Label is Writer.Label, of a message whose form is not known.
+func Label(data map[string]string) string { return byName(data).Label() }
 
 // AddressName is what a field is called, in any capitals, that holds the sender's address.
 const AddressName = "email"
-
-// Email is what was filled in as AddressName, or "".
-func Email(data map[string]string) string {
-	if k, ok := filledIn(data, AddressName); ok {
-		return data[k]
-	}
-	return ""
-}
-
-// EmailBeside is the address shown under the sender's name: none when the
-// address is what names them.
-func EmailBeside(data map[string]string) string {
-	if email := Email(data); email != Name(data) {
-		return email
-	}
-	return ""
-}
-
-// EmailUnder is EmailBeside in a list.
-func EmailUnder(data map[string]string) string {
-	return Cut(EmailBeside(data), nameShown)
-}
-
-// ReplyTo is the link that writes to the sender, or "" when the field "email"
-// holds no address. The public form accepts what mail.ParseAddress reads, so
-// the address is taken out the same way, and written back with the quotes it
-// needs. All but the "@" before the domain is escaped, so that nothing in it is
-// read as a second recipient, a subject or a body.
-func ReplyTo(data map[string]string) string {
-	for _, k := range slices.Sorted(maps.Keys(data)) {
-		if !isKind(k, AddressName) {
-			continue
-		}
-		if a, err := mail.ParseAddress(data[k]); err == nil {
-			address := strings.Trim((&mail.Address{Address: a.Address}).String(), "<>")
-			at := strings.LastIndex(address, "@")
-			return "mailto:" + inLink(address[:at]) + "@" + inLink(address[at+1:])
-		}
-	}
-	return ""
-}
-
-func inLink(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 
 // Split separates the text of a message from the other fields,
 // which are returned in a stable order. Every page that shows either asks here.
@@ -242,26 +216,6 @@ func Split(data map[string]string) (fields []Field, text string) {
 		}
 	}
 	return fields, text
-}
-
-// Preview is the start of what someone wrote: their message, or, without one,
-// the other fields they filled in, beside what names them above it. A field
-// without a name is shown as its value alone.
-func Preview(data map[string]string) string {
-	fields, text := Split(data)
-	if text != "" {
-		return Cut(text, previewShown)
-	}
-	name, named := filledIn(data, senderKinds...)
-	email, mailed := filledIn(data, AddressName)
-	var parts []string
-	for _, f := range fields {
-		if named && f.Key == name || mailed && f.Key == email || Blank(f.Value) {
-			continue
-		}
-		parts = append(parts, f.Key+" "+f.Value)
-	}
-	return Cut(strings.Join(parts, " · "), previewShown)
 }
 
 // NameField is the field that holds the sender's name, when one was filled in.
@@ -302,7 +256,7 @@ func Excerpt(text string, limit int) (start string, cut bool) {
 		at--
 	}
 	if !unicode.IsSpace(r[at]) {
-		at = wholeSigns(r, limit)
+		at = WholeSigns(r, limit)
 	}
 	return strings.TrimRightFunc(string(r[:at]), unicode.IsSpace), true
 }

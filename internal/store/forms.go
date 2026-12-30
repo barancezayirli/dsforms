@@ -141,7 +141,7 @@ const newestFirst = " ORDER BY f.created_at DESC, f.id"
 // The three settings of a form are its first step that is on of their kinds, read from
 // "forms f". The columns of the same names are for the version before alone (noteForBefore).
 const (
-	firstOn = " FROM steps WHERE form_id = f.id AND is_on = 1 AND kind "
+	firstOn = " FROM steps WHERE form_id = f.id AND " + forEvery + " AND kind "
 	first   = stepOrder + " LIMIT 1), '')"
 	chatIn  = "IN ('slack', 'discord', 'webhook')"
 

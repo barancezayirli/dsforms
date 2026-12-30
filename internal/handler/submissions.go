@@ -6,16 +6,19 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/sheet"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/tags"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -26,12 +29,20 @@ import (
 type formDetailData struct {
 	CameIn map[string]any
 	PageData
-	Addresses     Addresses
-	Form          store.Form
-	Submissions   []store.Submission
-	Links         map[string]bool // of those listed, whose link to a freebie still works
-	TotalCount    int
-	TotalUnknown  bool
+	Addresses    Addresses
+	Form         store.Form
+	Submissions  []store.Submission
+	Rules        fields.Rules    // the form's, for whose address a message has
+	Links        map[string]bool // of those listed, whose link to a freebie still works
+	TotalCount   int
+	TotalUnknown bool
+	// Tag is the tag the list is filtered by, "" for none; ListUnknown is when how many the
+	// list has can't be read.
+	Tag           string
+	ListUnknown   bool
+	Pills         []tagPill // the line over the list, empty where no message has a tag
+	MoreTags      bool      // only the most used stand in it
+	Tags          map[string][]store.Tagged
 	UnreadCount   int
 	UnreadUnknown bool
 	HeldCount     int
@@ -42,6 +53,9 @@ type formDetailData struct {
 	Box         map[string]any
 	WaitingDays []WaitingRow
 }
+
+// Writer is who wrote a message of the list.
+func (d formDetailData) Writer(sub store.Submission) sender.Writer { return d.Rules.Writer(sub.Data) }
 
 // Total is what stands as the number of messages.
 func (d formDetailData) Total() string { return numberOr(d.TotalCount, d.TotalUnknown) }
@@ -91,16 +105,21 @@ func (d formDetailData) Place() string { return d.place().Query("page") }
 // LinkPlace is that for a link to a message.
 func (d formDetailData) LinkPlace() string { return d.place().Query(fromPage) }
 
-func (d formDetailData) place() Place { return Place{Page: d.Pager.Page, Size: d.Pager.PageSize} }
+func (d formDetailData) place() Place {
+	return Place{Page: d.Pager.Page, Size: d.Pager.PageSize, Tag: d.Tag}
+}
 
 // PagesURL is the address of a page of this list, up to the page's number.
 func (d formDetailData) PagesURL() string {
-	return pagesURL(d.Root+"/admin/forms/"+d.Form.ID, d.Pager.PageSize)
+	return pagesURL(d.Root+"/admin/forms/"+d.Form.ID, d.Tag, d.Pager.PageSize)
 }
 
 // pagesURL is the address of a page of the list at path, up to the page's number.
-func pagesURL(path string, size int) string {
+func pagesURL(path, tag string, size int) string {
 	path += "?"
+	if tag != "" {
+		path += tagQuery(tag) + "&"
+	}
 	if size != PageSizes[0] {
 		path += "size=" + strconv.Itoa(size) + "&"
 	}
@@ -127,6 +146,8 @@ const fromPage = "from"
 type Place struct {
 	Page, Size    int
 	Chosen, Focus string
+	// Tag is the tag that an inbox is filtered by.
+	Tag string
 }
 
 // Query is the query that keeps a person there: "" for the first page at the
@@ -143,6 +164,9 @@ func (p Place) Query(name string) string {
 	if size := NormalisePageSize(p.Size); size != PageSizes[0] {
 		parts = append(parts, "size="+strconv.Itoa(size))
 	}
+	if p.Tag != "" {
+		parts = append(parts, tagQuery(p.Tag))
+	}
 	if p.Focus != "" {
 		parts = append(parts, "focus="+url.QueryEscape(p.Focus))
 	}
@@ -157,7 +181,9 @@ func (p Place) Query(name string) string {
 func placeOf(r *http.Request, name string) Place {
 	page, _ := strconv.Atoi(r.FormValue(name))
 	size, _ := strconv.Atoi(r.FormValue("size"))
-	return Place{Page: page, Size: size}
+	// One that can be no tag filters by nothing, and is left behind.
+	tag, _ := tags.Clean(r.FormValue("tag"))
+	return Place{Page: page, Size: size, Tag: tag.Name}
 }
 
 // pageWithoutTotal is the pager of a list whose length can't be read: the page
@@ -183,28 +209,60 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A total that can't be read is a dash; the messages are still listed.
-	total, totalErr := h.Store.CountSubmissions(formID)
-	var pager Pagination
-	if totalErr != nil {
-		log.Printf("admin: count submissions for %s: %v", formID, totalErr)
-		pager = pageWithoutTotal(r)
-	} else {
-		pager = PaginationFrom(r, total)
+	filter, tag, ok := filterOf(r)
+	if !ok {
+		h.NotFound(w, r)
+		return
 	}
 
-	subs, err := h.Store.ListSubmissionsPaged(formID, pager.PageSize, pager.Offset())
+	// A total that can't be read is a dash; the messages are still listed.
+	total, totalErr := h.Store.CountSubmissions(formID)
+	if totalErr != nil {
+		log.Printf("admin: count submissions for %s: %v", formID, totalErr)
+	}
+	var counts []store.TagCount
+	var more bool
+	var countsErr error
+	listed, listedErr := total, totalErr // how many the list has
+	if tag != "" {
+		counts, more, countsErr = h.Store.TagCounts(formID)
+		listed, listedErr = h.countTag(formID, filter, counts, more, countsErr)
+		if listedErr != nil {
+			log.Printf("admin: count the messages of a tag for %s: %v", formID, listedErr)
+		}
+	}
+	var pager Pagination
+	if listedErr != nil {
+		pager = pageWithoutTotal(r)
+	} else {
+		pager = PaginationFrom(r, listed)
+	}
+
+	subs, err := h.listed(formID, filter, pager)
 	if err != nil {
 		h.Broke(w, fmt.Errorf("list submissions for %s: %w", formID, err))
 		return
 	}
-	if totalErr != nil {
+	if listedErr != nil {
 		pager.HasNext = len(subs) == pager.PageSize
+	}
+	// Where the page has all of the inbox, its messages say what else would be asked of it.
+	whole := tag == "" && totalErr == nil && total == len(subs)
+	ids := make([]string, len(subs))
+	unread := 0
+	for i, sub := range subs {
+		ids[i] = sub.ID
+		if !sub.Read {
+			unread++
+		}
 	}
 	// "inbox zero" is a positive assertion, so a swallowed error here is worse
 	// than the bare 0 it renders: it tells the operator there is nothing waiting.
 	// Same treatment as the Held stat below.
-	unread, unreadErr := h.Store.UnreadCount(formID)
+	var unreadErr error
+	if !whole {
+		unread, unreadErr = h.Store.UnreadCount(formID)
+	}
 	if unreadErr != nil {
 		log.Printf("admin: unread count for %s: %v", formID, unreadErr)
 	}
@@ -234,11 +292,28 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		HeldUnknown:   heldErr != nil,
 		Pager:         pager,
 		WaitingDays:   h.waitingRows(days),
+		Tag:           tag,
+		ListUnknown:   listedErr != nil,
 	}
-	ids := make([]string, len(subs))
-	for i, sub := range subs {
-		ids[i] = sub.ID
+	if tag == "" && !whole {
+		counts, more, countsErr = h.Store.TagCounts(formID)
 	}
+	// Where the inbox has no tag, neither has a message of it, and the other way round.
+	var tagsOf map[string][]store.Tagged
+	var tagsErr error
+	if whole || countsErr != nil || len(counts) > 0 {
+		tagsOf, tagsErr = h.Store.TagsOf(ids)
+	}
+	if whole && (tagsErr != nil || len(tagsOf) > 0) {
+		counts, more, countsErr = h.Store.TagCounts(formID)
+	}
+	data.Tags, data.MoreTags = tagsOf, more
+	data.Pills = data.pills(counts, filter, listed)
+	data.Degraded = logged("admin: the tags of "+formID, tagsErr) || data.Degraded
+	data.Degraded = logged("admin: the counts of the tags of "+formID, countsErr) || data.Degraded || listedErr != nil
+	rules, rulesErr := h.addressRules(form)
+	data.Rules = rules
+	data.Degraded = logged("admin: the fields of "+formID, rulesErr) || data.Degraded
 	links, err := h.Store.LinksAtWork(ids, h.Limits.Now())
 	data.Links, data.Degraded = links, logged("admin: the links of "+formID, err) || data.Degraded
 	// Both ask the address only where there is something to say of the emails.
@@ -253,21 +328,21 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		data.Degraded = logged("admin: the oldest that waits for "+formID, err) || data.Degraded
 		return oldest
 	}
-	box, whole := h.waits(r, h.Store.Tally, days, func(may plan.InForce) bool { return mails(may, waitingSince) })
+	box, read := h.waits(r, h.Store.Tally, days, func(may plan.InForce) bool { return mails(may, waitingSince) })
 	data.Box = box
-	data.Degraded = data.Degraded || !whole || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
+	data.Degraded = data.Degraded || !read || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
 	var since time.Time // of the oldest that the box speaks of
 	missed := func() bool {
 		may, err := h.Plan.InForce()
 		data.Degraded = logged("admin: what is in force for "+formID, err) || data.Degraded
 		return err == nil && h.emailsLeft(1) && mails(may, func() time.Time { return since })
 	}
-	came, read := h.cameIn(r, formID, "", missed, func(user string, joined func() (time.Time, error), now time.Time) (store.CameIn, error) {
+	came, all := h.cameIn(r, formID, "", missed, func(user string, joined func() (time.Time, error), now time.Time) (store.CameIn, error) {
 		told, err := h.Store.TellCameIn(formID, "", user, joined, now)
 		since = told.Oldest
 		return told, err
 	})
-	data.CameIn, data.Degraded = came, data.Degraded || !read
+	data.CameIn, data.Degraded = came, data.Degraded || !all
 	h.Render(w, "form_detail.html", data)
 }
 
@@ -277,11 +352,39 @@ func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.readForm(w, r, id); !ok {
 		return
 	}
-	if err := h.Store.MarkAllRead(id); err != nil {
+	filter, tag, ok := filterOf(r)
+	if !ok {
+		h.NotFound(w, r)
+		return
+	}
+	if err := h.Store.MarkFilteredRead(id, filter); err != nil {
 		h.Broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
 		return
 	}
-	http.Redirect(w, r, h.Root+"/admin/forms/"+id, http.StatusFound)
+	http.Redirect(w, r, h.Root+"/admin/forms/"+id+Place{Tag: tag}.Query("page"), http.StatusFound)
+}
+
+// countTag is how many messages of a form's inbox have the tag of a filter. The counts of its tags
+// say it, and only a tag that is not among the most used is counted by itself.
+func (h *AdminHandler) countTag(formID string, filter store.TagFilter, counts []store.TagCount, more bool, countsErr error) (int, error) {
+	if countsErr != nil {
+		return 0, countsErr
+	}
+	if i := slices.IndexFunc(counts, func(one store.TagCount) bool { return one.Key == filter.Key }); i >= 0 {
+		return counts[i].Count, nil
+	}
+	if !more {
+		return 0, nil
+	}
+	return h.Store.CountFiltered(formID, filter)
+}
+
+// listed is the page of a form's inbox, all of it or those of one tag.
+func (h *AdminHandler) listed(formID string, filter store.TagFilter, pager Pagination) ([]store.Submission, error) {
+	if filter == store.AnyTag() {
+		return h.Store.ListSubmissionsPaged(formID, pager.PageSize, pager.Offset())
+	}
+	return h.Store.ListSubmissionsFiltered(formID, store.ReadAny, filter, access.AllForms(), pager.PageSize, pager.Offset())
 }
 
 // DeleteSubmission handles POST to delete a single submission, and leads back
@@ -321,6 +424,15 @@ func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Requ
 	h.deleted(w, r, formID, n)
 }
 
+// addressRules are those of a form that was read: one that accepts any field asks nothing
+// more of the database.
+func (h *AdminHandler) addressRules(form store.Form) (fields.Rules, error) {
+	if !form.OnlyChosen {
+		return fields.Rules{Any: true}, nil
+	}
+	return h.Store.FieldRules(form.ID)
+}
+
 // deleted says how many were deleted, on the page of the list it leads back to.
 func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID string, n int) {
 	if n > 0 {
@@ -348,8 +460,24 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, func(s store.Submission) ([]string, map[string]string) {
-		return []string{s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read)}, s.Data
+	ids := make([]string, len(subs))
+	for i, sub := range subs {
+		ids[i] = sub.ID
+	}
+	tagged, err := h.Store.TagsOf(ids)
+	if err != nil {
+		h.Broke(w, fmt.Errorf("export csv: the tags of %s: %w", id, err))
+		return
+	}
+
+	rules, err := h.addressRules(f)
+	if err != nil {
+		h.Broke(w, fmt.Errorf("export csv: the fields of %s: %w", id, err))
+		return
+	}
+
+	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read", "tags"}, subs, rules.Theirs, func(s store.Submission) ([]string, map[string]string) {
+		return []string{s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read), tagNames(tagged[s.ID])}, s.Data
 	})
 	if err != nil {
 		// Nothing can be done for this response — a 200 and part of the body have

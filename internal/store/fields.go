@@ -34,6 +34,45 @@ func (w *Whole) FieldRules(form string) (fields.Rules, error) {
 	return rules, err
 }
 
+// AddressRules are, for each of these forms, the rules that say whose address its messages have.
+// The list of a form that accepts any field is not read. A form whose rules can't be read has
+// none here, and err says so: the zero value still finds a field called "email", so who goes on
+// with it may miss an address and never takes another one. Such a caller does not say that there
+// is none.
+func (s *Store) AddressRules(forms []string) (map[string]fields.Rules, error) {
+	type of struct {
+		id string
+		fieldRow
+	}
+	out := map[string]fields.Rules{}
+	// One question for all of them, and no row of the list of a form that accepts any field.
+	all, err := dbconn.All(s.conn(), func(sc dbconn.RowScanner) (r of, err error) {
+		return r, sc.Scan(&r.id, &r.chosen, &r.trap, &r.name, &r.kind, &r.required)
+	}, "SELECT id, chosen_fields, trap, name, kind, required FROM "+
+		"(SELECT f.id, f.chosen_fields, f.trap, ff.name, ff.kind, ff.required, ff.place "+
+		"FROM forms f LEFT JOIN form_fields ff ON ff.form_id = f.id AND f.chosen_fields) "+
+		"WHERE id"+dbconn.InList+" ORDER BY id, place", dbconn.List(forms))
+	if err != nil {
+		return out, fmt.Errorf("fields of forms: %w", err)
+	}
+	var failed []error
+	// One that was deleted since its messages were read is not among them.
+	for len(all) > 0 {
+		id := all[0].id
+		var rows []fieldRow
+		for ; len(all) > 0 && all[0].id == id; all = all[1:] {
+			rows = append(rows, all[0].fieldRow)
+		}
+		rules, _, err := rulesFrom(rows)
+		if err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		out[id] = rules
+	}
+	return out, errors.Join(failed...)
+}
+
 // fieldRow is a form beside one of its chosen fields, or beside none.
 type fieldRow struct {
 	chosen   bool
@@ -56,6 +95,15 @@ func accepting(q dbconn.Querier, form string) (rules fields.Rules, trap string, 
 	if len(rows) == 0 {
 		return fields.Rules{}, "", fmt.Errorf("fields of form: %w", ErrNotFound)
 	}
+	return rulesFrom(rows)
+}
+
+// errDamagedList is of a list that was read and says nothing, unlike one that the database
+// did not give.
+var errDamagedList = errors.New("fields of form: the list is damaged")
+
+// rulesFrom are the rules of a form from its rows, one at least.
+func rulesFrom(rows []fieldRow) (rules fields.Rules, trap string, err error) {
 	rules.Any, trap = !rows[0].chosen, rows[0].trap
 	for _, r := range rows {
 		if r.name == nil {
@@ -64,12 +112,12 @@ func accepting(q dbconn.Querier, form string) (rules fields.Rules, trap string, 
 		name, isText := r.name.(string)
 		kind := fields.Kind(r.kind.String)
 		if !isText || !slices.Contains(fields.Kinds, kind) || !r.required.Valid {
-			return fields.Rules{}, "", errors.New("fields of form: a chosen field is damaged")
+			return fields.Rules{}, "", fmt.Errorf("%w: a chosen field is not one", errDamagedList)
 		}
 		rules.List = append(rules.List, fields.Field{Name: name, Kind: kind, Required: r.required.Bool})
 	}
 	if !rules.Any && len(rules.List) == 0 {
-		return fields.Rules{}, "", errors.New("fields of form: only the chosen ones are accepted, and there are none")
+		return fields.Rules{}, "", fmt.Errorf("%w: only the chosen ones are accepted, and there are none", errDamagedList)
 	}
 	return rules, trap, nil
 }
@@ -80,50 +128,53 @@ func accepting(q dbconn.Querier, form string) (rules fields.Rules, trap string, 
 // kept beside it for later, unless it has mistakes: then the stored one stays. Returns
 // ErrNotFound if no form with the given ID exists.
 func (s *Store) SaveFields(form string, rules fields.Rules, trap string) error {
+	return s.write("save fields", func(tx *sql.Tx) error { return saveFields(tx, form, rules, trap) })
+}
+
+// saveFields is SaveFields inside a write.
+func saveFields(tx *sql.Tx, form string, rules fields.Rules, trap string) error {
 	trap = sender.TrimBlank(trap)
 	rules.List = slices.Clone(rules.List)
 	for i := range rules.List {
 		rules.List[i].Name = sender.TrimBlank(rules.List[i].Name)
 	}
-	return s.write("save fields", func(tx *sql.Tx) error {
-		var was string
-		if err := tx.QueryRow("SELECT trap FROM forms WHERE id = ?", form).Scan(&was); errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
+	var was string
+	if err := tx.QueryRow("SELECT trap FROM forms WHERE id = ?", form).Scan(&was); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	// Only a new name is held against the messages: under the one that it has nothing is kept.
+	filled := false
+	if trap != was && trap != UsualTrap {
+		var err error
+		if filled, err = filledIn(tx, form, trap); err != nil {
 			return err
 		}
-		// Only a new name is held against the messages: under the one that it has nothing is kept.
-		filled := false
-		if trap != was && trap != UsualTrap {
-			var err error
-			if filled, err = filledIn(tx, form, trap); err != nil {
-				return err
-			}
+	}
+	mistakes := fields.Check(rules, trap, filled)
+	if mistakes.Refused() {
+		if mistakes.Any {
+			mistakes.Rows, mistakes.List = nil, ""
 		}
-		mistakes := fields.Check(rules, trap, filled)
-		if mistakes.Refused() {
-			if mistakes.Any {
-				mistakes.Rows, mistakes.List = nil, ""
-			}
-			return mistakes
-		}
-		if _, err := tx.Exec("UPDATE forms SET chosen_fields = ?, trap = ? WHERE id = ?", !rules.Any, trap, form); err != nil {
-			return err
-		}
-		if mistakes.KeepStored() {
-			return nil
-		}
-		if _, err := tx.Exec("DELETE FROM form_fields WHERE form_id = ?", form); err != nil {
-			return err
-		}
-		for i, f := range rules.List {
-			if _, err := tx.Exec("INSERT INTO form_fields (form_id, place, name, kind, required) VALUES (?, ?, ?, ?, ?)",
-				form, i+1, f.Name, f.Kind, f.Required); err != nil {
-				return err
-			}
-		}
+		return mistakes
+	}
+	if _, err := tx.Exec("UPDATE forms SET chosen_fields = ?, trap = ? WHERE id = ?", !rules.Any, trap, form); err != nil {
+		return err
+	}
+	if mistakes.KeepStored() {
 		return nil
-	})
+	}
+	if _, err := tx.Exec("DELETE FROM form_fields WHERE form_id = ?", form); err != nil {
+		return err
+	}
+	for i, f := range rules.List {
+		if _, err := tx.Exec("INSERT INTO form_fields (form_id, place, name, kind, required) VALUES (?, ?, ?, ?, ?)",
+			form, i+1, f.Name, f.Kind, f.Required); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // filledIn says that a message of a form that is in, or waits to come in, has something in a field

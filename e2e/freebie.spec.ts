@@ -1,15 +1,16 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import type { Dialog, Download, Page } from '@playwright/test';
+import type { Dialog, Page } from '@playwright/test';
 import { comes } from './support/comes.ts';
-import { expectAccessible, expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
+import { expectAccessible, expectNoSidewaysScroll, phone, stickOut, wide } from './support/expect.ts';
 import { emailsEnded } from './support/happened.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { getsOne, gives, newForm } from './support/made.ts';
-import { button, field, main, says, tabsTo } from './support/parts.ts';
+import { button, contentOf, field, fileOf, main, says, tabsTo } from './support/parts.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
+import { linkWaits } from './support/waits.ts';
 
 // What a form gives (T41 of phase 4): what only a browser shows. What is saved and refused is in freebie_page_test.go, who
 // gets it in freebie_thanks_test.go, every state of the pages in support/pages.ts, and that all of it is done without a
@@ -20,16 +21,8 @@ const files = (page: Page) => main(page).locator('input[type=file]');
 const pdf = (name: string, buffer: Buffer) => ({ name, mimeType: 'application/pdf', buffer });
 const section = (form: string) => `/admin/forms/${form}/freebie`;
 
-async function contentOf(file: Download): Promise<Buffer> {
-  const parts: Buffer[] = [];
-  for await (const part of await file.createReadStream()) parts.push(part as Buffer);
-  return Buffer.concat(parts);
-}
 /** Presses "Download" in the page or a frame of it, and says what comes. */
-async function downloads(page: Page, within: Pick<Page, 'getByRole'> = page): Promise<{ name: string; content: Buffer }> {
-  const [file] = await Promise.all([page.waitForEvent('download'), within.getByRole('link', { name: 'Download' }).click()]);
-  return { name: file.suggestedFilename(), content: await contentOf(file) };
-}
+const downloads = (page: Page, within: Pick<Page, 'getByRole'> = page) => fileOf(within.getByRole('link', { name: 'Download' }));
 /** Opens where the first freebie is chosen, as somebody does who has none yet. */
 async function adds(page: Page, form: string): Promise<void> {
   await page.goto(section(form));
@@ -196,6 +189,21 @@ for (const javaScriptEnabled of [true, false]) {
 
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
+
+  test('TAG-R6, GRD-AC31: the email of a link that waits keeps its lines on a phone, and stays in its place at every width', async ({ page, ownApp }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await gives(page, id, { link: 'https://boxworks.example/guide', called: 'The box guide' });
+    linkWaits(join(ownApp.folder, 'app.db'), id, 'https://files.example.net/new-guide');
+    await page.goto(`/admin/forms/${id}/freebie`);
+    const wrong: string[] = [];
+    for (let width = 300; width <= 360; width++) { // where a line ends in a blank is a matter of the font
+      await page.setViewportSize({ width, height: 640 });
+      wrong.push(...(await stickOut(main(page))).map((one) => `${width} px: ${one}`));
+    }
+    expect(wrong).toEqual([]);
+    expect(await main(page).innerText()).toContain('Hi {{name}},\n\nhere is the price list you asked for.');
+  });
 
   test('ACT-AC32: a link is given with the keyboard alone, and a file can be chosen with it', async ({ page }) => {
     await signIn(page);
@@ -410,6 +418,33 @@ test.describe('in an app of its own', () => {
       await expect(page.getByRole('link', { name: 'Download' })).toBeInViewport({ ratio: 1 });
       await expectNoSidewaysScroll(page);
       await expectAccessible(page);
+    });
+  }
+});
+
+test.describe('F4 of the check of phase 5: a link that waits', () => {
+  test.use(inOwnApp);
+  for (const size of [wide, phone]) {
+    test(`its card is as wide as the ones under it at ${size.width} px, and as every form page where it stands alone`, async ({ page, ownApp }) => {
+      await page.setViewportSize(size);
+      await signIn(page);
+      const [beside, alone] = [await newForm(page, { name: 'Contact' }), await newForm(page, { name: 'Quotes' })];
+      await gives(page, beside, { link: 'https://boxworks.example/guide', called: 'The box guide' });
+      for (const id of [beside, alone]) linkWaits(join(ownApp.folder, 'app.db'), id, 'https://files.example.net/new-guide');
+      /** Where the card with these words stands, from the left to the right. */
+      const card = async (words: string) => {
+        const box = (await main(page).locator('.card').filter({ hasText: words }).filter({ visible: true }).first().boundingBox())!;
+        return { left: Math.round(box.x), right: Math.round(box.x + box.width) };
+      };
+      await page.goto(section(beside));
+      const waits = await card('Do you know this link?');
+      expect(waits, 'beside "The freebie"').toEqual(await card('The freebie'));
+      expect(waits, 'beside "The email"').toEqual(await card('The email'));
+      await expectNoSidewaysScroll(page);
+      await page.goto(`/admin/forms/${alone}/spam`);
+      const usual = await card('How strict');
+      await page.goto(section(alone));
+      expect(await card('Do you know this link?'), 'alone, as drawn').toEqual(usual);
     });
   }
 });

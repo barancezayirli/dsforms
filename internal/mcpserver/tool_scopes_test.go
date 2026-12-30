@@ -47,8 +47,8 @@ func TestToolsListIsScopedToTheToken(t *testing.T) {
 		},
 		{
 			name:     "everything",
-			scopes:   []string{"read", "write", "delete"},
-			wantSome: []string{"list_submissions", "mark_spam", "delete_submission", "delete_quarantined"},
+			scopes:   thePermissions,
+			wantSome: []string{"list_submissions", "mark_spam", "delete_submission", "delete_quarantined", "tag_submissions"},
 		},
 		{
 			name:       "write without read",
@@ -205,7 +205,7 @@ func TestEveryScopeSubsetHasAServer(t *testing.T) {
 	}
 	// Spot-check the corners, since those are the ones a subset generator that
 	// silently drops a case is most likely to lose.
-	for _, key := range []string{"", "read,write,delete", "|forms", "read,write,delete|forms"} {
+	for _, key := range []string{"", "read,write,delete", "tag", "read,write,delete,tag,setup", "|forms", "read,write,delete,tag,setup|forms"} {
 		if _, ok := s.byScope[key]; !ok {
 			t.Errorf("no server built for the key %q", key)
 		}

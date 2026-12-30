@@ -83,6 +83,15 @@ func (w *Whole) Steps(formID string) ([]Step, error) {
 	return out, nil
 }
 
+// Tags is the tags of a message, in the order they were put there.
+func (w *Whole) Tags(messageID string) ([]Tagged, error) {
+	all, err := tagsOf(w.tx, []string{messageID})
+	if err != nil {
+		return nil, fmt.Errorf("tags: %w", err)
+	}
+	return all[messageID], nil
+}
+
 // Runs is what each step did of a message, from top to bottom.
 func (w *Whole) Runs(messageID string) ([]Run, error) {
 	out, err := runsOf(w.tx, messageID)

@@ -137,7 +137,7 @@ func TestNoEmailOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R
 // asked rightly and not.
 func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
-	r, s, token := mcpRouter(t, "read", "write", "delete")
+	r, s, token := mcpRouter(t, "read", "write", "delete", "tag", "setup")
 	if err := s.CreateForm(store.Form{ID: "zz-acme-f", Name: "Contact"}); err != nil {
 		t.Fatal(err)
 	}
@@ -328,16 +328,17 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	want := []string{
 		"connections.address", "connections.api_key", "connections.key_until", "connections.kind", "connections.lost_at", "connections.lost_why", "connections.since",
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
-		"forms.came_in", "forms.chosen_fields", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
+		"forms.came_in", "forms.chosen_fields", "forms.had_messages", "forms.made_at", "forms.made_by", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",
-		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
+		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.link_at", "freebies.link_by", "freebies.link_name", "freebies.link_waits", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
 		"gift_keys.key", "gift_keys.submission_id", "gift_keys.until", "gifts.email", "gifts.form_id", "gifts.freebie_id", "gifts.key", "gifts.name", "gifts.on_page", "gifts.person", "gifts.submission_id", "gifts.until",
-		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
+		"runs.claimed_until", "runs.ended_at", "runs.for_tag", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
 		"runs_taken_off.run_id", "runs_taken_off.waitlist_id", // design §2: whom the owner took off, so that no later try adds them
 		"settings.name", "settings.value", // whether visitors see the name of the service (ACT-AC40)
-		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
+		"steps.added_at", "steps.added_by", "steps.added_token", "steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.on_for_tag", "steps.only_tag", "steps.place", "steps.target", "steps.waits",
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
 		"submissions.send_tries", "submissions.sending_until", "submissions.sent_key", "submissions.unread_text", "submissions.waits_until",
+		"tags.by_agent", "tags.form_id", "tags.key", "tags.name", "tags.submission_id", "tags.tagged_at", // phase 5, design §2
 		"tally.accepted", "tally.held", "tally.month",
 		"waitlist_entries.confirm_owed", "waitlist_entries.leave_key", "waitlist_entries.left_at", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
 		"waitlist_left.left_at", "waitlist_left.person", "waitlist_left.waitlist_id", // design §2, left_people: who left and was removed
@@ -365,6 +366,14 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		if one == "waitlist_entries.leave_key" {
 			continue // below
 		}
+		if one == "forms.had_messages" { // not by the upgrade: a start empties old quarantine, and notes that it did
+			left := value(t, now, "SELECT json_group_array(id) FROM submissions")
+			forms := value(t, openRead(t, before), "SELECT count(DISTINCT form_id) FROM submissions WHERE id NOT IN (SELECT value FROM json_each(?))", left)
+			if n := value(t, now, "SELECT count(*) FROM forms WHERE had_messages = 1"); n != forms {
+				t.Errorf("ORG-AC29 %s is filled in %s rows, and messages of %s forms were deleted since", one, n, forms)
+			}
+			continue
+		}
 		if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE coalesce("+column+", '') NOT IN ('', 0, '0')"); n != "0" {
 			t.Errorf("ORG-AC29 %s is filled in %s rows", one, n)
 		}
@@ -387,7 +396,9 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		"index idx_runs_step on runs",             // phase 4: the settings of a form ask which of its steps fail (TestWhichStepsFailIsAskedOfTheirRunsAlone)
 		"index idx_runs_waiting on runs",
 		"index idx_steps_form_id on steps",
+		"trigger forms_had_messages on submissions", // phase 5: a form of which a message was deleted had one
 		"index idx_submissions_waiting on submissions",
+		"index idx_tags_form on tags",                              // phase 5: how many messages of an inbox have a tag
 		"index idx_waitlist_entries_email on waitlist_entries",     // phase 1: one person, however the address is written
 		"index idx_waitlist_entries_leave_key on waitlist_entries", // phase 4: each look at a link asks by it
 		"index idx_waitlist_entries_owed on waitlist_entries",      // phase 4: the next that is due is asked often
@@ -414,17 +425,17 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 
 // TestNothingThatAFormDoesSpeaksOfTheService: each page of an install whose form does everything, with each
 // step done and with each refused, what a visitor sees, and every email that came of it: with our name before
-// visitors and without it.
-func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, PAY-AC42
+// visitors and without it. Its messages have tags, what an agent added waits, and agents are on or off.
+func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, PAY-AC42, TAG-AC18, TAG-R12
 	t.Parallel()
-	for name, tc := range map[string]struct{ mails, named bool }{
-		"all goes well": {true, false}, "nothing does, and no mail server": {false, false},
-		"all goes well, with our name": {true, true}, "nothing does, and no mail server, with our name": {false, true},
+	for name, tc := range map[string]struct{ mails, named, agents bool }{
+		"all goes well": {true, false, true}, "nothing does, and no mail server": {false, false, false},
+		"all goes well, with our name": {true, true, false}, "nothing does, and no mail server, with our name": {false, true, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			mails := tc.mails
-			o, c := wholeWay(t, mails, priceList)
+			o, c := wholeWay(t, mails, priceList, func(d *serverDeps) { d.cfg.MCPEnabled, d.cfg.MCPOAuth = tc.agents, tc.agents })
 			c.v.showsName("ACT-AC50", tc.named)
 			if !mails {
 				for _, who := range []string{"slack", "discord", "webhook", "twenty"} {
@@ -442,7 +453,21 @@ func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG
 					t.Errorf("ACT-AC50 %s says %s", what, strings.Join(found, "\n\t"))
 				}
 			}
-			all := append(everyPage(c, id), theBranding)
+			// What agents set up and did, so that the pages of it are looked at too.
+			agentAdds(t, c.s, "f1", "", "webhook https://hooks.example.com/zz")
+			agentAdds(t, c.s, "f1", "Sales lead", "email orders@boxworks.example")
+			c.sql("UPDATE freebies SET link_waits = 'https://boxworks.example/guide', link_name = 'Price list 2027', link_by = '" + formBuilder + "', link_at = datetime('now')")
+			hasTags(t, c.s, id, "Support")
+			if _, err := c.s.Tag(id, "Sales lead", true, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := c.s.CreateAPIToken(theAdmin(t, c.s).ID, "Sorter", []string{"read", "tag", "setup"}, nil, 0); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range []string{"build-a-form.md", "sort-by-intent.md", "spam-that-learns.md"} {
+				check(file, must(t, c.v.get("/admin/skills/"+file), http.StatusOK).body)
+			}
+			all := append(everyPage(c, id), theBranding, filterOf("f1", "Sales lead"), filterOf("f1", "zz-nobody"))
 			areAllPages(t, c.r, all)
 			for _, path := range all {
 				a := must(t, c.v.get(path), http.StatusOK)
@@ -473,7 +498,7 @@ func areAllPages(t *testing.T, r http.Handler, paths []string) {
 	t.Helper()
 	apart := []string{
 		"/admin/login",
-		"/admin/forms/{id}/export", "/admin/waitlists/{id}/export", "/admin/backups/export", // files
+		"/admin/forms/{id}/export", "/admin/waitlists/{id}/export", "/admin/backups/export", "/admin/skills/{file}", // files
 		"/admin/waitlists/{id}/broadcasts/{bid}", // the letters have their own test
 	}
 	any := regexp.MustCompile(`\\\{\w+\\\}`)

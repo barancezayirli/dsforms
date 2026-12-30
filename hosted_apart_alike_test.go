@@ -68,6 +68,8 @@ func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
 					one.mark+"-s-1", one.mark+"-s", `{"company": "`+one.mark+`"}`)
 			}
 			missedTwenty(t, s, one.mark+"-f")
+			agentAdds(t, s, one.mark+"-f", one.mark, "webhook https://hooks.example/"+one.mark)
+			linkWaits(t, s, one.mark+"-f", "https://files.example/"+one.mark)
 			if err == nil {
 				_, err = s.DB().Exec("UPDATE connections SET api_key = ?, since = ?", one.mark+".made-up.key", connectedOn[one.mark].Format(time.DateTime))
 			}

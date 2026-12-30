@@ -69,7 +69,7 @@ func aFileIn(bytes int) (kind, body string) {
 
 // TestAVisitorIsAnsweredAsOnAnInstall: every answer is that of an install with the same form
 // and the same waitlist, here each in another organization.
-func TestAVisitorIsAnsweredAsOnAnInstall(t *testing.T) { // ORG-AC19, ORG-AC29
+func TestAVisitorIsAnsweredAsOnAnInstall(t *testing.T) { // ORG-AC19, ORG-AC29, TAG-R10
 	t.Parallel()
 	install, itsStore, _ := public(t, nil)
 	h := theService(t, nil)
@@ -104,8 +104,13 @@ func TestAVisitorIsAnsweredAsOnAnInstall(t *testing.T) { // ORG-AC19, ORG-AC29
 		"too long":            {urlencoded, "message=" + strings.Repeat("a", 70<<10)},
 		"with a file":         {small, withFile},
 		"with a huge file":    {small, tooMuch},
+		"in JSON":             {asJSON, `{"email":"zz-four@example.org","message":"zz-hello","size":1.50}`},
+		"in JSON, by a robot": {asJSON, `{"email":"zz-robot@example.org","_honeypot":"x"}`},
+		"in JSON, nested":     {asJSON, `{"email":"zz-five@example.org","message":{"zz":1}}`},
+		"in JSON, too long":   {asJSON, `{"message":"` + strings.Repeat("a", 70<<10) + `"}`},
 	}
-	order := []string{"filled in", "again", "to a page of theirs", "to a page elsewhere", "by a robot", "empty", "unreadable", "with an odd address", "too long", "with a file", "with a huge file"}
+	order := []string{"filled in", "again", "to a page of theirs", "to a page elsewhere", "by a robot", "empty", "unreadable", "with an odd address", "too long", "with a file", "with a huge file",
+		"in JSON", "in JSON, by a robot", "in JSON, nested", "in JSON, too long"}
 	for _, path := range []string{"/f/f1", "/w/w1", "/f/f0", "/w/w0", "/f/never", "/w/never", "/f/w1", "/w/f1", "/f/zz-%3Cscript%3E", "/f/" + strings.Repeat("a", 3000), "/f/a%2fb", "/f/%ff%00"} {
 		for _, what := range order {
 			for _, accept := range []string{chrome, asJSON} {

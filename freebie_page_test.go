@@ -219,6 +219,23 @@ func TestAFileOfTenMegabytesIsTakenAndOneByteMoreIsNot(t *testing.T) { // ACT-AC
 	}
 }
 
+// TestOfWordsThatNeverCameNothingIsSaid: the first file of a form is too large, and the words of its
+// email did not arrive with it. Whoever sent it is told of the file alone.
+func TestOfWordsThatNeverCameNothingIsSaid(t *testing.T) { // TAG-R13, ACT-AC32, form.freebie.big
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	head, tail := around(chosen("file", "Other.pdf", ""), wordsOfIt("file")[:3]...)
+	a := admin(t, r).saves(itsFreebie, inPartsType, everyByte(t, head, tenMegabytes+1, tail))
+	if marked := markedAt(a); a.status != http.StatusOK || len(marked) != 1 || !strings.HasPrefix(marked["file"], "Other.pdf is ") {
+		t.Errorf("TAG-R13 a file that is too large, without words: %d, and at its fields %q; want the file alone", a.status, marked)
+	}
+	a.saysNone(t, "TAG-R13 the words never came", "Write a subject.", "Write the text of the email.")
+	if now := givenBy(t, s, "f1"); now != "none" {
+		t.Errorf("TAG-R13 the form gives %.200q", now)
+	}
+}
+
 // cutOff ends as a connection does that breaks.
 type cutOff struct{ io.Reader }
 

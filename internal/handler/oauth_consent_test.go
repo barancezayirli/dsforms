@@ -57,7 +57,7 @@ func TestConsentStartsAtReadWhateverTheClientAsks(t *testing.T) {
 				t.Errorf("asked %q: scope %s ticked = %v, want %v", asked, scope, ticked, want)
 			}
 		}
-		if asked == "read write delete" && !strings.Contains(body, "asked for read, write, delete") {
+		if asked == "read write delete" && !strings.Contains(body, "asked for Read, Write, Delete. Only") {
 			t.Errorf("asked %q: the page does not say what the client asked for", asked)
 		}
 	}
@@ -364,8 +364,8 @@ func TestAnAppIsLookedAtAsLongAsItsPageCanBeAnswered(t *testing.T) { // ORG-AC15
 
 // TestAnInstallsQuestionIsAsItWas: testdata/consent.html is the page of before there were
 // organizations, without its head and its icons, and with a word for what is another at each
-// question.
-func TestAnInstallsQuestionIsAsItWas(t *testing.T) { // ORG-R18
+// question. The two permissions that came later stand after those of before, and change nothing else.
+func TestAnInstallsQuestionIsAsItWas(t *testing.T) { // ORG-R18, TAG-AC6
 	t.Parallel()
 	e := setupOAuth(t)
 	client := e.client(t)
@@ -378,6 +378,11 @@ func TestAnInstallsQuestionIsAsItWas(t *testing.T) { // ORG-R18
 	}
 	got := strings.ReplaceAll(page[from:to], client, "THE-APP")
 	got = regexp.MustCompile(`name="consent" value="[^"]+"`).ReplaceAllString(got, `name="consent" value="SIGNED"`)
+	later := regexp.MustCompile(`(?s)\n    <label class="field-pick">\n      <input type="checkbox" name="scopes" value="(?:tag|setup)" *\n[^>]*>.*?</label>\n    `)
+	if n := len(later.FindAllString(got, -1)); n != 2 {
+		t.Errorf("TAG-AC6 the page has %d of the two permissions that came later, each unticked, want both", n)
+	}
+	got = later.ReplaceAllString(got, "")
 	want, err := os.ReadFile("testdata/consent.html")
 	if err != nil {
 		t.Fatal(err)

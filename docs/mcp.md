@@ -130,7 +130,7 @@ Give the client `https://forms.example.com/mcp` and no token. What happens:
 3. Your browser opens Formward. Sign in if you are not, and you get a consent
    page naming the client, the address it receives its sign-in result at, and
    the same scope and form choices as the token form.
-4. **Only `read` is ticked to start**, whatever the client asked for — the page
+4. **Only Read is ticked to start**, whatever the client asked for — the page
    tells you what it asked for, and you tick the rest deliberately. Clients
    routinely ask for every scope a server offers.
 5. Allow, and the client receives a token that lasts an hour and refreshes
@@ -162,7 +162,7 @@ A few things it deliberately does not do:
 
 ## Scopes
 
-A token carries any combination of three scopes. They are enforced twice — the
+A token carries any combination of five scopes. They are enforced twice — the
 tool list a client is shown is built from its scopes, and every tool checks
 again before it touches the database.
 
@@ -171,6 +171,11 @@ again before it touches the database.
 | `read` | `list_forms`, `list_submissions`, `get_submission`, `search_submissions`, `list_quarantine`, `list_filter_rules`, `get_stats` |
 | `write` | `mark_read`, `mark_all_read`, `mark_spam`, `add_block_rule` |
 | `delete` | `delete_submission`, `delete_quarantined`, `empty_quarantine` |
+| `tag` | `list_tags`, `tag_submissions` |
+| `setup` | `get_form`, `create_form`, `change_form`, `add_action`, `set_freebie`, `try_block_rule` |
+
+`tag` and `setup` are never added to a token or a connected app that exists:
+make a new token, or approve the app again, and tick **Tag** and **Set up forms**.
 
 `get_submission` also says what happened next: for each step, its kind, its result
 (`done`, `failed`, `waits` or `left_out`), when, and why it was not done. It never
@@ -204,7 +209,7 @@ form, and an id belonging to another answers exactly as an id that does not
 exist, because saying "forbidden" would confirm that someone else's submission
 is real.
 
-It is also not offered `list_filter_rules` or `add_block_rule`. A block rule
+It is also not offered `list_filter_rules`, `add_block_rule` or `try_block_rule`. A block rule
 applies to every form and the rule list is your own configuration, so both would
 be the bound escaping sideways — through the settings rather than through the
 data. `get_stats` still works and reports only that token's forms; the waitlist
@@ -256,7 +261,26 @@ quarantined submissions — `list_quarantine` is for those, and it carries the
 recorded reasons each was held and when. It can be narrowed to one form or to
 spam that has been in quarantine more than a number of days. `get_stats` answers the "what is in the
 database" question: unread, quarantined, waitlist entries, totals, per-form and
-per-day breakdowns, and which spam checks are firing most.
+per-day breakdowns, and which spam checks are firing most. A message has
+`address_field`, the name of the field in `fields` with the address of whoever
+wrote: `email`, or where a form that takes only chosen fields has none, its
+first field of the kind Email. It is absent where there is none, or where that
+name is not shown.
+
+**Tags.** `list_tags` gives the tags in one form's inbox with how many messages
+have each. `tag_submissions` adds one tag to up to 100 messages, or takes it off
+with `remove: true`, and says for each id what became of it: check `ok` in each
+row, also when the call is an error, since what was done stays done. A held
+message takes no tag. A step set to run for a tag runs when the tag is added:
+once for a message, and not for a message that came in before the step was made.
+A call that takes long stops, and the ids it did not reach say `Not tried`.
+Every message comes with its `tags`, each saying whether an agent put it there.
+
+`list_submissions` takes `tag` or `untagged: true`, not both. Where there are
+more messages than one page holds it answers `next`: pass that as `after`, with
+the same filters, for the following page. None of those that were there when you
+started is missed. New ones stand before the first page: ask again without `after`
+to see them.
 
 **`mark_spam` does not delete.** It moves an accepted submission into the same
 quarantine the spam filter uses, where the admin can restore it. The submission
@@ -299,6 +323,71 @@ quarantine for less than a day to both, however long ago it was submitted, and
 only the forms the token does, and like `delete_quarantined` it never touches
 an inbox.
 
+## Setting up a form
+
+With `setup` a client can set up a form: its fields, its texts, its filter, what
+follows a message, and what it gives to whoever fills it in. Only owners and
+admins can. A token for some forms can't make a form.
+
+**A new place waits for a person.** An action that sends to a place that nothing
+is sent to yet is added switched off. So is a link that a form is to give. The
+answer says which page to open, and a person turns it on there with one click.
+An email address of somebody who has an account here is not new.
+
+**The list of fields that a client gives is what the form takes.** On a new form,
+or one that never had messages, any other field is dropped, so
+`only_these_fields: false` beside a list is refused. Without a list the form
+takes any field; an empty list is the same as none. A form that has, or had, messages and takes any field gets no
+list: a new field can be sent to it at once, and a person chooses the fields of
+the ready-made form.
+
+**On a form that has, or had, messages a client only adds.** It can add a field
+that is not required, and set a text or colours that nobody chose. It can't
+rename the form, change the spam filter, or change a freebie that a person set.
+It can take back an action of its own that still waits.
+
+**No addresses in texts.** A name, a title, a button, a thank-you text, the name
+of a field, an email's subject and text, and what a link is called take no
+address and no link. A person can add one on the page.
+
+`get_form` says how one form is set up. It never gives the whole address of a
+chat or a webhook. `add_action` with the same kind, target and tag gives back the
+action that is there, and one that a person switched off stays off. The same
+`create_form` again within ten minutes gives back the same form as it is now.
+Where that is not as in the call, the answer says so, and to read the form with
+`get_form` first: somebody may have changed it.
+
+A waitlist or a freebie on a form with no field for an email address is taken.
+The answer says that nobody can be put on the waitlist, or that nobody is sent
+the email with the freebie. A client adds the field itself on a form that never
+had messages; on any other a person does, on the page that the answer names.
+
+`try_block_rule` needs **Set up forms** and **Read**, and a token for all forms.
+It takes an email address, a domain or a keyword, and counts what such a rule
+would have caught among the newest 1000 messages. It adds no rule,
+and it does not try IP or network rules. It says so when the rule would change
+nothing, because there is one already or the filter counts the word by itself.
+
+A form whose messages were all deleted before this version was installed counts
+as one that never had any.
+
+## Agent skills
+
+The page **Agent skills** in the app has three ready-made jobs for your own
+agent. Copy one into it, or download the file and add it as a skill. In Claude
+Code, make a folder with the skill's name in the skills folder, such as
+`~/.claude/skills/sort-by-intent/`, and save the file in it as `SKILL.md`.
+
+| Skill | What it does | Permissions |
+|---|---|---|
+| Spam that learns | Goes through the quarantine, suggests block rules with reasons, and adds those you agree to | Read, Write, Set up forms |
+| Sort by intent | Tags each new message by what the sender wants, and asks before a new tag | Read, Tag |
+| Build a form | Makes a form from your description, and says what waits for you | Set up forms |
+
+The first and the last need a token for all forms.
+
+The texts are in [`skills/`](../skills).
+
 ## What can go wrong
 
 Submissions are written by strangers. When a client reads them, that text lands
@@ -316,6 +405,8 @@ So the two risks are not the same shape:
 | Your data leaves | `read` | every form the token reaches, permanently |
 | Messages misfiled, junk rules added | `write` | noisy, and undoable |
 | Submissions destroyed | `delete` | gone |
+| A step for a tag is started | `tag` | what that step sends is sent |
+| Forms made or changed | `setup` | a new place waits for a person |
 
 Note the first row. `read` is not the safe scope — it is the one that can lose
 everything, and it is the one you would hand out most freely.
@@ -409,7 +500,7 @@ tool output as data; that is a property of the client, not of Formward.
   thing here that limits the damage after everything else has failed, and it
   costs one click.
 - Point tokens at clients you trust with the whole inbox, because that is what
-  an unbound `read` token grants. The token form starts at `read` and nothing
+  an unbound `read` token grants. The token form starts at **Read** and nothing
   else for that reason, and says beside each checkbox what the scope costs if
   the client turns out not to be the one you meant.
 - Do not hand out `delete`. It is separate precisely so you can withhold it, and

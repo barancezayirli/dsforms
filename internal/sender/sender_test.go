@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -38,13 +39,17 @@ func TestWhoWroteAndWhat(t *testing.T) {
 			long, long[:100] + "…", long, long[:200] + "…", []sender.Field{{"name", long}}},
 		{nil, "Submission", "Submission", "", "", nil},
 	} {
-		if got := sender.Name(tt.data); got != tt.name {
+		who := fields.Rules{Any: true}.Writer(tt.data)
+		if got := who.Name(); got != tt.name {
 			t.Errorf("GRD-D23 %v is from %q, want %q", tt.data, got, tt.name)
 		}
-		if got := sender.Label(tt.data); got != tt.label {
+		if got := who.Label(); got != tt.label {
 			t.Errorf("GRD-AC20 %v is from %q in a list, want %q", tt.data, got, tt.label)
 		}
-		if got := strings.TrimSpace(sender.Preview(tt.data)); got != tt.preview {
+		if got := sender.Label(tt.data); got != tt.label {
+			t.Errorf("GRD-AC20 %v is from %q in a list without a form, want %q", tt.data, got, tt.label)
+		}
+		if got := strings.TrimSpace(who.Preview()); got != tt.preview {
 			t.Errorf("GRD-AC20 the preview of %v is %q, want %q", tt.data, got, tt.preview)
 		}
 		if others, text := sender.Split(tt.data); text != tt.text || !slices.Equal(others, tt.others) {

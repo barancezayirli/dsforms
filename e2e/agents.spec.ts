@@ -82,11 +82,12 @@ test('ORG-AC15: by keyboard alone an app is let into the other organization', as
   expect((await given(page)).get('code')).toBeTruthy();
 });
 
-test('ORG-AC15: somebody in one organization is told which, and a member is offered no deleting', async ({ browserOf, hosted }) => {
+test('ORG-AC15: somebody in one organization is told which, and a member is offered no deleting and no setting up', async ({ browserOf, hosted }) => {
   const ada = await (await browserOf('ada@example.com')).newPage();
   await asked(ada, hosted.url);
   await expect(choice(ada).locator('option')).toHaveText(['Acme']);
   await expect(may(ada, 'Delete')).toHaveCount(1);
+  for (const right of ['Write', 'Delete', 'Tag', 'Set up forms']) await expect(may(ada, right), `TAG-AC6: ${right} is offered and not ticked`).not.toBeChecked();
   await looksRight(ada, 'one organization');
   hosted.becomes(mia, 'Acme', 'member');
   const member = await (await browserOf(mia)).newPage();
@@ -95,7 +96,9 @@ test('ORG-AC15: somebody in one organization is told which, and a member is offe
   await expect(chosen(member)).toHaveText('Acme');
   await expect(may(member, 'Read')).toBeChecked();
   await expect(may(member, 'Write')).toHaveCount(1);
+  await expect(may(member, 'Tag')).toHaveCount(1);
   await expect(may(member, 'Delete')).toHaveCount(0);
+  await expect(may(member, 'Set up forms')).toHaveCount(0);
 });
 
 /** How far each part of the question stands below the one above it. A part that nobody sees is none. */

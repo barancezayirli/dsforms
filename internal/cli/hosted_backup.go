@@ -232,8 +232,8 @@ func copyOrganizations(m *service.Main, dir, folder string) (unread map[string]e
 			return nil, err
 		}
 		unread[one.ID] = err
-		if err := sqlfile.Remove(to); err != nil {
-			return nil, err
+		if removeErr := sqlfile.Remove(to); removeErr != nil {
+			return nil, errors.Join(err, removeErr)
 		}
 	}
 	return unread, nil

@@ -1,0 +1,7 @@
+60 messages. tag_submissions with 50 ids, "Sales Lead": changed 50, 50 results, all ok.
+list_submissions status=all untagged=true: exactly the other 10; with limit=3 the same 10 in 4 pages.
+tag="sales  lead" with limit=7: the 50 in 8 pages. tag and untagged together: "give tag or untagged, not both".
+The same call again: changed 0. 101 ids: "at most 100 ids per call, got 101". No ids: refused.
+Tags of 41 letters, with "@", "<", a line break, or empty: each refused with a sentence.
+11th tag on a message: "A message has 10 tags at most."
+An unknown id among known ones: its own "no submission with id", the others are done.

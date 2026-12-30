@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -18,23 +19,19 @@ const (
 	stepsUnread   = "The actions can't be read right now. Try again."
 
 	inList     = "Already in the list"
-	stepsFull  = "This form has 10 actions, and can have no more. Remove one to add another." // not drawn
-	pageTwice  = "Already in the list. A form shows one page."                                // not drawn
-	basicsFull = "This form has 10 actions. Remove one to add an address."                    // not drawn
-	unsavedYet = "Not saved yet. Press Save action to keep it."                               // not drawn
+	stepsFull  = setup.StepsFull
+	pageTwice  = setup.PageTwice
+	unsavedYet = "Not saved yet. Press Save action to keep it." // not drawn
 
 	addressChanged = "This address was changed in the meantime. "                         // not drawn; only of a page that said what it showed
 	addressAgain   = "Nothing was saved. Press Save changes again to use what you typed." // not drawn
-	addressNow     = "It is %s now. "                                                     // not drawn
+	addressNow     = "It is %s now."                                                      // not drawn
 	addressGone    = "It is empty now. "                                                  // not drawn
 
-	noAddressTyped = "Type the address."                                                            // not drawn
-	noEmailTyped   = "Type an email address."                                                       // not drawn
-	noPageTyped    = "Type the address of your page."                                               // not drawn
-	noHTTPS        = "Start the address with https://"                                              // drawn
-	notWebAddress  = "This is not a web address. It starts with https:// and names a server."       // not drawn
-	insideAddress  = "This address is inside a private network, so it can't be used."               // not drawn
-	notAPage       = "Type a full address that starts with https://, or a path that starts with /." // not drawn
+	noHTTPS       = setup.NoHTTPS
+	notWebAddress = setup.NotWebAddress
+	insideAddress = setup.InsideAddress
+	notAPage      = setup.NotAPage
 
 	testArrived  = "The test arrived. The address answered in %.1f seconds."
 	testSentOn   = "The test arrived. The address answered by sending us on, so check that the message arrived."
@@ -55,12 +52,50 @@ const (
 	mailUnsure    = "The mail server did not say whether it took the test. Check the inbox."                    // not drawn
 	mailRefused   = "The mail server did not take it. Check the address and try again."                         // not drawn
 
-	removeTitle = "Remove this action?"                                           // not drawn
-	removeAsks  = "New messages will not run it. What it has already done stays." // not drawn
-	removePage  = "Visitors will land on our thank-you page."                     // not drawn
+	removeTitle   = "Remove this action?" // not drawn
+	removeWaiting = "Nothing was sent there."
+	removeAsks    = "New messages will not run it. What it has already done stays." // not drawn
+	removePage    = "Visitors will land on our thank-you page."                     // not drawn
 
 	visitorsLand = "Visitors land on our thank-you page. To send them to a page of your own, set it first."
-	oursPage     = "Our thank-you page"
+	oursPage     = setup.OursPage
+)
+
+// The words of a step that waits for a person (form_step_waits.go, form_freebie_waits.go). Those
+// that no drawing has are marked "not drawn".
+const (
+	agentAdded = "An agent added an action that sends messages to a new place. Nothing goes there until you turn it on."
+	lookAtIt   = "Look at it"
+
+	waitsEvery        = "Do you know this address? Whoever owns it gets every new message."
+	waitsForOthers    = "Nothing goes there yet. An owner or an admin of your organization can turn it on."
+	waitsTagged       = "Do you know this address? Whoever owns it gets each message that is given the tag." // not drawn
+	waitsPage         = "Do you know this page? Visitors are sent there after a submit."                     // not drawn
+	waitsList         = "Nobody is added to it until you turn it on."                                        // not drawn
+	waitsTwenty       = "Nothing is saved in Twenty until you turn it on."                                   // not drawn
+	sendsEvery        = "Every new message, with all its fields"
+	sendsTagged       = "Each message that is given the tag %s, with all its fields" // not drawn
+	sendsVisitors     = "Nothing. Visitors are sent there."                          // not drawn
+	sendsPerson       = "The person who wrote is added to it."                       // not drawn
+	sendsRowsTagged   = "%s, when a message gets the tag %s."                        // not drawn
+	sendsPersonTagged = "The person who wrote, once their message gets the tag %s."  // not drawn
+
+	hasOtherLetters = "It has letters other than a to z: "
+
+	onEvery     = "It is on. New messages go to %s from now on."
+	onTagged    = "It is on. A message goes to %s when it is given the tag %s."              // not drawn
+	onNow       = "It is on."                                                                // not drawn alone
+	onPage      = "It is on. Visitors are sent there from now on."                           // not drawn
+	stepChanged = "This action was changed in the meantime. Check it before you turn it on." // not drawn
+
+	linkWaitsSays = "Do you know this link? Nobody gets it until you turn it on."                           // not drawn
+	linkIsOn      = "It is on. Visitors get this link from now on."                                         // not drawn
+	linkChanged   = "This link or its email was changed in the meantime. Check both before you turn it on." // not drawn
+	linkDropped   = "Link removed."                                                                         // not drawn
+	dropTitle     = "Remove this link?"                                                                     // not drawn
+	dropAsksEmpty = "The link that waits is taken away. The form gives nothing until you add a freebie."
+	goesToo       = "The link that waits is taken away too."
+	dropAsks      = "The link that waits is taken away. What the form gives now stays." // not drawn
 )
 
 // The words of the pages of Twenty (twenty_page.go, twenty_step.go). Those that no drawing has
@@ -89,14 +124,10 @@ const (
 	triesNow        = "Trying again."                                                                    // not drawn
 	noneToTry       = "Nothing was left to try."                                                         // not drawn
 	lostNotice      = ". New people are not saved until you connect again. Nothing is lost: try the messages again after it."
-	chosenTwice     = "%s is chosen twice. Only Name and Note can take two fields." // not drawn
-	noNameOrEmail   = "Choose a field for Name or Email."                           // not drawn
-	fieldsChanged   = "The form has other fields by now. Nothing was saved."        // not drawn
+	fieldsChanged   = "The form has other fields by now. Nothing was saved." // not drawn
 	// What is said at the choices where some are left out. The second is not drawn.
 	moreOfTwenty     = "Your Twenty has more fields than fit here. The first %d are shown."
 	moreOfTheForm    = "This form has more fields than fit here. The first %d are shown."
-	notOffered       = "Choose a place from the list."                                   // not drawn
-	twentyTwice      = "Already in the list. A form saves people in Twenty once."        // not drawn
 	fieldGoneForm    = "The form no longer has “%s”."                                    // not drawn
 	fieldGoneThere   = "%s is gone from Twenty. Choose another place for it."            // not drawn
 	twentyAway       = "Twenty did not answer. Try again."                               // not drawn

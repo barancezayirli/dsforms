@@ -169,7 +169,8 @@ const oneClick = "one click"
 func posts(w http.ResponseWriter, r *http.Request) (do string, ok bool) {
 	// The front door of the hosted service may have read the body already, with the larger
 	// limits of a form: so what it gave is measured too.
-	if r.ContentLength > mostOfALeave {
+	// A form alone: what is JSON here asks for nothing.
+	if r.ContentLength > mostOfALeave || saysJSON(r) {
 		return "", false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, mostOfALeave)

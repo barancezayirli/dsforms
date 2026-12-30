@@ -8,7 +8,10 @@
 // (SPAM_THRESHOLD) and per form, with DefaultThreshold as the fallback.
 package score
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // DefaultThreshold is the score at or above which a submission is treated as
 // spam when nothing overrides it. Deliberately conservative: a single weak
@@ -78,6 +81,13 @@ var spamKeywords = []string{
 	"crypto pump",
 	"unsubscribe",
 }
+
+// asCounted is a keyword as it is looked for.
+func asCounted(kw string) string { return strings.ToLower(strings.TrimSpace(kw)) }
+
+// CountsAlready says whether a keyword is one of the built-in ones, so that it adds nothing as one of the
+// operator's.
+func CountsAlready(kw string) bool { return slices.Contains(spamKeywords, asCounted(kw)) }
 
 // markupLinkMarkers indicate HTML/BBCode link markup, which has near-zero
 // legitimate use in a plain static-site form. Each match scores markupWeight,

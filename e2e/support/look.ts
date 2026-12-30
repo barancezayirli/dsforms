@@ -1,8 +1,9 @@
 // How a state of a page is looked at: opened once, and then at every width, in light and dark, by axe, with the keyboard.
 // every-page.spec.ts does it to the pages of an install, and every-service-page.spec.ts to those of the hosted service.
 import type { Page } from '@playwright/test';
+import { ofAnotherChoice } from './choices.ts';
 import { inFront, tooPale } from './drawn.ts';
-import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, stickOut, tablet, wide } from './expect.ts';
+import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, slides, stickOut, tablet, wide } from './expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './keyboard.ts';
 import type { State } from './pages.ts';
 import { typed } from './ready.ts';
@@ -27,9 +28,9 @@ const drawn = (page: Page, button: string) =>
 
 /** What of a part of the page can be pressed or filled in, and stands outside the window or is cut off by a box around it. */
 const offTheSide = (page: Page, part: string) =>
-  page.locator(part).first().evaluate((el) =>
+  page.locator(part).first().evaluate((el, slides) =>
     [...el.querySelectorAll<HTMLElement>('a[href], button, select, textarea, input, label:has(input)')]
-      .filter((c) => c.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !c.closest('.code'))
+      .filter((c) => c.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !c.closest('.code') && !c.closest(slides))
       .flatMap((c) => {
         const box = c.getBoundingClientRect();
         let [from, to] = [0, document.documentElement.clientWidth];
@@ -39,7 +40,7 @@ const offTheSide = (page: Page, part: string) =>
           [from, to] = [Math.max(from, cut.left), Math.min(to, cut.right)];
         }
         return box.left < from - 1 || box.right > to + 1 ? [`"${(c.getAttribute('aria-label') || c.textContent || c.getAttribute('name') || '').trim().slice(0, 60)}" from ${Math.round(box.left)} to ${Math.round(box.right)}, seen from ${Math.round(from)} to ${Math.round(to)}`] : [];
-      }));
+      }), slides);
 
 /** Lists that are still a table on a phone. */
 export const tables = (page: Page, part: string) =>
@@ -66,6 +67,7 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     if (!opened) { // the same at every width
       note('ORG-AC33, not said', await notSaid(page.locator(part)));
       note('ORG-AC33, a field that a password manager does not know', await unknownFields(page.locator(part)));
+      note('F1 of the check of phase 5, a box of what is not chosen', await ofAnotherChoice(page));
     }
     opened = true;
 

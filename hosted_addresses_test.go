@@ -539,6 +539,11 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/twenty_page.go ConnectTwenty": data + "; what Twenty did not do is said in checkTwenty",
 		"internal/twenty/steps.go save":                 data + "; what Twenty answered stays with the run",
 
+		"internal/mcpserver/actions.go addAction":    data + ", by the id of the form; what was typed is in no line",
+		"internal/mcpserver/make_form.go changeForm": data + ", by the id of the form; what was typed is in no line",
+		// A rule that is refused or there already, whose words hold its value, is answered before broke.
+		"internal/mcpserver/tools.go registerInstanceWideTools": data,
+
 		"internal/handler/auth.go LoginSubmit":            data + ", neither the name nor the password",
 		"internal/handler/users.go CreateUser":            data,
 		"internal/handler/users.go UpdatePassword":        data,

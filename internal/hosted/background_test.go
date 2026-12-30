@@ -92,10 +92,9 @@ func (o *outside) answers(says func(line string) error) {
 // answersInTurn is answers for a says that keeps something: it is asked once at a time. An email
 // and a chat go out at the same moment, so it may not wait for another notice.
 func (o *outside) answersInTurn(says func(line string) error) {
-	var turn sync.Mutex
+	var turn dbfail.Turn
 	o.answers(func(line string) error {
-		turn.Lock()
-		defer turn.Unlock()
+		defer turn.Take()()
 		return says(line)
 	})
 }
@@ -156,7 +155,8 @@ var errKilled = errors.New("the program is no more")
 // life is that of a program that is killed at one of its steps: each thing it asks of a
 // database, and each notice it hands over. From that step on it does nothing.
 type life struct {
-	mu    sync.Mutex
+	turn  dbfail.Turn // of the step that is taken now, while a test looks
+	mu    sync.Mutex  // nothing is called with it held
 	at    int
 	ends  int // the step that is not done any more; 0 is none
 	sent  int // the step of the last notice
@@ -170,15 +170,20 @@ func (l *life) step(what string) bool {
 	if l == nil {
 		return true
 	}
+	defer l.turn.Take()()
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.ended {
+		l.mu.Unlock()
 		return false
 	}
 	l.at++
-	if l.each != nil {
-		l.each()
+	each := l.each
+	l.mu.Unlock()
+	if each != nil {
+		each()
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.at == l.ends {
 		l.ended = true
 		l.over()

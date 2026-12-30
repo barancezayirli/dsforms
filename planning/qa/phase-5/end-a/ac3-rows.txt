@@ -1,0 +1,20 @@
+# install, rows of tags on the form of 60 messages after a restore, and the CSV header
+key|name|by_agent|n
+vip lead|vip lead|0|4
+vip lead|vip lead|1|4
+-1-2|-1-2|0|2
+sales lead|Sales Lead|1|2
+x|x|1|2
+eleven|eleven|1|1
+later|later|0|1
+later|later|1|1
+CSV header: id,submitted_at,ip,read,tags,email,message
+a cell of a tag that starts with a minus is written: '-1-2
+restore on the install: tags in the backup 28, after removing 27, after the restore 28, same rows
+
+# hosted: tag set by a member; Export everything, tags.csv
+form_id,form,message_id,tag,by_agent,at
+acme-form,Acme quotes,acme-form-1,Member tag,false,2026-12-30T08:51:15Z
+
+# hosted: backup create, tags removed (0), org restore, tags again:
+acme-form-1|Member tag|0

@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -260,7 +261,7 @@ func TestAnAddressThatCanNotBeReadIsNotCalledWrong(t *testing.T) { // ORG-AC36, 
 		"one that is none, on a new form":   {old, nil, old, true, nil},
 		"one that can't be compared":        {old, func() (string, error) { return "", broken }, old, false, broken},
 	} {
-		to, wrong, err := checkAddress(tc.typed, false, tc.was)
+		to, wrong, err := setup.Address(tc.typed, false, tc.was)
 		if to != tc.to || wrong != tc.wrong || !errors.Is(err, tc.err) {
 			t.Errorf("ORG-AC36 of %s it says %q, wrong: %v, %v; want %q, %v, %v", what, to, wrong, err, tc.to, tc.wrong, tc.err)
 		}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -213,4 +215,37 @@ func TestTheRoundIsDoneAfterAKill(t *testing.T) { // ORG-AC27
 		own, main := f.counted(n)
 		f.is("ORG-AC27 the service has", main, own)
 	}
+}
+
+// TestTheClockGoesOnWhileATestLooksAtAStep: what a test looks at before a step of a program is a database, and
+// SQLite sleeps by itself where another has its log. A query and a notice come at the same moment, and none
+// of them may wait for the other so that synctest's clock stands still.
+func TestTheClockGoesOnWhileATestLooksAtAStep(t *testing.T) { // T56, PAY-AC32
+	t.Parallel()
+	still := time.AfterFunc(20*time.Second, func() { panic("T56 the clock stands still while a test looks at a step") })
+	defer still.Stop()
+	synctest.Test(t, func(t *testing.T) {
+		l, o := &life{ends: 4, over: func() {}}, newOutside()
+		l.each = func() { time.Sleep(time.Second) }
+		o.life = l
+		o.answersInTurn(func(string) error { time.Sleep(time.Second); return nil })
+		var all sync.WaitGroup
+		var went atomic.Int64
+		for range 3 {
+			all.Go(func() {
+				if l.step("") {
+					went.Add(1)
+				}
+			})
+			all.Go(func() {
+				if o.take("email", "zz") == nil {
+					went.Add(1)
+				}
+			})
+		}
+		all.Wait()
+		if went.Load() != 3 || l.at != 4 || !l.ended {
+			t.Errorf("%d steps are done, the last is %d, and it is killed: %v; want three, and killed at the fourth", went.Load(), l.at, l.ended)
+		}
+	})
 }

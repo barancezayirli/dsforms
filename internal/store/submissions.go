@@ -43,6 +43,11 @@ type Submission struct {
 	// own: what the form gives is then for its email alone. No read fills it in.
 	LandsElsewhere bool
 
+	// AddressField is the field of Data that has the address of whoever wrote, as
+	// fields.Rules.Address found it, "" where that was not asked or nobody gave one. No read
+	// fills it in: the runner of the steps does, for who sends about the message.
+	AddressField string
+
 	// Quarantine state. Always populated *on a read*: every read path selects
 	// heldColumns and scans through scanHeld, so these mean the same thing
 	// whichever function returned the value. Guarded by
@@ -192,7 +197,7 @@ func (f ReadFilter) clause() (string, bool) {
 }
 
 // ListSubmissionsFiltered returns a page of accepted submissions, optionally
-// narrowed to one form and to a read state.
+// narrowed to one form, to a read state and to a tag.
 //
 // It exists because neither existing listing answers "what have I not read?"
 // across forms: ListSubmissions and ListSubmissionsPaged are both scoped to a
@@ -210,7 +215,30 @@ func (f ReadFilter) clause() (string, bool) {
 // The query is built by appending fixed clause strings and binding every value,
 // never by interpolating one: the only input that reaches the SQL text is a
 // constant chosen by the switch above.
-func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
+func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, tag TagFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
+	return s.ListSubmissionsAfter(formID, read, tag, forms, Place{}, limit, offset)
+}
+
+// Place is where a message stands in the order of a list, the newest first and then by id. A
+// list that goes on behind one misses nothing where messages came or went, also the one it was
+// taken from. The zero Place is the start.
+type Place struct {
+	At time.Time
+	ID string
+}
+
+// clause is what a query of messages, ordered by "created_at DESC, id", adds to start behind
+// the place. The zero Place is the start and adds nothing.
+func (p Place) clause() (string, []any) {
+	if p == (Place{}) {
+		return "", nil
+	}
+	at := dbconn.Timestamp(p.At)
+	return " AND created_at <= ? AND (created_at < ? OR id > ?)", []any{at, at, p.ID}
+}
+
+// ListSubmissionsAfter is ListSubmissionsFiltered from behind a place on.
+func (s *Store) ListSubmissionsAfter(formID string, read ReadFilter, tag TagFilter, forms access.FormScope, after Place, limit, offset int) ([]Submission, error) {
 	readClause, ok := read.clause()
 	if !ok {
 		return nil, fmt.Errorf("list submissions filtered: unknown read filter %q", read)
@@ -230,6 +258,15 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms ac
 	query += scopeClause
 	args = append(args, scopeArgs...)
 	query += readClause
+	tagClause, tagArgs, err := tag.clause(formID)
+	if err != nil {
+		return nil, fmt.Errorf("list submissions filtered: %w", err)
+	}
+	query += tagClause
+	args = append(args, tagArgs...)
+	afterClause, afterArgs := after.clause()
+	query += afterClause
+	args = append(args, afterArgs...)
 	// Tie-broken by id: created_at alone is not stable, and submissions arriving
 	// in the same second would let a LIMIT/OFFSET page repeat or skip a row.
 	query += " ORDER BY created_at DESC, id LIMIT ? OFFSET ?"
@@ -252,11 +289,7 @@ func (s *Store) CountAllSubmissions(forms access.FormScope) (int, error) {
 
 // MarkAllRead marks all submissions for a form as read.
 func (s *Store) MarkAllRead(formID string) error {
-	_, err := s.conn().Exec("UPDATE submissions SET read = 1 WHERE form_id = ? AND is_held = 0", formID)
-	if err != nil {
-		return fmt.Errorf("mark all read: %w", err)
-	}
-	return nil
+	return s.MarkFilteredRead(formID, AnyTag())
 }
 
 // DeleteSubmission deletes a submission. ErrNotFound says there was none to
@@ -315,12 +348,7 @@ func (s *Store) ListSubmissionsPaged(formID string, limit, offset int) ([]Submis
 
 // CountSubmissions returns the total number of submissions for a form.
 func (s *Store) CountSubmissions(formID string) (int, error) {
-	var count int
-	err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE form_id = ? AND is_held = 0", formID).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("count submissions: %w", err)
-	}
-	return count, nil
+	return s.CountFiltered(formID, AnyTag())
 }
 
 // UnreadCount returns the number of unread submissions for a form.

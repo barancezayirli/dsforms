@@ -71,16 +71,11 @@ func TestEachProcessCountsInAFolderOfItsOwn(t *testing.T) { // T15-AC2
 func TestWhatAProcessOfItsOwnRunsIsCounted(t *testing.T) { // T15-AC2
 	t.Parallel()
 	const many = 12
-	dir := t.TempDir()
-	files := map[string]string{"go.mod": "module lamps.example/app\n\ngo 1.25\n"}
-	for _, name := range []string{"ownprocess.go", "counted.go", "with_us.go"} {
-		content, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files["ownprocess/"+name] = string(content)
+	lit := "package lamp\n\nfunc Lit(n int) int {\n\tswitch n {\n"
+	for n := range many {
+		lit += fmt.Sprintf("\tcase %d:\n\t\treturn %d\n", n, n)
 	}
-	lit, tests := "package lamp\n\nfunc Lit(n int) int {\n\tswitch n {\n", `package lamp
+	got := covers(t, lit+"\t}\n\tpanic(n)\n}\n", `package lamp
 
 import (
 	"fmt"
@@ -99,11 +94,53 @@ func TestLit(t *testing.T) {
 		})
 	}
 }
-`
-	for n := range many {
-		lit += fmt.Sprintf("\tcase %d:\n\t\treturn %d\n", n, n)
+`, "-parallel", fmt.Sprint(many))
+	// Each line but the one that panics.
+	if want := fmt.Sprintf("coverage: %.1f%% of statements", 100*float64(many+1)/float64(many+2)); !strings.Contains(got, want) {
+		t.Errorf("it says %q, want %q", got, want)
 	}
-	files["lamp/lamp.go"], files["lamp/lamp_test.go"] = lit+"\t}\n\tpanic(n)\n}\n", tests
+}
+
+// TestAProcessWhoseDiskWasFullIsCounted: what is counted is written after the test, and grows with the packages that are.
+func TestAProcessWhoseDiskWasFullIsCounted(t *testing.T) { // T58
+	t.Parallel()
+	got := covers(t, "package lamp\n\nfunc Lit() bool { return true }\n", `package lamp
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"lamps.example/app/ownprocess"
+)
+
+func TestLit(t *testing.T) {
+	if !ownprocess.Is(t) {
+		return
+	}
+	ownprocess.FilesUpTo(t, 1)
+	if err := os.WriteFile(filepath.Join(t.TempDir(), "two"), []byte("22"), 0o600); err == nil || !Lit() {
+		t.Error("the disk is not full")
+	}
+}
+`)
+	if want := "coverage: 100.0% of statements"; !strings.Contains(got, want) {
+		t.Errorf("it says %q, want %q", got, want)
+	}
+}
+
+// covers is what go test -cover says of a package lamp with this code and this test, in a module that has this package too.
+func covers(t *testing.T, code, test string, flags ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{"go.mod": "module lamps.example/app\n\ngo 1.25\n", "lamp/lamp.go": code, "lamp/lamp_test.go": test}
+	for _, name := range []string{"ownprocess.go", "counted.go", "full.go", "with_us.go"} {
+		content, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["ownprocess/"+name] = string(content)
+	}
 	for path, text := range files {
 		path = filepath.Join(dir, path)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -113,17 +150,13 @@ func TestLit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "test", "-cover", "-count=1", "-parallel", fmt.Sprint(many), "./lamp")
+	cmd := exec.Command("go", append(append([]string{"test", "-cover", "-count=1"}, flags...), "./lamp")...)
 	cmd.Dir = dir
 	// Of what this test was started with, nothing is for that one.
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", alone+"=", "GOCOVERDIR=")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("a dozen processes at once: %v\n%s", err, out)
+		t.Fatalf("%v\n%s", err, out)
 	}
-	// Each line but the one that panics.
-	want := fmt.Sprintf("coverage: %.1f%% of statements", 100*float64(many+1)/float64(many+2))
-	if got := regexp.MustCompile(`coverage: .*statements`).FindString(string(out)); !strings.Contains(got, want) {
-		t.Errorf("it says %q, want %q:\n%s", got, want, out)
-	}
+	return regexp.MustCompile(`coverage: .*statements`).FindString(string(out))
 }

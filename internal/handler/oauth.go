@@ -239,7 +239,7 @@ type consentData struct {
 	Username     string
 	ClientName   string
 	RedirectHost string
-	// AskedFor is the scopes the client requested, for the operator to read.
+	// AskedFor is the scopes the client requested, by the names of their boxes, for the operator to read.
 	// They are not pre-ticked; see AuthorizePage.
 	AskedFor string
 
@@ -257,7 +257,8 @@ type consentData struct {
 	// of, which the signature covers.
 	Organizations []choiceOption
 	Shown         string
-	// Asked is AskedFor, sent back so that it is shown again for another organization.
+	// Asked is those scopes as they were requested, sent back so that they are shown again for another
+	// organization.
 	Asked string
 	// Box stands in place of the rights where the plan of the organization has no agents.
 	Box limitBox
@@ -447,6 +448,18 @@ func (h *OAuthHandler) again(w http.ResponseWriter, r *http.Request, client acce
 	h.renderConsent(w, r, client, req, choice, strings.Join(asked, ", "), wrong, http.StatusOK)
 }
 
+// boxNames is these scopes, joined as askedFor is, by the labels of their boxes.
+func boxNames(askedFor string) string {
+	if askedFor == "" {
+		return ""
+	}
+	names := strings.Split(askedFor, ", ")
+	for i, s := range names {
+		names[i] = mcpserver.Scope(s).Label()
+	}
+	return strings.Join(names, ", ")
+}
+
 // firstChoice is what the page is ticked with before anybody has ticked.
 func firstChoice() accessChoice {
 	return accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true}
@@ -486,7 +499,7 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 		accessFields:  fields,
 		AssetVer:      h.AssetVer,
 		Version:       h.Version,
-		AskedFor:      askedFor,
+		AskedFor:      boxNames(askedFor),
 		Username:      user.Username,
 		ClientName:    client.Name,
 		RedirectHost:  host,

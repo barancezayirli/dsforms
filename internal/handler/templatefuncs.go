@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 )
 
 // TemplatePartials are the shared template files every page is parsed with,
@@ -57,14 +58,12 @@ func TemplateFuncs() template.FuncMap {
 		"linkStops":        LinkStops,
 		"unmarked":         unmarked,
 		"breakBeforeAt":    breakBeforeAt,
+		"breakAddress":     breakAddress,
+		"readableEmail":    setup.ReadableEmail,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,
 		// Who sent a message, and how to answer them: one rule for every page.
-		"sender":      sender.Label,
-		"emailUnder":  sender.EmailUnder,
-		"replyTo":     sender.ReplyTo,
-		"preview":     sender.Preview,
 		"count":       sender.Count,
 		"minPassword": func() int { return access.MinPasswordLength },
 		"passwordHint": func() string {
@@ -108,6 +107,13 @@ func breakable(typed string) any {
 func breakBeforeAt(address string) template.HTML {
 	// Escaped here, and only then given the one element of ours.
 	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(address), "@", "<wbr>@"))
+}
+
+// breakAddress is breakable for an address that is read whole: it may also go on after a "/",
+// so that the name of its server stays in one piece.
+func breakAddress(address string) template.HTML {
+	// Escaped here, and only then given the one element of ours.
+	return template.HTML(strings.NewReplacer("/", "/<wbr>", "@", "@<wbr>").Replace(template.HTMLEscapeString(address)))
 }
 
 // isolate sets a text that a person typed apart from the sentence around it, so
