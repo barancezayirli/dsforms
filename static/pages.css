@@ -77,3 +77,22 @@
 .ready .made-with { margin-top: 22px; }
 .ready:has(> [data-ready-asks]:not([hidden])) > .made-with { text-align: start; }
 .ready .made-with a { color: inherit; }
+
+/* — what a plan has, and the plans side by side: in the app and on the website — */
+.has, .plan-has, .stops { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; font-size: 14px; }
+.has li { display: flex; align-items: center; gap: 8px; }
+.question .has { padding: 0; } /* the rows of what stops, in a question */
+.has li > span { min-width: 0; overflow-wrap: anywhere; }
+.extra-rows li > span { flex: 1; }
+.has li > .i { flex: none; }
+.plan-has { min-width: 0; }
+
+/* The plans side by side, each with its button at the foot, and theirs marked. */
+.plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 16px; }
+.plans .btn { margin-top: auto; }
+/* Name, price and "a month" are a line each, the first as high as one with the tag: so the
+   prices stand on one line, and what the plans have begins on one. */
+.plans .card-head { min-height: 24px; }
+.plans .price { display: block; }
+.plans .plan-theirs { outline: 2px solid var(--blue); }
+.price { font-size: 28px; font-weight: 650; line-height: 1.15; overflow-wrap: anywhere; }

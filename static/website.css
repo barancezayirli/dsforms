@@ -60,6 +60,19 @@
 .web-cmp td { padding: 14px 14px 14px 0; }
 .web-cmp thead td { border: 0; padding-top: 0; }
 
+/* — the plans — */
+.web-plans { padding-top: 28px; }
+.web-plans .cluster { margin-top: 18px; }
+.web .web-top p { text-wrap: pretty; }
+.web .plans .card-title, .web .web-extras .card-title { max-width: none; margin: 0; font-size: 15.5px; font-weight: 650; line-height: 1.2; letter-spacing: normal; text-wrap: wrap; }
+.web .plans p { margin: 0; font-size: 14px; line-height: 1.5; }
+.web .plans .btn { margin-top: auto; }
+.web-extras { margin-top: 16px; }
+.web .web-extras .card-meta { font-size: 12.5px; color: var(--quiet); }
+.web-qa { grid-template-columns: 1fr 1.6fr; align-items: start; }
+.web-qa dt { font-size: 17px; font-weight: 650; }
+.web-qa dd { margin: 6px 0 24px; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
+
 /* — the end of a page — */
 .web-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px 40px; margin-top: 112px; padding: 52px 48px; border-radius: 36px; background: var(--button); color: var(--on-button); }
 .web .web-cta h2 { margin: 0; }

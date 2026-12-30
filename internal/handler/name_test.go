@@ -67,6 +67,10 @@ func standalonePageDataAt(root string) map[string][]any {
 			LeavePage{AssetVer: "a", Named: true, State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", Named: true, State: LeaveNoOne}},
 		// What internal/website gives each of its pages, by the names it has there.
 		"web_home.html": {ofTheWebsite}, "web_selfhost.html": {ofTheWebsite},
+		"web_pricing.html": {map[string]any{"AssetVer": "a", "Site": "https://x.example", "ForSale": ForSale{}},
+			map[string]any{"AssetVer": "a", "Site": "https://x.example", "Own": []PlanLine{{Text: "No limits", In: true}}, "ForSale": ForSale{OwnPrice: "$0",
+				Plans:  []PlanCard{{ID: "p0", Name: "Small", Price: "$0", Free: true, Choose: "/signup", Lines: []PlanLine{{Text: "Agents"}}}},
+				Extras: []ExtraOffer{{ID: "x0", Icon: "envelope-simple", Name: "Email", Gives: "5 emails", Price: "$1.00"}}}}},
 	}
 }
 

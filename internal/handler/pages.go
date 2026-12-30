@@ -73,4 +73,5 @@ var Pages = []Page{
 	{File: "invite.html", Bare: true},
 	{File: "web_home.html", Bare: true},
 	{File: "web_selfhost.html", Bare: true},
+	{File: "web_pricing.html", Bare: true},
 }

@@ -539,7 +539,7 @@
   </div>
   <nav class="web-links" aria-label="Website">
     <a class="web-link" href="/">How it works</a>
-    <a class="web-link" href="/pricing">Prices</a>
+    <a class="web-link" href="/pricing"{{if eq .Path "/pricing"}} aria-current="page"{{end}}>Prices</a>
     <a class="web-link" href="/self-hosting"{{if eq .Path "/self-hosting"}} aria-current="page"{{end}}>Host it yourself</a>
   </nav>
   <div class="web-way-in web-way-in-wide">

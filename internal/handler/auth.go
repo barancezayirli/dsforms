@@ -56,7 +56,7 @@ type SignInRules interface {
 	Refused(r *http.Request, name string, err error) (refused bool, to string)
 	// Onward is where a sign-in goes that was on its way nowhere: home, or what this browser
 	// was asked before, which it is led to once.
-	Onward(w http.ResponseWriter, r *http.Request, home string) string
+	Onward(w http.ResponseWriter, r *http.Request, root, home string) string
 }
 
 // LoginData holds data passed to the login template.
@@ -237,7 +237,7 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		next = h.Root + "/admin/forms"
 		// After "Forgot your password?" the question of an app is in no address any more.
 		if h.Service != nil {
-			next = h.Service.Onward(w, r, next)
+			next = h.Service.Onward(w, r, h.Root, next)
 		}
 	}
 	http.Redirect(w, r, next, http.StatusFound)

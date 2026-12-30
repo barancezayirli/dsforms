@@ -1,7 +1,8 @@
 // Package website is the website of the hosted service: what somebody reads who is not signed
 // in. An install answers "not found" for all of it.
 //
-// It is given all that it shows and asks nobody: no database, no Stripe, no other site.
+// It is given all that it shows and asks nobody itself: no database, no Stripe, no other site.
+// The plans it is given by a function, which reads what is kept.
 package website
 
 import (
@@ -29,6 +30,7 @@ type Page struct {
 // though its address is the front door's: whoever is signed in gets the app there.
 var Pages = []Page{
 	{Path: "/", File: "web_home.html"},
+	{Path: "/pricing", File: "web_pricing.html"},
 	{Path: "/self-hosting", File: "web_selfhost.html"},
 }
 
@@ -37,18 +39,25 @@ type Site struct {
 	Templates map[string]*template.Template
 	AssetVer  string
 	BaseURL   string // BASE_URL, which every whole address is made of, and never a request
+	// ForSale is what is sold now. It is nil where nothing is, for want of Stripe's settings.
+	ForSale func() (handler.ForSale, error)
 }
+
+// ownHas is what a server of one's own has, as the card beside the plans says it.
+var ownHas = []handler.PlanLine{{Text: "Every feature", In: true}, {Text: "No limits", In: true}, {Text: "Open source", In: true}}
 
 // whoReads is why nothing of the website asks for a role.
 const whoReads = "whoever reads our website"
 
 // Home is the page at "/" for whoever is not signed in.
-func (s Site) Home(w http.ResponseWriter, r *http.Request) { s.show(w, "web_home.html") }
+func (s Site) Home(w http.ResponseWriter, r *http.Request) { s.show(w, "web_home.html", nil) }
 
 // Routes registers every page but the home page, robots.txt and the sitemap.
 func (s Site) Routes(r chi.Router) {
-	selfHosting := func(w http.ResponseWriter, _ *http.Request) { s.show(w, "web_selfhost.html") }
+	selfHosting := func(w http.ResponseWriter, _ *http.Request) { s.show(w, "web_selfhost.html", nil) }
 	open := handler.Open(r, whoReads)
+	open.Get("/pricing", s.pricing)
+	open.Head("/pricing", s.pricing)
 	open.Get("/self-hosting", selfHosting)
 	open.Head("/self-hosting", selfHosting)
 	open.Get("/robots.txt", s.robots)
@@ -60,14 +69,33 @@ func (s Site) Routes(r chi.Router) {
 // whole is the address of the service, to which a path is added.
 func (s Site) whole() string { return strings.TrimRight(s.BaseURL, "/") }
 
+func (s Site) pricing(w http.ResponseWriter, _ *http.Request) {
+	var sold handler.ForSale
+	if s.ForSale != nil {
+		var err error
+		if sold, err = s.ForSale(); err != nil {
+			s.broke(w, err)
+			return
+		}
+	}
+	s.show(w, "web_pricing.html", &sold)
+}
+
+func (s Site) broke(w http.ResponseWriter, err error) {
+	log.Printf("website: %v", err)
+	handler.ErrorPage(w, s.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", s.AssetVer, "")
+}
+
 // show sends a page. The address of the home page is the app's once somebody signs in, so
 // no browser keeps a page without asking again.
-func (s Site) show(w http.ResponseWriter, file string) {
+func (s Site) show(w http.ResponseWriter, file string, sold *handler.ForSale) {
 	w.Header().Set("Cache-Control", "no-cache")
 	data := map[string]any{"AssetVer": s.AssetVer, "Site": s.whole()}
+	if sold != nil {
+		data["ForSale"], data["Own"] = *sold, ownHas
+	}
 	if err := handler.WritePage(w, s.Templates[file], file, http.StatusOK, data); err != nil {
-		log.Printf("website: %v", err)
-		handler.ErrorPage(w, s.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", s.AssetVer, "")
+		s.broke(w, err)
 	}
 }
 

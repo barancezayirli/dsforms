@@ -58,6 +58,8 @@ type Store interface {
 	FirstPlan() (service.Plan, error)
 	// LastUsed is where whoever leaves an organization is led.
 	LastUsed(userID string) (string, error)
+	// OnSale is what can be chosen now.
+	OnSale() ([]service.Plan, []service.Extra, error)
 
 	NoticeAddress(organization, key string) (service.NoticeAddress, error)
 	NoticeAddresses(organization string, keys []string) (map[string]service.NoticeAddress, error)
