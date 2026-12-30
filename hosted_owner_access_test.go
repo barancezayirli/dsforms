@@ -59,25 +59,25 @@ func TestTheOwnerLetsAnAgentRunTheService(t *testing.T) { // LCH-R9, LCH-AC9, se
 	}
 
 	// Nothing ticked: it says so, ticks nothing by itself, and nothing is granted.
-	was := dbfail.Keep(t, h.main.DB())
+	was := dbfail.Keep(t, h.main.DB()) // that he has the question open is noted, as for the customers' agents
 	none := ben.answers(page, "Allow", func(f url.Values) { f.Del("scopes"); f.Set(approvesWith, theirPassphrase) })
 	none.saysAll(t, "LCH-AC9", "Pick at least one thing it may do.", "Let Claude run the service?")
 	if why := strings.Index(none.body, "Pick at least one"); why > strings.Index(none.body, `name="scopes"`) {
 		t.Error("LCH-AC9 what is wrong stands below the ticks, out of a small window")
 	}
-	if codeOf(t, none) != "" || none.to != "" || was.Changed() != "" {
-		t.Errorf("LCH-AC9 nothing was ticked, and he is sent to %q, with this in the database: %s", none.to, was.Changed())
+	if codeOf(t, none) != "" || none.to != "" || was.ChangedBut(whoLooks) != "" {
+		t.Errorf("LCH-AC9 nothing was ticked, and he is sent to %q, with this in the database: %s", none.to, was.ChangedBut(whoLooks))
 	}
 	isAsWritten(t, "LCH-AC9 what is ticked after nothing was", rightsTicked(none), map[string]bool{mayLook: false, mayStop: false, mayAskToDelete: false})
 	for what, rights := range map[string][]string{"a right of the customers' agents": {"read", "write", "delete"}, "a right that there isn't": {"zz-all"}, "one that there is, with one that there isn't": {mayLook, "zz-all"}} {
-		if got := ben.answers(page, "Allow", func(f url.Values) { f["scopes"] = rights; f.Set(approvesWith, theirPassphrase) }); codeOf(t, got) != "" || got.status >= 500 || was.Changed() != "" {
-			t.Errorf("LCH-AC9 %s is written into the page: %d, to %q, %s", what, got.status, got.to, was.Changed())
+		if got := ben.answers(page, "Allow", func(f url.Values) { f["scopes"] = rights; f.Set(approvesWith, theirPassphrase) }); codeOf(t, got) != "" || got.status >= 500 || was.ChangedBut(whoLooks) != "" {
+			t.Errorf("LCH-AC9 %s is written into the page: %d, to %q, %s", what, got.status, got.to, was.ChangedBut(whoLooks))
 		}
 	}
 
 	no := ben.answers(page, "Don't allow", nil)
-	if to, err := url.Parse(no.to); err != nil || !strings.HasPrefix(no.to, callback+"?") || to.Query().Get("error") != "access_denied" || to.Query().Get("code") != "" || was.Changed() != "" {
-		t.Errorf("LCH-AC9 he doesn't allow it and is sent to %q (%d), %s", no.to, no.status, was.Changed())
+	if to, err := url.Parse(no.to); err != nil || !strings.HasPrefix(no.to, callback+"?") || to.Query().Get("error") != "access_denied" || to.Query().Get("code") != "" || was.ChangedBut(whoLooks) != "" {
+		t.Errorf("LCH-AC9 he doesn't allow it and is sent to %q (%d), %s", no.to, no.status, was.ChangedBut(whoLooks))
 	}
 
 	p := a.fetches(codeOf(t, ben.answers(none, "Allow", func(f url.Values) { f["scopes"] = []string{mayLook}; f.Set(approvesWith, theirPassphrase) })))

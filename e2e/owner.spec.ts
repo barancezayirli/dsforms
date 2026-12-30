@@ -154,7 +154,7 @@ test.describe('beside the page of the customers’ apps', () => {
   for (const how of ['with a script', 'without a script']) {
     // The reason was below the window, so the page looked as if nothing had happened.
     for (const size of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
-      test(`LCH-AC9, LCH-R17: ${how}, at ${size.width}x${size.height}, on both pages of approving the reason is seen, above the ticks`, async ({ browserOf, hosted }) => {
+      test(`LCH-AC9, LCH-R17: ${how}, at ${size.width}x${size.height}, on both pages of approving and where a token is made the reason is seen, above the ticks, on one line with its sign`, async ({ browserOf, hosted }) => {
         const above = async (page: Page, name: RegExp) => {
           expect.soft(await reasonOutOfSight(page), 'the reason is in the window').toEqual([]);
           const room = await main(page).getByRole('checkbox', { name }).evaluate((tick, words) => {
@@ -162,6 +162,18 @@ test.describe('beside the page of the customers’ apps', () => {
             return tick.getBoundingClientRect().top - reason.getBoundingClientRect().bottom; // at once, as the page may still be moving
           }, wrong);
           expect.soft(room, 'px between the reason and the first tick below it').toBeGreaterThanOrEqual(0);
+          // The sign had a line of its own where the reason is the first of its group.
+          const [sign, word] = await main(page).locator('.field-error', { hasText: wrong }).evaluate((reason) => {
+            const text = [...reason.childNodes].find((one) => one.nodeType === Node.TEXT_NODE && one.textContent!.trim())!;
+            const first = document.createRange();
+            const from = text.textContent!.search(/\S/);
+            first.setStart(text, from);
+            first.setEnd(text, from + 4); // "Pick"
+            return [reason.querySelector('svg')!, first].map((one) => { const { left, right, top, bottom, height } = one.getBoundingClientRect(); return { left, right, height, middle: (top + bottom) / 2 }; });
+          });
+          expect(sign!.height, 'the sign is drawn').toBeGreaterThan(0);
+          expect.soft(Math.abs(sign!.middle - word!.middle), 'px between the middle of the sign and that of the first word').toBeLessThan(word!.height / 2);
+          expect.soft(word!.left, 'the first word stands after the sign').toBeGreaterThanOrEqual(sign!.right);
         };
         await test.step('the customers\u2019 page', async () => {
           const page = await (await browserOf('ada@example.com', { javaScriptEnabled: how === 'with a script' })).newPage();
@@ -170,6 +182,16 @@ test.describe('beside the page of the customers’ apps', () => {
           await heading(page, /Reader/);
           await may(page, 'Read ').uncheck();
           await button(page, 'Allow').click();
+          await says(page, wrong);
+          await above(page, /^Read /);
+        });
+        await test.step('where a token is made', async () => {
+          const page = await (await browserOf('ada@example.com', { javaScriptEnabled: how === 'with a script' })).newPage();
+          await page.setViewportSize(size);
+          await page.goto(hosted.at('Acme', '/admin/tokens/new'));
+          await field(page, 'Name').fill('Script');
+          for (const one of await main(page).locator('[name="scopes"]:checked').all()) await one.uncheck();
+          await main(page).locator('form[action$="/admin/tokens"] button[type="submit"]').click();
           await says(page, wrong);
           await above(page, /^Read /);
         });
