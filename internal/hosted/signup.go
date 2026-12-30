@@ -144,6 +144,14 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 		a.broke(w, err)
 		return
 	}
+	if !taken {
+		for _, one := range a.visitCounted(r) {
+			// The account is there all the same; of it nothing is told.
+			if err := a.Store.KeepCounted(u.ID, one); err != nil {
+				log.Printf("user %s: %v", u.ID, err)
+			}
+		}
+	}
 	token := a.waits(w, u.ID, email)
 	a.send(token, func() error {
 		if taken {

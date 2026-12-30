@@ -247,7 +247,7 @@ func (m *Main) DeclineInvite(id, userID string) error {
 // JoinAnew makes an account for the address an invite was sent to, verified as the link
 // shows whose mailbox it is, and a member, in one write. An account that waits there makes
 // room; one that is verified stays as it is: ErrEmailTaken. No place is a *plan.FullError.
-func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, error) {
+func (m *Main) JoinAnew(raw, password, terms string, as ...Counted) (access.User, Membership, error) {
 	fail := func(err error) (access.User, Membership, error) {
 		return access.User{}, Membership{}, failed("join with a new account", err)
 	}
@@ -265,6 +265,7 @@ func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, e
 		return fail(err)
 	}
 	joined := Membership{UserID: u.ID, Since: now}
+	var number string
 	err = m.write(func(tx *sql.Tx) error {
 		// As it is now: it can have been used or taken back meanwhile, or its time can have
 		// ended while the password was hashed.
@@ -289,6 +290,13 @@ func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, e
 		if err := access.InsertUser(tx, u); err != nil {
 			return err
 		}
+		if err := keepCounted(tx, u.ID, as); err != nil {
+			return err
+		}
+		// The invite showed whose the address is, so the sign-up is over here.
+		if number, err = signedUp(tx, u.ID); err != nil {
+			return err
+		}
 		if err := m.addMember(tx, joined, id); err != nil {
 			return err
 		}
@@ -301,5 +309,6 @@ func (m *Main) JoinAnew(raw, password, terms string) (access.User, Membership, e
 	if err != nil {
 		return fail(err)
 	}
+	m.stepped(StepSignedUp, number, "")
 	return u, joined, nil
 }

@@ -18,6 +18,7 @@ import (
 var needNoQuestion = map[string]string{
 	"ask.html /admin/*":                         "the page is the question, and its one button the yes",
 	"/admin/login":                              "signing in changes nothing",
+	"/privacy/dont-count":                       "the page is the question, and its one button the yes",
 	"/admin/logout":                             "signing in again undoes it",
 	"/oauth/authorize action=approve":           "the page is the question: allow or deny",
 	"/oauth/authorize action=deny":              "the page is the question: allow or deny",

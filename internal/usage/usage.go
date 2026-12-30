@@ -5,7 +5,12 @@
 package usage
 
 import (
-	"net/http"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base32"
+	"net/url"
+	"regexp"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/underway"
@@ -36,34 +41,96 @@ type Options struct {
 // Visitor is who opens a page, as the request has them: the address and the browser's name, both uncut.
 type Visitor struct{ Address, Browser string }
 
+// mostSeen is how many visitors of one day are known again. One who comes after them is counted
+// all the same, and is new at their sign-up.
+const mostSeen = 100_000
+
 // Counter tells OpenPanel, one event after another, in the order in which they came. Nobody waits for
 // it: what it is told goes into a short queue in memory, and what doesn't fit is dropped. The log says
-// how many were, "usage: 17 events were dropped".
-type Counter struct{}
+// how many were, "usage: 17 events were dropped". A nil Counter counts nothing.
+type Counter struct {
+	o Options
+	queue
+
+	mu     sync.Mutex // of what is below: whom it has seen today
+	day    string
+	secret []byte
+	seen   map[[8]byte]struct{}
+}
 
 // New is a Counter that begins to send with the first event. The secret of its day is in memory alone.
-func New(o Options) *Counter { panic("todo") }
+func New(o Options) *Counter {
+	return &Counter{o: o, queue: newQueue()}
+}
+
+// visitor is who Visit and NumberOf are about, cut. number is theirs today, and short stands for it
+// among those who were seen. The caller holds mu.
+func (c *Counter) visitor(v Visitor) (address, browser, number string, short [8]byte) {
+	// A day is one in UTC, and its secret is thrown away with it.
+	if day := c.o.Now().UTC().Format(time.DateOnly); day != c.day {
+		c.day, c.secret, c.seen = day, make([]byte, 32), map[[8]byte]struct{}{}
+		// Read gives no error: where the system has no chance to give, it ends the program.
+		_, _ = rand.Read(c.secret)
+	}
+	address, browser = CutAddress(v.Address), CutBrowser(plain(v.Browser))
+	sum := sha256.Sum256([]byte(string(c.secret) + address + "\x00" + browser))
+	return address, browser, base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:]), [8]byte(sum[:8])
+}
+
+// aHost is one that may be named: a name or an address, with a port or without.
+var aHost = regexp.MustCompile(`^[A-Za-z0-9._\-:\[\]]{1,253}$`)
+
+// cameFrom is the scheme and host of what a browser says of where it came from, "" for none.
+func cameFrom(from string) string {
+	at, err := url.Parse(from)
+	if err != nil || at.Scheme != "https" && at.Scheme != "http" || at.User != nil || !aHost.MatchString(at.Host) {
+		return ""
+	}
+	return at.Scheme + "://" + at.Host
+}
 
 // Visit is one page that was opened. page is its whole address and from is what the browser says of
 // where it came from: whatever stands there, nothing goes out but a path of ours and the other's host.
-func (c *Counter) Visit(v Visitor, page, from string) { panic("todo") }
+func (c *Counter) Visit(v Visitor, page, from string) {
+	if c == nil || IsRobot(v.Browser) {
+		return
+	}
+	at, err := url.Parse(page)
+	if err != nil {
+		return // no page of ours is written so
+	}
+	c.mu.Lock()
+	address, browser, number, short := c.visitor(v)
+	if len(c.seen) < mostSeen {
+		c.seen[short] = struct{}{}
+	}
+	c.mu.Unlock()
+	c.add(event{name: "screen_view", number: number, browser: browser, address: address,
+		page: at.Scheme + "://" + at.Host + at.EscapedPath(), from: cameFrom(from)})
+}
 
 // NumberOf is the number that a visitor has today, and "" for one of whom no visit was counted today.
-func (c *Counter) NumberOf(v Visitor) string { panic("todo") }
+func (c *Counter) NumberOf(v Visitor) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, _, number, short := c.visitor(v)
+	if _, seen := c.seen[short]; !seen {
+		return ""
+	}
+	return number
+}
+
+// standIn is the browser that every step names: OpenPanel throws the number of a program away.
+const standIn = "Mozilla/5 (X11; Linux x86_64) Chrome/1"
 
 // Step is a step of whoever has this number. "" is somebody who isn't counted. plan is "" where the step
 // is about none.
-func (c *Counter) Step(step, number, plan string) { panic("todo") }
-
-// CutAddress is an address without its last part: of an old one the last number, of a new one all but
-// the first three groups. It is "" for what is no address.
-func CutAddress(address string) string { panic("todo") }
-
-// CutBrowser is a browser's name with each version cut to its first number.
-func CutBrowser(name string) string { panic("todo") }
-
-// IsRobot says that a browser's name is that of a known crawler, or of no browser.
-func IsRobot(name string) bool { panic("todo") }
-
-// AsksNotToBeCounted says that a browser asks not to be tracked, or keeps PauseCookie.
-func AsksNotToBeCounted(r *http.Request) bool { panic("todo") }
+func (c *Counter) Step(step, number, plan string) {
+	if c == nil || number == "" {
+		return
+	}
+	c.add(event{name: step, number: number, browser: standIn, plan: plan})
+}

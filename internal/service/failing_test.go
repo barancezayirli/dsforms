@@ -28,6 +28,7 @@ type filled struct {
 	*world
 	ada, omar, mia          access.User
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
+	waitingID               string // of the account that waits
 	going                   string // one of omar's that is being deleted
 	stopped                 string // one that is suspended, of nan
 	token, forNew           string // forNew invites eve, who has no account
@@ -67,7 +68,9 @@ func aFilledOne(t *testing.T) *filled {
 	f.reset, f.change = w.link(f.ada.ID, service.ResetPassword, time.Hour), w.link(f.ada.ID, service.ChangeEmail, time.Hour)
 	_, err = w.CreateSession(f.ada, time.Hour)
 	w.must(err)
-	_, f.waiting, err = w.SignUp("wen@x.example", passphrase, "2027-01", noon.Add(time.Hour))
+	var wen access.User
+	wen, f.waiting, err = w.SignUp("wen@x.example", passphrase, "2027-01", noon.Add(time.Hour))
+	f.waitingID = wen.ID
 	w.must(err)
 	_, _, err = w.SignUp("gone@x.example", passphrase, "2027-01", noon.Add(time.Second))
 	w.must(err)
@@ -249,6 +252,11 @@ func reading() map[string]dbfail.Method[*filled] {
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
+		"FirstMessage":      func(f *filled) error { return third(f.FirstMessage(f.id)) },
+		"InForceAndFirst": func(f *filled) error {
+			_, _, _, err := f.InForceAndFirst(f.id)
+			return err
+		},
 	}
 	out := map[string]dbfail.Method[*filled]{}
 	for name, ask := range reads {
@@ -269,7 +277,14 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SignUp, once more": func(f *filled) error {
 			return third(f.SignUp("wen@x.example", "another passphrase", "2027-02", noon.Add(time.Hour)))
 		},
-		"Verify":             func(f *filled) error { return second(f.Verify(f.waiting)) },
+		"Verify": func(f *filled) error { return second(f.Verify(f.waiting)) },
+		"KeepCounted": func(f *filled) error {
+			return f.KeepCounted(f.waitingID, service.Counted{Number: "made-up-number"})
+		},
+		"AddMadeAddress":     func(f *filled) error { return second(f.AddMadeAddress(f.id, "f2")) },
+		"FirstFormMade":      func(f *filled) error { return f.FirstFormMade(f.id) },
+		"FirstMessageCame":   func(f *filled) error { return f.FirstMessageCame(f.id) },
+		"HadMessages":        func(f *filled) error { return f.HadMessages(f.id) },
 		"SetPasswordByLink":  func(f *filled) error { return second(f.SetPasswordByLink(f.reset, "another passphrase")) },
 		"SetEmailByLink":     func(f *filled) error { return third(f.SetEmailByLink(f.change)) },
 		"DropUnverified":     func(f *filled) error { return f.DropUnverified() },

@@ -1,0 +1,17 @@
+{{template "web-start" (dict "AssetVer" .AssetVer "Site" .Site "Path" "/privacy/dont-count" "Title" "Don't count my visits" "Description" "Say that your visits to this website are left out of its count.")}}
+<section class="web-top">
+  <h1>Don't count my visits</h1>
+  <div class="stack">
+  {{if .Paused}}
+  <p>Your visits aren't counted.</p>
+  <p>This browser keeps one cookie that says so. Where it is cleared, or in another browser, press the button again.</p>
+  {{else}}
+  <p>We count the pages of this website that are opened. Press the button, and yours are left out.</p>
+  <p>Your browser then keeps one cookie that says so, for a little over a year. It is the same in every browser.</p>
+  <form method="post" action="/privacy/dont-count" class="cluster">
+    <button type="submit" class="btn btn-primary">Don't count my visits</button>
+  </form>
+  {{end}}
+  </div>
+</section>
+{{template "web-end" (dict "CTA" false)}}

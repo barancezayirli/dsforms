@@ -3,6 +3,7 @@ package hosted
 import (
 	"errors"
 	"log"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/plan"
@@ -28,6 +29,9 @@ type Limits struct {
 	// deleted says that the organization is being deleted (Background.notesSteps). nil is never.
 	deleted func() bool
 
+	// first is what was noted of a first message when the plan was last read, nil before that.
+	first atomic.Pointer[firstNote]
+
 	copies underway.Latest[struct{}] // the months whose tally is waiting to be read
 	// reading is held from reading a tally until it is handed on, so that a later reading
 	// is handed on later. It is a channel of one, as Background.notes is and for its reason.
@@ -35,6 +39,9 @@ type Limits struct {
 	// counted is what follows each copy that Counted makes, nil for nothing.
 	counted func()
 }
+
+// firstNote is what service.Main.FirstMessage says.
+type firstNote struct{ taken, noted bool }
 
 // NewLimits is the Limits of the organization id, whose database is s. work is what goes on
 // in the organization's background; now is nil for the computer's clock.
@@ -47,7 +54,10 @@ func NewLimits(main *service.Main, id string, s *store.Store, work *underway.Wor
 
 // inForce is what holds now. ok is false where that can't be read, which the log says.
 func (l *Limits) inForce() (may plan.InForce, ok bool) {
-	may, err := l.main.InForce(l.id)
+	may, taken, noted, err := l.main.InForceAndFirst(l.id)
+	if err == nil {
+		l.first.Store(&firstNote{taken, noted})
+	}
 	if err != nil {
 		log.Printf("organization %s: limits: %v", l.id, err)
 		return plan.InForce{}, false
@@ -88,15 +98,22 @@ func (l *Limits) StepsDue(at time.Time) {
 	// The write is counted too: it may end after the message it is for, and nobody else
 	// would then take the note away.
 	written := held(l.writing)
-	noted := make(chan struct{})
-	l.notes.Go("", func() {
-		defer close(noted)
+	l.aside(func() {
 		defer written()
 		if err := l.main.StepsDue(l.id, at); err != nil {
 			log.Printf("organization %s: %v", l.id, err)
 		}
 	})
-	// Another may have the turn to write to the main database for long.
+}
+
+// aside writes to the main database for a message of a visitor, who waits for it noteWithin at
+// most: another may have the turn to write there for long.
+func (l *Limits) aside(write func()) {
+	noted := make(chan struct{})
+	l.notes.Go("", func() {
+		defer close(noted)
+		write()
+	})
 	select {
 	case <-noted:
 	case <-time.After(noteWithin):
@@ -186,18 +203,24 @@ func (l *Limits) handOn(month string, take func() struct{}) {
 // Make notes the address in the main database and then has write make what it leads to: a
 // crash in between leaves an address without a form, never a form no visitor can reach.
 func (l *Limits) Make(waitlist bool, id string, write func() error) error {
-	of := service.AForm
 	if waitlist {
-		of = service.AWaitlist
+		if err := l.main.AddAddress(l.id, service.AWaitlist, id); err != nil {
+			return err
+		}
+		return l.orGone(id, write)()
 	}
-	if err := l.main.AddAddress(l.id, of, id); err != nil {
+	return l.madeForm(id, l.orGone(id, write))
+}
+
+// orGone is write, which gives the place of the address back where it fails.
+func (l *Limits) orGone(id string, write func() error) func() error {
+	return func() error {
+		err := write()
+		if err != nil {
+			err = errors.Join(err, l.gone(id))
+		}
 		return err
 	}
-	err := write()
-	if err != nil {
-		err = errors.Join(err, l.gone(id))
-	}
-	return err
 }
 
 // Delete deletes first and then notes that the address is gone. What was deleted is

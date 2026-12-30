@@ -235,9 +235,11 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe, usage
 - `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
   Stripe) → handler, legal. `hosted.go` wires it
+- `usage` (what the hosted service tells OpenPanel of visits and steps: what is cut off, the numbers,
+  the queue) → underway. Only `internal/hosted` imports it
 - `legal` (the four legal texts of the hosted service, filled in) → date
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
@@ -327,7 +329,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted` or `internal/website`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted`, `internal/website`, `internal/legal` or `internal/usage`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
   of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
@@ -841,6 +843,7 @@ internal/
                          email, their letters) and an organization's limits
   takeout/               everything of an organization as one zip
   website/               the website of the hosted service
+  usage/                 what the hosted service tells OpenPanel of visits and steps
   plan/                  what a plan of the hosted service allows
   pay/                   the words of paying: what is sold, bought and paid
   stripepay/             the calls to Stripe and its news; stripetest/ is a

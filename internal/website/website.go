@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -49,20 +50,52 @@ type Site struct {
 	BaseURL   string // BASE_URL, which every whole address is made of, and never a request
 	// ForSale is what is sold now. It is nil where nothing is, for want of Stripe's settings.
 	ForSale func() (handler.ForSale, error)
+	// Seen is told of each page of Pages that was sent to somebody who opened it. nil is nobody.
+	Seen func(*http.Request)
+	// Pause is the name of the cookie of a browser whose visits aren't to be counted.
+	Pause string
 }
 
 // ownHas is what a server of one's own has, as the card beside the plans says it.
 var ownHas = []handler.PlanLine{{Text: "Every feature", In: true}, {Text: "No limits", In: true}, {Text: "Open source", In: true}}
 
+// dontCountPath is the address of the page that says no to being counted.
+const dontCountPath = "/privacy/dont-count"
+
 // whoReads is why nothing of the website asks for a role.
 const whoReads = "whoever reads our website"
 
 // Home is the page at "/" for whoever is not signed in.
-func (s Site) Home(w http.ResponseWriter, r *http.Request) { s.show(w, "web_home.html") }
+func (s Site) Home(w http.ResponseWriter, r *http.Request) { s.opened(w, r, "web_home.html") }
+
+// opened is show for a page of Pages, of which Seen is told once it is sent.
+func (s Site) opened(w http.ResponseWriter, r *http.Request, file string, more ...any) {
+	if s.show(w, file, more...) && r.Method == http.MethodGet && s.Seen != nil {
+		s.Seen(r)
+	}
+}
+
+// pauseFor is how long a browser keeps that it said no. Browsers keep nothing for longer.
+const pauseFor = 400 * 24 * time.Hour
+
+// dontCount is the page with the one button that says no to being counted, and, once it was
+// pressed, says so. It is not one of Pages, and is not counted itself.
+func (s Site) dontCount(w http.ResponseWriter, r *http.Request) {
+	_, err := r.Cookie(s.Pause)
+	s.show(w, "web_dontcount.html", "Paused", err == nil)
+}
+
+// pause is what the button sends. The cookie is the same in every browser, so that it tells
+// nobody apart. A form of another site is refused before it gets here (fromItsOwnPages).
+func (s Site) pause(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: s.Pause, Value: "1", Path: "/", MaxAge: int(pauseFor.Seconds()),
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	http.Redirect(w, r, dontCountPath, http.StatusSeeOther)
+}
 
 // Routes registers every page but the home page, robots.txt and the sitemap.
 func (s Site) Routes(r chi.Router) {
-	selfHosting := func(w http.ResponseWriter, _ *http.Request) { s.show(w, "web_selfhost.html") }
+	selfHosting := func(w http.ResponseWriter, r *http.Request) { s.opened(w, r, "web_selfhost.html") }
 	open := handler.Open(r, whoReads)
 	open.Get("/pricing", s.pricing)
 	open.Head("/pricing", s.pricing)
@@ -73,6 +106,9 @@ func (s Site) Routes(r chi.Router) {
 	open.Head("/terms", terms)
 	open.Get("/privacy", privacy)
 	open.Head("/privacy", privacy)
+	open.Get("/privacy/dont-count", s.dontCount)
+	open.Head("/privacy/dont-count", s.dontCount)
+	open.Post("/privacy/dont-count", s.pause)
 	open.Get("/acceptable-use", use)
 	open.Head("/acceptable-use", use)
 	open.Get("/data", data)
@@ -86,7 +122,7 @@ func (s Site) Routes(r chi.Router) {
 // whole is the address of the service, to which a path is added.
 func (s Site) whole() string { return strings.TrimRight(s.BaseURL, "/") }
 
-func (s Site) pricing(w http.ResponseWriter, _ *http.Request) {
+func (s Site) pricing(w http.ResponseWriter, r *http.Request) {
 	var sold handler.ForSale
 	if s.ForSale != nil {
 		var err error
@@ -95,7 +131,7 @@ func (s Site) pricing(w http.ResponseWriter, _ *http.Request) {
 			return
 		}
 	}
-	s.show(w, "web_pricing.html", "ForSale", sold, "Own", ownHas)
+	s.opened(w, r, "web_pricing.html", "ForSale", sold, "Own", ownHas)
 }
 
 func (s Site) broke(w http.ResponseWriter, err error) {
@@ -105,19 +141,19 @@ func (s Site) broke(w http.ResponseWriter, err error) {
 
 // legal is the page at path with one of the legal texts.
 func (s Site) legal(path string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		i := slices.IndexFunc(s.Legal, func(one legal.Page) bool { return one.Path == path })
 		if i < 0 {
 			handler.ErrorPage(w, s.Templates, "404.html", http.StatusNotFound, "Not found", s.AssetVer, "")
 			return
 		}
-		s.show(w, "web_legal.html", "Page", s.Legal[i], "Pages", s.Legal)
+		s.opened(w, r, "web_legal.html", "Page", s.Legal[i], "Pages", s.Legal)
 	}
 }
 
 // show sends a page, with more of name and value in turn. The address of the home page is the
 // app's once somebody signs in, so no browser keeps a page without asking again.
-func (s Site) show(w http.ResponseWriter, file string, more ...any) {
+func (s Site) show(w http.ResponseWriter, file string, more ...any) (sent bool) {
 	w.Header().Set("Cache-Control", "no-cache")
 	data := map[string]any{"AssetVer": s.AssetVer, "Site": s.whole()}
 	for i := 0; i+1 < len(more); i += 2 {
@@ -125,7 +161,9 @@ func (s Site) show(w http.ResponseWriter, file string, more ...any) {
 	}
 	if err := handler.WritePage(w, s.Templates[file], file, http.StatusOK, data); err != nil {
 		s.broke(w, err)
+		return false
 	}
+	return true
 }
 
 // robots lets robots look at the pages of the website and at the files they are made with,

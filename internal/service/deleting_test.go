@@ -187,6 +187,7 @@ func aParting(t *testing.T) *parting {
 	w.must(w.KeepCheckout(p.one, service.Checkout{Key: "key-1", By: p.mia.ID, Plan: big, Prices: []string{"price_1"}, Page: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon.Add(time.Hour), Since: noon}))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: p.one, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{p.ada.ID, p.mia.ID}, false))
 	w.must(w.NotePayment(p.one, noon, []string{p.ada.ID, p.mia.ID}))
+	w.must(w.FirstFormMade(p.one)) // which gives her, who made it, a number
 	return p
 }
 
@@ -320,7 +321,7 @@ var ofAPerson = map[string]string{
 	"email_links.user_id": goes, "email_links.email": goes,
 	"members.user_id": goes, "former_emails.user_id": goes, "former_emails.email": goes,
 	"api_tokens.user_id": goes, "oauth_auth_codes.user_id": goes, "oauth_grants.user_id": goes, "oauth_looks.user_id": goes,
-	"limit_emails.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
+	"limit_emails.user_id": goes, "payment_emails.user_id": goes, "counted_accounts.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
 	"leavers.email":         goes, // once their address is off the forms, which the night sees to
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
@@ -342,6 +343,8 @@ var ofNobody = map[string]string{
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails twenty freebie own_name",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
+	"counted_accounts":      "number refused signed_up", // the number is made by chance or of a visit, and says nothing of who it is
+	"counted_organizations": "organization_id first_form first_message",
 	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due asked_at",
 	"former_emails":         "organization_id",
 	"invites":               "id organization_id role link_hash sent_at until",

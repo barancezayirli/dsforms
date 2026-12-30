@@ -603,7 +603,7 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	const (
 		ofPeople     = `users|sessions|api_tokens|oauth_[a-z_]+`
 		ofWork       = `forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`
-		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`
+		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage|counted_accounts|counted_organizations`
 	)
 	people := astcheck.Detector{
 		Name:  "a statement on people",

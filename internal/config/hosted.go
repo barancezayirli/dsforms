@@ -245,6 +245,7 @@ func loadHosted() (Hosted, string) {
 		h.Own = append(h.Own, p)
 	}
 	h.StripeKey, h.StripeWebhookSecret = stripeSettings(refuse)
+	h.OpenPanelURL, h.OpenPanelID, h.OpenPanelSecret = openPanelSettings(refuse)
 	if len(wrong) > 0 {
 		panic("the hosted service (HOSTED_DIR) does not start:\n  " + strings.Join(wrong, "\n  "))
 	}
@@ -292,6 +293,34 @@ func stripeSettings(refuse func(format string, args ...any)) (key, secret string
 		}
 	}
 	return key, secret
+}
+
+// openPanelSettings reads OpenPanel's three, which come together or not at all. The secret goes
+// with every event, so the address is one that theAddress takes: https, but on this computer. A
+// refusal names the setting and never says its value.
+func openPanelSettings(refuse func(format string, args ...any)) (address, id, secret string) {
+	address, id, secret = os.Getenv("OPENPANEL_URL"), os.Getenv("OPENPANEL_CLIENT_ID"), os.Getenv("OPENPANEL_CLIENT_SECRET")
+	if address == "" && id == "" && secret == "" {
+		return "", "", ""
+	}
+	for _, one := range []struct{ name, value string }{
+		{"OPENPANEL_URL", address}, {"OPENPANEL_CLIENT_ID", id}, {"OPENPANEL_CLIENT_SECRET", secret},
+	} {
+		switch {
+		case one.value == "":
+			refuse("%s is not set, and another of OpenPanel's three is: set all of them or none", one.name)
+		case strings.ContainsFunc(one.value, unicode.IsSpace):
+			refuse("%s has a blank or a new line in it", one.name)
+		}
+	}
+	if address != "" {
+		taken, ok := theAddress(address)
+		if !ok {
+			refuse("OPENPANEL_URL has to be https:// and a host, with nothing after it and no name or password in it: only localhost, 127.0.0.1 and [::1] are reached with http://")
+		}
+		address = taken
+	}
+	return address, id, secret
 }
 
 // oneAddress is the email address a setting holds, with something on both sides of its "@".

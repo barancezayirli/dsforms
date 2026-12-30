@@ -75,6 +75,70 @@ At `/`, a visitor who isn't signed in reads the website: what Formward does, and
 ready-made forms, which say themselves that they are not to be listed. `/sitemap.xml` lists
 the pages. Every whole address in them is made of `BASE_URL`. An install has no website.
 
+## Counting visits and use with OpenPanel
+
+The service can tell an [OpenPanel](https://openpanel.dev) server of yours which pages of
+the website were visited, and which steps an account took: signed up, first form, first
+message, plan started, changed and ended. The service tells it from behind: no page loads
+anything from there. No name, address, text of a message, query or id of an account is sent.
+
+| Setting | What it is |
+|---|---|
+| `OPENPANEL_URL` | Where OpenPanel is: `https://` and a host, such as `https://stats.example` |
+| `OPENPANEL_CLIENT_ID` | The id of a client of it that may write |
+| `OPENPANEL_CLIENT_SECRET` | That client's secret |
+
+Set all three or none; with a part of them the service does not start. Without them
+nothing is sent. An event is sent once and never again, since it would count twice: what
+doesn't go through is lost, and the log says so.
+
+Setting up OpenPanel: make the first account at once, set `ALLOW_REGISTRATION=false`, make a
+project of the kind "backend" and leave its allowed domains empty. The service only sends
+`POST /api/track`: let only that reach it from outside, and nothing else of it.
+
+Read the funnel (visit, `signed_up`, `first_form`, `first_message`, `plan_started`) grouped
+by profile, with a window of 720 hours and no breakdown. Grouped by session, or split by a
+property, the way from a visit to a plan breaks off.
+
+A visitor is told apart for one day by a number made of the address with its last part cut
+off and the browser's name. An account keeps that number, or one made by chance, for the
+later steps. Nobody is counted whose browser asks not to be tracked, who pressed "Don't
+count my visits" on the page about privacy, or who is a known crawler.
+
+OpenPanel has no setting for how long it keeps visits: it is set in its database, as
+`KEEP_VISITS_DAYS` says for the page about privacy, and it has to be set again after each
+update and after a restore, which can drop it. In its ClickHouse:
+
+```sql
+ALTER TABLE events      MODIFY TTL toDateTime(created_at)   + INTERVAL 395 DAY;
+ALTER TABLE sessions    MODIFY TTL toDateTime(created_at)   + INTERVAL 395 DAY;
+ALTER TABLE events_bots MODIFY TTL toDateTime(created_at)   + INTERVAL 395 DAY;
+ALTER TABLE profiles    MODIFY TTL toDateTime(last_seen_at) + INTERVAL 395 DAY;
+-- and each of its views, by the names this gives:
+SELECT name, concat('.inner_id.', toString(uuid)) FROM system.tables WHERE database='openpanel' AND engine='MaterializedView';
+ALTER TABLE `.inner_id.<…>` MODIFY TTL <event_date | created_at | date> + INTERVAL 395 DAY; -- toDateTime() around created_at
+-- check: every table has one, and no change is left failing
+SELECT name, create_table_query LIKE '%TTL%' FROM system.tables WHERE database='openpanel';
+SELECT table, latest_fail_reason FROM system.mutations WHERE NOT is_done;
+```
+
+The 395 days are an example: put your own number. After an update also drop the dated
+copies that it can leave, such as `profiles_20260504`.
+
+To remove the visits of one account, do it before the account is deleted, since its number
+is deleted with it. The number is in the main database:
+
+```sql
+SELECT c.number FROM counted_accounts c JOIN users u ON u.id = c.user_id WHERE u.username = 'ada@people.example';
+```
+
+Then, in the ClickHouse of OpenPanel, delete the rows with that number: first find every
+`device_id` of it, then `ALTER TABLE … DELETE WHERE profile_id IN (…) OR device_id IN (…)`
+on `events`, `sessions`, `cohort_events_mv`, `profile_event_summary_mv`,
+`profile_event_property_summary_mv`, `cohort_members` and `profile_aliases`, and by `id` on
+`profiles`. This also removes anybody who shared that number. Its copies and logs keep it
+until they are gone.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the

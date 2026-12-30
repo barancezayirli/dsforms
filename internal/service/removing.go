@@ -58,6 +58,7 @@ var atTheFirstStep = []string{
 // typed is the name where the letters are the same: blanks at its ends and how many stand
 // between two words don't matter, as nobody sees them on a page.
 func (m *Main) DeleteOrganization(id, typed, by string) error {
+	var moved planStep
 	err := m.write(func(tx *sql.Tx) error {
 		var name string
 		var suspended bool
@@ -86,6 +87,16 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if strings.Join(strings.Fields(typed), " ") != strings.Join(strings.Fields(name), " ") {
 			return ErrOtherName
 		}
+		// A plan that was paid and is there yet ends with it, told here: nothing is settled of
+		// one that is being deleted.
+		var had string
+		if err := tx.QueryRow("SELECT COALESCE((SELECT o.plan FROM organizations o JOIN subscriptions b ON b.organization_id = o.id "+
+			"WHERE o.id = ? AND b.paid_plan = 1), '')", id).Scan(&had); err != nil {
+			return err
+		}
+		if moved, err = planMoved(tx, id, had, ""); err != nil {
+			return err
+		}
 		// First, so that nothing that goes with a member finds it any more.
 		if _, err := tx.Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", dbconn.Timestamp(m.now()), id); err != nil {
 			return err
@@ -104,6 +115,7 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 	if err != nil {
 		return failed("delete organization", err)
 	}
+	m.stepped(moved.step, moved.number, moved.plan)
 	return nil
 }
 

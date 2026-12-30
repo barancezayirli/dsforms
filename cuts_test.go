@@ -50,6 +50,7 @@ func TestWhateverIsShortenedIsCutBetweenSigns(t *testing.T) { // T58
 		"internal/sender/leads.go HoldsAnyAddress":            "it looks at what stands before a colon, for a scheme",
 		"internal/sender/address.go NameBefore":               "it ends where the address begins",
 		"internal/pay/first.go Shown":                         ownText,
+		"internal/usage/cut.go plain":                         "a browser's name for OpenPanel, which nobody reads as words: it ends before the first sign that isn't ASCII",
 		"internal/sender/more.go Count":                       ownText,
 		"internal/store/schema.go runAlterMigrations":         ownText + ": the month of a date",
 		"internal/store/waiting_next.go next":                 ownText + ": the month of a date",

@@ -442,10 +442,11 @@ func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28, ACT-AC49
 	leavesItsGuard.Verify(t)
 	astcheck.Declared(t, ".", webhookPkg+".Sender", webhookPkg+".NewSender", reachPkg+".Guard", reachPkg+".Client", handlerPkg+".WebhookSender")
 	may := map[string]string{
-		"main.go":                     "an install, whose webhook may lead into the home network",
-		"internal/webhook/webhook.go": "it makes the sender of an install",
-		"internal/reach/guard.go":     "it is the guard",
-		"internal/mail/smtp.go":       "it calls the mail server, which whoever runs the program chose",
+		"main.go":                                          "an install, whose webhook may lead into the home network",
+		"internal/webhook/webhook.go":                      "it makes the sender of an install",
+		"internal/reach/guard.go":                          "it is the guard",
+		"internal/mail/smtp.go":                            "it calls the mail server, which whoever runs the program chose",
+		"internal/usage/send.go":                           "it calls OpenPanel, which whoever runs the service chose in its settings",
 		"internal/screen/internal/score/maketable/main.go": "it is a tool, and no part of the program",
 	}
 	// It has a guard of its own, and may reach out through that alone. It asks one address, which

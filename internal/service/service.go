@@ -56,6 +56,10 @@ type Main struct {
 	// Now is the clock. Set it before use; nil is time.Now.
 	Now func() time.Time
 
+	// Stepped is told each step of use once its write is done, by the number of whoever it is
+	// of (counted.go). It is to hold up nobody. Set it before use; nil is nobody.
+	Stepped func(step UseStep, number, plan string)
+
 	db *dbconn.DB
 
 	// What is noted beside a request is gathered for the whole service and written by one

@@ -238,6 +238,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListSubmissionsPaged":     func(w *world) (any, error) { return w.ListSubmissionsPaged("f1", 9, 0) },
 		"CountSubmissions":         func(w *world) (any, error) { return w.CountSubmissions("f1") },
 		"UnreadCount":              func(w *world) (any, error) { return w.UnreadCount("f1") },
+		"AcceptedBefore":           func(w *world) (any, error) { return w.AcceptedBefore("s1") },
 		"GetWaitlist":              func(w *world) (any, error) { return w.GetWaitlist("w1") },
 		"ListWaitlists":            func(w *world) (any, error) { return w.ListWaitlists() },
 		"NextPosition":             func(w *world) (any, error) { return w.NextPosition("w1") },
