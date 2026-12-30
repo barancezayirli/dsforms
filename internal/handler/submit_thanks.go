@@ -101,6 +101,11 @@ func (p VisitorPages) ThanksGone(w http.ResponseWriter, _ *http.Request) {
 	p.page(w, http.StatusNotFound, "question", "This page is not there", "Go back to the website and fill in the form there.")
 }
 
+// ThanksClosed answers for the page of thanks, and its file, of a form that is closed.
+func (p VisitorPages) ThanksClosed(w http.ResponseWriter, _ *http.Request) {
+	p.page(w, http.StatusForbidden, "prohibit", "This form is closed", "It does not accept messages right now.")
+}
+
 // ThanksUnavailable answers where it can't be told whose the form is.
 func (p VisitorPages) ThanksUnavailable(w http.ResponseWriter, _ *http.Request) {
 	p.page(w, http.StatusServiceUnavailable, "warning", "This page can't be shown right now", "Try again in a moment.")

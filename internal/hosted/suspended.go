@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -34,6 +36,58 @@ func IsSuspended(main *service.Main, organization string) (bool, error) {
 		return false, err
 	}
 	return !is.At.IsZero(), nil
+}
+
+// ShutPage answers for any page of a suspended organization (org.suspended, design E6): nothing of it is
+// shown or done. An owner can write to us and take everything along, anybody else is told whom to ask, and
+// the reason, which went by email, is on neither.
+func (a *Accounts) ShutPage(w http.ResponseWriter, organization, userID string) {
+	of, err := a.Store.Organization(organization)
+	if err != nil {
+		a.broke(w, err)
+		return
+	}
+	members, err := a.Store.Members(organization)
+	if err != nil {
+		a.broke(w, err)
+		return
+	}
+	mine, err := a.Store.MembershipsOf(userID)
+	if err != nil {
+		a.broke(w, err)
+		return
+	}
+	// "Change organization" leads to another of theirs that is open, or else to where one is begun.
+	root, _ := urlsafe.Root(organization)
+	other := root + "/admin/organizations/new"
+	for _, one := range mine {
+		is, err := a.Store.Suspended(one.Organization)
+		if err != nil {
+			a.broke(w, err)
+			return
+		}
+		if one.Organization != organization && is.At.IsZero() {
+			to, _ := urlsafe.Root(one.Organization)
+			other = to + "/admin"
+			break
+		}
+	}
+	asking := handler.Asking{More: handler.More{Organization: of.Name, Contact: a.Contact, Owners: ownersOf(members)}}
+	me := slices.IndexFunc(owners(members), func(m service.Membership) bool { return m.UserID == userID })
+	asking.Changes = me >= 0
+	d := handler.StateData{Root: root, Tab: "Suspended", Icon: "warning-circle", Title: handler.Isolate(of.Name) + " is suspended",
+		Words:    []handler.Piece{{Text: "Its forms do not accept messages for now. Nothing is deleted. "}},
+		FootLink: other, FootLinkText: "Change organization", SignOut: true}
+	if me < 0 {
+		d.Words = append(d.Words, asking.Happened()...)
+	} else {
+		d.Words = append(d.Words, handler.Piece{Text: "We sent the reason to "},
+			handler.Piece{Text: owners(members)[me].Email, Strong: true}, handler.Piece{Text: "."})
+		d.Link, d.LinkText, d.LinkIcon = asking.Mail(), "Write to us", "envelope-simple"
+		d.Also, d.AlsoText = root+"/admin/organization/data", "Export everything"
+		d.Quiet, d.QuietText = root+"/admin/organization/delete", "Delete organization"
+	}
+	a.state(w, http.StatusForbidden, d)
 }
 
 // suspendedNow is IsSuspended for what runs behind. Where it can't be read it counts as suspended: what is

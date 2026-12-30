@@ -64,7 +64,11 @@ type StateData struct {
 	Disabled           bool
 	Secondary          bool // the button or the link is not the page's main one
 	Link, LinkText     string
-	AskPassword        bool // the form asks for the password
+	LinkIcon           string // the icon on the link
+	Also, AlsoText     string // a second link under the first, not the page's main one
+	Quiet, QuietText   string // a third, which nobody is led to
+	SignOut            bool   // the foot has the button that signs out, beside FootLink
+	AskPassword        bool   // the form asks for the password
 	Mistakes
 
 	Delete *DeleteQuestion // the page asks whether an account is to be deleted

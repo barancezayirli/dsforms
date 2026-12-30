@@ -427,7 +427,7 @@ func newDoor(d hostedDeps) *door {
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		h.leaving(&handler.LeaveHandler{Pages: h.visitors}),
-		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
+		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
 		h.thanks(), staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
@@ -633,6 +633,7 @@ func (h *hosting) stripeTells(w http.ResponseWriter, r *http.Request) {
 // visitor hands a post to the organization whose form or waitlist it is for.
 func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 	return h.whose(param,
+		func(w http.ResponseWriter, r *http.Request) { h.visitors.Closed(w, r, waitlist) },
 		func(w http.ResponseWriter, r *http.Request) { h.visitors.Gone(w, r, waitlist) },
 		func(w http.ResponseWriter, r *http.Request) { h.visitors.Unavailable(w, r, waitlist) },
 		func(w http.ResponseWriter, r *http.Request) { h.visitors.TooManyPosts(w, r, waitlist) })
@@ -640,17 +641,18 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 
 // leaving is visitor for the link to leave a waitlist, answered as its own handler answers.
 func (h *hosting) leaving(page *handler.LeaveHandler) http.HandlerFunc {
-	return h.whose("waitlistID", page.Nobody, page.Unavailable, page.TooMany)
+	return h.whose("waitlistID", nil, page.Nobody, page.Unavailable, page.TooMany)
 }
 
-// whose hands what a visitor asks on to the organization that the address in param is of.
-func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
-	return h.whoseWithin(nil, param, gone, unavailable, tooMany)
+// whose hands what a visitor asks on to the organization that the address in param is of. closed
+// answers for one that is suspended; nil is what goes on also then.
+func (h *hosting) whose(param string, closed, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
+	return h.whoseWithin(nil, param, closed, gone, unavailable, tooMany)
 }
 
 // whoseWithin is whose with so many at once of one organization, counted once it is known whose
 // the address is; nil counts none.
-func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
+func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, closed, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
 		switch {
@@ -664,6 +666,17 @@ func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, gone, unava
 			log.Printf("front door: %v", err)
 			unavailable(w, r)
 		default:
+			if closed != nil {
+				switch is, err := ofservice.IsSuspended(h.main, id); {
+				case err != nil:
+					log.Printf("front door: organization %s: %v", id, err)
+					unavailable(w, r)
+					return
+				case is:
+					closed(w, r)
+					return
+				}
+			}
 			if ofOne != nil {
 				over, ok := ofOne.Take(id)
 				if !ok {
@@ -722,8 +735,8 @@ const downloadsOfOneOrganization = 16
 
 // thanks asks the organization of a form for its page of thanks.
 func (h *hosting) thanks() thanksRoutes {
-	whose := posted{do: h.whose("formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
-	file := posted{do: h.whoseWithin(&ratelimit.AtOnce{Most: downloadsOfOneOrganization}, "formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
+	whose := posted{do: h.whose("formID", h.visitors.ThanksClosed, h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
+	file := posted{do: h.whoseWithin(&ratelimit.AtOnce{Most: downloadsOfOneOrganization}, "formID", h.visitors.ThanksClosed, h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
 	file.through = fewAtOnce(h.visitors.ThanksTooMany)
 	return thanksRoutes{whose, file, whose}
 }
@@ -805,6 +818,17 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
+		if !goesOnSuspended(r, root, who) {
+			switch is, err := ofservice.IsSuspended(h.main, id); {
+			case err != nil:
+				log.Printf("front door: organization %s: %v", id, err)
+				h.trouble(w)
+				return
+			case is:
+				h.accounts.ShutPage(w, id, userID)
+				return
+			}
+		}
 		// An upload takes its time, and reads it itself.
 		var body *coming
 		if !readsItsOwnBody(root)(r.URL.Path) {
@@ -818,6 +842,26 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			h.notThere(w, r)
 		}, func() { h.trouble(w) })
 	})
+}
+
+// goesOnSuspended says of a request of a member whether it is answered for a suspended organization as for
+// any other (design E6): what is about a person, and taking everything along, leaving, deleting and beginning
+// another. Whoever may not take it along or delete it is told that it is suspended.
+func goesOnSuspended(r *http.Request, root string, who roles.Who) bool {
+	path, ok := strings.CutPrefix(r.URL.Path, root+"/admin/")
+	switch {
+	case !ok:
+		return false
+	case path == "account" || strings.HasPrefix(path, "account/"), path == "organizations/new":
+		return true
+	case path == "organization/leave":
+		return r.Method == http.MethodPost
+	case path == "organization/data" || path == "organization/data/file":
+		return who.Can(roles.TakeAll)
+	case path == "organization/delete":
+		return who.Can(roles.DeleteOrganization)
+	}
+	return false
 }
 
 // gate is the sign-in of the whole service, at the root that the request names: "" at an
@@ -910,6 +954,17 @@ func (h *hosting) agents() http.HandlerFunc {
 			id, _, err := h.main.OrganizationOfToken(f[1])
 			switch {
 			case err == nil:
+				// The token stays: opened again, it works again.
+				switch is, err := ofservice.IsSuspended(h.main, id); {
+				case err != nil:
+					log.Printf("mcp: organization %s: %v", id, err)
+					w.Header().Set("Retry-After", auth.RetryAfter)
+					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
+					return
+				case is:
+					http.Error(w, "the organization is suspended", http.StatusForbidden)
+					return
+				}
 				body := follow(r)
 				defer h.keep(r, id, mcpserver.MaxRequestBody)()
 				unread := func() {
@@ -1028,6 +1083,15 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			}
 		default:
 			pages.Refuse(w)
+			return
+		}
+		switch is, err := ofservice.IsSuspended(h.main, chosen); {
+		case err != nil:
+			log.Printf("front door: approving: %v", err)
+			h.trouble(w)
+			return
+		case is:
+			h.accounts.ShutPage(w, chosen, user.ID)
 			return
 		}
 		who, err := inOrganization{h.main, chosen}.Who(user.ID)
