@@ -157,7 +157,7 @@ Builder: adapter-builder · strict review
 - [x] TAG-AC11
 
 ### T55 · Three skills, and their page
-Status: todo
+Status: done
 Covers: TAG-R8, TAG-R9, TAG-AC12
 Depends on: T53, T54
 Touches: skills (new), internal/handler, templates, routes.go, docs, README
@@ -170,7 +170,7 @@ Builder: screen-builder
 - TAG-R8: the text of a skill names no plan, price or limit, and stands under the name and licence of the project (default)
 
 #### Criteria
-- [ ] TAG-AC12
+- [x] TAG-AC12
 
 ### T56 · The whole way, with a real agent
 Status: todo
