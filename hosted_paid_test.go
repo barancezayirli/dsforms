@@ -44,7 +44,7 @@ func TestTheProgramIsKilledRightAfterTheNews(t *testing.T) { // PAY-AC32, PAY-AC
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ada, err := beside.CreateAccount("zz-ada@people.example", passphrase, "2027-01")
+	ada, err := beside.CreateAccount("zz-ada@people.example", passphrase, termsNow)
 	if err != nil {
 		t.Fatal(err)
 	}

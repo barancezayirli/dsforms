@@ -587,7 +587,7 @@ var inAFrame = map[string]bool{
 	"signup.html": false, "forgot.html": false, "reset.html": false, "account_state.html": false,
 	"organization.html": false, "organization_new.html": false, "members.html": false, "members_invite.html": false, "plan.html": false, "plan_choose.html": false, "plan_pay.html": false, "ask.html": false,
 	"plan_change.html": false, "plan_down.html": false, "plan_extra.html": false, "plan_billing.html": false, "plan_fix.html": false,
-	"organization_name.html": false, "invite.html": false, "leave.html": false, "branding.html": false, "web_home.html": false, "web_selfhost.html": false, "web_pricing.html": false, "web_legal.html": false, "web_dontcount.html": false,
+	"organization_name.html": false, "invite.html": false, "terms.html": false, "leave.html": false, "branding.html": false, "web_home.html": false, "web_selfhost.html": false, "web_pricing.html": false, "web_legal.html": false, "web_dontcount.html": false,
 }
 
 // TestOnlyThePagesForVisitorsMayBeFramed: the list by page is held by

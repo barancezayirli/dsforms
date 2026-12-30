@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,7 +42,17 @@ type asked struct {
 			Waits    []waits
 		}
 	}
-	Alone []string // people who are in none
+	Alone   []string // people who are in none
+	Terms   string   // the version of the terms that everybody has accepted
+	Earlier []string // but for these, who accepted one from long before
+}
+
+// accepted is the version of the terms that somebody has accepted.
+func (a asked) accepted(email string) string {
+	if slices.Contains(a.Earlier, email) {
+		return "2020-01-01"
+	}
+	return a.Terms
 }
 
 // waits are some that came so many days ago when the month was full.
@@ -98,7 +109,7 @@ func run(args []string) (err error) {
 	}
 	all := orgs.New(orgs.Options{Dir: args[0], Limits: orgs.Usual, Work: new(underway.Work)})
 	defer func() { err = errors.Join(err, all.Close(), main.Close()) }()
-	f := folder{main, all, want.Passphrase, made{map[string]string{}, map[string]string{}}, map[string]access.User{}}
+	f := folder{want.accepted, main, all, want.Passphrase, made{map[string]string{}, map[string]string{}}, map[string]access.User{}}
 	if err := f.fill(want); err != nil {
 		return err
 	}
@@ -120,6 +131,7 @@ func run(args []string) (err error) {
 }
 
 type folder struct {
+	accepted   func(email string) string
 	main       *service.Main
 	orgs       *orgs.Orgs
 	passphrase string
@@ -246,7 +258,7 @@ func (f *folder) person(email string) (access.User, error) {
 	if u, ok := f.people[email]; ok {
 		return u, nil
 	}
-	u, err := f.main.CreateAccount(email, f.passphrase, "2027-01")
+	u, err := f.main.CreateAccount(email, f.passphrase, f.accepted(email))
 	if err != nil {
 		return u, err
 	}

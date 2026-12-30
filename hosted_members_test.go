@@ -562,7 +562,7 @@ func TestPeopleOfManyKindsAreShown(t *testing.T) { // ORG-AC8
 	h := theService(t, withContact)
 	var all []access.User
 	for n, email := range []string{strings.Repeat("a", 60) + "@people.example", `x&y@people.example`, "+plus@people.example"} {
-		u, err := h.main.CreateAccount(email, theirPassphrase, "2027-01")
+		u, err := h.main.CreateAccount(email, theirPassphrase, termsNow)
 		if err != nil {
 			t.Fatal(n, err)
 		}

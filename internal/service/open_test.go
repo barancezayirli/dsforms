@@ -126,7 +126,9 @@ func TestTheMainDatabaseHasNoTableForMessages(t *testing.T) { // ORG-AC29
 		"stripe_news", "stripe_mistakes", "subscriptions", "deleted_organizations", "second_subscriptions", "stripe_warnings",
 		"service_log",
 		// What is counted of use: a number that says nothing of anybody, and which first steps are over.
-		"counted_accounts", "counted_organizations"}, access.Tables...)
+		"counted_accounts", "counted_organizations",
+		// What many are told by email, and whom of them it has still to reach.
+		"announcements", "announced_to", "announced_before"}, access.Tables...)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("ORG-AC29 the main database has the tables %q, want %q", got, want)

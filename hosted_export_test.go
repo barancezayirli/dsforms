@@ -1183,7 +1183,7 @@ func TestTheFileIsForOwnersAlone(t *testing.T) { // PAY-AC35, PAY-R20
 	t.Parallel()
 	s := inSteps()
 	h, box := exports(t, s)
-	lee, err := h.main.CreateAccount("lee@people.example", theirPassphrase, "2027-01")
+	lee, err := h.main.CreateAccount("lee@people.example", theirPassphrase, termsNow)
 	if err != nil {
 		t.Fatal(err)
 	}

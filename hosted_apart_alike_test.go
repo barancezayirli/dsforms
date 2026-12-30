@@ -80,7 +80,7 @@ func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
 				t.Fatal(err)
 			}
 		})
-		lee, err := h.main.CreateAccount("lee@"+one.mark+".example", theirPassphrase, "2027-01")
+		lee, err := h.main.CreateAccount("lee@"+one.mark+".example", theirPassphrase, termsNow)
 		if err != nil {
 			t.Fatal(err)
 		}

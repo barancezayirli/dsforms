@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
@@ -215,7 +216,7 @@ type onceEmail struct {
 }
 
 // tellOnce claims an email, sends it when it is still so, and notes what became of it.
-func (b *Background) tellOnce(o *orgs.Org, what, organization, person string, one onceEmail) error {
+func (b *Background) tellOnce(work *underway.Work, what string, one onceEmail, whose ...string) error {
 	mine, err := one.claim()
 	if err != nil || !mine {
 		return err
@@ -229,25 +230,25 @@ func (b *Background) tellOnce(o *orgs.Org, what, organization, person string, on
 	case !so:
 		return one.settle()
 	}
-	done := o.Work.Begin("email")
+	done := work.Begin("email")
 	defer done()
-	err = b.o.Accounts.mail(to, e, "organization "+organization, "person "+person)
+	err = b.o.Accounts.mail(to, e, whose...)
 	if err != nil {
 		log.Printf("the email of %s: %v", what, err)
 	}
-	return handler.Answered(o.Work, "email", nil, err, one.unclaim, one.sent, one.failed)
+	return handler.Answered(work, "email", nil, err, one.unclaim, one.sent, one.failed)
 }
 
 // tellLimit sends one email of a limit.
 func (b *Background) tellLimit(o *orgs.Org, one service.LimitEmail, tried int) error {
-	return b.tellOnce(o, "a limit", one.Organization, one.User, onceEmail{
+	return b.tellOnce(o.Work, "a limit", onceEmail{
 		claim:   func() (bool, error) { return b.o.Main.ClaimLimit(one, b.now().Add(store.SendingFor), tried) },
 		write:   func() (string, email, bool, error) { return b.limitEmail(o.Store, one) },
 		settle:  func() error { return b.o.Main.SettleLimit(one) },
 		unclaim: func() error { return b.o.Main.UnclaimLimit(one) },
 		sent:    func() error { return b.o.Main.LimitSent(one) },
 		failed:  func() (int, error) { return b.o.Main.LimitFailed(one) },
-	})
+	}, "organization "+one.Organization, "person "+one.User)
 }
 
 // limitEmail is the email of one, to whom it goes, and whether it says what is so now: the

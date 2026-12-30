@@ -47,8 +47,10 @@ type filled struct {
 	payment, sending        service.PaymentEmail // to ada, still to be sent, the second claimed
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
-	email          service.MonthOf // one that is counted
-	checkedOmar    access.User     // as his password lets him in
+	// Two emails of a text to owners that are still to be sent, the second claimed.
+	announced, announcing service.Announcement
+	email                 service.MonthOf // one that is counted
+	checkedOmar           access.User     // as his password lets him in
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -157,6 +159,16 @@ func aFilledOne(t *testing.T) *filled {
 		w.must(w.NoteLimit(*one, []string{f.ada.ID}, false))
 	}
 	w.must(second(w.ClaimLimit(f.claimed, noon.Add(time.Hour), 2)))
+	_, _, err = w.Tell(service.Telling{Subject: "zz-told", Text: "zz-told"})
+	w.must(err)
+	w.must(w.NoteHelpers([]service.Seen{{Name: "zz-before"}}))
+	announced, err := w.AnnouncementsDue(2, service.Announcement{})
+	w.must(err)
+	if len(announced) < 2 {
+		t.Fatalf("announced are %v, want two", announced)
+	}
+	f.announced, f.announcing = announced[0], announced[1]
+	w.must(second(w.ClaimAnnouncement(f.announcing, noon.Add(time.Hour), 2)))
 	f.checkedOmar = w.checked(f.omar.Username)
 	return f
 }
@@ -174,6 +186,9 @@ func reading() map[string]dbfail.Method[*filled] {
 	reads := map[string]func(f *filled) error{
 		"GoneAddresses":       func(f *filled) error { return second(f.GoneAddresses(f.id)) },
 		"AcceptedTerms":       func(f *filled) error { return second(f.AcceptedTerms(f.ada.ID)) },
+		"ToldOfTerms":         func(f *filled) error { return third(f.ToldOfTerms(f.ada.ID, "2030-01-01")) },
+		"AnnouncementsDue":    func(f *filled) error { return second(f.AnnouncementsDue(2, service.Announcement{})) },
+		"AnnouncedTo":         func(f *filled) error { return third(f.AnnouncedTo(f.announced)) },
 		"OrganizationOfToken": func(f *filled) error { return third(f.OrganizationOfToken(f.token)) },
 		"Waits":               func(f *filled) error { return second(f.Waits(f.ada.ID)) },
 		"LookAtLink":          func(f *filled) error { return second(f.LookAtLink(f.waiting, service.VerifyEmail)) },
@@ -410,7 +425,22 @@ func writing() map[string]dbfail.Method[*filled] {
 		"DeleteUser":    func(f *filled) error { return f.DeleteUser(f.omar.ID) },
 		"DeleteAccount": func(f *filled) error { return f.DeleteAccount(f.checkedOmar) },
 		"EndException":  func(f *filled) error { return f.EndException(f.id) },
-		"CopyTally":     func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		"AcceptTerms":   func(f *filled) error { return f.AcceptTerms(f.omar.ID, "2030-01-01") },
+		"NoteTerms":     func(f *filled) error { return f.NoteTerms("2030-01-01", true) },
+		"NotePrivacy":   func(f *filled) error { return f.NotePrivacy(service.Seen{Name: "2030-01-01", Text: "zz-text"}, true) },
+		"NoteHelpers":   func(f *filled) error { return f.NoteHelpers([]service.Seen{{Name: "zz-helper", Text: "zz-text"}}) },
+		"ClaimAnnouncement": func(f *filled) error {
+			return second(f.ClaimAnnouncement(f.announced, noon.Add(time.Hour), 2))
+		},
+		"SettleAnnouncement":  func(f *filled) error { return f.SettleAnnouncement(f.announced) },
+		"UnclaimAnnouncement": func(f *filled) error { return f.UnclaimAnnouncement(f.announcing) },
+		"AnnouncementSent":    func(f *filled) error { return f.AnnouncementSent(f.announced) },
+		"AnnouncementFailed":  func(f *filled) error { return second(f.AnnouncementFailed(f.announced)) },
+		"Tell": func(f *filled) error {
+			_, _, err := f.Tell(service.Telling{Subject: "zz-subject", Text: "zz-text"})
+			return err
+		},
+		"CopyTally": func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
 		"CopyTallies": func(f *filled) error {
 			of := service.MonthOf{Organization: f.id, Month: "2027-03"}
 			return f.CopyTallies(map[service.MonthOf]service.Tally{of: {Accepted: 9, Held: 9}})[f.id]

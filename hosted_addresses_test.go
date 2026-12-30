@@ -352,6 +352,12 @@ func TestTheServiceLogsNoAddressOfAnAccount(t *testing.T) { // ORG-AC34, decided
 			begin()
 			b.browser().signsUp("new@people.example", hers)
 		}, idsInMain("SELECT id FROM users WHERE username = 'new@people.example'")},
+		{"the terms of somebody who came by an invite", []string{ivy}, anyOfThese, func(_ *testing.T, b *breaking, begin func()) {
+			v, link := b.browser(), b.linkInto(b.acme, ivy)
+			page := v.opens(link)
+			begin()
+			_ = v.lands(v.joinsBy(page))
+		}, idsInMain("SELECT id FROM users WHERE username = '" + ivy + "'")},
 		{"the email of an account that there is", []string{adas}, anyOfThese, func(_ *testing.T, b *breaking, begin func()) {
 			begin()
 			b.browser().signsUp(adas, hers)
@@ -505,6 +511,8 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/letters.go mail":               "by the ids it is given, and it takes the addresses out of the answer",
 		"internal/hosted/notify.go Ask":                 "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
 		"internal/hosted/limit_mail.go tellOnce":        "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
+		"internal/hosted/terms_mail.go tellMany":        data + "; by the id of the person, and why an email was not sent is said by tellOnce, which TestTheLogNamesNobodyWhoIsToldOfNewTerms has",
+		"internal/hosted/terms_mail.go mailTerms":       cleaned,
 		"internal/hosted/limit_mail.go sendNoted":       "as tellOnce, which hands it what the data could not do",
 		"internal/hosted/export.go toTell":              "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
 		"internal/hosted/warnings.go send":              "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",

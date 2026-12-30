@@ -11,7 +11,8 @@ test.describe('without a script', () => {
   test.use({ javaScriptEnabled: false, viewport: phone });
   test('LCH-AC3: from signing up to the terms, and from each of the pages to the next', async ({ page }) => {
     await page.goto('/signup');
-    await expect(page.getByRole('main').getByRole('link', { name: 'privacy policy', exact: true })).toHaveAttribute('href', '/privacy');
+    await expect(page.getByRole('main').locator('a[href="/privacy"]'), 'E20: beside the box').toHaveCount(1);
+    await expect(page.getByRole('main').locator('label a[href="/privacy"]'), 'E20: and nothing that one agrees to').toHaveCount(0);
     await page.goto((await page.getByRole('main').getByRole('link', { name: 'terms', exact: true }).getAttribute('href'))!);
     const list = page.getByRole('navigation', { name: 'Legal pages' });
     for (const [n, [path, title]] of four.entries()) {

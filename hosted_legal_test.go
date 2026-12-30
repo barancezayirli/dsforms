@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"go/ast"
 	"html"
@@ -35,15 +36,14 @@ var legalOnes = []struct{ path, file, title, says string }{
 	{"/data", "data", "Who is responsible for the data", "In the words of the law you are the controller."},
 }
 
-// theTermsOfNow is the version that stands in the file of the terms.
-func theTermsOfNow(t *testing.T) string {
-	t.Helper()
-	version := regexp.MustCompile(`(?m)^version: (\S+)$`).FindStringSubmatch(contentOf(t, "internal/legal/texts/terms.txt"))
-	if version == nil {
-		t.Fatal("the terms have no version")
-	}
-	return version[1]
-}
+// In the program and not read from its folder: some tests start this program again in another one.
+//
+//go:embed internal/legal/texts/terms.txt
+var theTermsFile string
+
+// termsNow is the version that stands in the file of the terms. Every account of the tests has accepted it, or they would
+// be told of it and asked for it.
+var termsNow = regexp.MustCompile(`(?m)^version: (\S+)$`).FindStringSubmatch(theTermsFile)[1]
 
 // legalPage is one of the four as anybody gets it.
 func (h *hosted) legalPage(path string) answer {
@@ -172,6 +172,11 @@ func TestWhoRunsTheServiceIsChangedByAStart(t *testing.T) { // LCH-R4, LCH-AC4, 
 	has("after the start", pages(newBrowser(t, p.start(t))), is, was)
 }
 
+// leadsTo says whether a page has a link to an address, with words on it.
+func (a answer) leadsTo(path string) bool {
+	return slices.ContainsFunc(linksIn(a.body), func(link linkOn) bool { return link.attr("href") == path && link.words != "" })
+}
+
 // TestEachPlaceThatSaysTheTermsLeadsToThem: signing up, an invite, the account in the app and the email that confirms an address.
 func TestEachPlaceThatSaysTheTermsLeadsToThem(t *testing.T) { // LCH-AC3
 	t.Parallel()
@@ -181,16 +186,17 @@ func TestEachPlaceThatSaysTheTermsLeadsToThem(t *testing.T) { // LCH-AC3
 	wrong := v.lands(v.press(v.get("/signup"), "Create account", typing{"Email": "nobody", "Password": "short"}))
 	invite := h.browser().opens(h.invited(box, h.as(h.ada, h.acme), new, "member"))
 	for where, a := range map[string]answer{"signing up": h.browser().get("/signup"), "signing up with mistakes": wrong, "an invite": invite} {
-		for words, to := range map[string]string{"terms": "/terms", "privacy policy": "/privacy"} {
-			if got := must(t, a, http.StatusOK).link(t, words); got != to {
-				t.Errorf("LCH-AC3 the link %q of %s leads to %q, want %q", words, where, got, to)
-			}
+		if got := must(t, a, http.StatusOK).link(t, "terms"); got != "/terms" {
+			t.Errorf("LCH-AC3 the link \"terms\" of %s leads to %q", where, got)
+		}
+		if !a.leadsTo("/privacy") {
+			t.Errorf("LCH-AC3 %s has no link to the page about privacy", where)
 		}
 	}
 	for who, v := range map[string]*visitor{"an owner": h.as(h.ada, h.acme), "a member": h.as(h.mia, h.box)} {
 		account := mainOf(must(t, v.at("/account"), http.StatusOK))
 		for _, one := range legalOnes {
-			if !slices.ContainsFunc(linksIn(account.body), func(link linkOn) bool { return link.attr("href") == one.path && link.words != "" }) {
+			if !account.leadsTo(one.path) {
 				t.Errorf("LCH-AC3 the account of %s has no link to %s", who, one.path)
 			}
 		}
@@ -253,7 +259,7 @@ func TestAnAccountKeepsTheVersionOfTheTextItAccepted(t *testing.T) { // LCH-R3, 
 	v := h.browser()
 	v.lands(v.press(v.opens(h.invited(box, h.as(h.ada, h.acme), invited, "member")), "Create account and join", typing{"Password": hers, terms: "on"}))
 	for _, who := range []string{new, invited} {
-		if now := accepted(h.account(who)); !strings.HasPrefix(now, theTermsOfNow(t)+" at ") {
+		if now := accepted(h.account(who)); !strings.HasPrefix(now, termsNow+" at ") {
 			t.Errorf("LCH-R3 %s accepted %q, want the version of the text", who, now)
 		}
 	}

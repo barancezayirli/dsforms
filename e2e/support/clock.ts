@@ -21,7 +21,8 @@ export function midMonth(today = new Date()): Date {
   return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + next, 12, 12));
 }
 
-export function startClock(at: Date): Clock {
+/** Without a moment it runs with the real one until it is turned. */
+export function startClock(at?: Date): Clock {
   const folder = mkdtempSync(join(tmpdir(), 'formward-e2e-clock-'));
   const file = join(folder, 'ahead');
   let ahead = 0;
@@ -37,7 +38,7 @@ export function startClock(at: Date): Clock {
     closeSync(open);
   };
   writeFileSync(file, Buffer.alloc(8));
-  turnsTo(at);
+  if (at) turnsTo(at);
   return { file, now, turnsTo, ahead: () => ahead, removes: () => rmSync(folder, { recursive: true, force: true }) };
 }
 

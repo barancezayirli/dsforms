@@ -219,7 +219,7 @@ func (a *Accounts) inviteData(o opened) (d handler.InviteData, err error) {
 	says := saysOf[o.invite.Role]
 	d = handler.InviteData{AssetVer: a.AssetVer, Root: a.root, ID: o.invite.ID, Notice: o.notice, Organization: organization.Name,
 		Title: "Join " + handler.Isolate(organization.Name), Icon: "envelope-open", By: by.Username,
-		Email: o.invite.Email, SignedInAs: o.who.Username, Terms: a.signUpData().Terms,
+		Email: o.invite.Email, SignedInAs: o.who.Username, Terms: a.signUpData().Terms, Privacy: a.signUpData().Privacy,
 		SignIn: a.root + "/admin/login?next=" + url.QueryEscape(a.inviteAt(o.invite.ID)),
 		Words: []handler.Piece{{Text: by.Username, Strong: true}, {Text: " invites you to "}, {Text: organization.Name, Strong: true},
 			{Text: " as " + says.one + ". " + says.sentence}}}
@@ -395,6 +395,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	case err == nil:
 		a.signIn(w, r, u, u)
+		a.mailTerms(u)
 		o.who = u
 	}
 	a.joined(w, r, o, takeBack, err)

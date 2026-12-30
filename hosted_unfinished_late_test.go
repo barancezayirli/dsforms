@@ -117,7 +117,7 @@ func (h *hosted) itsOwnUseAll(but int) {
 // questions as long as one may be, from four organizations of which each may have 20.
 func (h *hosted) othersUseAll(but int) {
 	h.t.Helper()
-	kim, err := h.main.CreateAccount("kim@people.example", theirPassphrase, "2027-01")
+	kim, err := h.main.CreateAccount("kim@people.example", theirPassphrase, termsNow)
 	if err != nil {
 		h.t.Fatal(err)
 	}

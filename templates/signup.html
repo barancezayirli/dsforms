@@ -12,7 +12,7 @@
     {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" $atEmail "Autocomplete" "email" "Error" $email)}}
     {{$hint := passwordHint}}{{if $password}}{{$hint = ""}}{{end}}
     {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" $atPassword "Autocomplete" "new-password" "Hint" $hint "Error" $password)}}
-    {{template "field" (dict "Name" "terms" "Type" "tick" "Words" .Terms "Value" .Ticked "Required" true "Autofocus" $atTerms "Error" $terms)}}
+    {{template "field" (dict "Name" "terms" "Type" "tick" "Words" .Terms "Beside" .Privacy "Value" .Ticked "Required" true "Autofocus" $atTerms "Error" $terms)}}
   </div>
   <button class="btn btn-primary btn-block" type="submit">Create account</button>
 </form>

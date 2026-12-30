@@ -62,6 +62,7 @@ func TestNothingOpensTheDataFileBesideSQLite(t *testing.T) {
 		"internal/backup/restore.go Stage":         "the file that a copy which is given to a command is copied into",
 		"internal/cli/hosted_backup.go onDisk":     "a finished copy and its folder, which no connection has open",
 		"internal/cli/restore.go lockService":      "the folder of the service, which is no database, to lock it",
+		"internal/cli/tell.go toTell":              "the text that the operator gives, read before any database is opened",
 		"internal/cli/restore.go openGiven":        "a copy that is given to a command, which no connection has open",
 		"internal/cli/hosted_backup.go takesFiles": "an empty file of its own, made and removed",
 		"internal/cli/restore_cut.go readCut":      "the note of a restore, which is no database",

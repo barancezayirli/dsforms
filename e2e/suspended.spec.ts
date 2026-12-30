@@ -1,9 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, ofSuspending, test as ofTheService, type Hosted } from './support/hosted.ts';
+import { expectNoSidewaysScroll, phone } from './support/expect.ts';
 import { wordsOn } from './support/program.ts';
+import { tabInto } from './support/read.ts';
+import { says } from './support/parts.ts';
 import { drawn, fillIn, press, setUp, stillTyped } from './support/ready.ts';
 import { notComeTo } from './support/seen.ts';
-import { first, form, list, people, world } from './support/service-pages.ts';
+import { first, form, list, people, second, world } from './support/service-pages.ts';
 
 // What somebody on a website sees whose form or waitlist belongs to an organization that was suspended since they opened
 // the page (T62 of phase 6, LCH-R14, design E6). That nothing is kept is asked in hosted_suspended_test.go.
@@ -80,6 +83,33 @@ test('org.suspended: the card, its buttons and the line at its foot are as wide 
     }
   }
 });
+
+for (const javaScriptEnabled of [true, false]) {
+  test(`LCH-R14, ORG-AC13: a member leaves from the closed page of a phone, by the keyboard, scripts ${javaScriptEnabled}`, async ({ hosted, browserOf, allowStatus }) => {
+    allowStatus(403);
+    hosted.suspends(first);
+    const page = await (await browserOf(people.member, { javaScriptEnabled, viewport: phone })).newPage();
+    const asked = javaScriptEnabled ? page.getByRole('dialog') : page.getByRole('main');
+    const asks = async () => {
+      const leave = page.getByRole('button', { name: /^Leave/ });
+      await expect(leave).toBeVisible();
+      await tabInto(page, leave);
+      await page.keyboard.press('Enter');
+      await expect(asked.getByText('You lose access at once')).toBeVisible();
+      await expectNoSidewaysScroll(page);
+    };
+    await page.goto(hosted.at(first, '/admin'));
+    await asks();
+    await tabInto(page, asked.getByRole(javaScriptEnabled ? 'button' : 'link', { name: 'Cancel' }));
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: /is suspended$/ }), 'after "Cancel"').toBeVisible();
+    await asks();
+    await tabInto(page, asked.getByRole('button', { name: /^Leave/ }));
+    await page.keyboard.press('Enter');
+    await expect(page, 'in the other one').toHaveURL(new RegExp(`${hosted.at(second)}$`));
+    await says(page, `You left ${first}.`);
+  });
+}
 
 for (const suspended of [false, true]) {
   const of = suspended ? 'a suspended organization' : 'an open one';
