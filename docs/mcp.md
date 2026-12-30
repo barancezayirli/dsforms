@@ -358,8 +358,8 @@ Where that is not as in the call, the answer says so, and to read the form with
 `get_form` first: somebody may have changed it.
 
 A waitlist or a freebie on a form with no field for an email address is taken.
-The answer says that nobody can be put on the waitlist, or that the freebie only
-shows on the thank-you page. A client adds the field itself on a form that never
+The answer says that nobody can be put on the waitlist, or that nobody is sent
+the email with the freebie. A client adds the field itself on a form that never
 had messages; on any other a person does, on the page that the answer names.
 
 `try_block_rule` needs **Set up forms** and **Read**, and a token for all forms.

@@ -18,7 +18,7 @@ const (
 	madeBefore = "This form was made a moment ago under this name, and it is not as in this call. Somebody may have changed it since. Read it with get_form before you change anything."
 
 	onNoWaitlist = "The form has no field for an email address, so nobody can be put on the waitlist until it has one."
-	noEmailSent  = "The form has no field for an email address, so the freebie shows on the thank-you page and nobody is sent the email."
+	noEmailSent  = "The form has no field for an email address, so nobody is sent the email with the freebie."
 	addOne       = "Add a field of the kind email."
 	personAdds   = "A person can add one here: "
 )
@@ -161,7 +161,7 @@ func TestAnEmptyListAsksForNothing(t *testing.T) { // R3 of the check of phase 5
 			var got [2]string
 			for i := range got {
 				n++
-				form := fmt.Sprintf("f%d", n)
+				form := fmt.Sprintf("zz-form-%d", n) // no part of a random id, since it is taken out of the answers
 				with := maps.Clone(args)
 				if i == 0 {
 					with["fields"] = []map[string]any{}

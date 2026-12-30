@@ -36,7 +36,7 @@ const (
 	toNotRead         = "A Twenty action saves in the connected Twenty and takes no address. Leave out to."                                                        // not drawn
 	NothingToChange   = "There is nothing to change in this call."                                                                                                 // not drawn
 	NoneOnWaitlist    = "The form has no field for an email address, so nobody can be put on the waitlist until it has one."                                       // not drawn
-	NoneSentFreebie   = "The form has no field for an email address, so the freebie shows on the thank-you page and nobody is sent the email."                     // not drawn
+	NoneSentFreebie   = "The form has no field for an email address, so nobody is sent the email with the freebie."                                                // not drawn
 	AddAddress        = "Add a field of the kind email."                                                                                                           // not drawn
 	PersonAddsAddress = "A person can add one here: "                                                                                                              // not drawn; the Fields page follows
 )
