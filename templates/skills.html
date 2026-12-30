@@ -7,19 +7,19 @@
 {{with .Box}}{{template "notice" .}}{{end}}
 
 <div class="grid grid-cards">
-  {{range .Skills}}
+  {{range $i, $skill := .Skills}}
   <div class="card">
-    <h2 class="card-title">{{.Title}}</h2>
+    <h2 class="card-title" id="skill-{{$i}}">{{.Title}}</h2>
     <div class="skill">
       <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
       <p>{{.Says}}</p>
     </div>
     {{if .Takes}}
     <div class="cluster">
-      <button class="btn btn-primary" type="button" data-copy-file="{{.To}}" data-js hidden>
+      <button class="btn btn-primary" type="button" data-copy-file="{{.To}}" aria-describedby="skill-{{$i}}" data-js hidden>
         <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>Copy for Claude</span>
       </button>
-      <a class="btn btn-secondary" href="{{.To}}">
+      <a class="btn btn-secondary" href="{{.To}}" aria-describedby="skill-{{$i}}">
         <svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>Download
       </a>
     </div>
