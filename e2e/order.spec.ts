@@ -14,11 +14,14 @@ import { expect, inOwnApp, test } from './support/test.ts';
 /** The message that is ticked all along: neither the first nor the last of the list, and one that the steps open. */
 const picked = 1;
 
-/** The list as somebody sees it now, and what is ticked in it. */
-const loaded = (page: Page) => page.evaluate(() => ({
-  main: document.querySelector('main')!.innerHTML,
+/** What is compared: the page's own part, and each live part that stands outside it, such as the number in the menu. */
+const compared = 'main, [data-live]:not(main *, [data-live] *, #drawer-root *)';
+
+/** All of that as somebody sees it now, and what is ticked in the list. */
+const loaded = (page: Page) => page.evaluate((compared) => ({
+  parts: [...document.querySelectorAll(compared)].map((el) => el.outerHTML),
   ticked: [...document.querySelectorAll<HTMLInputElement>('main input[data-bulk-item]')].filter((box) => box.checked).map((box) => box.value),
-}));
+}), compared);
 
 /**
  * The list with each set of its three messages read, a bit for each: as the server sends it, and as a reload shows it,
@@ -41,7 +44,7 @@ async function answersOf(page: Page, app: App) {
     messages.push({ url, id: /\/submissions\/([^/?]+)/.exec(url)![1]!, html: await text(url, { 'x-fragment': '1' }) });
   }
   expect(messages).toHaveLength(3);
-  const states: { sent: string; main: string }[] = [];
+  const states: { sent: string; parts: string[] }[] = [];
   for (let read = 7; read >= 0; read--) {
     beside(join(app.folder, 'app.db'), (db) => {
       for (const [i, { id }] of messages.entries()) db.prepare('UPDATE submissions SET read = ? WHERE id = ?').run((read >> i) & 1, id);
@@ -50,11 +53,12 @@ async function answersOf(page: Page, app: App) {
     await page.goto(path);
     await expect(main(page).locator('tbody tr.unread'), `state ${read}`).toHaveCount(3 - [0, 1, 2].filter((i) => read & (1 << i)).length);
     await rows(page).nth(picked).locator('label').click();
-    const { main: shown, ticked } = await loaded(page);
+    const { parts, ticked } = await loaded(page);
+    expect(parts.length, 'the menu says a number too').toBeGreaterThan(1);
     expect(ticked, 'one is ticked').toEqual([messages[picked]!.id]);
-    states[read] = { sent, main: shown };
+    states[read] = { sent, parts };
   }
-  expect(new Set(states.map((s) => s.main)).size, 'each state is another page').toBe(8);
+  expect(new Set(states.map((s) => s.parts.join())).size, 'each state is another page').toBe(8);
   return { states, messages };
 }
 
@@ -77,23 +81,28 @@ const tries = [
 for (const { part, most, drawn, title } of tries) test(`GRD-AC20, GRD-AC21: after ${title}`, async ({ page, ownApp }) => {
   const { states, messages } = await answersOf(page, ownApp);
   await page.reload(); // None is read there, and none is ticked.
-  const result = await page.evaluate(async ({ states, messages, picked, part, most, drawn }) => {
+  const result = await page.evaluate(async ({ states, messages, compared, picked, part, most, drawn }) => {
     type Asked = { what: string; of: number; last: () => boolean; answer: () => void };
     const page = document.querySelector('main')!;
-    const first = page.cloneNode(true);
+    const parts = () => [...document.querySelectorAll(compared)];
+    const first = parts().map((el) => el.cloneNode(true));
     const boxes = () => [...page.querySelectorAll<HTMLInputElement>('input[data-bulk-item]')];
     const ticked = () => boxes().filter((box) => box.checked).map((box) => messages.findIndex((m) => m.id === box.value));
     /** Has the page be as it was loaded, with none read, and ticks the one message. */
     const begin = () => {
-      page.replaceChildren(...first.cloneNode(true).childNodes);
+      for (const [i, el] of parts().entries()) {
+        const again = first[i]!.cloneNode(true);
+        if (el === page) page.replaceChildren(...again.childNodes);
+        else el.replaceWith(again);
+      }
       boxes()[picked]!.click();
     };
     /** Where two pages are first not the same: the element of each, with its own words. */
-    const difference = (want: string) => {
-      const as = document.createElement('main');
+    const difference = (part: Element, want: string) => {
+      const as = document.createElement('div');
       as.innerHTML = want;
       const own = (el?: Element) => el ? `${(el.cloneNode() as Element).outerHTML.replace(/<\/.*/, '')} ${[...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join('')}`.trim() : 'nothing';
-      const [is, should] = [[...page.querySelectorAll('*')], [...as.querySelectorAll('*')]];
+      const [is, should] = [[part, ...part.querySelectorAll('*')], [...as.querySelectorAll('*')]];
       const at = is.findIndex((el, i) => own(el) !== own(should[i]));
       const row = (at < 0 ? undefined : is[at]!.closest('tr'))?.querySelector('.person-name')?.textContent;
       return at < 0 ? 'the blanks, or something at the end' : `${row ? `in the row of ${row}, ` : ''}${own(is[at])} instead of ${own(should[at])}`;
@@ -167,7 +176,9 @@ for (const { part, most, drawn, title } of tries) test(`GRD-AC20, GRD-AC21: afte
       if (shown() !== wanted) say(`the panel shows ${shown()}, and ${wanted} was asked for last`);
       const at = (entries[entry] as { drawer?: string } | null)?.drawer;
       if ((at ? idOf(at) : -1) !== wanted) say(`the address is that of ${at ?? 'the list'}`);
-      if (page.innerHTML !== states[read]!.main) say(`not as a reload has it: ${difference(states[read]!.main)}`);
+      const should = states[read]!.parts;
+      if (parts().length !== should.length) say(`${parts().length} parts, and a reload has ${should.length}`);
+      for (const [i, el] of parts().entries()) if (el.outerHTML !== should[i]) say(`not as a reload has it: ${difference(el, should[i] ?? '')}`);
       if (ticked().join() !== `${picked}`) say(`message ${picked} was ticked, and now ${ticked().join(' and ') || 'none'} is`);
     };
     /**
@@ -175,7 +186,7 @@ for (const { part, most, drawn, title } of tries) test(`GRD-AC20, GRD-AC21: afte
      * whether another of its kind was made after it, and of the script's own memory what the person asked for last.
      */
     const pages = new Map<string, number>(); // each page that was seen, by a number
-    const pageNow = () => { const is = page.innerHTML; if (!pages.has(is)) pages.set(is, pages.size); return pages.get(is); };
+    const pageNow = () => { const is = parts().map((el) => el.outerHTML).join(); if (!pages.has(is)) pages.set(is, pages.size); return pages.get(is); };
     const now = (steps: number) => JSON.stringify([steps, read, shown(), wanted, entries.map((e) => (e as { drawer?: string } | null)?.drawer ?? ''), entry, pageNow(), ticked(), asked.map((a) => [a.what, a.of, a.last()])]);
     // But for the focus nothing here depends on how the page looks, and drawing it takes a slow computer most of the time.
     if (!drawn) document.documentElement.style.display = 'none';
@@ -221,7 +232,7 @@ for (const { part, most, drawn, title } of tries) test(`GRD-AC20, GRD-AC21: afte
       while (choices.length && ++choices.at(-1)!.taken === choices.at(-1)!.of.length) choices.pop();
     } while (choices.length);
     return { orders, inPanel, states: seen.size, offered, wrong, took: [...took].sort(), ms: Math.round(performance.now() - from) };
-  }, { states, messages, picked, part, most, drawn });
+  }, { states, messages, compared, picked, part, most, drawn });
   test.info().annotations.push({ type: 'orders', description: `${result.orders} in ${result.ms} ms, ${result.states} states, Escape in the panel ${result.inPanel} times` });
   const begun = part.map((_, at) => [...new Set(parts.filter((one) => one.slice(0, at).join() === part.slice(0, at).join()).map((one) => one[at]))]);
   expect(result.offered, 'the choices that the parts begin with').toEqual(begun);
