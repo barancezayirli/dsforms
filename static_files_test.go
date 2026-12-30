@@ -21,6 +21,10 @@ var (
 // (TestTheServiceHasASheetOfItsOwn).
 const ofTheService = "static/hosted.css"
 
+// ofTheWebsite is the sheet of the website of the service (T61): its letters are larger than any of the app's. An
+// install has none of it either (TestAnInstallHasNoFileOfTheWebsite).
+const ofTheWebsite = "static/website.css"
+
 // ofTheReadyForm is the sheet of the ready-made form alone, which stands on other sites (T39): it has none of the app's.
 const ofTheReadyForm = "static/form.css"
 
@@ -61,7 +65,9 @@ func stylesheets(t *testing.T) (files []string) {
 	return nil
 }
 
-func ofItsOwnPages(file string) bool { return file == ofTheService || file == ofTheReadyForm }
+func ofItsOwnPages(file string) bool {
+	return file == ofTheService || file == ofTheReadyForm || file == ofTheWebsite
+}
 
 // allCSS is the whole stylesheet, those of their own pages at its end, with a line before each
 // file that names it.
@@ -69,7 +75,7 @@ func allCSS(t *testing.T) string {
 	t.Helper()
 	var all strings.Builder
 	files := stylesheets(t)
-	for _, one := range []string{ofTheService, ofTheReadyForm} {
+	for _, one := range []string{ofTheService, ofTheReadyForm, ofTheWebsite} {
 		if _, err := fs.Stat(staticFS, one); err == nil {
 			files = append(files, one)
 		}

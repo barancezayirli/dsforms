@@ -324,8 +324,18 @@ export const ofRemoving = {
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
 };
 
+/**
+ * The website: the states of every-service-page.spec.ts come to each, and website.spec.ts goes its ways. Its home page is at
+ * "/", which an install answers too, so that address is not on the list.
+ */
+export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
+  pages: ['/self-hosting', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html'],
+  // The header and the footer of each of its pages.
+  partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Start free', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
+};
+
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
-const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving];
+const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofTheWebsite];
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {

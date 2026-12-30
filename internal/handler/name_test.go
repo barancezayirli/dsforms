@@ -26,6 +26,7 @@ func standalonePageData() map[string][]any { return standalonePageDataAt("") }
 // standalonePageDataAt is that for the pages of the organization at root.
 func standalonePageDataAt(root string) map[string][]any {
 	wrong := map[string]any{"AssetVer": "a", "Root": root}
+	ofTheWebsite := map[string]any{"AssetVer": "a", "Site": "https://forms.example.com"}
 	return map[string][]any{
 		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
 			Host: "forms.example.com", Next: root + "/admin/tokens", Root: root}},
@@ -64,6 +65,8 @@ func standalonePageDataAt(root string) map[string][]any {
 			readyPage{AssetVer: "a", State: "closed"}, readyPage{AssetVer: "a", State: "unshown"}},
 		"leave.html": {LeavePage{AssetVer: "a", Named: true, State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", Named: true, State: LeaveDone, List: "Launch", Email: "a@x.example"},
 			LeavePage{AssetVer: "a", Named: true, State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", Named: true, State: LeaveNoOne}},
+		// What internal/website gives each of its pages, by the names it has there.
+		"web_home.html": {ofTheWebsite}, "web_selfhost.html": {ofTheWebsite},
 	}
 }
 
@@ -109,8 +112,13 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 	for name, pages := range shown {
 		for _, page := range pages {
 			// Every page of the shell has the shell's own script, which the list
-			// keeps for base.html.
-			for _, problem := range oldname.Unkept("templates/base.html", page) {
+			// keeps for base.html. The website shows the command to install, with the
+			// volume that the README has, which the list keeps for that page alone.
+			place := "templates/base.html"
+			if name == "web_selfhost.html" {
+				place = "templates/" + name
+			}
+			for _, problem := range oldname.Unkept(place, page) {
 				t.Errorf("GRD-AC1 %s, shown: %s", name, problem)
 			}
 			// A visitor's pages do not name the product (GRD-AC29, GRD-D9, GRD-R17;

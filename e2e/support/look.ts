@@ -50,12 +50,13 @@ export const tables = (page: Page, part: string) =>
 /**
  * Opens a state once and looks at it in every way, and says all that is wrong with it, each with the width and the look.
  * What the state is, as in support/pages.ts; `except` is what lies under something open, as a selector: there is no
- * place to press.
+ * place to press. `largest` is the size of a computer it is drawn at, where that is not `wide`.
  */
-export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | 'again' | 'look'> & { except?: string }, open: () => Promise<unknown>): Promise<string[]> {
+export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | 'again' | 'look'> & { except?: string; largest?: typeof wide }, open: () => Promise<unknown>): Promise<string[]> {
   const wrong: string[] = [];
   let opened = false;
-  for (const { width } of [wide, tablet, phone, narrow]) {
+  const largest = state.largest ?? wide;
+  for (const { width } of [largest, tablet, phone, narrow]) {
     if (state.widths && !state.widths.includes(width)) continue;
     // High, so that all that is looked at stands in the window at once.
     await page.setViewportSize({ width, height: 1600 });
@@ -85,7 +86,8 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
       note('GRD-AC32, out of sight', await offTheSide(page, part));
     }
     if (width <= phone.width) await holds('GRD-AC32, too small for a finger', expectFitForAFinger(page.locator(part), { more: ['select'], atLeast: 0, except: state.except }));
-    if (width !== wide.width && width !== phone.width) continue;
+    // The website, which has a size of its own, is held to the narrowest too (LCH-AC1).
+    if (width !== largest.width && width !== phone.width && !(state.largest && width === narrow.width)) continue;
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
       const want = !state.look ? chosen[colorScheme] : ofAForm[state.look === 'visitor' ? colorScheme : state.look];
@@ -97,7 +99,7 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     await holds('GRD-R12, not accessible', expectAccessible(page, { contrast: false, except: state.except }));
   }
   // Last, since it moves the focus. In a low window, so that the page has to follow it, down and up.
-  for (const size of [{ ...wide, height: 600 }, phone]) {
+  for (const size of [{ ...largest, height: 600 }, phone]) {
     if (state.widths && !state.widths.includes(size.width)) continue;
     await page.setViewportSize(size);
     if (state.again) await open();

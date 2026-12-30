@@ -28,6 +28,7 @@ var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
 	"message-fields", "reasons", "field-tick", "styles", "plan-has", "extra-rows", "step", "step-kind", "connection", "stops",
 	"made-with", "settings-tabs", "run-for",
+	"web-start", "web-end", // the frame of every page of the website: its header, its footer and what is between (T61)
 	"pay-shut", "card-note", "cost-unknown", "change-waits", // what two or three pages of payment say, once each (P11)
 }
 
@@ -182,7 +183,7 @@ func (l look) problems() []string {
 					}
 				}
 			}
-			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && as == "" && slices.Contains(templateParts, name) {
+			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && !strings.HasPrefix(name, "web-") && name != "styles" && as == "" && slices.Contains(templateParts, name) {
 				note("the part %q has no class %q, so one written by hand would not be seen", name, name)
 			}
 		}

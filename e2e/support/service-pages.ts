@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
 import { comes } from './comes.ts';
+import { desk } from './expect.ts';
 import { emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
 import { getsOne, gives } from './made.ts';
@@ -48,6 +49,8 @@ export interface ServiceState extends Pick<State, 'widths' | 'frame' | 'again'> 
   act?: (here: Here) => Promise<unknown>;
   /** What lies under something open, as a selector. */
   except?: string;
+  /** The size of a computer that it is drawn at, where that is not 1280 px. */
+  largest?: typeof desk;
 }
 
 const sixty = (name: string) => `${name}${'vonhohenlohelangenburgschillingsfuerst'.repeat(2)}`.slice(0, 48) + '@example.com';
@@ -448,6 +451,11 @@ const like = (what: string) => ({ not: `the box or line of "${what}" on another 
 const words = (what: string) => ({ not: `the page of "${what}" with another sentence` });
 
 export const ofTheService: ServiceState[] = [
+  // The website, for whoever is not signed in (LCH-AC1).
+  { name: 'the website, home', template: 'web_home.html', path: '/', drawn: 'web.home.page', frame: true, largest: desk },
+  { name: 'the website, your own server', template: 'web_selfhost.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
+  { name: 'the website, its header and its footer', template: 'parts.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
+
   // Signing up, and the link of its email.
   { name: 'sign up', template: 'signup.html', path: '/signup', drawn: 'auth.signup.empty' },
   { name: 'sign up, with mistakes', template: 'signup.html', path: '/signup', drawn: 'auth.signup.errors', act: async ({ page }) => {

@@ -330,16 +330,30 @@ func menu(a answer) (places []string, counts map[string]string) {
 	counts = map[string]string{}
 	_, nav, _ := strings.Cut(a.body, "<nav")
 	nav, _, _ = strings.Cut(nav, "</nav>")
-	for _, link := range strings.Split("<nav"+nav, "<a ")[1:] {
-		link, _, _ = strings.Cut("<a "+link, "</a>")
-		els, words := readHTML(link)
-		name := strings.TrimSpace(strings.TrimRight(words, "0123456789 "))
-		if n := strings.TrimSpace(strings.TrimPrefix(words, name)); n != "" {
+	for _, link := range linksIn("<nav" + nav) {
+		name := strings.TrimSpace(strings.TrimRight(link.words, "0123456789 "))
+		if n := strings.TrimSpace(strings.TrimPrefix(link.words, name)); n != "" {
 			counts[name] = n
 		}
-		places = append(places, name+" "+els[0].attr("href"))
+		places = append(places, name+" "+link.attr("href"))
 	}
 	return places, counts
+}
+
+// linkOn is a link with the words in it.
+type linkOn struct {
+	element
+	words string
+}
+
+// linksIn are the links of a page or a part of one, in its order.
+func linksIn(text string) (all []linkOn) {
+	for _, link := range strings.Split(text, "<a ")[1:] {
+		link, _, _ = strings.Cut("<a "+link, "</a>")
+		els, words := readHTML(link)
+		all = append(all, linkOn{els[0], words})
+	}
+	return all
 }
 
 // eachPage opens the whole app from the first page, as a person who follows every
@@ -733,6 +747,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"forgot.html":            {page(service + "/forgot")},
 		"reset.html":             {page(service + reset)},
 		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
+		"web_home.html":          {page(service + "/")},
+		"web_selfhost.html":      {page(service + selfHosting)},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 		"branding.html":          {page("/admin/settings/branding")},
