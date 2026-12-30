@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
-import { desk, narrow, phone } from './support/expect.ts';
+import { paleOnPaper } from './support/drawn.ts';
+import { desk, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, tablet, twiceTheLetters } from './support/expect.ts';
 import { expect, test } from './support/hosted.ts';
 
 // The website of the hosted service (T61 of phase 6: LCH-AC1, LCH-R1), as somebody goes through it who is not signed in.
@@ -9,6 +10,18 @@ import { expect, test } from './support/hosted.ts';
 
 const home = "Your website's forms, taken care of";
 const own = 'Hosted, or on your own server';
+const bothPages = [['/', home], ['/self-hosting', own]] as const;
+/** The links of the header by where each stands: line by line, and from left to right. */
+async function linesOfTheHeader(page: Page) {
+  const links = await page.getByRole('banner').getByRole('link').evaluateAll((all) => all.map((a) => { const box = a.getBoundingClientRect(); return { says: a.textContent!.trim(), middle: box.top + box.height / 2, left: box.left, right: box.right }; }));
+  const lines: (typeof links)[] = [];
+  for (const link of links.sort((a, b) => a.middle - b.middle)) {
+    const line = lines.at(-1);
+    if (line && link.middle - line[0]!.middle < 16) line.push(link);
+    else lines.push([link]);
+  }
+  return lines.map((line) => line.sort((a, b) => a.left - b.left));
+}
 const isAt = (page: Page, heading: string) => expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
 
 test.describe('without a script, on a phone', () => {
@@ -26,17 +39,18 @@ test.describe('without a script, on a phone', () => {
 });
 
 for (const size of [desk, phone]) {
-  test(`LCH-AC1: at ${size.width} px the keyboard alone comes to "Start free" in a few steps, and Enter opens signing up`, async ({ page }) => {
+  test(`LCH-AC1: at ${size.width} px the keyboard alone goes through the header as it is seen, and Enter on "Start free" opens signing up`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto('/');
-    const steps: string[] = [];
-    // The brand, four links and the button: those of the header, and nothing before them.
-    while (steps.at(-1) !== 'Start free' && steps.length < 7) {
+    const seen = (await linesOfTheHeader(page)).flat().map((link) => link.says);
+    expect(seen).toContain('Start free');
+    // Nothing comes before the header, and each of its links once.
+    for (const says of seen) {
       await page.keyboard.press('Tab');
-      steps.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''));
+      expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe(says);
     }
-    expect(steps.filter((one) => !['Formward', 'How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free'].includes(one)), 'before it').toEqual([]);
-    expect(steps.at(-1)).toBe('Start free');
+    await page.goto('/');
+    for (const _ of seen.slice(0, seen.indexOf('Start free') + 1)) await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/signup');
   });
@@ -47,7 +61,7 @@ test('LCH-R1: looking at the website asks no other site for anything and leaves 
   page.on('request', (request) => {
     if (new URL(request.url()).origin !== new URL(hosted.url).origin) elsewhere.push(request.url());
   });
-  for (const [path, heading] of [['/', home], ['/self-hosting', own]] as const) {
+  for (const [path, heading] of bothPages) {
     await page.goto(path);
     await isAt(page, heading);
     await toTheEnd(page);
@@ -92,7 +106,7 @@ test('LCH-AC1: the pictures are those of the look and the width, and all of them
 
 test('LCH-AC1: at 1440 px the header is as wide as it is drawn, 1104 px in the middle', async ({ page }) => {
   await page.setViewportSize(desk);
-  for (const [path, heading] of [['/', home], ['/self-hosting', own]] as const) {
+  for (const [path, heading] of bothPages) {
     await page.goto(path);
     await isAt(page, heading);
     const header = page.getByRole('banner');
@@ -102,22 +116,112 @@ test('LCH-AC1: at 1440 px the header is as wide as it is drawn, 1104 px in the m
   }
 });
 
-test('LCH-AC1: the header has its links once, in the order they are drawn in: the button last at 1440 px, and beside the name on a phone', async ({ page }) => {
-  for (const [size, drawn] of [
-    [desk, ['Formward', 'How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free']],
-    [phone, ['Formward', 'Sign in', 'Start free', 'How it works', 'Prices', 'Host it yourself']],
-  ] as const) {
-    await page.setViewportSize(size);
-    await page.goto('/');
-    // By where each stands: row by row, and from left to right.
-    const links = await page.getByRole('banner').getByRole('link').evaluateAll((all) => all.map((a) => { const box = a.getBoundingClientRect(); return { says: a.textContent!.trim(), middle: box.top + box.height / 2, left: box.left }; }));
-    const rows: (typeof links)[] = [];
-    for (const link of links.sort((a, b) => a.middle - b.middle)) {
-      const row = rows.at(-1);
-      if (row && link.middle - row[0]!.middle < 16) row.push(link);
-      else rows.push([link]);
+const ofTheHeader = ['How it works', 'Prices', 'Host it yourself'];
+const waysIn = ['Sign in', 'Start free'];
+
+test('LCH-AC1: from 861 px the header is one line, whose links stand at the right, beside the two ways in', async ({ page }) => {
+  for (const [path, heading] of bothPages) {
+    for (const width of [desk.width, 1024, 861]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await isAt(page, heading);
+      const [line, ...more] = await linesOfTheHeader(page);
+      const where = `${path} at ${width} px`;
+      expect([line!.map((link) => link.says), more.length], where).toEqual([['Formward', ...ofTheHeader, ...waysIn], 0]);
+      // As far from each other as the links are drawn; what is left of the line is after the name.
+      const apart = line!.slice(2).map((link, i) => Math.round(link.left - line![i + 1]!.right));
+      expect(apart.every((far) => far >= 12 && far <= 40), `${where}: the links stand ${apart} px from each other`).toBe(true);
+      expect(line![1]!.left - line![0]!.right, `${where}: the room after the name`).toBeGreaterThan(Math.max(...apart));
     }
-    expect(rows.flatMap((row) => row.sort((a, b) => a.left - b.left)).map((link) => link.says), `at ${size.width} px`).toEqual(drawn);
+  }
+});
+
+test('LCH-AC1: up to 860 px the name and the two ways in share the first line, and the links stand under them', async ({ page }) => {
+  for (const [path, heading] of bothPages) {
+    for (const width of [860, tablet.width, 640, phone.width]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await isAt(page, heading);
+      expect((await linesOfTheHeader(page)).map((line) => line.map((link) => link.says)), `${path} at ${width} px`).toEqual([['Formward', ...waysIn], ofTheHeader]);
+    }
+    await page.setViewportSize(narrow);
+    const lines = (await linesOfTheHeader(page)).map((line) => line.map((link) => link.says));
+    expect(lines.length, `${path} at ${narrow.width} px: ${JSON.stringify(lines)}`).toBeLessThanOrEqual(3);
+    expect(lines.flat(), `${path} at ${narrow.width} px`).toEqual(['Formward', ...waysIn, ...ofTheHeader]);
+  }
+});
+
+test('LCH-AC1: who has a page read to them comes to the links of the header by a name', async ({ page }) => {
+  for (const [path, heading] of bothPages) {
+    for (const size of [desk, phone]) {
+      await page.setViewportSize(size);
+      await page.goto(path);
+      await isAt(page, heading);
+      const named = page.getByRole('banner').getByRole('navigation', { name: /\p{L}/u });
+      await expect(named, `${path} at ${size.width} px`).toHaveCount(1);
+      for (const link of ofTheHeader) await expect(named.getByRole('link', { name: link, exact: true }), `${path} at ${size.width} px`).toBeVisible();
+    }
+  }
+});
+
+test('LCH-AC1: with letters twice as large nothing runs out of the page or its box at 320 px', async ({ page }) => {
+  await page.setViewportSize(narrow);
+  for (const [path, heading] of bothPages) {
+    await page.goto(path);
+    await isAt(page, heading);
+    const title = page.getByRole('heading', { level: 1 });
+    const size = () => title.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    const before = await size();
+    await twiceTheLetters(page);
+    expect(await size(), path).toBe(before * 2);
+    await expectNoSidewaysScroll(page);
+    expect(await pushedSideways(page.locator('body')), path).toEqual([]);
+    expect(await stickOut(page.locator('body')), path).toEqual([]);
+  }
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`LCH-AC1: printed from a computer that is ${colorScheme}, every word is dark enough on white paper`, async ({ page }) => {
+    await page.emulateMedia({ media: 'print', colorScheme, reducedMotion: 'reduce' });
+    for (const width of [desk.width, 794, phone.width]) { // the second is a page of A4
+      await page.setViewportSize({ width, height: 1123 });
+      for (const [path, heading] of bothPages) {
+        await page.goto(path);
+        await isAt(page, heading);
+        const { looked, pale } = await paleOnPaper(page);
+        expect(looked, `${path} at ${width} px`).toBeGreaterThan(20);
+        expect(pale, `${path} at ${width} px`).toEqual([]);
+      }
+    }
+  });
+}
+
+test('LCH-AC1: a phone shows the steps as they are on a phone, so that their words are as large as there', async ({ page }) => {
+  const steps = page.getByRole('main').getByRole('img', { name: 'The steps that run after a submit' });
+  const shown = async () => {
+    await steps.scrollIntoViewIfNeeded();
+    await expect.poll(() => steps.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), 'the picture is there').toBe(true);
+    return steps.evaluate((el: HTMLImageElement) => {
+      // The source that the browser took, which says how wide the app was when it was taken.
+      const from = [...el.parentElement!.querySelectorAll('source')].find((one) => new URL(one.srcset.trim().split(/\s/)[0]!, location.href).href === el.currentSrc) ?? el;
+      const box = el.getBoundingClientRect();
+      return { file: new URL(el.currentSrc).pathname, taken: Number(from.getAttribute('width')), high: Number(from.getAttribute('height')), natural: el.naturalWidth / el.naturalHeight, wide: box.width };
+    });
+  };
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize(desk);
+    await page.goto('/');
+    const onADesk = await shown();
+    await page.setViewportSize(phone);
+    await page.goto('/');
+    const onAPhone = await shown();
+    expect(onAPhone.file, colorScheme).not.toBe(onADesk.file);
+    expect(onAPhone.taken, `${colorScheme}: taken at the width of a phone`).toBeGreaterThan(300);
+    expect(onAPhone.taken, `${colorScheme}: taken at the width of a phone`).toBeLessThanOrEqual(phone.width);
+    expect(onAPhone.wide / onAPhone.taken, `${colorScheme}: how large its letters are beside those of the app`).toBeGreaterThanOrEqual(0.9);
+    // What the page says of its size is so, or its words are drawn wide or the page moves as it comes.
+    expect(Math.abs(onAPhone.taken / onAPhone.high - onAPhone.natural), `${colorScheme}: ${JSON.stringify(onAPhone)}`).toBeLessThan(0.02);
   }
 });
 
