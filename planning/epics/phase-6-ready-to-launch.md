@@ -70,7 +70,13 @@ Builder: adapter-builder · strict review
 - LCH-R14: every route, tool, runner, list and night job there is, for a suspended organization → each judged: closed, waits, or goes on; a new one fails the test until it is judged (E6)
 - LCH-R14: a post, a sign-up to a waitlist, a hosted form, a freebie link, leaving a list → closed, closed, closed, closed, works
 - LCH-R14: suspended while a step, an email and a list of 1,000 are under way, stopped at any point → the next one is not sent; restored → each goes on once (E7)
-- LCH-R14: it pays: suspended, the 1st, restored; Stripe away at each step; a failed payment, a dispute, a smaller plan that waits → paused, not charged, charged from the next 1st; tried again until done (E8)
+- LCH-R14: it pays: suspended, one 1st, two, restored; Stripe away at each step → paused, not charged, charged from the next 1st; tried again until done (E8)
+- LCH-R14: suspended with two subscriptions, an open payment page, a change that waits for the bank, a page paid in the instant of suspending → all paused, ended, ended, paid back (E8)
+- LCH-R14: late with a payment, suspended for 20 days, a new card meanwhile, restored → no try, no email, not ended; then the days that were left (E8a)
+- LCH-R14: a smaller plan or an end waits for the 1st; a dispute or a refund arrives while it is suspended → as chosen; as without the suspension, but nothing is charged (E8b)
+- LCH-R14: restored on a 1st before, during and after the hour in which the bill is a draft → that bill is not charged, the next one is (E8c)
+- LCH-R14: a bigger plan in a month that was not charged → the sum that the page showed, and nothing paid back or put back by mistake (E8c)
+- LCH-R14: the month's end, the list of bills and every reader of a subscription, for a paused one → know it; "Not charged" (E8d)
 - LCH-R11: twice, by two at once, one that is being deleted, one that is not there → one end, one email (E9)
 - LCH-R13: the service stops between the deed and its line → both are there or neither
 - LCH-AC13: every way in, done and refused → a line with its end; no name, address or text in any (E13)
@@ -160,7 +166,7 @@ Touches: internal/hosted (compare, till), internal/service, internal/pay
 Builder: adapter-builder · strict review
 #### Cases
 - LCH-AC14: paid in the instant between the last look and the note; a lost purchase that lands late; paid back on the last evening while closing fails → told the next night, once, with the number and what differs (E19)
-- LCH-R15: an exception, a free plan, a paused, disputed, failed or ending one, an extra, a price from before → not named
+- LCH-R15: an exception, a free plan, one that is suspended or was for a part of the month, a disputed, failed or ending one, an extra, a price from before → not named
 - LCH-R15: it differs, is right again, differs anew; the email fails → told, silent, told; tried again the next night
 - LCH-R15: 5,000 that pay, Stripe slow or away → within what Stripe allows; goes on where it stopped (default)
 
