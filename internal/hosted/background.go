@@ -883,7 +883,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	handler.SendsFreebies(r, confirms, o.Store, b.o.Site, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
-	r.Stale = func(lastDue time.Time) bool { return b.stale(o.ID, lastDue) }
+	r.Stale = func(lastDue time.Time, never bool) bool { return b.stale(o.ID, lastDue, never) }
 	r.Trouble = func(err error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -1233,7 +1233,8 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
 	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Until: b.o.Until,
-		Halted: func() bool { return b.o.Orgs.Removing(o.ID) || b.suspendedNow(o.ID) }}
+		Halted: func() bool { return b.o.Orgs.Removing(o.ID) || b.suspendedNow(o.ID) },
+		Stale:  func(came time.Time) bool { return b.stale(o.ID, came.Add(steps.LastAfter()), true) }}
 	return owed.Send(id, b.now, tried, count)
 }
 

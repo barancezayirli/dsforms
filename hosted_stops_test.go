@@ -353,6 +353,7 @@ var wayOf = map[string]string{
 	"failed_pages.go cameBack":    "no: back from the page of the card, to that of fixData or to the plan",
 	"failed_mail.go paymentEmail": "no: whether an email is still due",
 	"failed_mail.go failureOf":    "no: the email, which leads to the page of fixData and names what its drawing does",
+	"suspended.go endsUnpaid":     "no: the end for each of those that ask it, with the days of a suspension",
 	"failed.go whatIsMissing":     "no: which emails are due, and nothing that anybody reads",
 	"failed.go undoPaidBack":      "no: a bigger plan that was paid back is taken off again, as whoever gave it back wanted",
 	"late.go backToNewer":         "no: what was paid too late for is put back to what was chosen since",
@@ -380,7 +381,7 @@ func takesOrEnds(n ast.Node) bool {
 		})
 	case *ast.CallExpr:
 		of, ok := n.Fun.(*ast.SelectorExpr)
-		return ok && (of.Sel.Name == "EndsUnpaid" || of.Sel.Name == "lapsesOf" || of.Sel.Name == "Checkout" && len(n.Args) == 3)
+		return ok && (of.Sel.Name == "EndsUnpaid" || of.Sel.Name == "endsUnpaid" || of.Sel.Name == "lapsesOf" || of.Sel.Name == "Checkout" && len(n.Args) == 3)
 	}
 	return false
 }
@@ -390,7 +391,7 @@ func takesOrEnds(n ast.Node) bool {
 func TestEachWayDownIsKnown(t *testing.T) { // ACT-R23, PAY-R9
 	t.Parallel()
 	for text, is := range map[string]bool{
-		"service.PaidChange{Key: k, Kind: service.ChangeLess}": true, "pay.EndsUnpaid(since)": true, "b.lapsesOf(prices)": true, "o.till().Checkout(ctx, key, order)": true,
+		"service.PaidChange{Key: k, Kind: service.ChangeLess}": true, "pay.EndsUnpaid(since)": true, "b.endsUnpaid(id, since, disputed)": true, "b.lapsesOf(prices)": true, "o.till().Checkout(ctx, key, order)": true,
 		"service.PaidChange{}": false, "service.PaidChange{Held: held}": false, "o.Main.Checkout(o.ID)": false, "service.Checkout{Key: k}": false,
 	} {
 		n, err := parser.ParseExpr(text)

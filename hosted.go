@@ -567,7 +567,6 @@ func (h *hosting) ready(o *orgs.Org) error {
 			}
 			return ofservice.TooManyTries
 		}}
-	d.closed = func() (string, error) { return ofservice.SuspendedName(h.main, o.ID) }
 	if h.till != nil {
 		d.owed = h.behind.Owed(o.ID)
 	}
@@ -717,7 +716,8 @@ func noIndex(next http.Handler) http.Handler {
 // the address is; nil counts none.
 func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, closed, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
+		var suspended bool
+		id, err := h.main.OrganizationAt(chi.URLParam(r, param), &suspended)
 		switch {
 		case errors.Is(err, service.ErrNotFound):
 			if !h.unknown.Allow(handler.CountedAs(r)) {
@@ -729,16 +729,9 @@ func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, closed, gon
 			log.Printf("front door: %v", err)
 			unavailable(w, r)
 		default:
-			if closed != nil {
-				switch is, err := ofservice.IsSuspended(h.main, id); {
-				case err != nil:
-					log.Printf("front door: organization %s: %v", id, err)
-					unavailable(w, r)
-					return
-				case is:
-					closed(w, r)
-					return
-				}
+			if closed != nil && suspended {
+				closed(w, r)
+				return
 			}
 			if ofOne != nil {
 				over, ok := ofOne.Take(id)
@@ -850,8 +843,11 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			return
 		}
 		var who roles.Who
+		var suspended bool // read with the membership, and handed on to the page
 		if err == nil {
-			who, err = inOrganization{h.main, id}.Who(userID)
+			var role service.Role
+			role, err = h.main.Role(id, userID, &suspended)
+			who = roles.As(roles.Role(role))
 			if errors.Is(err, service.ErrNotFound) {
 				// An account that was deleted a moment ago has no session any more: that is for
 				// the sign-in, and no missing page.
@@ -881,16 +877,20 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
-		if !goesOnSuspended(r, root, who) {
-			switch is, err := ofservice.IsSuspended(h.main, id); {
-			case err != nil:
-				log.Printf("front door: organization %s: %v", id, err)
-				h.trouble(w)
-				return
-			case is:
+		ctx := roles.With(r.Context(), who)
+		if suspended {
+			if !goesOnSuspended(r, root, who) {
 				h.accounts.ShutPage(w, id, userID)
 				return
 			}
+			// What goes on is shown without the menu, and says whose it is.
+			of, err := h.main.Organization(id)
+			if err != nil {
+				log.Printf("front door: organization %s: %v", id, err)
+				h.trouble(w)
+				return
+			}
+			ctx = handler.WithSuspended(ctx, of.Name)
 		}
 		// An upload takes its time, and reads it itself.
 		var body *coming
@@ -898,7 +898,7 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			body = follow(r)
 			defer h.keep(r, id, maxBody)()
 		}
-		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() {
+		h.serve(w, r.WithContext(ctx), id, body, func() {
 			if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/delete" && h.accounts.ReadsDeleted(w, r, id, userID) {
 				return
 			}

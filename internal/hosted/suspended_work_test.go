@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -311,6 +312,137 @@ func TestOnlyAStepThatWaitedAsItWasSuspendedIsGivenUp(t *testing.T) { // LCH-R14
 				}
 				r.stops()
 			})
+		})
+	}
+}
+
+// TestNoStrangerHasAnEmailOfLongAgo: a message came just before the suspension, and none of its steps was tried. What goes to
+// an address that its sender typed is not done once the message is older than all tries of a step last together, which is
+// 7 hours and 11 minutes (design E5 of phase 4): an organization that was suspended for a flood would write to strangers
+// weeks later. Its people press "Try again" for whoever is none. Their own places are told all the same, however late.
+func TestNoStrangerHasAnEmailOfLongAgo(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	const gift, listed = "Your guide", "Welcome"
+	for name, tc := range map[string]struct {
+		stands time.Duration
+		off    bool // nobody suspended it: the service was off for that long
+		held   bool // the filter held it, and it is "Not spam" once it is open again
+		waits  bool // it waited for room in the plan, which there is once it is open again
+		late   bool
+	}{
+		"open again within the tries":              {stands: 7 * time.Hour},
+		"open again once they are over":            {stands: 8 * time.Hour, late: true},
+		"open again after weeks":                   {stands: 20 * day, late: true},
+		"held, and \"Not spam\" after the opening": {stands: 5 * day, held: true},
+		"the service was off, and not suspended":   {stands: 5 * day, off: true},
+		"let in after weeks, and suspended since":  {stands: 20 * day, waits: true, late: true},
+		"let in within the tries, and suspended":   {stands: 7 * time.Hour, waits: true},
+		"let in after weeks, and never suspended":  {stands: 20 * day, waits: true, off: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 1)
+			f.usualRoom()
+			f.fills(0, func(s *store.Store) error {
+				_, no := s.AddStep(store.Step{FormID: "f0", Kind: store.StepWaitlist, On: true, Target: "w0"})
+				return errors.Join(no, s.SaveFreebie(store.Freebie{FormID: "f0", Link: "https://boxworks.example/guide", Name: "The guide", Subject: gift, Text: "Here it is."}, nil))
+			})
+			f.fills(0, func(s *store.Store) (err error) {
+				room := 9
+				if tc.waits {
+					room = 0
+				}
+				a := store.Allow(f.now(), room, 9, theirDays)
+				if tc.held {
+					_, err = s.TakeHeldSubmission(message(0, "m1", f.now()), 9, 5, nil, a)
+				} else {
+					_, err = s.TakeSubmission(message(0, "m1", f.now()), a)
+				}
+				return err
+			})
+			if tc.waits {
+				f.is("before there is room its steps are", f.list(0, "SELECT count(*) FROM runs"), "0")
+			}
+			f.by(func(m *service.Main) error { return m.StepsDue(f.ids[0], f.now()) })
+			if !tc.off {
+				f.suspends(0)
+			}
+			f.later(f.now().Add(tc.stands))
+			if !tc.off {
+				f.restores(0)
+			}
+			if tc.waits {
+				nine, plenty := 9, support.Plenty
+				f.excepts(0, plan.Change{Messages: &nine, Emails: &plenty})
+			}
+			r := f.starts(setup{})
+			if tc.held {
+				r.meetsWith(0, "/picked", url.Values{"do": {"restore"}, "ids": {"m1"}}, r.asServed)
+			}
+			r.dues()
+			r.dues()
+
+			went := func(words string) (n int) {
+				for _, line := range f.toPeople() {
+					if strings.Contains(line, words) {
+						n++
+					}
+				}
+				return n
+			}
+			toThem := map[bool]int{true: 0, false: 1}[tc.late]
+			for what, want := range map[string]int{gift: toThem, listed: toThem, "chat ": 1} {
+				if got := went(what); got != want {
+					t.Errorf("design E7 %d of %q went out, want %d: %q", got, what, want, f.toPeople())
+				}
+			}
+			if all := len(f.toPeople()); all != 2+2*toThem {
+				t.Errorf("design E7 in all these went out: %q, want the two of its own places and %d to the visitor", f.toPeople(), 2*toThem)
+			}
+			states := "SELECT kind || ' ' || state || ' ' || why FROM runs WHERE kind IN ('freebie', 'waitlist') ORDER BY kind"
+			if !tc.late {
+				f.is("design E7 what goes to the visitor is", f.list(0, "SELECT DISTINCT state || CASE state WHEN 'done' THEN '' ELSE kind || why || said END FROM runs"), "done")
+				r.stops()
+				return
+			}
+			f.is("design E7 what goes to the visitor is", f.list(0, states), "freebie failed waited, waitlist failed waited")
+			f.is("design E7 and of the others", f.list(0, "SELECT DISTINCT state FROM runs WHERE kind NOT IN ('freebie', 'waitlist')"), "done")
+			r.meetsWith(0, "/admin/forms/f0/freebie/recipients/m1/again", nil, r.asServed)
+			r.meetsWith(0, "/admin/forms/f0/submissions/m1/runs/"+f.list(0, "SELECT id FROM runs WHERE kind = 'waitlist'")+"/again", nil, r.asServed)
+			r.dues()
+			if went(gift) != 1 || went(listed) != 1 {
+				t.Errorf("design E7 after \"Try again\" these went out: %q, want one of each to the visitor", f.toPeople())
+			}
+			f.is("design E7 and then every step is", f.list(0, "SELECT DISTINCT state FROM runs"), "done")
+			r.stops()
+		})
+	}
+}
+
+// TestASignUpOfLongAgoIsNotWrittenTo: the same of who signed up on a website, which makes no step. They stay on the list.
+func TestASignUpOfLongAgoIsNotWrittenTo(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	for stands, want := range map[time.Duration]int{7 * time.Hour: 1, 8 * time.Hour: 0, 20 * day: 0} {
+		t.Run(fmt.Sprint("open again after ", stands), func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 1)
+			f.usualRoom()
+			f.fills(0, func(s *store.Store) error {
+				_, err := s.TakeEntry(signUp(0, "s1", f.now()), store.Allow(f.now(), 9, 9, theirDays))
+				return errors.Join(err, s.OweConfirmation("s1"))
+			})
+			f.by(func(m *service.Main) error { return m.StepsDue(f.ids[0], f.now()) })
+			f.suspends(0)
+			f.later(f.now().Add(stands))
+			f.restores(0)
+			r := f.starts(setup{})
+			r.dues()
+			r.nights(1)
+			if got := f.toPeople(); len(got) != want {
+				t.Errorf("design E7 these went out: %q, want %d", got, want)
+			}
+			f.is("design E7 they are on the list, and owed", f.list(0, "SELECT count(*) || ' ' || sum(confirm_owed) FROM waitlist_entries WHERE left_at = ''"), "1 0")
+			r.stops()
 		})
 	}
 }
