@@ -191,6 +191,7 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		}},
 		reflect.TypeFor[func(Step, []Step, bool) Step]():  func(one Step, _ []Step, _ bool) Step { return one },
 		reflect.TypeFor[func(Freebie, Freebie) Freebie](): func(_, asked Freebie) Freebie { return asked },
+		reflect.TypeFor[func([]Step, bool) bool]():        func([]Step, bool) bool { return true },
 		reflect.TypeFor[func(Step, Step) bool]():          func(Step, Step) bool { return false },
 	}
 	text, number := reflect.TypeFor[string](), reflect.TypeFor[int]()

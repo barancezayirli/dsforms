@@ -167,12 +167,8 @@ func (s *Store) AddAgentStep(one Step, same func(has, asked Step) bool, judge fu
 			made, there = all[at], true
 			return nil
 		}
-		every, err := dbconn.All(tx, scanStep, "SELECT "+stepColumns+" FROM steps")
+		every, connected, err := placesFor(tx)
 		if err != nil {
-			return err
-		}
-		var connected bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM connections WHERE kind = ?)", StepTwenty).Scan(&connected); err != nil {
 			return err
 		}
 		one = judge(one, every, connected)
@@ -188,15 +184,40 @@ func (s *Store) AddAgentStep(one Step, same func(has, asked Step) bool, judge fu
 	return made, there, nil
 }
 
-// HoldAgentStep makes a step of an agent wait for a person after all.
-func (s *Store) HoldAgentStep(form, step string) error {
-	return s.write("hold an agent's step", func(tx *sql.Tx) error {
-		res, err := tx.Exec("UPDATE steps SET waits = 1, is_on = 0, on_for_tag = 0 WHERE id = ? AND form_id = ?", step, form)
-		if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
+// SwitchOnAgentStep turns on a step of an agent that was stored as waiting, if known says so
+// with the steps of every form as they are inside the write, and says whether it did.
+func (s *Store) SwitchOnAgentStep(form, step string, known func(every []Step, connected bool) bool) (on bool, err error) {
+	err = s.write("switch on an agent's step", func(tx *sql.Tx) error {
+		every, connected, err := placesFor(tx)
+		if err != nil || !known(every, connected) {
 			return err
 		}
+		res, err := tx.Exec("UPDATE steps SET waits = 0, is_on = (only_tag = ''), on_for_tag = 1 WHERE id = ? AND form_id = ? AND waits = 1", step, form)
+		if err != nil {
+			return err
+		}
+		// Whoever turned it on meanwhile, or took it out, left nothing to do.
+		turned, err := res.RowsAffected()
+		if err != nil || turned == 0 {
+			return err
+		}
+		on = true
 		return noteForBefore(tx, form)
 	})
+	if err != nil {
+		return false, err
+	}
+	return on, nil
+}
+
+// placesFor is what says where messages go already: the steps of every form, and whether a
+// Twenty is connected.
+func placesFor(tx *sql.Tx) (every []Step, connected bool, err error) {
+	if every, err = dbconn.All(tx, scanStep, "SELECT "+stepColumns+" FROM steps"); err != nil {
+		return nil, false, err
+	}
+	err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM connections WHERE kind = ?)", StepTwenty).Scan(&connected)
+	return every, connected, err
 }
 
 // SetWaitingLink is an agent that sets what a form gives: the words of its email hold at once,

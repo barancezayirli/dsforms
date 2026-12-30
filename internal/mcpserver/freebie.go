@@ -64,7 +64,8 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 	}
 	link, name, wrong := s.opts.Setup.Rules.Link(in.Link, in.LinkName)
 	subject, text, more := setup.Letter(in.Subject, in.Text)
-	wrong = append(append(wrong, more...), setup.NoAddresses(name, subject, text)...)
+	wrong = append(append(wrong, more...), setup.NoAddresses(subject, text)...)
+	wrong = append(wrong, setup.NoAddressesAsTheyStand(name)...)
 	if err := refused(wrong); err != nil {
 		return none, err
 	}

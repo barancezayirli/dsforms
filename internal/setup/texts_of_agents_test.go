@@ -9,6 +9,7 @@ func TestATextOfAnAgentLeadsNowhere(t *testing.T) { // T54, C1
 		"Go to evil.com today", "evil.{{name}}com", "evil{{name}}.com", "Visit evil.{{name}}", "{{name}}.com has it", "a.{{email}}",
 		"Call sms:+4912345", "skype:somebody", "Look at //evil", `Look at \\evil`, "w w w or www", "Write to me@evil",
 		"evil。com", "evil․com", "evil﹒com", "ｅｖｉｌ．ｃｏｍ", "пример.рф", "évil.❤", "x.中国", "ev\u200bil.com",
+		"{{evil.com}}", "{{ https://evil.example }}", "{{evil}}.com",
 		"192.168.0.1", "١٩٢.١٦٨.٠.١", "evil.xn--p1ai", "mailto:x", "h ttp://x", "evil.\u200d com\u00adx.y",
 	} {
 		if NoAddresses(one) == nil {

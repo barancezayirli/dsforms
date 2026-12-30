@@ -39,14 +39,14 @@ const (
 )
 
 const (
-	nameStays      = "This form has messages, so an agent can't rename it."                                                                       // not drawn
-	fieldsStay     = "This form has messages, so an agent can only add fields that are not required to it."                                       // not drawn
-	filterStays    = "This form has messages, so an agent can't change its spam filter."                                                          // not drawn
-	onlyLong       = "This form has messages and takes only its own fields, so an agent adds only a field of the kind long that is not required." // not drawn
-	wordsStay      = "This form has messages, so an agent writes only the texts and colours that nobody chose yet."                               // not drawn
-	notYours       = "An agent takes back only an action of its own that waits."                                                                  // not drawn
-	noSuchColours  = "The colours are light, dark or visitor."                                                                                    // not drawn
-	noSuchStrength = "The spam filter is a number from 1 to 20, or 0 for the usual one."                                                          // not drawn
+	nameStays      = "This form has messages, so an agent can't rename it."                                                                                                          // not drawn
+	fieldsStay     = "This form has messages, so an agent can only add fields that are not required to it."                                                                          // not drawn
+	filterStays    = "This form has messages, so an agent can't change its spam filter."                                                                                             // not drawn
+	onlyLong       = "This form has messages and takes only its own fields, so an agent adds only a field of the kind long that is not required and not named for an email address." // not drawn
+	wordsStay      = "This form has messages, so an agent writes only the texts and colours that nobody chose yet."                                                                  // not drawn
+	notYours       = "An agent takes back only an action of its own that waits."                                                                                                     // not drawn
+	noSuchColours  = "The colours are light, dark or visitor."                                                                                                                       // not drawn
+	noSuchStrength = "The spam filter is a number from 1 to 20, or 0 for the usual one."                                                                                             // not drawn
 )
 
 // Asked is what an agent asks a form to have. nil leaves what it has.
@@ -132,7 +132,7 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 			written = append(written, f.Name)
 		}
 	}
-	wrong = append(wrong, NoAddresses(written...)...)
+	wrong = append(wrong, NoAddressesAsTheyStand(written...)...)
 
 	// The fields and the trap are judged whether or not only the chosen ones are accepted: what is
 	// wrong would else be dropped without a word.
@@ -171,7 +171,7 @@ func onlyAdds(was, is Shape) (wrong []Mistake) {
 	}
 	if !kept || slices.ContainsFunc(added, func(f fields.Field) bool { return f.Required }) || was.Rules.Any != is.Rules.Any || was.Form.Trap != is.Form.Trap {
 		wrong = append(wrong, Mistake{InFields, fieldsStay})
-	} else if !was.Rules.Any && slices.ContainsFunc(added, func(f fields.Field) bool { return f.Kind != fields.Long }) {
+	} else if !was.Rules.Any && slices.ContainsFunc(added, func(f fields.Field) bool { return !f.RefusesNothing() }) {
 		// A field of another kind refuses what it can't read, and a message would be lost.
 		wrong = append(wrong, Mistake{InFields, onlyLong})
 	}

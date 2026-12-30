@@ -87,7 +87,7 @@ type Store interface {
 	LastMessages(after store.Place, limit int) ([]store.Submission, error)
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
 	ListWaitlists() ([]store.WaitlistSummary, error)
-	HoldAgentStep(form, step string) error
+	SwitchOnAgentStep(form, step string, known func(every []store.Step, connected bool) bool) (bool, error)
 	MadeBy(token, name string, since time.Time) (string, error)
 	MakeForm(f store.Form, rules fields.Rules, by string, at time.Time) error
 	SetWaitingLink(f store.Freebie, keep func(was, asked store.Freebie) store.Freebie) (store.Freebie, error)

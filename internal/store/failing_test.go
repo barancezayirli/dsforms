@@ -315,7 +315,9 @@ func methods() map[string]dbfail.Method[*world] {
 		"MakeForm": func(w *world) error {
 			return w.MakeForm(Form{ID: "f3", Name: "New", Trap: "zz-trap"}, chosenAnew, "zz-token", time.Now())
 		},
-		"HoldAgentStep": func(w *world) error { return w.HoldAgentStep("f1", "zz-one") },
+		"SwitchOnAgentStep": func(w *world) error {
+			return second(w.SwitchOnAgentStep("f1", "zz-asks", func([]Step, bool) bool { return true }))
+		},
 		"ChangeForm": func(w *world) error {
 			return w.ChangeForm("f1", Change{Shape: func(now FormNow) (Form, fields.Rules, bool, error) { return now.Form, chosenAnew, true, nil }})
 		},

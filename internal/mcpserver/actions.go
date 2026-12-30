@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/logline"
@@ -111,28 +112,7 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 	if step.AddedBy, err = s.agentName(req); err != nil {
 		return none, err
 	}
-	before, err := s.placesNow()
-	if err != nil {
-		return none, broke(what, err)
-	}
-	made, there, err := s.store.AddAgentStep(step, setup.SameAction, func(one store.Step, every []store.Step, connected bool) store.Step {
-		places := before
-		places.Steps, places.Twenty = every, connected
-		if one.Waits = places.New(kind, one.Target); kind == store.StepEmail {
-			one.Target = places.Spelled(one.Target)
-		}
-		return one
-	})
-	// Somebody can leave between the look at who is in it and the write: the step waits then.
-	if err == nil && !there && !made.Waits && kind == store.StepEmail {
-		after, asked := s.placesNow()
-		if asked != nil || setup.Gone(made.Target, before, after) {
-			if err := s.store.HoldAgentStep(in.FormID, made.ID); err != nil {
-				return none, broke(what, err)
-			}
-			made.Waits, made.On = true, false
-		}
-	}
+	made, there, err := s.addStep(step)
 	switch {
 	case setup.StepRefused(kind, err) != "":
 		return none, errors.New(setup.StepRefused(kind, err))
@@ -153,6 +133,49 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 		out.Message = actionThere
 	}
 	return out, nil
+}
+
+// addStep stores a step of an agent. Whether it waits is judged by the steps inside the write
+// and by who is in it. An email address that is known only as a member's is stored as waiting,
+// who is in it is read again, and only then is the step switched on: somebody can leave between
+// the two, and whatever goes wrong leaves it waiting.
+func (s *Server) addStep(step store.Step) (made store.Step, there bool, err error) {
+	s.making.Lock() // so that the same call at the same time is told of the step as it ends up
+	defer s.making.Unlock()
+	before, err := s.placesNow()
+	if err != nil {
+		return made, false, err
+	}
+	asMember := false
+	made, there, err = s.store.AddAgentStep(step, setup.SameAction, func(one store.Step, every []store.Step, connected bool) store.Step {
+		byStep := setup.Places{Left: before.Left, Steps: every, Twenty: connected}
+		places := byStep
+		places.People = before.People
+		one.Waits = places.New(one.Kind, one.Target)
+		if one.Kind == store.StepEmail {
+			asMember = !one.Waits && byStep.New(one.Kind, one.Target)
+			one.Target, one.Waits = places.Spelled(one.Target), one.Waits || asMember
+		}
+		return one
+	})
+	if err != nil || there || !asMember {
+		return made, there, err
+	}
+	now, err := s.placesNow()
+	if err != nil {
+		return made, false, nil // it is there, and waits for a person
+	}
+	on, err := s.store.SwitchOnAgentStep(made.FormID, made.ID, func(every []store.Step, connected bool) bool {
+		now.Steps, now.Twenty = every, connected
+		return !now.New(made.Kind, made.Target)
+	})
+	if err != nil {
+		log.Printf("mcp: add_action: switching on %s: %v", logline.ID(made.ID), err)
+	}
+	if on {
+		made.Waits, made.On = false, true
+	}
+	return made, false, nil
 }
 
 // placesNow are the addresses of those who are in it and of those who are out. Who left is

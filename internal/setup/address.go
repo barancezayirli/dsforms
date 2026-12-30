@@ -6,6 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -18,8 +19,9 @@ const (
 	blankApart  = "Let {{name}} and its like stand by itself, with a blank around it: a person can write it otherwise." // not drawn
 )
 
-// filledIn is a place that an email or a page fills in for a visitor.
-var filledIn = regexp.MustCompile(`\{\{[^{}]*\}\}`)
+// filledIn is a place that the email of a freebie fills in for a visitor (letter.ForFreebie).
+// Anything else between braces is text as any other.
+var filledIn = regexp.MustCompile(`\{\{(?:name|email)\}\}`)
 
 // standsAlone says whether each such place in a text has a blank or an end of a line on both
 // sides, but for closing marks behind it: what a visitor typed joins no word of the text then.
@@ -34,18 +36,18 @@ func standsAlone(text string) bool {
 	return true
 }
 
-// asVisitorsGet are the ways in which a text gets to visitors: as it is written, with each such
-// place empty, also without the blank before it, and with a word in it.
-func asVisitorsGet(text string) []string {
-	var taken strings.Builder
-	rest := text
-	for _, at := range filledIn.FindAllStringIndex(text, -1) {
-		before := rest[:at[0]-(len(text)-len(rest))]
-		taken.WriteString(strings.TrimRight(before, " \t\u00a0"))
-		rest = text[at[1]:]
+// asVisitorsGet are the ways in which the text of an email gets to visitors: with a name and an
+// address for them, and with neither, as the email is filled in (letter.ForFreebie).
+func asVisitorsGet(text string) (all []string) {
+	for _, visitor := range []letter.Person{{}, {Name: "word", Email: "word"}} {
+		_, filled := letter.ForFreebie("", "", "", text, letter.Link{}, visitor)
+		var said strings.Builder
+		for _, span := range filled.Body {
+			said.WriteString(span.Text)
+		}
+		all = append(all, said.String())
 	}
-	taken.WriteString(rest)
-	return []string{taken.String(), filledIn.ReplaceAllString(text, ""), filledIn.ReplaceAllString(text, "word")}
+	return all
 }
 
 // unseen says whether a text has a sign that nobody sees and that is no part of a word or of a
@@ -54,12 +56,27 @@ func unseen(text string) bool {
 	return sender.Visible(text) != text || strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) })
 }
 
-// NoAddresses says what is wrong with texts that an agent sets, at the field "words".
-func NoAddresses(texts ...string) []Mistake {
+// NoAddressesAsTheyStand says what is wrong with texts that are shown as they are written, at
+// the field "words": nothing is filled in there.
+func NoAddressesAsTheyStand(texts ...string) []Mistake {
 	for _, one := range texts {
 		if unseen(one) {
 			return []Mistake{{"words", noUnseen}}
 		}
+		if sender.HoldsAnyAddress(one) {
+			return []Mistake{{"words", noAddresses}}
+		}
+	}
+	return nil
+}
+
+// NoAddresses says what is wrong with texts of an email, which is filled in for each visitor: as
+// they are written, and as each gets them.
+func NoAddresses(texts ...string) []Mistake {
+	if wrong := NoAddressesAsTheyStand(texts...); wrong != nil {
+		return wrong
+	}
+	for _, one := range texts {
 		for _, read := range asVisitorsGet(one) {
 			if sender.HoldsAnyAddress(read) {
 				return []Mistake{{"words", noAddresses}}

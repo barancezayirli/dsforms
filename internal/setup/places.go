@@ -87,17 +87,6 @@ func (p Places) spelled(target string) (string, bool) {
 	return "", false
 }
 
-// Gone says whether an email address that was known as that of a member, when before was read,
-// is that of nobody in it now.
-func Gone(target string, before, after Places) bool {
-	to, ok := mailbox(target)
-	is := func(other string) bool {
-		known, ok := mailbox(other)
-		return ok && known == to
-	}
-	return ok && (slices.ContainsFunc(after.Left, is) || slices.ContainsFunc(before.People, is) && !slices.ContainsFunc(after.People, is))
-}
-
 // SameAction says whether two steps of a form do the same for the same messages, however the
 // place is written.
 func SameAction(a, b store.Step) bool {
