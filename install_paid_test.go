@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -12,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/postbox"
@@ -130,12 +134,42 @@ func signsIn(t *testing.T, db *sql.DB) {
 // signedInAt is that admin, at a program that runs there.
 func signedInAt(t *testing.T, addr string) *visitor {
 	t.Helper()
-	v := newVisitor(t, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+	through := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(&url.URL{Scheme: "http", Host: addr})
 		r.Out.Host = r.In.Host
-	}})
+	}}
+	v := newVisitor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect { // which a proxy answers by itself, and passes on to nobody
+			askedAlone(t, addr, w, r)
+			return
+		}
+		through.ServeHTTP(w, r)
+	}))
 	v.hold(auth.CookieName, "open")
 	return v
+}
+
+// askedAlone makes a request on a connection of its own, and writes what the program there answers.
+func askedAlone(t *testing.T, addr string, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	conn := dial(t, addr)
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(longest)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Write(conn); err != nil {
+		t.Fatalf("%s %s is not taken: %v", r.Method, r.URL, err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), r)
+	if err != nil {
+		t.Fatalf("%s %s has no answer: %v", r.Method, r.URL, err)
+	}
+	defer resp.Body.Close()
+	maps.Copy(w.Header(), resp.Header)
+	w.WriteHeader(resp.StatusCode)
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		t.Fatalf("%s %s has half an answer, %s: %v", r.Method, r.URL, resp.Status, err)
+	}
 }
 
 // addressesOnlyTheServiceHas are those of paying, and the one that Stripe sends its news to.
@@ -156,7 +190,8 @@ func noneAnswer(t *testing.T, what string, v *visitor, addresses []string) {
 	t.Helper()
 	for _, name := range addresses {
 		method, path, _ := strings.Cut(name, " ")
-		is, never := v.send(httptest.NewRequest(method, site+path, nil)), v.send(httptest.NewRequest(method, site+"/admin/never", nil))
+		// The path alone: with a server before it, a CONNECT names another address than this one.
+		is, never := v.send(httptest.NewRequest(method, path, nil)), v.send(httptest.NewRequest(method, "/admin/never", nil))
 		if is.status != http.StatusNotFound || sameAnswer(is, never) != "" {
 			t.Errorf("PAY-AC42 %s answers %s with %d, to %q; and what never was with %d", what, name, is.status, is.to, never.status)
 		}
