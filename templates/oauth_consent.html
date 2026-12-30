@@ -23,7 +23,7 @@
   {{if .AskedFor}}
   {{/* Shown, not pre-ticked: a client asks for whatever the server advertises,
        so the request is not a recommendation. */}}
-  <p class="field-hint"><bdi>{{.ClientName}}</bdi> asked for {{.AskedFor}}. Only <strong>read</strong> is ticked to start; tick the rest only if it needs them.</p>
+  <p class="field-hint"><bdi>{{.ClientName}}</bdi> asked for {{.AskedFor}}. Only <strong>Read</strong> is ticked to start; tick the rest only if it needs them.</p>
   {{end}}
 
   {{template "access-fields" .}}{{end}}
