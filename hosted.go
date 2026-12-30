@@ -992,7 +992,7 @@ func (h *hosting) websiteOr(website, app http.HandlerFunc) http.HandlerFunc {
 func (h *hosting) lastUsedFor(r *http.Request, userID string) (string, error) {
 	var payers []roles.Role
 	if strings.HasPrefix(r.URL.Path, h.signIns.Root+"/admin/plan/choose/") {
-		payers = slices.DeleteFunc([]roles.Role{roles.Owner, roles.Admin, roles.Member}, func(role roles.Role) bool {
+		payers = slices.DeleteFunc(slices.Clone(roles.All), func(role roles.Role) bool {
 			return !roles.As(role).Can(roles.ChangePlan)
 		})
 	}
