@@ -51,7 +51,7 @@ Builder: logic-builder · strict review
 - none of its own: phase 1's to 4's tests hold
 
 ### T49 · A form takes JSON
-Status: todo
+Status: done
 Covers: TAG-R10, TAG-AC16
 Depends on: none
 Touches: internal/handler (submit_fields, submit, waitlist_submit), internal/hosted, routes.go, docs
@@ -65,7 +65,7 @@ Builder: adapter-builder · strict review
 - TAG-R10: a kind that says JSON with letters after it, in capitals, or JSON sent as a form → by what it says it is
 
 #### Criteria
-- [ ] TAG-AC16
+- [x] TAG-AC16
 
 ### T50 · The person's address, whatever its field is called
 Status: todo
