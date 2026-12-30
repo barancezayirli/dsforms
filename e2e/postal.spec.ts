@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { phone, reasonOutOfSight } from './support/expect.ts';
 import { expect, test as ofTheService, type Holds } from './support/hosted.ts';
 import { button, field, fills, main } from './support/parts.ts';
@@ -68,5 +69,44 @@ for (const size of [phone, { width: 1440, height: 700 }]) {
     await page.getByRole('dialog').getByRole('button', { name: 'Send to 2 people' }).click();
     await expect(field(page, 'Postal address')).toHaveAttribute('aria-invalid', 'true');
     expect(await reasonOutOfSight(page), 'the reason is in the window').toEqual([]);
+  });
+}
+
+for (const javaScriptEnabled of [true, false]) {
+  test(`LCH-R17: ${javaScriptEnabled ? 'with a script' : 'without a script'}, a page that was left open takes back no address that was given meanwhile`, async ({ browserOf, hosted }) => {
+    const write = hosted.at('Acme', '/admin/waitlists/acme-list/broadcast');
+    const [left, other] = [await (await browserOf(ada, { javaScriptEnabled })).newPage(), await (await browserOf(ada, { javaScriptEnabled })).newPage()];
+    const sends = async (page: Page, letter: Record<string, string>) => {
+      await fills(page, letter);
+      await button(page, 'Send to 2 people').click();
+      if (javaScriptEnabled) await page.getByRole('dialog').getByRole('button', { name: 'Send to 2 people' }).click();
+      await page.waitForURL(/\/broadcasts\/[^/]+$/);
+    };
+    const kept = async (is: string, when: string) => {
+      const page = await left.context().newPage();
+      await page.goto(write);
+      await expect(field(page, 'Postal address'), when).toHaveValue(is);
+      await page.close();
+    };
+    await other.goto(write);
+    await sends(other, { Subject: subject, Text: text, 'Postal address': address });
+
+    // Opened with an address of two lines, which the browser sends back with line ends of its own.
+    await left.goto(write);
+    await other.goto(write);
+    const moved = 'PO Box 12\n00000 Otherville';
+    await sends(other, { Subject: 'We moved', Text: text, 'Postal address': moved });
+    await sends(left, { Subject: 'From the open page', Text: text });
+    await kept(moved, 'nobody changed the field of the open page');
+
+    // The same after a refusal of the open page.
+    await left.goto(write);
+    await fills(left, { Subject: '   ', Text: text });
+    await button(left, 'Send to 2 people').click();
+    await expect(main(left).getByText('Type a subject.')).toBeVisible();
+    await other.goto(write);
+    await sends(other, { Subject: 'We moved back', Text: text, 'Postal address': address });
+    await sends(left, { Subject: 'From the refused page', Text: text });
+    await kept(address, 'nobody changed the field of the page that was refused');
   });
 }

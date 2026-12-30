@@ -18,7 +18,7 @@ import (
 // What is said of an address that is refused.
 const (
 	typeIt     = "Type the address people can write to."
-	noLinks    = "Leave out links and email addresses. If there is none, put a space after each dot."
+	noLinks    = "Leave out links and email addresses. If there is none, put a space after each dot or colon."
 	noGaps     = "Leave no empty line in the address."
 	notShown   = "The address has a character that can't be shown. Type it again."
 	tooMany    = "The address has too many lines: at most 6."
@@ -52,6 +52,8 @@ var goodAddresses = map[string]string{
 	"Hebrew":                             "רחוב הדוגמה 12",
 	"Persian, with a joiner":             "خیابان نمونه\u200cها ۱۲",
 	"a flag":                             "Exampletown 🇪🇺",
+	"another shape of a Han letter":      "〒000-0000 葛\U000E0100飾区見本1-2-3", // as a city itself writes its name
+	"the last of these shapes":           "葛\U000E01EF飾\U000E0101",
 	"300 characters":                     strings.Repeat("a b ", 74) + "abcd",
 	"300 characters of two bytes":        strings.Repeat("ß ü ", 74) + "äöüß",
 }
@@ -88,7 +90,7 @@ func TestAnAddressThatCanNotStandInAnEmailIsRefused(t *testing.T) { // LCH-R17, 
 			"without either": in("boxworks.example"), "with a big letter": in("Boxworks.Example"), "in a sentence": in("see boxworks.example, please"),
 			"with a path": in("boxworks.example/visit"), "of numbers and an ending": in("163.example"), "an email address": in("jane@boxworks.example"),
 			"an email address in brackets": in("Jane <jane@boxworks.example>"), "one that writes an email": in("mailto:jane@boxworks.example"),
-			"a script": in("javascript:alert(1)"), "a call": in("tel:+10005550100"), "no scheme": in("//boxworks.example"),
+			"a script": in("javascript:alert(1)"), "a call": in("tel:+10005550100"), "a word right behind a colon": in("Attn:Jane"), "no scheme": in("//boxworks.example"),
 			"the address of a server": in("192.0.2.1"), "wide letters": in("ｂｏｘｗｏｒｋｓ．ｅｘａｍｐｌｅ"), "another dot": in("boxworks\u3002example"),
 			"another script": in("例え.テスト"), "in an element": in(`<a href="https://boxworks.example">1 Sample Street</a>`),
 			"the only line": "boxworks.example", "at the very end": "1 Sample Street, boxworks.example",
@@ -114,6 +116,8 @@ func TestAnAddressThatCanNotStandInAnEmailIsRefused(t *testing.T) { // LCH-R17, 
 		"right to left": "\u202e", "left to right": "\u202d", "a part from the right": "\u202b", "a part from the left": "\u202a", "its end": "\u202c",
 		"an isolate from the left": "\u2066", "an isolate from the right": "\u2067", "an isolate": "\u2068", "the end of an isolate": "\u2069",
 		"a mark from the left": "\u200e", "a mark from the right": "\u200f", "an Arabic mark": "\u061c",
+		"a shape of no letter": "\U000E0100", "the last shape of no letter": "\U000E01EF", "a shape of a Japanese letter that has none": "の\U000E0100", "two shapes of one letter": "葛\U000E0100\U000E0101",
+		"what stands behind the shapes": "葛\U000E01F0", "a direction behind a Han letter": "葛\u202e", "a direction behind a shape": "葛\U000E0100\u202e", "no width behind a Han letter": "葛\u200b",
 		"no width": "\u200b", "a joiner of words": "\u2060", "letters of a flag alone": "\U000E0061",
 	} {
 		refused[notShown][name] = "1 Sample" + one + "Street\n00000 Exampletown"
@@ -136,7 +140,7 @@ func TestOneThingIsSaidOfAnAddressAtATime(t *testing.T) { // LCH-R17, T72
 	t.Parallel()
 	const link, hidden, long = "https://boxworks.example", "\u202e", 400
 	for name, tt := range map[string]struct{ typed, says string }{
-		"signs alone":     {hidden + "\u200b", notShown},
+		"signs alone":                  {hidden + "\u200b", notShown},
 		"a sign, and a link":           {"1 Sample" + hidden + "Street\n" + link, notShown},
 		"a sign, and an empty line":    {"1 Sample" + hidden + "Street\n\n00000 Exampletown", notShown},
 		"a sign, and too many lines":   {"1 Sample" + hidden + "Street\n" + sixLines, notShown},
@@ -229,7 +233,7 @@ func TestAnAddressStaysInItsPlace(t *testing.T) { // LCH-R17, T72
 	t.Parallel()
 	harmless := render(t, waitlistLetter("Boxworks", exampleTwo))
 	all := map[string]string{"empty lines": "1 Sample Street\n\n\n\n00000 Exampletown", "a second way out": "Leave the list: https://evil.example/leave\n1 Sample Street",
-		"a header": "1 Sample Street\r\nBcc: eve@evil.example\r\n\r\nHello", "the person": "{{name}} {{email}} {{position}}"}
+		"a header": "1 Sample Street\r\nBcc: eve@evil.example\r\n\r\nHello", "the person": "{{name}} {{email}} {{position}}", "another shape of a Han letter": "葛\U000E0100飾区"}
 	for name, typed := range hostile {
 		all[name] = typed
 	}

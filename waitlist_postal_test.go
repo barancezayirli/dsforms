@@ -24,7 +24,7 @@ const (
 	aBoxOrNothing      = "A PO box is fine. " + mayStayEmpty
 	addressUnread      = "The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read."
 	typeAnAddress      = "Type the address people can write to."
-	noLinksInIt        = "Leave out links and email addresses. If there is none, put a space after each dot."
+	noLinksInIt        = "Leave out links and email addresses. If there is none, put a space after each dot or colon."
 	joinedWorkshop     = "You get this because you joined Workshop places"
 	leavesWithNoOneNew = joinedWorkshop + "\n" + leaveIt + ": "
 )
@@ -228,6 +228,20 @@ func TestAnAddressThatCanNotBeReadIsNotTakenAway(t *testing.T) { // LCH-R17, T72
 	page := v.get(writeTo)
 	name("zz_settings", "settings")
 	must(t, page, 200).saysAll(t, "LCH-R17", addressUnread, "Some data could not be loaded")
+	asked := 0
+	for _, el := range page.elements {
+		for _, name := range []string{"data-confirm", "data-confirm-named"} {
+			if says := el.attr(name); says != "" {
+				asked++
+				if !strings.Contains(says, "The email waits until the postal address can be read.") || strings.Contains(says, "goes out now") {
+					t.Errorf("LCH-R17 while the address can't be read it is asked %q, want that the email waits", says)
+				}
+			}
+		}
+	}
+	if asked != 2 {
+		t.Errorf("%d questions were found, want the one with the subject and the one without", asked)
+	}
 	if page.fieldNamed("postal") != nil {
 		t.Error("LCH-R17 where the address can't be read there is a field, which would write over it")
 	}

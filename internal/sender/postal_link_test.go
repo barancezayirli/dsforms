@@ -56,15 +56,15 @@ func TestANumberBehindAColonIsNoLink(t *testing.T) { // LCH-R17, T72
 
 // TestWhatLooksLikeALinkIsNoneOnceItIsSetApart: some honest words can't be told from a web address without a list of
 // endings, and a few are one (".box", ".so", ".no", ".tv"). They are refused, and taken once whoever types them does what
-// the page says: a space after the dot.
+// the page says: a space after the dot or the colon.
 func TestWhatLooksLikeALinkIsNoneOnceItIsSetApart(t *testing.T) { // LCH-R17, T72
 	t.Parallel()
 	for _, address := range []string{"P.O.Box 12", "C.so Esempio 1", "P.zza Esempio 1", "V.le Esempio 1", "H.No.12-3", "Eksempelvej 1, 2.tv", "Straße des 17.Juni 1", "ul.Przykładowa 5",
-		"г.Пример, ул.Примерная", "ถ.ตัวอย่าง", "TP.HCM", "Hs.Nr.5", "Bldg.B2"} {
+		"г.Пример, ул.Примерная", "ถ.ตัวอย่าง", "TP.HCM", "Hs.Nr.5", "Bldg.B2", "Attn:Jane Doe", "c/o:J.R. Doe"} {
 		if !sender.HoldsLink(address) {
 			t.Errorf("LCH-R17 %q is taken, and an email program may make a link of it", address)
 		}
-		if apart := strings.TrimSpace(strings.ReplaceAll(address, ".", ". ")); sender.HoldsLink(apart) {
+		if apart := strings.TrimSpace(strings.NewReplacer(".", ". ", ":", ": ").Replace(address)); sender.HoldsLink(apart) {
 			t.Errorf("LCH-R17 %q is refused still, though it has the spaces that the page asks for", apart)
 		}
 	}
@@ -76,7 +76,7 @@ func TestALinkInAnAddressIsFound(t *testing.T) { // LCH-R17, T72
 	links := []string{
 		"boxworks.example", "BOXWORKS.EXAMPLE", "Boxworks.Example", "x.y.example", "s.p.a.example", "boxworks.a.example", "a.co", "1.fm", "2001.example", "boxworks.7up.example",
 		"boxworks.example.", "(boxworks.example)", "\"boxworks.example\"", "boxworks.example:8080", "a.b.example/c", "bit.example/x", "box-works.example",
-		"boxworks.xn--p1ai", "boxworks.भारत", "例え.中国", "例え。テスト", "boxworks.ไทย", "مثال.امارات", "пример.рф",
+		"boxworks.xn--p1ai", "boxworks.भारत", "例え.中国", "例え。テスト", "葛\U000E0100飾.example", "葛飾.葛\U000E0100飾", "boxworks.ไทย", "مثال.امارات", "пример.рф",
 		"boxworks．ｅｘａｍｐｌｅ", "boxworks․example", "boxworks﹒example", "boxworks.𝐞𝐱𝐚𝐦𝐩𝐥𝐞", "boxworks.\u00adexample", "boxworks.e\u200bxample", "boxworks.e\u0301xample",
 		"192.0.2.1", "Str.192.0.2.1", "http://a", "HTTPS://boxworks", "//boxworks", "www.b", "mailto:jane", "javascript:x", "file:x",
 		"jane@boxworks", "jane＠boxworks", "j.r@b", "tel:+10005550100",

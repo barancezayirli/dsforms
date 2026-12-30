@@ -993,7 +993,7 @@ export const states: State[] = [
     await fills(page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\nboxworks.example' });
     await button(page, 'Send to 1 person').click();
     await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
-    await says(page, 'Leave out links and email addresses. If there is none, put a space after each dot.');
+    await says(page, 'Leave out links and email addresses. If there is none, put a space after each dot or colon.');
   } },
   { name: 'new email, an address is kept', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
     await fills(at.page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\n00000 Exampletown' });
