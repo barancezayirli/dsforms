@@ -68,7 +68,7 @@ Builder: adapter-builder · strict review
 - [x] TAG-AC16
 
 ### T50 · The person's address, whatever its field is called
-Status: todo
+Status: done
 Covers: TAG-R11, TAG-AC17
 Depends on: T49
 Touches: internal/fields, internal/handler, internal/steps, internal/twenty, internal/screen
@@ -78,7 +78,7 @@ Builder: logic-builder
 - TAG-R11: a place that looks for `email` by itself fails a test
 
 #### Criteria
-- [ ] TAG-AC17
+- [x] TAG-AC17
 
 ### T51 · Tags where messages are read
 Status: todo

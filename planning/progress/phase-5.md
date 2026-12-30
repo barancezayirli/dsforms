@@ -7,3 +7,5 @@
 - 2026-12-29 17:54 T48 done, merged aabb80d5
 - 2026-12-29 17:35 T49 built c08c52b4, T47 at 17:59 0fb34f36, both to their strict reviews
 - 2026-12-29 18:02 T49 done, merged: no important finding. TAG-AC16: e2e/json.spec.ts (another origin, a real browser), asked_first_test.go, sent_as_json_test.go
+- 2026-12-29 18:47 the owner: every value of a field that is sent several times is kept (T57), and every test counts for coverage wherever it stands (T58); phase 4 merged
+- 2026-12-29 19:23 T50 done, merged. TAG-AC17: person_address_test.go, e2e/fields.spec.ts; pictures in planning/qa/phase-5/t50/. A hint at an Email field after the first is new and was not drawn
