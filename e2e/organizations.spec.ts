@@ -926,6 +926,8 @@ test.describe('the whole way through', () => {
     await admin.goto(settings);
     await look(admin, 'You are a member.');
     for (const words of ['Your role', 'An owner or an admin can change the settings.', 'You lose access to its messages at once.']) await look(admin, words);
+    await admin.goto(hosted.at('Acme', '/admin/skills'));
+    await look(admin, 'Only owners and admins can use this. Ask one of them.');
 
     // One address too often: what was typed stays, beside the reason.
     const tooMany = main(owner).getByText('Too many invites were sent.');
