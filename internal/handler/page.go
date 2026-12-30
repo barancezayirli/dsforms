@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -104,6 +105,14 @@ type Base struct {
 	Everyone roles.Who
 }
 
+type suspendedKey struct{}
+
+// WithSuspended says of a request that it is for a page of a suspended organization, which has this name:
+// its pages that are still answered stand by themselves. Only the hosted service's front door says it.
+func WithSuspended(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, suspendedKey{}, name)
+}
+
 // Switching is where somebody can go from the organization they are in.
 type Switching interface {
 	// Places is the organizations of the person and the invites that wait for them.
@@ -149,8 +158,12 @@ type PageData struct {
 	Released map[string]any
 	// Owed is the notice of a payment that is missing, for owners on the hosted service.
 	Owed map[string]any
-	Nav  store.NavCounts
-	DB   DBStatus
+	// ByItself says that the page has no menu, as everything that the menu leads to is closed. Shut
+	// is the name of the suspended organization where the page says so and leads back, "" where not.
+	ByItself bool
+	Shut     string
+	Nav      store.NavCounts
+	DB       DBStatus
 
 	// Degraded means some of the data on this page could not be loaded, so the
 	// page can say so instead of presenting the gaps as facts.
@@ -291,6 +304,12 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		}
 		data.Released, data.Flash = box, nil
 		data.Degraded = data.Degraded || !whole
+	}
+
+	// What else the pages of an organization have leads to what is closed while it is suspended.
+	if name, _ := r.Context().Value(suspendedKey{}).(string); name != "" {
+		data.ByItself, data.Shut = true, name
+		return data
 	}
 
 	// The page that puts it right says it all itself.

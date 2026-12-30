@@ -77,6 +77,8 @@ type Store interface {
 	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
 	DeclineInvite(id, userID string) error
 	MembershipsOf(userID string) ([]service.Membership, error)
+	Members(organization string) ([]service.Membership, error)
+	Suspended(organization string) (service.Suspension, error)
 
 	OnlyOwnerOf(userID string) ([]service.Organization, error)
 	AddressesOf(organization, userID string) ([]string, error)

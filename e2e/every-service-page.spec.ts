@@ -145,10 +145,10 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| (?:hosted|website) \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'service': 'T66 and T68 of phase 6', 'email.service': 'T62 of phase 6', 'waitlist.write.address': 'T72 of phase 6',
+  'service': 'T66 and T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion', 'waitlist.write.address': 'T72 of phase 6',
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
-  'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
+  'settings.domain': 'phase 4',
   'web.formspree': 'after launch',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',

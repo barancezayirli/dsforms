@@ -37,7 +37,8 @@ func (o *Organization) Question(w http.ResponseWriter, r *http.Request) {
 	o.question(w, r, nil)
 }
 
-// question is that page. Where something is paid that goes on it says to cancel that first.
+// question is that page. Where something is paid that goes on it says to cancel that first, but not
+// while the organization is suspended: the page to cancel is closed, and deleting ends what is paid.
 func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong handler.Mistakes) {
 	organization, err := o.Main.Organization(o.ID)
 	if errors.Is(err, service.ErrNotFound) {
@@ -80,7 +81,11 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 	if err != nil {
 		return err
 	}
-	if stands.GoesOn() && o.Behind.o.Till != nil {
+	shut, err := IsSuspended(o.Main, o.ID)
+	if err != nil {
+		return err
+	}
+	if stands.GoesOn() && !shut && o.Behind.o.Till != nil {
 		user, _ := auth.UserFromContext(r.Context())
 		o.Behind.askHowItStands(r.Context(), o.ID, user.ID)
 		if stands, err = o.Main.Standing(o.ID); err != nil {
@@ -88,7 +93,7 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 		}
 	}
 	switch {
-	case stands.GoesOn():
+	case stands.GoesOn() && !shut:
 		what, err := o.paidFor(stands)
 		if err != nil {
 			return err

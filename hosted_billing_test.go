@@ -356,6 +356,32 @@ func TestAnInvoiceInAnotherCurrencyAndAnotherState(t *testing.T) { // PAY-AC23, 
 	}
 }
 
+// TestOnlyABillThatWasPaidReadsPaid: each state that there is, and more than there are.
+func TestOnlyABillThatWasPaidReadsPaid(t *testing.T) { // LCH-R14, PAY-AC23, design E8d
+	t.Parallel()
+	says := map[pay.InvoiceState]string{pay.InvoiceOpen: "not paid", pay.InvoicePaid: "paid", pay.InvoiceClosed: "closed", pay.InvoiceNotCharged: "not charged"}
+	var all []pay.Invoice
+	for n := range 12 {
+		all = append(all, pay.Invoice{ID: fmt.Sprint("in_made_up_", n), At: utc(time.March, 9, 14, 0), Sum: pay.Money{Amount: int64(1100 + n), Currency: "usd"},
+			PaidBack: pay.Money{Currency: "usd"}, State: pay.InvoiceState(n)})
+	}
+	c := aCounter(t, aMarchDay, func(d *hostedDeps) {
+		d.till = tillBills{Till: d.till, invoices: func() []pay.Invoice { return slices.Clone(all) }}
+	})
+	c.beginsToPay(stripetest.Good, "small")
+	rows := saidOf(c.allInvoices(c.owner()))
+	for n, one := range all {
+		is := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, one.Sum.Shown()) })
+		word := says[one.State]
+		switch {
+		case word != "" && (is < 0 || rows[is] != "March 9, 2027 "+one.Sum.Shown()+" "+word):
+			t.Errorf("design E8d a bill in state %d is not said to be %q: %q", n, word, rows)
+		case word == "" && is >= 0 && !strings.HasSuffix(rows[is], " unknown"):
+			t.Errorf("design E8d a bill in state %d, which nobody knows, reads %q", n, rows[is])
+		}
+	}
+}
+
 // TestEveryInvoiceCanBeReached, however many there are, each once and the newest first.
 func TestEveryInvoiceCanBeReached(t *testing.T) { // PAY-AC23
 	t.Parallel()

@@ -32,25 +32,29 @@ var link = regexp.MustCompile(`(?i)://` +
 	`|[\pL\pN]\pM*@[\pL\pN]` +
 	`|[\pL\pN]\pM*[` + sender.Dots + `]\pL\pM*(?:\pL\pM*)+(?:[^\pL\pN\pM]|$)`)
 
-// ReadName is the name of an organization as it is kept: without the blanks at its ends.
-// Everything that takes one asks it, as our emails carry the name.
-func ReadName(typed string) (string, error) {
-	name := sender.TrimBlank(typed)
-	// What an email program would show of it, which is judged too.
-	seen := strings.Map(func(r rune) rune {
+// seen is what an email program would show of a text.
+func seen(text string) string {
+	return strings.Map(func(r rune) rune {
 		if sender.Hidden(r) {
 			return -1
 		}
 		return r
-	}, name)
+	}, text)
+}
+
+// ReadName is the name of an organization as it is kept: without the blanks at its ends.
+// Everything that takes one asks it, as our emails carry the name.
+func ReadName(typed string) (string, error) {
+	name := sender.TrimBlank(typed)
+	shown := seen(name) // judged too
 	switch {
 	case !utf8.ValidString(name) || strings.ContainsFunc(name, sender.BreaksOrTurns):
 		return "", ErrNameIsHidden
-	case sender.Blank(seen):
+	case sender.Blank(shown):
 		return "", ErrNoName
 	case utf8.RuneCountInString(name) > longestName*signsInALetter || sender.Letters(name) > longestName:
 		return "", ErrLongName
-	case link.MatchString(name) || link.MatchString(seen):
+	case link.MatchString(name) || link.MatchString(shown):
 		return "", ErrNameIsALink
 	}
 	return name, nil

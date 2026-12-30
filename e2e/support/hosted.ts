@@ -67,6 +67,8 @@ export interface Hosted extends App {
   uses(organization: string, emails: number): void;
   /** Gives an organization an exception, until so many days from now, as the command for it does. */
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
+  /** Suspends an organization with the command for it, beside the service that runs. */
+  suspends(organization: string): void;
   /**
    * From now on the file with everything of an organization is begun and never done: a small one is there before anybody
    * could look. What it reads of why a message is held has no end, and nothing else but the quarantine reads that. A
@@ -197,6 +199,9 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
         id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date((stripe?.now().getTime() ?? Date.now()) + days * 86_400_000).toISOString().slice(0, 10));
     },
+    suspends: (organization: string) => {
+      execFileSync(binary, ['org', 'suspend', id(organization), 'why=A reason for its owner alone'], { cwd: app.folder, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...clock, HOSTED_DIR: join(app.folder, 'hosted') } });
+    },
     neverEndsItsFile: (organization: string) => {
       const db = new DatabaseSync(join(app.folder, 'hosted', 'orgs', `${id(organization)}.db`), { timeout: 5_000 });
       try {
@@ -259,7 +264,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go, failed_mail.go and terms_mail.go have the words of emails and no page: the tests of internal/hosted and hosted_terms_test.go ask for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !ofNewTerms.sentences(file) && !/(limit|fail\w*|terms)_mail\.go$/.test(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !ofSuspending.sentences(file) && !ofNewTerms.sentences(file) && !/(limit|fail\w*|terms)_mail\.go$/.test(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -367,6 +372,14 @@ export const ofRemoving = {
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
 };
 
+/** Of a suspended organization: suspended.spec.ts comes to each. */
+export const ofSuspending: OnlyThere = {
+  pages: [], posts: [], templates: [],
+  // The line over a page that goes on.
+  partsOf: { 'base.html': { says: ['is suspended.', 'Go back'] } },
+  sentences: (file: string) => file.endsWith('/suspended.go'),
+};
+
 /**
  * The website: the states of every-service-page.spec.ts come to each, and website.spec.ts goes its ways. Its home page is at
  * "/", which an install answers too, so that address is not on the list.
@@ -378,7 +391,7 @@ export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
 };
 
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
-const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofTheWebsite, ofNewTerms];
+const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofSuspending, ofTheWebsite, ofNewTerms];
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {

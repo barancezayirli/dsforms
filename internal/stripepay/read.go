@@ -138,7 +138,8 @@ func paidUntil(s *stripe.Subscription) time.Time {
 // change that waits.
 func summary(s *stripe.Subscription) pay.Subscription {
 	out := pay.Subscription{ID: s.ID, Organization: s.Metadata[metaOrganization], State: state(s.Status), Word: string(s.Status),
-		Began: moment(s.StartDate), PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt)}
+		Began: moment(s.StartDate), PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt), Paused: s.PauseCollection != nil}
+	out.PausedByHand = out.Paused && s.Metadata[metaPaused] == ""
 	if s.Customer != nil {
 		out.Customer = s.Customer.ID
 	}
@@ -1115,6 +1116,10 @@ func invoice(i *stripe.Invoice) pay.Invoice {
 		out.State = pay.InvoicePaid
 	case stripe.InvoiceStatusVoid, stripe.InvoiceStatusUncollectible:
 		out.State = pay.InvoiceClosed
+		// The bill of a paused month is void without anybody having been asked for it.
+		if i.Status == stripe.InvoiceStatusVoid && i.BillingReason == stripe.InvoiceBillingReasonSubscriptionCycle && i.AttemptCount == 0 {
+			out.State = pay.InvoiceNotCharged
+		}
 	}
 	return out
 }

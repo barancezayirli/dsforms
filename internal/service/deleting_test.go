@@ -183,6 +183,7 @@ func aParting(t *testing.T) *parting {
 	if _, _, err = w.AskExport(p.one, p.mia.ID); err != nil {
 		t.Fatal(err)
 	}
+	w.must(second(w.Suspend(p.elsewhere, "Made up.", service.By{Person: p.mia.ID}))) // as whoever runs the service
 	w.must(w.KeepCheckout(p.one, service.Checkout{Key: "key-1", By: p.mia.ID, Plan: big, Prices: []string{"price_1"}, Page: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon.Add(time.Hour), Since: noon}))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: p.one, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{p.ada.ID, p.mia.ID}, false))
 	w.must(w.NotePayment(p.one, noon, []string{p.ada.ID, p.mia.ID}))
@@ -326,6 +327,7 @@ var ofAPerson = map[string]string{
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
 	"exports.user_id":       "an id that leads to nobody: the file stays for the owners that are left",
+	"service_log.person":    "an id that leads to nobody: what was done stays in the log, whoever is gone (LCH-R13)",
 	"checkouts.user_id":     "an id that leads to nobody: what was begun can still be paid, and is the owners' that are left. It goes once it is paid or over",
 }
 
@@ -359,10 +361,11 @@ var ofNobody = map[string]string{
 	"oauth_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at organization_id",
 	"oauth_looks":           "client_id until",
 	"oauth_refresh_tokens":  "token_hash grant_id expires_at used_at",
-	"organizations":         "id name plan made_at as_made to_make leaving_at",
+	"organizations":         "id name plan made_at as_made to_make leaving_at suspended_at suspended_why", // the reason is about the organization, by whoever runs the service
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale twenty freebie own_name",
 	"rounds":                "id done_at",
 	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed tried due", // the customer is the organization, and owed has sums by the invoices of Stripe
+	"service_log":           "at agent did about ended",                                                                           // ids and set words alone: TestTheLogHoldsNobodysWords
 	"sessions":              "token_hash created_at expires_at",
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization

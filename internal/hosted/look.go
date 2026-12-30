@@ -41,6 +41,8 @@ type why struct {
 	// lost collects, for a round, those for which Stripe has no such subscription: they are
 	// judged when all have been looked at. nil is a look by itself.
 	lost *[]unfound
+	// found, where it is not nil, gets those of the organization that go on.
+	found *[]pay.Subscription
 }
 
 // orgTurn has the looks at one organization take turns. It is a channel of one, for the reason
@@ -136,21 +138,40 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 // askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
 // left of a change that was chosen.
 func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
-	chosen, beside, err := b.ask(ctx, organization, reason)
+	d, err := b.deedsOf(organization)
 	if err != nil {
 		return err
+	}
+	var found []pay.Subscription
+	reason.found = &found
+	chosen, beside, err := b.ask(ctx, organization, reason)
+	if err != nil {
+		// Also where it can't be said how it stands, and never can: a suspended one is not charged, and one
+		// that was opened again is.
+		if _, is := d.suspended(); (is || d.owes == service.DidCharge) && !b.o.Work.Stopped() {
+			_, stopped := b.forDeed(ctx, organization, d, pay.Subscription{}, nil)
+			return errors.Join(err, stopped)
+		}
+		return errors.Join(err, b.waitsForDeed(organization, d))
 	}
 	// Each step goes by itself: what one of them is refused, or can't do now, keeps no other
 	// from its turn.
 	owed := b.owed(ctx, organization)
+	// Before anything else at Stripe: what a suspension or its end asks for.
+	held, forDeed := b.forDeed(ctx, organization, d, chosen, found)
 	// Where what was found isn't believed yet (lost), nothing is done about money either.
 	acted, missing := b.whatIsMissing(ctx, organization, chosen)
 	if acted {
 		_, more, err := b.ask(ctx, organization, why{})
 		missing = errors.Join(missing, more, err)
 	}
+	missing = errors.Join(missing, forDeed)
 	var taken []string
-	wrote, finished := b.finish(ctx, organization, reason.listed != nil, &taken)
+	var wrote bool
+	var finished error
+	if !held { // nothing that was chosen is done at Stripe meanwhile
+		wrote, finished = b.finish(ctx, organization, reason.listed != nil, &taken)
+	}
 	// Whether a look after it failed, which no row keeps.
 	var unseen error
 	if wrote {
@@ -264,6 +285,9 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	b.mu.Lock()
 	delete(b.till.lostSince, organization)
 	b.mu.Unlock()
+	if reason.found != nil {
+		*reason.found = found
+	}
 
 	// Only what can be taken over stands beside others, and only that is ended. Where nothing
 	// can, what is wrong with it is Settle's to say.

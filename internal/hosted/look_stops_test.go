@@ -78,6 +78,16 @@ func (m *mortal) EndNow(ctx context.Context, key, subscription string) error {
 	return err
 }
 
+func (m *mortal) Pause(ctx context.Context, subscription string) error {
+	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.Pause(ctx, subscription) })
+	return err
+}
+
+func (m *mortal) GoOn(ctx context.Context, subscription string) error {
+	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.GoOn(ctx, subscription) })
+	return err
+}
+
 func (m *mortal) PayBack(ctx context.Context, key, invoice string) (pay.Money, error) {
 	return inLife(m, func() (pay.Money, error) { return m.Till.PayBack(ctx, key, invoice) })
 }

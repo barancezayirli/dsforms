@@ -126,10 +126,16 @@ func (m *Main) AddressFound(organization, id string) error {
 	return nil
 }
 
-// OrganizationAt is whose a form or a waitlist is or was.
-func (m *Main) OrganizationAt(id string) (organization string, err error) {
-	if err := m.db.QueryRow("SELECT organization_id FROM addresses WHERE id = ?", id).Scan(&organization); err != nil {
+// OrganizationAt is whose a form or a waitlist is or was. suspended, where one is given, says whether that
+// organization is: in the one question, so that nothing more has to be read before a visitor is answered.
+func (m *Main) OrganizationAt(id string, suspended ...*bool) (organization string, err error) {
+	var shut bool
+	if err := m.db.QueryRow("SELECT a.organization_id, "+isSuspended+" FROM addresses a "+
+		"LEFT JOIN organizations o ON o.id = a.organization_id WHERE a.id = ?", id).Scan(&organization, &shut); err != nil {
 		return "", fmt.Errorf("organization at an address: %w", err)
+	}
+	for _, one := range suspended {
+		*one = shut
 	}
 	return organization, nil
 }

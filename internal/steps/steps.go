@@ -32,7 +32,7 @@ const (
 // Outcome is what came of one try.
 type Outcome struct {
 	Is        Is
-	Why       store.Why // of one that was left out
+	Why       store.Why // of one that was left out, or of Refused where it is not the other program that did
 	Said      string    // one short sentence
 	NotBefore time.Time // of Failed and NotYet, where the other side named a time
 
@@ -140,6 +140,28 @@ var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, tim
 // one at least and fewer than store.RunTries.
 func After(failed int) time.Duration { return after[failed-1] }
 
+// LastAfter is how long after the first try of a step the last one is.
+func LastAfter() (sum time.Duration) {
+	for _, one := range after {
+		sum += one
+	}
+	return sum
+}
+
+// lastDue is when the last try of a claimed run is due by its schedule, where the run waited for a time: ok is
+// false for one that was never put off to one, as one that a person has tried again.
+func lastDue(run store.Run) (last time.Time, ok bool) {
+	if run.NotBefore.IsZero() {
+		return last, false
+	}
+	last = run.NotBefore
+	// The claim has counted the try that is at hand.
+	for _, one := range after[min(max(run.Tries-1, 0), len(after)):] {
+		last = last.Add(one)
+	}
+	return last, true
+}
+
 // Slow says whether a step of a kind asks another program over many calls, which can take
 // long. On the service such runs have places of their own, so that no email and no notice waits
 // for one.
@@ -155,6 +177,10 @@ type Runner struct {
 	Data Data
 	Work *underway.Work
 	Now  func() time.Time // nil is time.Now
+	// Stale says of a run that waits, whose own last try was due then, that it is not done any more: that
+	// time fell into one in which none was begun. never says that it was not tried and goes to a visitor,
+	// who is not written to so long after. nil says it of none.
+	Stale func(lastDue time.Time, never bool) bool
 	// Until ends every try that is under way, and none begins after: the program has to end.
 	// What it cut off was no try. nil ends none.
 	Until context.Context
@@ -680,6 +706,17 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 
 // do has the doer of a run do it.
 func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
+	// It has failed, as one whose tries are used up, so that a person can have it tried again.
+	last, ok := lastDue(run)
+	// One that goes to whoever sent the message, begun as it came and never tried, carries a time that a run
+	// that waits has no other use for (store.TakeSubmission): its last try was due as long after the message.
+	never := run.Tries <= 1 && run.NotBefore.IsZero() && !run.At.IsZero()
+	if never {
+		last, ok = sub.CreatedAt.Add(LastAfter()), true
+	}
+	if ok && r.Stale != nil && r.Stale(last, never) {
+		return Outcome{Is: Refused, Why: store.WhyWaited, Untried: true, Said: "It waited too long to be done"}
+	}
 	doer := r.Do[string(run.Kind)]
 	if doer == nil {
 		if needsMailServer(run.Kind) {
@@ -740,15 +777,11 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 		said = func() error { return r.Data.RunDone(run.ID, out.Said, now) }
 	case Refused:
 		gaveUp = true
-		said = func() error {
-			// One that asked nobody gives back the try of its claim.
-			if out.Untried {
-				if err := r.Data.RunPutBack(run.ID, time.Time{}); err != nil {
-					return err
-				}
-			}
-			return r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{})
+		why := cmp.Or(out.Why, store.WhyRefused)
+		if out.Untried { // it gives back the try of its claim
+			why = why.NotAsked()
 		}
+		said = func() error { return r.Data.RunFailed(run.ID, why, out.Said, now, time.Time{}) }
 	case LeftOut:
 		said = func() error { return r.Data.RunLeftOut(run.ID, out.Why, out.Said, now) }
 	case NotYet:

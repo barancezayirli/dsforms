@@ -255,6 +255,15 @@ func (p VisitorPages) Gone(w http.ResponseWriter, r *http.Request, waitlist bool
 	p.refuse(w, r, aMessage, formGone)
 }
 
+// Closed answers a post to a form or a waitlist that takes nothing for now. It doesn't say why.
+func (p VisitorPages) Closed(w http.ResponseWriter, r *http.Request, waitlist bool) {
+	what := turnedAway{status: http.StatusForbidden, icon: "prohibit", title: "This form is closed", advice: whenGone, error: "form is closed"}
+	if waitlist {
+		what.title, what.error = "This list is closed", "waitlist is closed"
+	}
+	p.refuse(w, r, sentTo(waitlist), what)
+}
+
 // Unavailable answers a post that nothing could be done with: it was not taken.
 func (p VisitorPages) Unavailable(w http.ResponseWriter, r *http.Request, waitlist bool) {
 	p.refuse(w, r, sentTo(waitlist), unavailable)

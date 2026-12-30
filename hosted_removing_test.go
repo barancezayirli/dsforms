@@ -253,19 +253,7 @@ func TestAPaidPlanIsCancelledFirst(t *testing.T) { // PAY-AC36, PAY-AC37, PAY-R2
 		withContact(d)
 		d.paidAt(t, shop)
 	})
-	told := 0
-	hears := func() {
-		t.Helper()
-		all := shop.News()
-		for _, n := range all[told:] {
-			if a := h.hearsOf(n.Body, stripetest.Proof(n.Body, stripetest.Secret, h.now()), nil); a.status != http.StatusOK {
-				t.Fatalf("news of Stripe are answered %d", a.status)
-			}
-		}
-		told = len(all)
-		h.behind.LookAtStripe(context.Background())
-		h.settled()
-	}
+	hears := h.hearsFrom(shop)
 	hears()
 	_, paid := shop.Bought(h.acme, stripetest.Good, price)
 	hears()

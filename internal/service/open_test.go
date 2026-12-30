@@ -125,7 +125,7 @@ func TestTheMainDatabaseHasNoTableForMessages(t *testing.T) { // ORG-AC29
 		// What Stripe told, by its ids, and what whoever runs the service has typed wrongly there.
 		"stripe_news", "stripe_mistakes", "subscriptions", "deleted_organizations", "second_subscriptions", "stripe_warnings",
 		// What many are told by email, and whom of them it has still to reach.
-		"announcements", "announced_to", "announced_before"}, access.Tables...)
+		"announcements", "announced_to", "announced_before", "service_log"}, access.Tables...)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("ORG-AC29 the main database has the tables %q, want %q", got, want)

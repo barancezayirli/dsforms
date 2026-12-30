@@ -1,4 +1,5 @@
 {{define "base"}}
+{{if .ByItself}}{{template "by-itself" .}}{{else}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -203,6 +204,40 @@
       </header>
 
       <main class="content stack">
+        {{template "page-body" .}}
+      </main>
+    </div>
+  </div>
+
+  {{template "page-scripts" .}}
+</body>
+</html>
+{{end}}{{end}}
+
+{{/* by-itself: a page of a suspended organization, in the frame of a bare page, as everything that
+     the menu leads to is closed. */}}
+{{define "by-itself"}}
+{{template "bare-start" (dict "Title" (print .Title " — Formward") "AssetVer" .AssetVer "Brand" true "Wide" true "Hosted" true)}}
+  <script>document.body.classList.add('js');</script>
+  {{with .Shut}}<p class="card-body bare-foot"><bdi>{{.}}</bdi> is suspended. <a class="link bare-back" href="{{$.Root}}/admin">Go back</a></p>{{end}}
+  {{template "page-body" .}}
+  {{template "page-scripts" .}}
+  {{template "icons-hosted"}}
+{{template "bare-end"}}
+{{end}}
+
+{{/* page-scripts: what makes a page of an organization work, in either frame. */}}
+{{define "page-scripts"}}
+  <div id="drawer-root" class="side-panel"></div>
+  {{template "question" (dict)}}
+  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/question.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/sorted.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/start.js?v={{.AssetVer}}" defer></script>
+{{end}}
+
+{{define "page-body"}}
         {{if .CurrentUser.IsDefaultPassword}}
         {{template "notice" (dict "Kind" "warning" "Text" "The default password is still in use." "Link" (print $.Root "/admin/account") "LinkText" "Change it now")}}
         {{end}}
@@ -218,19 +253,6 @@
         {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Once" true "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
 
         {{template "content" .}}
-      </main>
-    </div>
-  </div>
-
-  <div id="drawer-root" class="side-panel"></div>
-  {{template "question" (dict)}}
-  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/question.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/sorted.js?v={{.AssetVer}}" defer></script>
-  <script src="/static/start.js?v={{.AssetVer}}" defer></script>
-</body>
-</html>
 {{end}}
 
 {{define "degraded-notice"}}

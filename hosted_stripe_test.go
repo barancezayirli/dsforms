@@ -43,6 +43,23 @@ func aStripe(t *testing.T) (s *stripetest.Stripe, small string) {
 	return s, small
 }
 
+// hearsFrom gives what has Stripe tell what it has not told yet, and the service do all that follows.
+func (h *hosted) hearsFrom(shop *stripetest.Stripe) (hears func()) {
+	told := 0
+	return func() {
+		h.t.Helper()
+		all := shop.News()
+		for _, n := range all[told:] {
+			if a := h.hearsOf(n.Body, stripetest.Proof(n.Body, stripetest.Secret, h.now()), nil); a.status != http.StatusOK {
+				h.t.Fatalf("news of Stripe are answered %d", a.status)
+			}
+		}
+		told = len(all)
+		h.behind.LookAtStripe(context.Background())
+		h.settled()
+	}
+}
+
 // paidAt has the service sell what is set up in a Stripe of the test's.
 func (d *hostedDeps) paidAt(t *testing.T, s *stripetest.Stripe) {
 	t.Helper()

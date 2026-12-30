@@ -56,6 +56,10 @@ type Till interface {
 	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
+	// Pause has the bills of the months be void, and GoOn has them charged again from the next one on. GoOn is
+	// pay.ErrNotYet as long as the bill of a paused month would still be charged by it.
+	Pause(ctx context.Context, subscription string) error
+	GoOn(ctx context.Context, subscription string) error
 	// PayAgain has an open invoice tried once more, with the card of the plan. StopTries has
 	// Stripe itself try it no more.
 	PayAgain(ctx context.Context, key, invoice string) (pay.Result, error)
@@ -176,6 +180,7 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 func (b *Background) LookAtStripe(ctx context.Context) {
 	b.soldAtStripe(ctx, false)
 	b.newsAtStripe(ctx)
+	b.atStripe(ctx, b.lookAtDeeds)
 	b.tellByHand() // not of the round, which reads the notes once
 }
 

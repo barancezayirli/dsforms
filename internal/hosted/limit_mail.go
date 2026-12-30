@@ -223,6 +223,8 @@ func (b *Background) tellOnce(work *underway.Work, what string, one onceEmail, w
 	}
 	to, e, so, err := one.write()
 	switch {
+	case errors.Is(err, errSuspended): // not yet: it stays due
+		return one.unclaim()
 	case err != nil:
 		return errors.Join(err, one.unclaim())
 	case !so:

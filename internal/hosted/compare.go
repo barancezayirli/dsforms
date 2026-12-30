@@ -542,7 +542,7 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 		return len(going) > 1 || kept.Subscription != "" && kept.State != pay.Ended, nil
 	}
 	now := pay.StandsDue(going[0], kept.Asked)
-	return now.Subscription != kept.Subscription || now.State != kept.State || !now.PaidUntil.Equal(kept.PaidUntil) || !now.NextAt.Equal(kept.NextAt) ||
+	return now.Subscription != kept.Subscription || now.State != kept.State || now.Paused != kept.Paused || !now.PaidUntil.Equal(kept.PaidUntil) || !now.NextAt.Equal(kept.NextAt) ||
 		now.Card != kept.Card || !pay.SameIDs(pay.IDs(now.Prices), pay.IDs(kept.Prices)) || !pay.SameIDs(pay.IDs(now.Next), pay.IDs(kept.Next)), nil
 }
 
