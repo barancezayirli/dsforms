@@ -290,7 +290,7 @@ func TestASignUpThatWaitsTakesNoAddress(t *testing.T) { // ORG-AC36, ORG-AC1, OR
 	form := w.form(w.acme, "quotes")
 	w.saves(ada, form, old)
 	w.moves(w.mia, "mia.new@people.example")
-	_, link, err := w.main.SignUp(old, theirPassphrase, "2027-01", w.now().Add(time.Hour))
+	_, link, err := w.main.SignUp(old, theirPassphrase, termsNow, w.now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

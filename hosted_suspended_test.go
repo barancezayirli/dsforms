@@ -53,7 +53,7 @@ var closedToVisitors = []string{"* /f/{formID}", "* /w/{waitlistID}", "GET /f/{f
 // whatGoesOn is each route that answers as before, by why.
 var whatGoesOn = map[string][]string{
 	"a person's own account, whatever they belong to": {"GET /admin/login", "POST /admin/login", "POST /admin/logout", "GET /admin/account", "POST /admin/account/email", "POST /admin/account/password",
-		"GET /admin/account/delete", "POST /admin/account/delete"},
+		"GET /admin/account/delete", "POST /admin/account/delete", "POST /account/terms"},
 	"its owner takes everything with them":    {"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"},
 	"its owner deletes it, with today's page": {"GET /admin/organization/delete", "POST /admin/organization/delete"},
 	"a person leaves it, or begins another":   {"POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"},
@@ -309,6 +309,68 @@ func TestAnOwnerExportsAndLeavesASuspendedOrganization(t *testing.T) { // LCH-R1
 	if is, err := h.main.Members(h.acme); err != nil || len(is) != 2 {
 		t.Errorf("design E6 once Mia left there are %+v, %v, want the two others", is, err)
 	}
+}
+
+// TestAnybodyButTheOnlyOwnerLeavesFromTheClosedPage, by the button and the question of the organization's own page, and is
+// then where leaving always leads. The only owner has no such button: they would leave it with nobody.
+func TestAnybodyButTheOnlyOwnerLeavesFromTheClosedPage(t *testing.T) { // LCH-R14, ORG-AC13, design E6
+	t.Parallel()
+	for name, one := range map[string]struct {
+		who   func(h *hosted) access.User
+		lands func(h *hosted) string // where they are afterwards
+		left  string
+	}{
+		"a member of two":        {func(h *hosted) access.User { return h.mia }, func(h *hosted) string { return rootOf(h.box) + "/admin" }, "ada=owner jon=admin"},
+		"an admin of no other":   {func(h *hosted) access.User { return h.jon }, func(h *hosted) string { return "/admin" }, "ada=owner mia=member"},
+		"an owner beside others": {func(h *hosted) access.User { h.becomes(h.mia, h.acme, roles.Owner); return h.ada }, func(h *hosted) string { return "/admin" }, "jon=admin mia=owner"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := theService(t, withContact)
+			h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+			who := one.who(h)
+			v, leave := h.as(who, h.acme), "Leave "+acmeName
+			asked := func(page answer) string {
+				if page.buttonOf(leave) == nil {
+					t.Fatalf("LCH-R14 there is no %q on the page (%d): %.300s", leave, page.status, saidBy(page))
+				}
+				question := plainly(must(t, v.press(page, leave, nil), http.StatusOK))
+				question.saysAll(t, "ORG-AC13", leave+"?", "You lose access at once")
+				return mainOrAll(question).reads()
+			}
+			open := asked(plainly(v.get(v.root + "/admin/organization")))
+			h.suspends(h.acme)
+			closed := plainly(v.get(v.root + "/admin"))
+			if !isSuspendedPage(closed, acmeName) {
+				t.Fatalf("LCH-AC11 it is answered %d: %.200q", closed.status, saidBy(closed))
+			}
+			said := asked(closed)
+			for _, words := range []string{"your tokens and connected apps for it end", "Its forms and messages stay."} {
+				if strings.Contains(open, words) != strings.Contains(said, words) {
+					t.Errorf("ORG-AC13 the question of a suspended one is another: %q, and of an open one: %q", said, open)
+				}
+			}
+			areNow(t, "ORG-AC13 before the yes the people", len(strings.Fields(h.peopleOf(h.acme))), 3)
+			question := plainly(v.press(closed, leave, nil))
+			if back := v.lands(v.get(question.link(t, "Cancel"))); !isSuspendedPage(back, acmeName) {
+				t.Errorf("LCH-R14 \"Cancel\" leads to %s (%d), want back to the closed page", back.path, back.status)
+			}
+			end := plainly(v.lands(v.press(question, "Leave", nil)))
+			if end.status != http.StatusOK || end.path != one.lands(h) {
+				t.Errorf("ORG-AC13 they are at %s (%d), want %s", end.path, end.status, one.lands(h))
+			}
+			end.saysAll(t, "ORG-AC13", "You left "+acmeName)
+			areNow(t, "ORG-AC13 the people", h.peopleOf(h.acme), one.left)
+		})
+	}
+	t.Run("the only owner", func(t *testing.T) {
+		t.Parallel()
+		h := theService(t, withContact)
+		h.suspends(h.acme)
+		if page := plainly(h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin")); page.buttonOf("Leave "+acmeName) != nil {
+			t.Error("ORG-AC13 the only owner is offered to leave")
+		}
+	})
 }
 
 // TestAnOwnerDeletesASuspendedOrganization that pays, from the page that says so, with the question of any other one: it

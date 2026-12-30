@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/barancezayirli/formward/internal/config"
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
@@ -264,10 +265,35 @@ func TestNoEmailSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC2
 		if err != nil {
 			t.Fatal(err)
 		}
-		if found := speaksOfTheRunner(allOf(e)); len(found) > 0 {
+		if found := speaksOfTheRunner(withoutTheTerms(t, e)); len(found) > 0 {
 			t.Errorf("the email %q to %s says %s", e.Subject, m.To, found)
 		}
 	}
+}
+
+// withoutTheTerms is what an email says besides the legal texts in full: those name the servers and who runs them, since
+// they are what is agreed on. The legal text alone goes, and only as the page has it: all else that the email says stays.
+func withoutTheTerms(t *testing.T, e postbox.Email) string {
+	t.Helper()
+	pages, err := legalPages(config.Config{Hosted: runBySomebody(""), BaseURL: site})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inOneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	rest, whole := inOneLine(allOf(e)), inOneLine(allOf(e))
+	for _, page := range pages {
+		for _, said := range []string{page.Text, legalWords(t, page)} {
+			for _, line := range strings.Split(said, "\n") {
+				if line = inOneLine(strings.TrimPrefix(line, "- ")); len(line) > 30 {
+					rest = strings.ReplaceAll(rest, line, "")
+				}
+			}
+		}
+	}
+	if e.Subject == "Verify your email" && (len(rest) > len(whole)/3 || !strings.Contains(rest, "Verify my email")) {
+		t.Errorf("of the %d letters of the email %q are left %d without the terms: %.600s", len(whole), e.Subject, len(rest), rest)
+	}
+	return rest
 }
 
 // allOf is what an email says, in its subject and in both of its parts.

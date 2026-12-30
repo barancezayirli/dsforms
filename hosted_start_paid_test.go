@@ -68,7 +68,7 @@ func (p *program) whoPaid(t *testing.T, all []*pay.Standing, then func(m *servic
 	}, Extras: []pay.Extra{{Offer: offer("mail", 1357, 1), Name: "Zz-email", Emails: 430}}}))
 	var first string
 	for n, one := range all {
-		who, err := m.CreateAccount(strings.Repeat("z", n+2)+"@people.example", passphrase, "2027-01")
+		who, err := m.CreateAccount(strings.Repeat("z", n+2)+"@people.example", passphrase, termsNow)
 		ok(err)
 		made, err := m.CreateOrganization("Boxworks", who.ID)
 		ok(err)

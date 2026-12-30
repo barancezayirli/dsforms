@@ -11,6 +11,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"net/url"
 	"reflect"
@@ -69,8 +70,42 @@ type Page struct {
 }
 
 // fourTexts are the four pages in the order in which they are drawn, each with the name of its file.
-var fourTexts = []struct{ path, file string }{
-	{"/terms", "terms"}, {"/privacy", "privacy"}, {"/acceptable-use", "use"}, {"/data", "data"},
+var fourTexts = []struct {
+	path, file string
+	terms      bool // it is the terms, or part of them
+}{
+	{termsPath, "terms", true}, {"/privacy", "privacy", false}, {"/acceptable-use", "use", true}, {"/data", "data", true},
+}
+
+const termsPath = "/terms"
+
+// WithTerms are the terms and, after them, the pages that are part of them and newer than the
+// version accepted: what somebody who accepted that one has not seen. accepted is "" for none.
+// pages are those of Pages, or none.
+func WithTerms(pages []Page, accepted string) []Page {
+	if _, err := time.Parse(time.DateOnly, accepted); err != nil {
+		accepted = ""
+	}
+	var all []Page
+	for _, one := range fourTexts {
+		for _, page := range pages {
+			if page.Path == one.path && one.terms && (one.path == termsPath || page.Version > accepted) {
+				all = append(all, page)
+			}
+		}
+	}
+	return all
+}
+
+var aHeading = regexp.MustCompile(`<h2>(.*?)</h2>`)
+
+// Headings are the headings of the text, as its plain text has them.
+func (p Page) Headings() []string {
+	var all []string
+	for _, one := range aHeading.FindAllStringSubmatch(string(p.HTML), -1) {
+		all = append(all, html.UnescapeString(one[1]))
+	}
+	return all
 }
 
 // Pages are the four of them as they are drawn, the terms first. It gives an error where a value is

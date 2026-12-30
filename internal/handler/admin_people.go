@@ -165,6 +165,7 @@ type InviteData struct {
 	SignedInAs   string
 	SignIn       string // where to sign in and come back
 	Terms        []Piece
+	Privacy      []Piece // as on the page to sign up
 	Ticked       bool
 	Mistakes
 }

@@ -208,6 +208,7 @@ var callsOf = map[string][]call{
 	"GET /acceptable-use":                    {{no: ofTheDoor}},
 	"GET /data":                              {{no: ofTheDoor}},
 	"GET /robots.txt":                        {{no: ofTheDoor}},
+	"POST /account/terms":                    {{no: ofTheDoor}},
 	"GET /sitemap.xml":                       {{no: ofTheDoor}},
 
 	"* /f/{formID}":                    {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},

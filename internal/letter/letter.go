@@ -26,8 +26,15 @@ type Letter struct {
 	MoreItems string // what is left out of the list, right after it
 	Button    *Link
 	After     string // the quiet lines under the button
-	Foot      string // below the card
-	FootLink  *Link  // after the foot
+	// Long is a long text to read, after all else in the card: paragraphs parted by an empty
+	// line, a list as lines that begin with "- ". LongHeadings are the numbers of the paragraphs
+	// that are headings, the first being 0. LongOwn says that the words are our own or an
+	// owner's, so that an address in them can be clicked.
+	Long         string
+	LongHeadings []int
+	LongOwn      bool
+	Foot         string // below the card
+	FootLink     *Link  // after the foot
 	// Organization and Postal say who writes to a waitlist and where people can write to them, between
 	// the foot and the link to leave; "" is neither. A line of Postal ends with "\n".
 	Organization string

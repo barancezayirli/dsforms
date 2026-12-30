@@ -194,7 +194,7 @@ type PaymentEmail struct {
 }
 
 func (e PaymentEmail) row() ownerEmail {
-	return ownerEmail{"payment_emails", " WHERE organization_id = ? AND since = ? AND user_id = ?", []any{e.Organization, inNanos(e.Since), e.User}}
+	return ownerEmail{table: "payment_emails", where: " WHERE organization_id = ? AND since = ? AND user_id = ?", key: []any{e.Organization, inNanos(e.Since), e.User}}
 }
 
 // NotePayment notes that these owners are to be told of a payment that is missing since a
