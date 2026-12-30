@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -59,14 +60,17 @@ func TestTheOwnerLetsAnAgentRunTheService(t *testing.T) { // LCH-R9, LCH-AC9, se
 
 	// Nothing ticked: it says so, ticks nothing by itself, and nothing is granted.
 	was := dbfail.Keep(t, h.main.DB())
-	none := ben.answers(page, "Allow", func(f url.Values) { f.Del("scopes") })
+	none := ben.answers(page, "Allow", func(f url.Values) { f.Del("scopes"); f.Set(approvesWith, theirPassphrase) })
 	none.saysAll(t, "LCH-AC9", "Pick at least one thing it may do.", "Let Claude run the service?")
+	if why := strings.Index(none.body, "Pick at least one"); why > strings.Index(none.body, `name="scopes"`) {
+		t.Error("LCH-AC9 what is wrong stands below the ticks, out of a small window")
+	}
 	if codeOf(t, none) != "" || none.to != "" || was.Changed() != "" {
 		t.Errorf("LCH-AC9 nothing was ticked, and he is sent to %q, with this in the database: %s", none.to, was.Changed())
 	}
 	isAsWritten(t, "LCH-AC9 what is ticked after nothing was", rightsTicked(none), map[string]bool{mayLook: false, mayStop: false, mayAskToDelete: false})
 	for what, rights := range map[string][]string{"a right of the customers' agents": {"read", "write", "delete"}, "a right that there isn't": {"zz-all"}, "one that there is, with one that there isn't": {mayLook, "zz-all"}} {
-		if got := ben.answers(page, "Allow", func(f url.Values) { f["scopes"] = rights }); codeOf(t, got) != "" || got.status >= 500 || was.Changed() != "" {
+		if got := ben.answers(page, "Allow", func(f url.Values) { f["scopes"] = rights; f.Set(approvesWith, theirPassphrase) }); codeOf(t, got) != "" || got.status >= 500 || was.Changed() != "" {
 			t.Errorf("LCH-AC9 %s is written into the page: %d, to %q, %s", what, got.status, got.to, was.Changed())
 		}
 	}
@@ -76,7 +80,7 @@ func TestTheOwnerLetsAnAgentRunTheService(t *testing.T) { // LCH-R9, LCH-AC9, se
 		t.Errorf("LCH-AC9 he doesn't allow it and is sent to %q (%d), %s", no.to, no.status, was.Changed())
 	}
 
-	p := a.fetches(codeOf(t, ben.answers(none, "Allow", func(f url.Values) { f["scopes"] = []string{mayLook} })))
+	p := a.fetches(codeOf(t, ben.answers(none, "Allow", func(f url.Values) { f["scopes"] = []string{mayLook}; f.Set(approvesWith, theirPassphrase) })))
 	if p.status != http.StatusOK || p.Scope != mayLook || !p.forbidsCaching {
 		t.Fatalf("LCH-AC9 for the code it is given %d %.300q, want access to %q", p.status, p.said, mayLook)
 	}
@@ -120,6 +124,39 @@ func TestTheOwnersAgentFindsItsWay(t *testing.T) { // LCH-R9, LCH-AC9
 		is, was := h.browser().get(path), without.browser().get(path)
 		if is := sameAnswer(is, was); is != "" || was.status != http.StatusOK {
 			t.Errorf("LCH-R9 %s (%d) with an owner and without one: %s", path, was.status, is)
+		}
+	}
+}
+
+// TestNoOtherWebsiteReadsWhatTheOwnersAddressesSay: the owner's agent is a program, so no page of a browser is told that
+// it may ask, before it does or with the answer. The addresses for the customers' apps go on saying so.
+func TestNoOtherWebsiteReadsWhatTheOwnersAddressesSay(t *testing.T) { // LCH-R9
+	t.Parallel()
+	const elsewhere = "https://evil.example"
+	h := theService(t, withApps)
+	g, ben := h.run(), h.as(h.ben, h.box)
+	for _, path := range ownersAddresses {
+		for who, v := range map[string]*visitor{"nobody": h.browser(), "the owner": ben} {
+			for _, method := range []string{"GET", "POST", "DELETE"} {
+				before := v.asksFirst(path, elsewhere, method)
+				isNoYes(t, fmt.Sprintf("LCH-R9 before %s sends a %s to %s", who, method, path), before)
+				if before.status < 400 {
+					t.Errorf("LCH-R9 %s asks whether a %s to %s may be sent, and is answered %d", who, method, path, before.status)
+				}
+				req := asBrowser(method, path)
+				req.Header.Set("Origin", elsewhere)
+				req.Header.Set("Sec-Fetch-Site", "cross-site")
+				isNoYes(t, fmt.Sprintf("LCH-R9 %s sends a %s to %s", who, method, path), v.send(req))
+			}
+		}
+	}
+	req := mcpRequest(initialize, g.Access)
+	req.URL.Path, req.RequestURI = forTheOwner+"/mcp", forTheOwner+"/mcp"
+	req.Header.Set("Origin", elsewhere)
+	isNoYes(t, "LCH-R9 with the owner's token", h.browser().send(req))
+	for _, path := range []string{"/oauth/token", "/oauth/register", "/.well-known/oauth-authorization-server"} {
+		if a := h.browser().asksFirst(path, elsewhere, "POST"); a.header.Get(allowedOrigin) != "*" {
+			t.Errorf("LCH-R9 %s of the customers' apps says %q to another website, want what it said before", path, a.header.Get(allowedOrigin))
 		}
 	}
 }
@@ -250,6 +287,7 @@ func TestAnAppOfOneSideIsUnknownAtTheOther(t *testing.T) { // LCH-R9, LCH-AC9
 		for _, rights := range [][]string{{"read"}, {mayLook}, {mayLook, mayStop, mayAskToDelete}} {
 			form := sent.page.buttonOf("Allow")
 			form.values["scopes"] = rights
+			form.values.Set(approvesWith, theirPassphrase)
 			if got := ben.post(sent.to, form.values); codeOf(t, got) != "" || got.to != "" || got.status < 400 || got.status >= 500 {
 				t.Errorf("LCH-R9 %s, for %q: %d, to %q", what, rights, got.status, got.to)
 			}
@@ -267,7 +305,8 @@ func TestNobodyButTheOwnerLetsAnAgentRunIt(t *testing.T) { // LCH-R9, LCH-AC9
 	h := theService(t, withApps)
 	a := h.appAt(forTheOwner, "Runner")
 	form := h.as(h.ben, h.box).askedBy(a).buttonOf("Allow")
-	h.becomes(h.mia, h.box, "owner") // as much as he is, but for the service
+	form.values.Set(approvesWith, theirPassphrase) // everybody's, so it is not what they lack
+	h.becomes(h.mia, h.box, "owner")               // as much as he is, but for the service
 	ben := h.as(h.ben, h.box)
 	others := map[string]*visitor{"the owner of another organization": h.as(h.ada, h.acme), "another owner of his": h.as(h.mia, h.acme), "somebody in none": h.as(h.jon, h.acme)}
 	was := dbfail.Keep(t, h.main.DB())
@@ -282,9 +321,14 @@ func TestNobodyButTheOwnerLetsAnAgentRunIt(t *testing.T) { // LCH-R9, LCH-AC9
 			t.Errorf("LCH-R9 %s changed %s", name, now)
 		}
 	}
-	// Signed out his answer is worth nothing, and so is that of a page of another website.
-	if got := h.browser().post(form.action, form.values); codeOf(t, got) != "" || was.Changed() != "" {
-		t.Errorf("LCH-R9 nobody is signed in, and the answer leads to %q, with %s", got.to, was.Changed())
+	// Signed out, and with a session that is over, his answer goes to an address that never was: to sign in is what the
+	// question alone leads to. Nor is that of a page of another website worth anything.
+	over := h.browser()
+	over.hold(auth.CookieName, "zz-over")
+	for name, v := range map[string]*visitor{"nobody": h.browser(), "a session that is over": over} {
+		if is := sameAnswer(h.neverWas(v, "POST", forTheOwner), v.post(form.action, form.values)); is != "" || was.Changed() != "" {
+			t.Errorf("LCH-R9 %s sends his answer, and to an address that never was: %s, with %s", name, is, was.Changed())
+		}
 	}
 	req := asBrowser("POST", form.action+"?"+form.values.Encode())
 	req.Header.Set("Origin", "https://evil.example")
@@ -339,6 +383,7 @@ func TestWithoutAnOwnerThereIsNoAddress(t *testing.T) { // LCH-R9, LCH-AC9, desi
 			half := h.appAt(forTheOwner, "Half")
 			code := half.letsRun(h.as(h.jon, h.acme), mayLook)
 			form := h.as(h.jon, h.acme).askedBy(half).buttonOf("Allow")
+			form.values.Set(approvesWith, theirPassphrase)
 			g.works("while he runs it,")
 
 			tc.happens(h)
@@ -489,8 +534,9 @@ func TestTheOwnerDisconnectsAnAgentOnTheirAccountPage(t *testing.T) { // LCH-R9,
 					t.Errorf("LCH-R9 %s disconnects the owner's agent, and is answered %d", name, got.status)
 				}
 			}
-			if got := h.browser().send(asBrowser("POST", form.action)); !strings.HasPrefix(got.to, "/admin/login") && got.status != http.StatusNotFound {
-				t.Errorf("LCH-R9 nobody at all disconnects the owner's agent, and is answered %d, to %q", got.status, got.to)
+			out := h.browser()
+			if is := sameAnswer(h.neverWas(out, "POST", forTheOwner), out.send(asBrowser("POST", form.action))); is != "" {
+				t.Errorf("LCH-R9 nobody at all disconnects the owner's agent, and at an address that never was: %s", is)
 			}
 			g.works("after others tried to end it,")
 			other.works("after others tried to end it,")
@@ -499,6 +545,9 @@ func TestTheOwnerDisconnectsAnAgentOnTheirAccountPage(t *testing.T) { // LCH-R9,
 			if !strings.HasSuffix(back.path, "/admin/account") {
 				t.Errorf("LCH-AC9 after disconnecting the owner is on %q, want their account page", back.path)
 			}
+			back = owner.lands(back)
+			back.saysAll(t, "LCH-AC9 after disconnecting", "Agent disconnected. It has to be approved again to come back.")
+			back.saysNone(t, "LCH-AC9 after disconnecting", "App disconnected")
 			gone, left := g, other
 			if strings.HasPrefix(g.asksAt(forTheOwner, g.Access, "find_organizations", nil), "200 ") {
 				gone, left = other, g
@@ -530,6 +579,10 @@ func TestTheTwoListsOfAppsAreApart(t *testing.T) { // LCH-R9, LCH-AC9
 	if runners(account) != 1 || strings.Contains(account.body, "Reader") {
 		t.Errorf("LCH-R9 the owner's agents are not listed alone: %.900s", account.reads())
 	}
+	// Those of the customers' apps keep the words of their own page.
+	gone := said(t, ben, press(t, ben, tokens, wholeMain, "Disconnect Reader"))
+	gone.saysAll(t, "ORG-AC15", "App disconnected.")
+	gone.saysNone(t, "ORG-AC15", "Agent disconnected")
 	h.startsAgain(func(d *hostedDeps) { withApps(d); d.cfg.Hosted.Owner = h.ada.Username })
 	for _, who := range []access.User{h.ben, h.ada} {
 		if page := accountOf(t, h.as(who, h.box)); strings.Contains(page.body, "Runner") || strings.Contains(page.body, forTheOwner+"/") {

@@ -54,6 +54,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'forgot.html': { Email: 'my email' },
   'reset.html': { 'New password': 'a new password', 'The same password again': 'a new password' },
   'account_state.html': { Password: 'my password' },
+  'service_approve.html': { 'Your password': 'my password' },
   'account.html': { Email: 'my email', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'invite.html': { Email: 'my email', Password: 'a new password' },
   'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },

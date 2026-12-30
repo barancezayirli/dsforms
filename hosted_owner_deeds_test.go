@@ -215,8 +215,8 @@ func TestOtherLimitsWithoutAnEndAreRefused(t *testing.T) { // LCH-R11
 		"no reason": {"why": nil}, "a reason of blanks": {"why": " \t"},
 		"no organization": {"id": nil}, "one that never was": {"id": "00000000-0000-4000-8000-000000000000"}, "one that is being deleted": {"id": leaving.ID}, "its name": {"id": "Acme zz-acme"},
 	} {
-		if told := g.refused(what, "set_limits", h.aLimit(change)); strings.Contains(strings.ToLower(told), "sql") {
-			t.Errorf("LCH-R11 with %s it is told %.300s", what, told)
+		if told := g.refused(what, "set_limits", h.aLimit(change)); strings.Contains(strings.ToLower(told), "sql") || strings.Contains(told, "did not work") {
+			t.Errorf("LCH-R11 with %s it is told %.300s, want what is wrong with it", what, told)
 		}
 		if now := h.asItStands(); now != was {
 			t.Fatalf("LCH-R11 with %s there is\n%s\nof\n%s", what, now, was)

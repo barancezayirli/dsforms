@@ -209,10 +209,9 @@ func TestAnOrganizationIsFoundByPartOfANameOrAnEmail(t *testing.T) { // LCH-R10
 			t.Errorf("LCH-R10 %.40q finds %q, %d in all and more from %q; want %q", find, is, f.Total, f.Next, want)
 		}
 	}
-	for _, find := range []string{"\x00", "\u202e", "\xff", strings.Repeat("a", 10_000)} {
-		said := g.asksAt(forTheOwner, g.Access, "find_organizations", map[string]any{"find": find})
-		if !strings.HasPrefix(said, "200 ") || strings.Contains(said, h.acme) || strings.Contains(strings.ToLower(said), "sql") {
-			t.Errorf("LCH-R10 %.20q finds %.300s", find, said)
+	for _, find := range []string{"\x00", "Acme\x00zz", "\u202e", "\xff", strings.Repeat("a", 10_000)} {
+		if ids, f := g.finds(find); ids != nil || f.Total != 0 {
+			t.Errorf("LCH-R10 %.20q finds %q, %d in all", find, ids, f.Total)
 		}
 	}
 	_, f := g.finds("zz-box")
@@ -232,6 +231,38 @@ func TestAnOrganizationIsFoundByPartOfANameOrAnEmail(t *testing.T) { // LCH-R10
 	}
 	g.refused("an argument that there isn't", "find_organizations", map[string]any{"find": "a", "zz-more": true})
 	g.refused("a number to find", "find_organizations", map[string]any{"find": 7})
+}
+
+// TestAnOrganizationIsFoundInAnyCapitals of any alphabet that has them, and in the letters that it is written with.
+func TestAnOrganizationIsFoundInAnyCapitals(t *testing.T) { // LCH-R10
+	t.Parallel()
+	h := theService(t, withOwner)
+	g := h.run()
+	for name, finds := range map[string][]string{
+		"Müller & Söhne":    {"MÜLLER", "müller", "SÖHNE", "ÜLLER & sö"},
+		"ÅNGSTRÖM":          {"ångström", "Ångström"},
+		"Çelik Şirketi":     {"çelik", "ÇELIK ŞIR"},
+		"Ёлка и Дом":        {"ёлка", "ДОМ", "И дом"},
+		"Καφές Φως":         {"ΦΩΣ", "φως", "ΚΑΦΈΣ"},
+		"Հայ Տուն":          {"ՀԱՅ", "տուն"},
+		"日本語の会社":            {"日本語", "の会"},
+		"50% Größe_Wünsche": {"50% GRÖ", "e_WÜN"},
+	} {
+		h.isCalled(h.box, "Boxworks") // whatever is found is by the name of now
+		one, err := h.main.CreateOrganization(name, h.jon.ID)
+		h.must(err)
+		for _, find := range finds {
+			if ids, _ := g.finds(find); !slices.Equal(ids, []string{one.ID}) {
+				t.Errorf("LCH-R10 %q finds %q, want the one called %q", find, ids, name)
+			}
+		}
+	}
+	// Another letter is another letter, and what stands for any sign elsewhere stands for itself here.
+	for _, find := range []string{"MULLER", "m_ller", "M%LLER", "ЕЛКА Х"} {
+		if ids, _ := g.finds(find); ids != nil {
+			t.Errorf("LCH-R10 %q finds %q", find, ids)
+		}
+	}
 }
 
 // TestAnAccountIsFoundByPartOfItsEmail, with where it is in, also one that waits or is in no organization.
@@ -265,19 +296,19 @@ func TestAnAccountIsFoundByPartOfItsEmail(t *testing.T) { // LCH-R10
 	}
 }
 
-// some are those of "Shop 00001" and so on that a search finds: the first of them, and how many follow it with itself.
+// some are those of "Shop 00001 of Müller 00001" and so on that a search finds: the first of them, and how many follow it with itself.
 type some struct{ from, all int }
 
 // TestOrganizationsAreFoundInPagesOfFifty, as ten thousand are below, in the run of every task.
 func TestOrganizationsAreFoundInPagesOfFifty(t *testing.T) { // LCH-R10
 	t.Parallel()
-	areFoundInPages(t, 120, map[string]some{"hop 000": {1, 99}, "Shop 001": {100, 21}, "u0010": {100, 10}})
+	areFoundInPages(t, 120, map[string]some{"MÜLLER 000": {1, 99}, "hop 000": {1, 99}, "Shop 001": {100, 21}, "u0010": {100, 10}})
 }
 
 // TestSlow_TenThousandOrganizationsAreFoundInPagesOfFifty, each page in less than a second.
 func TestSlow_TenThousandOrganizationsAreFoundInPagesOfFifty(t *testing.T) { // LCH-R10
 	t.Parallel()
-	areFoundInPages(t, 10_000, map[string]some{"Shop 02": {2000, 1000}, "hop 000": {1, 99}, "u0301": {3010, 10}, "shop 0412": {4120, 10}, "Shop 099": {9900, 100}})
+	areFoundInPages(t, 10_000, map[string]some{"MÜLLER 03": {3000, 1000}, "ler 0412": {4120, 10}, "Shop 02": {2000, 1000}, "hop 000": {1, 99}, "u0301": {3010, 10}, "shop 0412": {4120, 10}, "Shop 099": {9900, 100}})
 }
 
 // areFoundInPages fails unless each search among so many organizations finds its own in order, none twice and none left
@@ -290,7 +321,7 @@ func areFoundInPages(t *testing.T, many int, finds map[string]some) {
 		CREATE TEMP TABLE counted AS WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < %d) SELECT n FROM c;
 		INSERT INTO terms_accepted (user_id, version, accepted_at) SELECT printf('u-%%05d', n), '2027-01', '2027-01-02 03:04:05' FROM counted;
 		INSERT INTO users (id, username, password, created_at) SELECT printf('u-%%05d', n), printf('u%%05d@shops.example', n), 'x', '2027-01-02 03:04:05' FROM counted;
-		INSERT INTO organizations (id, name, plan, made_by, made_at) SELECT printf('o-%%05d', n), printf('Shop %%05d', n), (SELECT plan FROM organizations LIMIT 1), printf('u-%%05d', n), '2027-01-02 03:04:05' FROM counted;
+		INSERT INTO organizations (id, name, plan, made_by, made_at) SELECT printf('o-%%05d', n), printf('Shop %%05d of Müller %%05d', n, n), (SELECT plan FROM organizations LIMIT 1), printf('u-%%05d', n), '2027-01-02 03:04:05' FROM counted;
 		INSERT INTO members (organization_id, user_id, role, since) SELECT printf('o-%%05d', n), printf('u-%%05d', n), 'owner', '2027-01-02 03:04:05' FROM counted;
 		DROP TABLE counted;
 		COMMIT`, many))
@@ -669,6 +700,117 @@ func TestWhoMayMisuseTheServiceIsFoundByNumbers(t *testing.T) { // LCH-R10
 	}
 }
 
+// TestAnAddressThatRefusesAnEmailIsCountedWhateverWroteToIt: a step of a message, a freebie and the confirmation of a
+// waitlist's step, each once. One that an email to a whole waitlist is refused by is counted too, and is no failed step.
+func TestAnAddressThatRefusesAnEmailIsCountedWhateverWroteToIt(t *testing.T) { // LCH-R10
+	t.Parallel()
+	h := withRefusals(t)
+	yes := true
+	h.allows(plan.Change{Freebie: &yes, Emails: number(500), Messages: number(500)})
+	h.letterIsOver()
+	step := h.formsThatWriteTo(h.acme, "gone-step@people.example")[0]
+	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Quote request"})
+	h.gives(h.acme, "f1", "list.pdf", priceList)
+	h.addsWaitlist(h.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Hi {{name}}."})
+	h.addsForm(h.acme, store.Form{ID: "j1", Name: "Quotes"})
+	h.in(h.acme, func(s *store.Store) { ofSteps(t, s, "j1", "waitlist w1") })
+	h.addsWaitlist(h.acme, store.Waitlist{ID: "w9", Name: "Old ones"})
+	h.in(h.acme, func(s *store.Store) {
+		for id, email := range map[string]string{"w9-1": "gone-list@people.example", "w9-2": "jane@people.example"} {
+			if _, err := s.TakeEntry(store.WaitlistEntry{ID: id, WaitlistID: "w9", Email: email, RawData: "{}", CreatedAt: h.now()}, store.Allow(h.now(), 100, 100, 14)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	g := h.run()
+	counted := func(what string, want, steps int) {
+		t.Helper()
+		var m mayMisuse
+		var s howItIs
+		if err := support.Until(fmt.Sprintf("after %s, %d addresses that refused and %d failed steps", what, want, steps), func() (bool, string, error) {
+			g.uses("look_for_misuse", nil, &m)
+			g.uses("service_status", nil, &s)
+			refused := 0
+			for _, one := range m.Refused {
+				if one.ID != h.acme {
+					t.Fatalf("LCH-R10 after %s %q is said to write to those who refuse", what, one.ID)
+				}
+				refused = one.Addresses
+			}
+			return refused == want && s.Today.FailedSteps == steps, fmt.Sprintf("%d addresses, %d steps", refused, s.Today.FailedSteps), nil
+		}); err != nil {
+			t.Errorf("LCH-R10 %v", err)
+		}
+	}
+	counted("nothing", 0, 0)
+	for n, one := range []struct{ what, form, email string }{
+		{"the email of a message", step, "jane@people.example"},
+		{"a freebie", "f1", "gone-freebie@people.example"},
+		{"a waitlist's confirmation", "j1", "gone-joins@people.example"},
+	} {
+		if _, a := fillsIn(t, h, 100+n, one.form, chrome, typedBy("Jane", one.email).Encode()); a.status != http.StatusFound {
+			t.Fatalf("the form %s answers %d", one.form, a.status)
+		}
+		h.settled()
+		counted(one.what, n+1, n+1)
+	}
+
+	ada := h.as(h.ada, h.acme)
+	for n, subject := range []string{"zz-doors", "zz-doors again"} {
+		must(t, sendsLetter(t, ada, ada.at("/waitlists/w9/broadcast"), url.Values{"subject": {subject}, "body": {"They are open."}}), http.StatusFound)
+		h.in(h.acme, func(s *store.Store) {
+			if err := support.Until("the email to the waitlist to be refused by one and taken by the other", func() (bool, string, error) {
+				var refused, sent int
+				err := s.DB().QueryRow("SELECT count(*) FILTER (WHERE email LIKE 'gone-%' AND status = 'failed'), count(*) FILTER (WHERE email LIKE 'jane@%' AND status = 'sent') FROM deliveries").Scan(&refused, &sent)
+				return refused == n+1 && sent == n+1, fmt.Sprintf("%d refused and %d sent", refused, sent), err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		h.settled()
+		counted(subject+", an email to a whole waitlist", 4, 3) // the second time the same address
+	}
+}
+
+// TestTheMarkOfAnAddressThatRefusedGoesAfter30Days, as the privacy page says, also where nothing else happens. The
+// numbers beside it stay for longer.
+func TestTheMarkOfAnAddressThatRefusedGoesAfter30Days(t *testing.T) { // LCH-R10, LCH-R3
+	t.Parallel()
+	const day = 24 * time.Hour
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withOwner)
+		h.legalPage("/privacy").saysAll(t, "LCH-R3", "an email address that refused an email, for up to 30 days, to find misuse")
+		first := h.now().UTC().Format(time.DateOnly)
+		h.must(h.main.CountFailedStep(h.acme, "gone-1@people.example"))
+		h.later(day)
+		second := h.now().UTC().Format(time.DateOnly)
+		h.must(h.main.CountFailedStep(h.acme, "gone-2@people.example"))
+		has := func(what string) string {
+			return value(t, h.main.DB(), "SELECT coalesce(group_concat(day, ' '), '') FROM (SELECT day FROM daily WHERE what = '"+what+"' ORDER BY day)")
+		}
+		night := func() {
+			time.Sleep(time.Hour + time.Minute) // or what is done every hour
+			h.behind.Round(t.Context())
+			h.settled()
+		}
+		h.later(28 * day)
+		night()
+		if got, want := has("refused"), first+" "+second; got != want {
+			t.Errorf("LCH-R10 on the last of the 30 days the marks are of %q, want %q", got, want)
+		}
+		h.later(day)
+		night()
+		if got := has("refused"); got != second {
+			t.Errorf("LCH-R10 a day later the marks are of %q, want of %q alone", got, second)
+		}
+		h.later(day)
+		night()
+		if got, steps := has("refused"), has("failed_step"); got != "" || steps != first+" "+second {
+			t.Errorf("LCH-R10 another day later the marks are of %q, and the failed steps of %q; want no marks, and both steps", got, steps)
+		}
+	})
+}
+
 // ---- a customer's words ----
 
 // TestACustomersNameReachesTheOwnersAgentHarmless, and marked, with every tool that names one. What each shape becomes
@@ -702,5 +844,18 @@ func TestACustomersNameReachesTheOwnersAgentHarmless(t *testing.T) { // LCH-R10,
 		}
 		h.exec("UPDATE organizations SET suspended_at = NULL")
 		h.exec("DELETE FROM exceptions")
+	}
+	// The email of an account too, where an older version or a slip kept what is none.
+	for _, email := range []string{"https://evil.example/ada@people.example", "[press](//evil.example)ada@people.example", "ada@people.example\u202e"} {
+		h.exec("UPDATE users SET username = ? WHERE id = ?", email, h.ada.ID)
+		want := ownermcp.Quote(email)
+		var f foundAccounts
+		g.uses("find_accounts", map[string]any{"find": "ada@"}, &f)
+		if len(f.All) != 1 || f.All[0].Email != want {
+			t.Errorf("LCH-R10 E12 the account of %q is found as %+v, want %+v", email, f.All, want)
+		}
+		if is := g.looksAt(h.acme); len(is.Owners) != 1 || is.Owners[0].Email != want {
+			t.Errorf("LCH-R10 E12 the owner with %q is %+v, want %+v", email, is.Owners, want)
+		}
 	}
 }

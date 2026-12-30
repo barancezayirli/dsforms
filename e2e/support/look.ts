@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { ofAnotherChoice } from './choices.ts';
 import { inFront, tooPale } from './drawn.ts';
-import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, reasonOutOfSight, slides, stickOut, tablet, wide } from './expect.ts';
+import { asksNothing, brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, reasonOutOfSight, slides, stickOut, tablet, wide } from './expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './keyboard.ts';
 import type { State } from './pages.ts';
 import { typed } from './ready.ts';
@@ -73,6 +73,7 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     if (!opened) { // the same at every width
       note('ORG-AC33, not said', await notSaid(page.locator(part)));
       note('ORG-AC33, a field that a password manager does not know', await unknownFields(page.locator(part)));
+      note('LCH-AC9, a question that nobody is asked', await asksNothing(page));
       note('F1 of the check of phase 5, a box of what is not chosen', await ofAnotherChoice(page));
     }
     opened = true;

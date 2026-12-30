@@ -17,7 +17,7 @@ var reasonsThatCanNotBeTold = map[string]error{
 	"Read www.evil.example first.": service.ErrReasonLink, "Read evil.example first.": service.ErrReasonLink, "Read evil.example/pay first.": service.ErrReasonLink,
 	"Read evil.example": service.ErrReasonLink, "Write to a@evil.example.": service.ErrReasonLink, "Read evil\u3002example first.": service.ErrReasonLink,
 	"It sent \u202espam": service.ErrReasonHidden, "It sent\x00 spam": service.ErrReasonHidden, "It sent sp\u200bam": service.ErrReasonHidden,
-	strings.Repeat("It sent spam. ", 2000): service.ErrReasonLong,
+	strings.Repeat("It sent spam. ", 2000): service.ErrReasonLong, strings.Repeat("m", 501): service.ErrReasonLong,
 }
 
 func TestAReasonIsToldAsItIsOrRefused(t *testing.T) { // LCH-R11
@@ -33,7 +33,7 @@ func TestAReasonIsToldAsItIsOrRefused(t *testing.T) { // LCH-R11
 	if got, err := service.ReasonToTell("Read evil\u200b.\u200bexample first."); got != "" || err == nil {
 		t.Errorf("LCH-R11 a domain with hidden signs is told as %q", got)
 	}
-	for _, typed := range []string{"It sent spam.", " It sent spam, e.g. on the 1st.\n", "Dr. Smith complained.", "3.5 of 4 were spam...", "M\u00fcller & S\u00f6hne: 50% spam!", strings.Repeat("It sent spam to people. ", 16)} {
+	for _, typed := range []string{"It sent spam.", " It sent spam, e.g. on the 1st.\n", "Dr. Smith complained.", "3.5 of 4 were spam...", "M\u00fcller & S\u00f6hne: 50% spam!", strings.Repeat("It sent spam to people. ", 16), strings.Repeat("\u00fc", 500)} {
 		if got, err := service.ReasonToTell(typed); err != nil || got != strings.TrimSpace(typed) {
 			t.Errorf("LCH-R11 the reason %q is told as %q, %v", typed, got, err)
 		}

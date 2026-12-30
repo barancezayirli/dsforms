@@ -384,6 +384,14 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 			}
 		}
 	}
+	// What misuse is looked for in, in the paragraph of what keeps the service safe.
+	_, safe, _ := strings.Cut(strings.Join(strings.Fields(pageAt(t, someValues(), "/privacy").Text), " "), "To keep the service safe:")
+	safe, _, _ = strings.Cut(safe, "How we count visits")
+	for _, words := range []string{"scrambled mark", `an email address that refused an email, for up to \d+ days, to find misuse`} { // how many: hosted_owner_tools_test.go
+		if !regexp.MustCompile(words).MatchString(safe) {
+			t.Errorf("LCH-R3 of what keeps the service safe, /privacy does not say %q: %s", words, safe)
+		}
+	}
 	// Who never comes near a message is not said to.
 	if data := pageAt(t, someValues(), "/data"); strings.Contains(wordsOf(data), "Made-up Payments") {
 		t.Error("LCH-R3 the page about the messages names a company that comes near none")

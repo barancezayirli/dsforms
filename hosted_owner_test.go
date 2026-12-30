@@ -44,11 +44,14 @@ type ownersAgent struct {
 	pair
 }
 
-// letsRun has somebody let an app run the service, with these rights, and gives the code it gets.
+// approvesWith is the name of the field for the password on the page where the owner lets an agent in.
+const approvesWith = "password"
+
+// letsRun has somebody let an app run the service, with these rights and their password, and gives the code it gets.
 func (a *app) letsRun(v *visitor, rights ...string) (code string) {
 	a.h.t.Helper()
 	page := v.askedBy(a)
-	got := v.answers(page, "Allow", func(f url.Values) { f["scopes"] = rights })
+	got := v.answers(page, "Allow", func(f url.Values) { f["scopes"] = rights; f.Set(approvesWith, theirPassphrase) })
 	if code = codeOf(v.t, got); code == "" {
 		v.t.Fatalf("LCH-R9 an app is let run the service, and the browser is sent to %q (%d): %.500s", got.to, got.status, got.reads())
 	}

@@ -55,7 +55,8 @@ func standalonePageDataAt(root string) map[string][]any {
 				Link: root + "/admin", LinkText: "Go on", AskPassword: true, Do: "again", Button: "B"},
 		},
 		"organization_name.html": {NameData{AssetVer: "a", Root: root, Notice: "n", Typed: "t", Mistakes: Mistakes{{Field: "name", Text: "bad"}}},
-			NameData{AssetVer: "a", Root: root, Box: MoreBox("buildings", "", "t", "a@x.example")}},
+			NameData{AssetVer: "a", Root: root, Box: MoreBox("buildings", "", "t", "a@x.example")},
+			NameData{AssetVer: "a", Root: root, Agents: []grantRow{{ID: "g1", ClientName: "Claude", RedirectHost: "x.example", Connected: "Dec 30, 2026 09:00", LastUsed: "Never", End: "/service/apps/g1/disconnect"}}}},
 		"invite.html": {
 			InviteData{AssetVer: "a", Root: root, State: "join", ID: "i1", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}}, SignedInAs: "a@x.example"},
 			InviteData{AssetVer: "a", Root: root, State: "new", Title: "T", Icon: "envelope-open", Email: "a@x.example", Terms: []Piece{{Text: "terms"}},
@@ -149,6 +150,48 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 				t.Errorf("GRD-R1 %s does not say Formward below its title", name)
 			}
 		}
+	}
+}
+
+// asks is an element that has to be pressed twice: the script puts the question of its attribute in between.
+var asks = regexp.MustCompile(`<[^>]*\sdata-confirm(?:-named)?\s*=[^>]*>`)
+
+// TestEveryPageThatAsksFirstLoadsWhatAsks: a page with a question and without the box or the script for it does at once
+// what it should have asked about, and nobody notices. How it asks is e2e/owner.spec.ts, and look.ts for every state.
+func TestEveryPageThatAsksFirstLoadsWhatAsks(t *testing.T) { // LCH-AC9, GRD-AC42
+	t.Parallel()
+	templates, asking := allTemplates(t), 0
+	look := func(name, part string, data any) {
+		t.Helper()
+		var page bytes.Buffer
+		if err := templates[name].ExecuteTemplate(&page, part, data); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		first := asks.FindString(page.String())
+		if first == "" {
+			return
+		}
+		asking++
+		for what, there := range map[string]*regexp.Regexp{
+			"the box of the question":     regexp.MustCompile(`<dialog\b[^>]*\bclass="question"[^>]*\shidden`),
+			"the script that asks":        regexp.MustCompile(`<script\b[^>]*\bsrc="/static/question\.js`),
+			"the script that one goes by": regexp.MustCompile(`<script\b[^>]*\bsrc="/static/app\.js`),
+		} {
+			if !there.MatchString(page.String()) {
+				t.Errorf("LCH-AC9 %s has %.200s and doesn't load %s", name, first, what)
+			}
+		}
+	}
+	for name, data := range populatedPageData() {
+		look(name, "base", data)
+	}
+	for name, states := range standalonePageData() {
+		for _, data := range states {
+			look(name, name, data)
+		}
+	}
+	if asking < 10 {
+		t.Errorf("only %d pages ask first, so this test sees too few", asking)
 	}
 }
 
