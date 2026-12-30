@@ -23,6 +23,10 @@ const (
 	copySkill   = "Copy for Claude"
 	takeSkill   = "Download"
 	howToAdd    = "How to add one"
+	// addIt is not as it is drawn: agents keep a skill in different places, and the guide says how for one of them.
+	addIt       = "Paste it into your agent, or add the file as a skill."
+	goThrough   = `"Go through my quarantine."`
+	sortNew     = `"Sort my new messages."`
 	switchedOff = "Agents are switched off on this server. Set MCP_ENABLED=true first."
 )
 
@@ -126,7 +130,7 @@ func TestThePageOfTheSkillsGivesEachWhole(t *testing.T) { // TAG-AC12, TAG-R8, s
 				givesIt(t, v, a, one.title, one.file)
 			}
 			oneAfterAnother(t, "settings.skills.on", mainOf(a), howToAdd, "Give it access", "Make a token, or connect your agent and approve it.",
-				"Add the skill", "Paste it into your agent, or put the file in its skills folder.", "Ask for it", `"Go through my quarantine."`)
+				"Add the skill", addIt, "Ask for it", goThrough)
 			mainOf(a).saysNone(t, "settings.skills.on", "MCP_ENABLED", "switched off", notInPlan)
 			if on := slices.IndexFunc(a.elements, func(el element) bool {
 				return el.attr("href") == v.root+theSkillsAt && slices.Contains(strings.Fields(el.attr("class")), "on")
@@ -209,6 +213,12 @@ func TestAMemberGetsTheSkillThatTheirAgentCanDo(t *testing.T) { // TAG-R8, TAG-R
 		}
 		a := v.at("/skills")
 		saysWhatEachDoes(t, a)
+		job, not := goThrough, sortNew
+		if role == roles.Member {
+			job, not = sortNew, goThrough
+		}
+		oneAfterAnother(t, "TAG-R8 as "+string(role), mainOf(a), howToAdd, "Add the skill", addIt, "Ask for it", job)
+		mainOf(a).saysNone(t, "TAG-R8 as "+string(role)+", what their agent is not asked for", not)
 		for _, one := range drawnSkills {
 			card := skillCard(t, a, one.title)
 			if role != roles.Member || one.file == "sort-by-intent.md" {
@@ -260,11 +270,12 @@ func TestWhoeverHasNoAgentYetIsLedToTheSkills(t *testing.T) { // TAG-R8, setting
 	}
 }
 
-// TestTheGuideForAgentsNamesTheSkills, each by the title it has on the page, and the page.
+// TestTheGuideForAgentsNamesTheSkills, each by the title it has on the page, and the page; and how one is added to Claude
+// Code, which wants a folder with the name of the skill and the file in it called SKILL.md.
 func TestTheGuideForAgentsNamesTheSkills(t *testing.T) { // TAG-R8
 	t.Parallel()
 	guide := strings.Join(strings.Fields(contentOf(t, "docs/mcp.md")), " ")
-	for _, says := range []string{"Agent skills", drawnSkills[0].title, drawnSkills[1].title, drawnSkills[2].title} {
+	for _, says := range []string{"Agent skills", drawnSkills[0].title, drawnSkills[1].title, drawnSkills[2].title, "`SKILL.md`", "a folder with the skill's name", "skills folder"} {
 		if !strings.Contains(guide, says) {
 			t.Errorf("TAG-R8 docs/mcp.md does not say %q", says)
 		}
