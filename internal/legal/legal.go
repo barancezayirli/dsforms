@@ -214,7 +214,7 @@ func readHead(head string) (Page, error) {
 	if err != nil {
 		return Page{}, fmt.Errorf("from is no day: %w", err)
 	}
-	return Page{Title: said["title"], Version: said["version"], From: from, Day: date.Full(from), Changed: said["changed"]}, nil
+	return Page{Title: said["title"], Version: said["version"], From: from, Day: date.WithYear(from), Changed: said["changed"]}, nil
 }
 
 // reading is one body while it is read: each block once as a page has it and once as plain text.

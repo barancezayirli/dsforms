@@ -295,8 +295,8 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	h.tell(w, kind, strings.Join(said, " "))
 }
 
-// Day and FullDay are date.Day and date.Full, by the names the pages know them by.
-var Day, FullDay = date.Day, date.Full
+// Day and FullDay are date.Day and date.WithYear, by the names the pages know them by.
+var Day, FullDay = date.Day, date.WithYear
 
 // DaySince is Day with its year, where that is not the year it is now.
 func DaySince(t, now time.Time) string {

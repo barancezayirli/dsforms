@@ -8,11 +8,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -27,8 +25,8 @@ var ErrClosed = errors.New("the databases of the organizations are closed")
 // ErrBusy is the answer to whoever waited for a place while as many were open as ever may be.
 var ErrBusy = errors.New("as many databases are open as ever may be")
 
-// lookAgain is how often whoever waits for a place looks again: the end of an
-// organization's own work is not told.
+// lookAgain is how often whoever waits for a place looks again: they are not told of the end
+// of an organization's own work.
 const lookAgain = 20 * time.Millisecond
 
 // Limits is how many databases are open, and how long.
@@ -126,8 +124,12 @@ type Orgs struct {
 	removing map[string]*removal
 	// changed is closed, and made anew, when a place may have come free.
 	changed chan struct{}
-	opened  int
-	closed  bool
+	// look has what is over the number looked for (closeOver): the work of one has ended, one
+	// was opened for nobody, a place behind became a usual one, or one is to be left. One that
+	// waits there stands for all that come.
+	look   chan struct{}
+	opened int
+	closed bool
 	// behind is how many of held are in a place of the work behind, and staying how many
 	// of those UseToStay has a part in.
 	behind, staying int
@@ -179,9 +181,17 @@ func New(o Options) *Orgs {
 	if o.Limits.Wait == 0 {
 		o.Limits.Wait = patience
 	}
-	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{}), line: line{now: o.Now}}
+	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{}), look: make(chan struct{}, 1), line: line{now: o.Now}}
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
-	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), func() { a.closeUnused() })
+	often := max(min(o.Limits.Idle, time.Minute), time.Millisecond)
+	a.own.Every("", often, func() { a.closeUnused() })
+	a.own.Whenever("", often, a.look, func() {
+		a.closeOver()
+		select {
+		case <-a.own.Stopping():
+		case <-time.After(lookApart):
+		}
+	})
 	return a
 }
 
@@ -382,6 +392,7 @@ func (a *Orgs) leavesBehind(h *held) {
 	}
 	h.behind = false
 	a.behind--
+	a.lookNow() // with it one more may be open than the number says
 	h.leaving = false
 	if h.stays {
 		a.givesBack(h)
@@ -472,8 +483,8 @@ func (a *Orgs) open(id, path string, h *held) {
 			h.org, h.used = org, now
 			a.opened++
 			// Whoever asked for it may have gone: it must not keep a place for nobody.
-			if h.users == 0 && h.behind {
-				a.closeWhenIdle(id, h)
+			if h.users == 0 {
+				a.lookNow()
 			}
 		} else {
 			h.err = err
@@ -506,6 +517,8 @@ func (a *Orgs) ready(id, path string, h *held) (_ *Org, err error) {
 	s.DB().SetMaxIdleConns(max(1, a.o.Limits.Kept))
 	org := &Org{ID: id, Store: s, Work: a.o.Work.Part(), of: a, in: h}
 	s.Work = org.Work
+	// What is over the number is closed as its work ends, with nobody there to leave it.
+	org.Work.WhenIdle(a.look)
 	ready := false
 	defer func() {
 		if !ready { // also when Ready breaks
@@ -526,24 +539,6 @@ func (a *Orgs) ready(id, path string, h *held) (_ *Org, err error) {
 
 // openedWithin is how long shut waits for a connection that was still being opened.
 const openedWithin = 30 * time.Second
-
-// shut ends what goes on in the background of one, and closes its database. database/sql may
-// still be opening a connection then, which nobody waits for: the database is closed only once
-// that one is too.
-func (o *Org) shut() error {
-	o.Work.Stop()
-	o.Work.Wait(context.Background())
-	err := o.Store.Close()
-	db := o.Store.DB()
-	for end := time.Now().Add(openedWithin); db.Stats().OpenConnections > 0; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			log.Printf("orgs: waited %v for the connections of a closed database, and %d are still open",
-				openedWithin, db.Stats().OpenConnections)
-			break
-		}
-	}
-	return err
-}
 
 // Each does something with every organization, one after another. One that fails keeps it
 // from no other; the error names every one that did. It goes no further once ctx has ended.
@@ -568,88 +563,6 @@ func (a *Orgs) Each(ctx context.Context, do func(*Org) error) error {
 		failed = append(failed, err)
 	}
 	return errors.Join(failed...)
-}
-
-// CloseIdle closes what nobody has used for as long as Limits says, and of what is open
-// beyond their number what nobody uses now. New has it done from time to time.
-// Exported for the tests of other packages: the program calls closeUnused.
-func (a *Orgs) CloseIdle() { a.closeUnused().Wait() }
-
-// closeUnused begins to close those, side by side: one that is slow holds up nobody but
-// whoever asks for it. What it gives waits until they are closed.
-func (a *Orgs) closeUnused() *sync.WaitGroup {
-	all := new(sync.WaitGroup)
-	for id, h := range a.unused() {
-		all.Add(1)
-		a.o.Work.Go("", func() {
-			defer all.Done()
-			a.shut(id, h)
-		})
-	}
-	return all
-}
-
-// shut closes one that is marked as being closed.
-func (a *Orgs) shut(id string, h *held) {
-	defer a.gone(id, h)
-	if err := h.org.shut(); err != nil {
-		log.Printf("organization %s: closing its database: %v", id, err)
-	}
-}
-
-// drop takes h out of what is held, and tells whoever waits for a place. mu is held.
-func (a *Orgs) drop(id string, h *held) {
-	h.usual = nil // one that is closed has not become a usual one
-	a.leavesBehind(h)
-	delete(a.held, id)
-	a.free()
-}
-
-// unused picks those that CloseIdle is to close, and marks them as being closed: with one
-// that has work under way nothing is done.
-func (a *Orgs) unused() map[string]*held {
-	now := a.o.Now()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var free []string
-	picked := map[string]*held{}
-	over := -a.o.Limits.Open
-	for id, h := range a.held {
-		if h.closing != nil {
-			continue
-		}
-		idle := h.org != nil && h.users == 0 && h.org.Work.Idle()
-		switch {
-		case h.behind:
-			// It is beyond the usual number, whatever that is now.
-			if idle {
-				h.closing = make(chan struct{})
-				picked[id] = h
-			}
-		case idle:
-			free = append(free, id)
-			over++
-		default:
-			over++
-		}
-	}
-	slices.SortFunc(free, func(x, y string) int { return a.held[x].used.Compare(a.held[y].used) })
-	for i, id := range free {
-		h := a.held[id]
-		if i < over || now.Sub(h.used) >= a.o.Limits.Idle {
-			h.closing = make(chan struct{})
-			picked[id] = h
-		}
-	}
-	return picked
-}
-
-// gone lets whoever waits for one that was closed open it again.
-func (a *Orgs) gone(id string, h *held) {
-	a.mu.Lock()
-	defer a.unlock()
-	close(h.closing)
-	a.drop(id, h)
 }
 
 // atTheEnd is how long Close waits for what still goes on in the organizations. A stop has
