@@ -1,3 +1,4 @@
+import { phone, reasonOutOfSight } from './support/expect.ts';
 import { expect, test as ofTheService, type Holds } from './support/hosted.ts';
 import { button, field, fills, main } from './support/parts.ts';
 
@@ -50,5 +51,22 @@ for (const javaScriptEnabled of [true, false]) {
     await yes();
     await page.waitForURL(/\/broadcasts\/[^/]+$/);
     await expect(main(page).getByRole('heading', { name: 'The next one' })).toBeVisible();
+  });
+}
+
+for (const size of [phone, { width: 1440, height: 700 }]) {
+  test(`waitlist.write.address: at ${size.width} px the reason is seen without looking for it, and the card is spaced as drawn`, async ({ browserOf, hosted }) => {
+    const page = await (await browserOf(ada, {})).newPage();
+    await page.setViewportSize(size);
+    await page.goto(hosted.at('Acme', '/admin/waitlists/acme-list/broadcast'));
+    const words = (await main(page).getByText('It stands at the end of every email').boundingBox())!;
+    const label = (await main(page).locator('label', { hasText: 'Postal address' }).boundingBox())!;
+    expect.soft(Math.round(label.y - words.y - words.height), 'px between the words of the card and the label').toBe(16);
+
+    await fills(page, { Subject: subject, Text: text, 'Postal address': 'boxworks.example' });
+    await button(page, 'Send to 2 people').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send to 2 people' }).click();
+    await expect(field(page, 'Postal address')).toHaveAttribute('aria-invalid', 'true');
+    expect(await reasonOutOfSight(page), 'the reason is in the window').toEqual([]);
   });
 }

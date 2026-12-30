@@ -993,7 +993,7 @@ export const states: State[] = [
     await fills(page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\nboxworks.example' });
     await button(page, 'Send to 1 person').click();
     await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
-    await says(page, 'Leave out links and email addresses. After a dot, put a space.');
+    await says(page, 'Leave out links and email addresses. If there is none, put a space after each dot.');
   } },
   { name: 'new email, an address is kept', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
     await fills(at.page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\n00000 Exampletown' });
@@ -1014,7 +1014,7 @@ export const states: State[] = [
   } },
   { name: 'new email, the postal address can not be read', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
     await breaks('settings')(at);
-    await says(at.page, "The postal address can't be read right now. The one that is kept stays.");
+    await says(at.page, "The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read.");
   } },
   { name: 'email to a waitlist, not to everyone', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.failed}`, data: 'full' },
   { name: 'email to a waitlist, everyone removed', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.nobody}`, data: 'full' },

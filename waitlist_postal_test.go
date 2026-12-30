@@ -20,9 +20,11 @@ const (
 	whyAnAddress       = "It stands at the end of every email to a waitlist, next to the link to leave it."
 	theLawAsks         = "The law asks for it."
 	aBoxIsFine         = "A PO box is fine. We keep it for the next time."
-	mayStayEmpty       = "You can leave it empty."
+	mayStayEmpty       = "You can also leave this empty."
+	aBoxOrNothing      = "A PO box is fine. " + mayStayEmpty
+	addressUnread      = "The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read."
 	typeAnAddress      = "Type the address people can write to."
-	noLinksInIt        = "Leave out links and email addresses. After a dot, put a space."
+	noLinksInIt        = "Leave out links and email addresses. If there is none, put a space after each dot."
 	joinedWorkshop     = "You get this because you joined Workshop places"
 	leavesWithNoOneNew = joinedWorkshop + "\n" + leaveIt + ": "
 )
@@ -91,7 +93,7 @@ func TestAnInstallSendsWithAnAddressOrWithout(t *testing.T) { // LCH-R16, LCH-R1
 	if el == nil || el.has("required") || el.text != "" {
 		t.Fatalf("E21 the field for the address is %+v, want an empty one that may stay so", el)
 	}
-	page.saysAll(t, "E21", whereTheyWrite, whyAnAddress, "Postal address", mayStayEmpty)
+	page.saysAll(t, "E21", whereTheyWrite, whyAnAddress, "Postal address", aBoxOrNothing)
 	page.saysNone(t, "LCH-R16", theLawAsks)
 	focusOn(t, "E21 the page to write", page, "subject")
 
@@ -120,13 +122,18 @@ func TestAnInstallSendsWithAnAddressOrWithout(t *testing.T) { // LCH-R16, LCH-R1
 	sendsAll(t, l.worker(3).RunOnce)
 	hasAtItsFoot(t, "LCH-R16 from an old page,", next(), joinedWorkshop, "PO Box 12", "00000 Otherville")
 
-	l.writesOn(v, "Taken away", "")
-	last := next()
-	if got := footOf(last); !strings.HasPrefix(got, leavesWithNoOneNew) {
-		t.Errorf("E21 once it is taken away the foot is %q, want it as it was", got)
+	for _, emptied := range []string{"", " \r\n\t"} { // blanks are nothing, as in every other field
+		l.writesOn(v, "Given again", anotherPostal)
+		next()
+		l.keepsPostal("LCH-R17 given again,", anotherPostal)
+		l.writesOn(v, "Taken away", emptied)
+		last := next()
+		if got := footOf(last); !strings.HasPrefix(got, leavesWithNoOneNew) {
+			t.Errorf("E21 once it is taken away with %q the foot is %q, want it as it was", emptied, got)
+		}
+		l.keepsPostal("E21 taken away,", "")
+		postbox.SameHeaders(t, last, first)
 	}
-	l.keepsPostal("E21 taken away,", "")
-	postbox.SameHeaders(t, last, first)
 }
 
 // TestAnAddressThatIsRefusedIsSaidAtItsField: nothing is sent and nothing is kept, what was typed stays, and so does
@@ -220,7 +227,7 @@ func TestAnAddressThatCanNotBeReadIsNotTakenAway(t *testing.T) { // LCH-R17, T72
 	name("settings", "zz_settings")
 	page := v.get(writeTo)
 	name("zz_settings", "settings")
-	must(t, page, 200).saysAll(t, "LCH-R17", "The postal address can't be read right now. The one that is kept stays.")
+	must(t, page, 200).saysAll(t, "LCH-R17", addressUnread, "Some data could not be loaded")
 	if page.fieldNamed("postal") != nil {
 		t.Error("LCH-R17 where the address can't be read there is a field, which would write over it")
 	}

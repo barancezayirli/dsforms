@@ -78,6 +78,10 @@ func TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress(t *testing.T) { //
 		focusOn(t, where, a, "postal")
 		sameFields(t, where, filled(t, a, path), typed)
 	}
+	// All that is missing is said at once.
+	a := must(t, ada.post(path, merged(filled(t, page, path), writtenOn("", ""))), http.StatusOK)
+	saysWhy(t, "waitlist.write.address.errors with no subject either", a, map[string]string{"subject": "Type a subject.", "postal": typeAnAddress})
+	focusOn(t, "waitlist.write.address.errors with no subject either", a, "subject")
 	if n := h.newsHere(h.acme); n != 0 {
 		t.Errorf("LCH-AC16 without an address %d emails were made", n)
 	}
@@ -112,8 +116,10 @@ func TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress(t *testing.T) { //
 	hasAtItsFoot(t, "LCH-R17 once it was changed,", mailTo(t, box, who, 3), joinedSpring, acmeName, "PO Box 12", "00000 Otherville")
 
 	// It can be another one, and not none.
-	must(t, ada.post(path, merged(filled(t, must(t, ada.at(toSpring), http.StatusOK), path), writtenOn("zz-none", ""))), http.StatusOK).saysAll(t, "LCH-AC16 emptied", typeAnAddress)
-	h.keepsPostal("LCH-AC16 emptied,", h.acme, anotherPostal)
+	for _, emptied := range []string{"", " \r\n\t"} {
+		must(t, ada.post(path, merged(filled(t, must(t, ada.at(toSpring), http.StatusOK), path), writtenOn("zz-none", emptied))), http.StatusOK).saysAll(t, "LCH-AC16 emptied", typeAnAddress)
+		h.keepsPostal("LCH-AC16 emptied,", h.acme, anotherPostal)
+	}
 
 	// Nobody else has it.
 	h.keepsPostal("LCH-R17 of the other organization,", h.box, "")
@@ -127,13 +133,15 @@ func TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress(t *testing.T) { //
 func TestAListUnderWayAtTheUpdateGoesOn(t *testing.T) { // LCH-R17, T72
 	t.Parallel()
 	var busy atomic.Bool
+	var refused atomic.Int64
 	box := postbox.Open(t, &postbox.Box{Answer: func(m postbox.Mail) string {
 		if busy.Load() && slices.Contains(m.To, "later@example.org") {
+			refused.Add(1)
 			return "451 try again later"
 		}
 		return ""
 	}})
-	h := theService(t, func(d *hostedDeps) { d.sendsTo(box); d.cfg.BroadcastMaxAttempts = 100 })
+	h := theService(t, func(d *hostedDeps) { d.sendsTo(box); d.cfg.BroadcastMaxAttempts = 1 << 30 })
 	h.addsWaitlist(h.acme, store.Waitlist{ID: "w1", Name: "Spring"})
 	h.letterIsOver()
 	h.spring("hannah@example.org", "later@example.org")
@@ -150,11 +158,19 @@ func TestAListUnderWayAtTheUpdateGoesOn(t *testing.T) { // LCH-R17, T72
 	hasAtItsFoot(t, "LCH-R17 under way at the update,", mailTo(t, box, "hannah@example.org", 1), joinedSpring, acmeName)
 	h.keepsPostal("LCH-R17 under way at the update,", h.acme, "")
 
-	refused := len(lettersTo(box, "later@example.org"))
 	ada := h.as(h.ada, h.acme)
 	must(t, sendsLetter(t, ada, ada.at(toSpring), writtenOn("zz-after", aPostalAddress)), http.StatusFound)
+	// A try that was under way as the address was kept has read what stands at its foot before. One email goes after
+	// another, so whatever is tried once one more was refused from here on has read it since.
+	before := refused.Load()
+	if err := support.Until("one more email to be refused once the address is kept", func() (bool, string, error) {
+		h.behind.SendMail(context.Background())
+		n := refused.Load()
+		return n > before, fmt.Sprintf("%d refused, %d of them before", n, before), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	busy.Store(false)
-	h.behind.SendMail(context.Background())
 	var again *postbox.Email
 	if err := support.Until("the email that was refused to be tried again and taken", func() (bool, string, error) {
 		h.behind.SendMail(context.Background())
@@ -163,7 +179,7 @@ func TestAListUnderWayAtTheUpdateGoesOn(t *testing.T) { // LCH-R17, T72
 		h.in(h.acme, func(s *store.Store) {
 			err = s.DB().QueryRow("SELECT group_concat(status || ' ' || attempts, ', ') FROM deliveries WHERE broadcast_id = 'zz-before' AND email = 'later@example.org'").Scan(&state)
 		})
-		return strings.HasPrefix(state, "sent"), fmt.Sprintf("%s, after %d tries", state, refused), err
+		return strings.HasPrefix(state, "sent"), fmt.Sprintf("%s, after %d were refused", state, refused.Load()), err
 	}); err != nil {
 		t.Fatal(err)
 	}

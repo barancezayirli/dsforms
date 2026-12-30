@@ -365,6 +365,7 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 		"/privacy": {"Ada Example, a person, runs Formward at https://forms.example and is in charge of your data.", "signed in, for 107 days",
 			"with your link, for 111 hours, one that you opened an invite, for 109 days", "signed in before, for 108 days", "A finished export: 110 days.",
 			"asked to be let in, or which plan you chose on our website, for 112 hours", "one remembers, for 113 minutes, that you used a link", "emergencies: about 102 days: the next copy after that removes them.", "Lines in our logs: 103 days.", "Visits: 104 days.", "at least 101 days before.",
+			"The postal address you give for emails to your waitlist. It stands at the foot of each of those emails, so everybody who gets one can read it.",
 			"Sample Servers (Farland): the computer it all runs on", "Example Mail (Otherland): sending our emails", "Made-up Payments (Thirdland): taking payments"},
 		"/acceptable-use": {"Write to hello@forms.example with the address"},
 		"/data": {"We, Ada Example, keep and pass on", "at least 101 days ahead.", "still have it for about 102 days", "We are in Nowhereland.",

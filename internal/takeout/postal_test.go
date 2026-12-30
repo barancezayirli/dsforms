@@ -20,9 +20,9 @@ func TestTheFileHasThePostalAddress(t *testing.T) { // PAY-R20, LCH-R17
 	_, err := o.own.BroadcastToWaitlist(store.Broadcast{ID: "zz-with", WaitlistID: "w1", Subject: "News", Body: "Soon.", Postal: &kept}, nil)
 	o.must(err)
 	about := strings.ReplaceAll(o.takes().all["about.txt"], "\r\n", "\n")
-	for _, want := range []string{"Postal address", "1 Sample Street", "00000 Exampletown"} {
-		if !strings.Contains(about, want) {
-			t.Errorf("PAY-R20 about.txt has no %q: %q", want, about)
-		}
+	if want := "\nPostal address in emails to your waitlists:\n" + kept + "\n"; strings.Count(about, want) != 1 {
+		t.Errorf("PAY-R20 about.txt has not once %q: %q", want, about)
 	}
+	// The rest is as without one.
+	o.takes().says("PAY-R20", "Organization: Acme", "Waiting messages: 0", "Passwords, access tokens and connected apps are not in this file.")
 }

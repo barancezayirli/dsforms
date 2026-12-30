@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { ofAnotherChoice } from './choices.ts';
 import { inFront, tooPale } from './drawn.ts';
-import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, slides, stickOut, tablet, wide } from './expect.ts';
+import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, reasonOutOfSight, slides, stickOut, tablet, wide } from './expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './keyboard.ts';
 import type { State } from './pages.ts';
 import { typed } from './ready.ts';
@@ -58,9 +58,14 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
   const largest = state.largest ?? wide;
   for (const { width } of [largest, tablet, phone, narrow]) {
     if (state.widths && !state.widths.includes(width)) continue;
+    // Opened in a low window, as most are: what is wrong has to be seen there without looking for it (T72 of phase 6).
+    if (!opened || state.again) {
+      await page.setViewportSize({ width, height: 700 });
+      await open();
+      wrong.push(...(await reasonOutOfSight(page, state.frame ? 'body' : await inFront(page))).map((one) => `${width} px, a reason that is out of sight: ${one}`));
+    }
     // High, so that all that is looked at stands in the window at once.
     await page.setViewportSize({ width, height: 1600 });
-    if (!opened || state.again) await open();
     const part = state.frame ? 'body' : await inFront(page);
     const note = (what: string, found: string[]) => wrong.push(...found.map((one) => `${width} px, ${what}: ${one}`));
     const holds = async (what: string, check: Promise<void>) => check.catch((e: Error) => note(what, [e.message]));

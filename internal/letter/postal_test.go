@@ -18,7 +18,7 @@ import (
 // What is said of an address that is refused.
 const (
 	typeIt     = "Type the address people can write to."
-	noLinks    = "Leave out links and email addresses. After a dot, put a space."
+	noLinks    = "Leave out links and email addresses. If there is none, put a space after each dot."
 	noGaps     = "Leave no empty line in the address."
 	notShown   = "The address has a character that can't be shown. Type it again."
 	tooMany    = "The address has too many lines: at most 6."
@@ -45,6 +45,7 @@ var goodAddresses = map[string]string{
 	"what looks like markup":             "<Haus B>\n&amp; <b>1 Sample Street</b>",
 	"what looks like a blank to fill in": "{{name}}\n1 Sample Street",
 	"two blanks inside a line":           "1  Sample Street\n  00000 Exampletown",
+	"a tab inside a line":                "1 Sample Street\n00000\tExampletown", // as it is copied out of a sheet
 	"accents":                            "Größe Straße 1\nŁódź, Kraków",
 	"Japanese":                           "〒000-0000\n見本県見本市見本町1−1",
 	"Arabic":                             "شارع المثال ١٢\nمدينة المثال",
@@ -129,6 +130,31 @@ func TestAnAddressThatCanNotStandInAnEmailIsRefused(t *testing.T) { // LCH-R17, 
 	}
 }
 
+// TestOneThingIsSaidOfAnAddressAtATime: with two wrong, what has to be mended first, so that nobody is told of a link in
+// what they can't see, or to cut lines that are empty.
+func TestOneThingIsSaidOfAnAddressAtATime(t *testing.T) { // LCH-R17, T72
+	t.Parallel()
+	const link, hidden, long = "https://boxworks.example", "\u202e", 400
+	for name, tt := range map[string]struct{ typed, says string }{
+		"signs alone":     {hidden + "\u200b", notShown},
+		"a sign, and a link":           {"1 Sample" + hidden + "Street\n" + link, notShown},
+		"a sign, and an empty line":    {"1 Sample" + hidden + "Street\n\n00000 Exampletown", notShown},
+		"a sign, and too many lines":   {"1 Sample" + hidden + "Street\n" + sixLines, notShown},
+		"a sign, and too long":         {"1 Sample" + hidden + strings.Repeat("a", long), notShown},
+		"an empty line, and a link":    {"1 Sample Street\n\n" + link, noGaps},
+		"empty lines, and so too many": {"1 Sample Street" + strings.Repeat("\n", 9) + "00000 Exampletown", noGaps},
+		"an empty line, and too long":  {strings.Repeat("a", long) + "\n\n00000 Exampletown", noGaps},
+		"too many lines, and a link":   {sixLines + "\n" + link, tooMany},
+		"too many lines, and too long": {sixLines + "\n" + strings.Repeat("a", long), tooMany},
+		"too long, and a link":         {strings.Repeat("a", long) + "\n" + link, tooLong},
+		"every one of them":            {hidden + "a" + hidden + strings.Repeat("a\n\n", long) + link, notShown},
+	} {
+		if got, wrong := letter.Postal(tt.typed); wrong != tt.says || got != "" {
+			t.Errorf("LCH-R17 of %s is said %q, and %.40q is kept; want %q and nothing", name, wrong, got, tt.says)
+		}
+	}
+}
+
 // waitlistLetter is an email to a waitlist with these two at its foot.
 func waitlistLetter(organization, postal string) letter.Letter {
 	_, l := letter.ForWaitlist("Workshop places", "We open", "Come in.", letter.Person{Position: 3})
@@ -147,6 +173,7 @@ func TestTheFootSaysWhoWritesAndWhere(t *testing.T) { // LCH-R17, LCH-AC16, E21
 	}{
 		{"both", "Boxworks", exampleTwo, []string{why, "Boxworks", "1 Sample Street", "00000 Exampletown", out}},
 		{"six lines", "Boxworks", sixLines, append(append([]string{why, "Boxworks"}, strings.Split(sixLines, "\n")...), out)},
+		{"a name of two lines", "Box\r\nworks", exampleTwo, []string{why, "Box works", "1 Sample Street", "00000 Exampletown", out}},
 		{"the name alone", "Boxworks", "", []string{why, "Boxworks", out}},
 		{"the address alone", "", exampleTwo, []string{why, "1 Sample Street", "00000 Exampletown", out}},
 		{"neither", "", "", []string{why, out}},
@@ -162,6 +189,37 @@ func TestTheFootSaysWhoWritesAndWhere(t *testing.T) { // LCH-R17, LCH-AC16, E21
 				}
 			}
 		})
+	}
+}
+
+// TestWhatFollowsTheFootHasItsGap: the name and the address are 8 px below why the email came, also the address of an
+// install, which has no name above it.
+func TestWhatFollowsTheFootHasItsGap(t *testing.T) { // LCH-R17, LCH-R16, T72
+	t.Parallel()
+	for name, of := range map[string][2]string{"both": {"Boxworks", exampleTwo}, "the address alone": {"", exampleTwo}, "the name alone": {"Boxworks", ""}} {
+		e := render(t, waitlistLetter(of[0], of[1]))
+		var after *postbox.Page // the paragraph behind the one that says why
+		foot := false
+		var walk func(p *postbox.Page)
+		walk = func(p *postbox.Page) {
+			if p.Name == "p" {
+				if foot && after == nil {
+					after = p
+				}
+				foot = foot || strings.HasPrefix(strings.TrimSpace(p.Text()), "You get this because")
+			}
+			for _, kid := range p.Kids {
+				walk(kid)
+			}
+		}
+		walk(e.Page)
+		if after == nil {
+			t.Fatalf("LCH-R17 with %s nothing follows the foot:\n%s", name, e.HTML)
+		}
+		_, margin, _ := strings.Cut(after.Attrs["style"], "margin:")
+		if top, _, _ := strings.Cut(margin, " "); top != "8px" {
+			t.Errorf("LCH-R17 with %s what follows the foot is %q below it, want 8px: %q", name, top, strings.TrimSpace(after.Text()))
+		}
 	}
 }
 

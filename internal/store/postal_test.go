@@ -163,4 +163,9 @@ func TestAnAddressIsBesideTheOtherSetting(t *testing.T) { // LCH-R17, ACT-AC40
 	b.must(b.writesWith("b1", &two, true))
 	on, chosen, err := b.NameChosen()
 	b.want("ACT-AC40 after another address", fmt.Sprint(on, chosen, err), "false true <nil>")
+	none := ""
+	b.must(b.writesWith("b2", &none, false))
+	b.keeps("LCH-R17 taken away", "", 3)
+	on, chosen, err = b.NameChosen()
+	b.want("ACT-AC40 after the address was taken away", fmt.Sprint(on, chosen, err), "false true <nil>")
 }
