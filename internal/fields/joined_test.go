@@ -1,6 +1,7 @@
 package fields
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -13,7 +14,9 @@ import (
 )
 
 // A field that is sent several times keeps every value (T57 of phase 5; TAG-R14, design E23), and each
-// is judged (E24). How it is sent, and where it arrives, is in every_value_test.go of the program.
+// is judged (E24). A field that holds an address is no row of boxes: its first value that is filled in
+// counts, and the later ones do nothing, as before (TAG-R13; the lead's answer of 2026-12-29). How it is
+// sent, and where it arrives, is in every_value_test.go of the program.
 
 func TestEveryValueOfAFieldIsKept(t *testing.T) { // TAG-R14, E23
 	t.Parallel()
@@ -129,11 +132,37 @@ func TestManyValuesCostNoMoreThanTheirNumber(t *testing.T) { // TAG-R14, E23
 	t.Errorf("TAG-R14 %d values take %v and %d take %v, which is more than %d times as long", few, one, len(values), all, far)
 }
 
-// TestEachValueOfAChosenFieldIsJudgedByItsKind: one that is wrong refuses the message, wherever it stands.
+func TestOfAnAddressTheFirstThatIsFilledInIsKept(t *testing.T) { // TAG-R13, TAG-R14, E24
+	t.Parallel()
+	const ada, eve = "ada@b.example", "eve@b.example"
+	for _, tt := range []struct {
+		sent []string
+		want string
+	}{
+		{nil, ""},
+		{[]string{""}, ""},
+		{[]string{"", " \t", "\ufeff"}, ""},
+		{[]string{" \t"}, " \t"},
+		{[]string{ada}, ada},
+		{[]string{ada, eve}, ada},
+		{[]string{eve, ada, ada}, eve},
+		{[]string{"", " ", "\ufeff", ada, eve}, ada},
+		{[]string{" Ada <" + ada + "> ", eve}, " Ada <" + ada + "> "},
+		{[]string{"call me", ada}, "call me"}, // no later one stands in for it
+	} {
+		if got := First(tt.sent); got != tt.want {
+			t.Errorf("TAG-R13 of %q is kept %q, want %q", tt.sent, got, tt.want)
+		}
+	}
+}
+
+// TestEachValueOfAChosenFieldIsJudgedByItsKind: one that is wrong refuses the message, wherever it stands,
+// but for an address, of which the first that is filled in counts.
 func TestEachValueOfAChosenFieldIsJudgedByItsKind(t *testing.T) { // TAG-R14, E24
 	t.Parallel()
 	const ada, eve = "ada@b.example", "eve@b.example"
 	for _, tt := range []struct {
+		name     string // "" is "it"
 		kind     Kind
 		sent     []string
 		why      Why    // "" when it is taken
@@ -154,10 +183,19 @@ func TestEachValueOfAChosenFieldIsJudgedByItsKind(t *testing.T) { // TAG-R14, E2
 		{kind: Number, sent: []string{"many", "more"}, why: NotNumber}, // said once
 		{kind: Email, sent: []string{ada, ada}, kept: ada},
 		{kind: Email, sent: []string{"", ada, " "}, kept: ada},
-		// Each is an address, so none is wrong. That they are nobody's is seen where somebody is written to.
-		{kind: Email, sent: []string{ada, eve}, kept: ada + ", " + eve},
-		{kind: Email, sent: []string{ada, "call me"}, why: NotEmail},
+		// The first counts, and no later one refuses what was taken before.
+		{kind: Email, sent: []string{ada, eve}, kept: ada},
+		{kind: Email, sent: []string{" Ada <" + ada + "> ", eve}, kept: " Ada <" + ada + "> "},
+		{kind: Email, sent: []string{ada, "call me", "", "a\nb"}, kept: ada},
+		{kind: Email, sent: []string{"", " ", eve, ada}, kept: eve},
 		{kind: Email, sent: []string{"call me", ada}, why: NotEmail},
+		{kind: Email, sent: []string{"", "call me", ada}, why: NotEmail},
+		{kind: Email, sent: []string{"", "call me"}, kept: "", optional: true}, // as before, when the empty one counted
+		{name: "email", kind: Text, sent: []string{ada, eve, "call me"}, kept: ada},
+		{name: "Email", kind: Long, sent: []string{"", ada, eve}, kept: ada, optional: true},
+		{name: "email", kind: Text, sent: []string{"call me", ada}, why: NotEmail},
+		// In a field of another kind and name they are a text like any other.
+		{kind: Text, sent: []string{ada, eve}, kept: ada + ", " + eve},
 		// Neither is an address, though they are one when they are joined.
 		{kind: Email, sent: []string{`"Ada`, `Lind" <` + ada + ">"}, why: NotEmail},
 		{kind: "zz", sent: []string{"", "x"}, why: ofNoKind},
@@ -168,21 +206,23 @@ func TestEachValueOfAChosenFieldIsJudgedByItsKind(t *testing.T) { // TAG-R14, E2
 		{kind: Email, sent: []string{"", ""}, kept: "", optional: true},
 		{kind: Number, sent: []string{"", "many"}, why: NotNumber, optional: true},
 	} {
+		name := cmp.Or(tt.name, "it")
 		post := sent("other", "x")
-		post.Values["IT"] = tt.sent
-		kept, wrong := only(Field{"it", tt.kind, !tt.optional}).Judge(post)
-		where := fmt.Sprintf("TAG-R14 %q in a field of the kind %s", tt.sent, tt.kind)
+		post.Values[strings.ToUpper(name)] = tt.sent
+		kept, wrong := only(Field{name, tt.kind, !tt.optional}).Judge(post)
+		where := fmt.Sprintf("TAG-R14 %q in the field %s of the kind %s", tt.sent, name, tt.kind)
 		if tt.why != "" {
-			if !slices.Equal(wrong, []Problem{{"it", tt.why}}) || len(kept) > 0 {
+			if !slices.Equal(wrong, []Problem{{name, tt.why}}) || len(kept) > 0 {
 				t.Errorf("%s: kept is %q, refused for %q, want %q", where, kept, wrong, tt.why)
 			}
-		} else if len(wrong) > 0 || !maps.Equal(kept, values{"it": tt.kept}) {
+		} else if len(wrong) > 0 || !maps.Equal(kept, values{name: tt.kept}) {
 			t.Errorf("%s: kept is %q, refused for %q; want %q", where, kept, wrong, tt.kept)
 		}
 	}
 }
 
-// TestAFileAmongTheValuesIsNoAddressAndNoNumber, whatever it is called and wherever it stands.
+// TestAFileAmongTheValuesIsNoAddressAndNoNumber, whatever it is called. An address that was typed before a
+// file counts, which only whoever reads the post can tell: that is in every_value_test.go of the program.
 func TestAFileAmongTheValuesIsNoAddressAndNoNumber(t *testing.T) { // TAG-R14, E24, ACT-AC25
 	t.Parallel()
 	const file = " (file not kept)" // to who reads an address, a comment
@@ -196,13 +236,18 @@ func TestAFileAmongTheValuesIsNoAddressAndNoNumber(t *testing.T) { // TAG-R14, E
 		{Field{"it", Long, true}, "mine", "cv.pdf", ""},
 		{Field{"it", Email, true}, "ada@b.example", "ada@b.example", NotEmail},
 		{Field{"it", Email, false}, "", "ada@b.example", NotEmail},
+		{Field{"email", Long, true}, "ada@b.example", "ada@b.example", NotEmail},
 		{Field{"it", Number, true}, "400", "400", NotNumber},
 		{Field{"email", Text, false}, "", "ada@b.example", NotEmail},
 	} {
 		first := sent(tt.field.Name, tt.typed).withFile(tt.field.Name, tt.file)
 		last := sent().withFile(tt.field.Name, tt.file)
 		last.Values.Add(tt.field.Name, tt.typed)
-		for want, post := range map[string]Posted{tt.typed + ", " + tt.file + file: first, tt.file + file + ", " + tt.typed: last} {
+		posts := map[string]Posted{tt.file + file + ", " + tt.typed: last}
+		if tt.why != NotEmail {
+			posts[tt.typed+", "+tt.file+file] = first
+		}
+		for want, post := range posts {
 			kept, wrong := only(tt.field).Judge(post)
 			if tt.why != "" {
 				if !slices.Equal(wrong, []Problem{{tt.field.Name, tt.why}}) {

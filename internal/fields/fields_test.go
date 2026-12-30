@@ -193,8 +193,16 @@ func TestAFileInAChosenField(t *testing.T) { // ACT-AC25 (default)
 }
 
 // keeps says whether value is what is kept of a field that was sent with these values (TAG-R14, design
-// E23), worked out one by one.
-func keeps(value string, sent []string) bool {
+// E23), worked out one by one. Of an address it is the first that is filled in; one that is wrong behind
+// an empty one refused nothing before, and is not kept.
+func keeps(f Field, value string, sent []string) bool {
+	if f.Kind == Email || f.Name == "email" {
+		at := slices.IndexFunc(sent, func(one string) bool { return !sender.Blank(one) })
+		if at < 0 || at > 0 && !f.Required && sent[at] != "ada@b.example" { // the only address that is sent here
+			return sender.Blank(value)
+		}
+		return value == sent[at]
+	}
 	var want []string
 	for _, one := range sent {
 		if !sender.Blank(one) && !slices.Contains(want, one) {
@@ -264,7 +272,7 @@ func TestAMessageIsWholeOrRefused(t *testing.T) { // ACT-AC24, ACT-AC25
 			switch {
 			case len(spelled) > 1:
 				t.Fatalf("ACT-AC25 %s: %q came in two spellings, and one was picked", where, f.Name)
-			case has != (len(spelled) == 1), has && !keeps(value, post.Values[spelled[0]]):
+			case has != (len(spelled) == 1), has && !keeps(f, value, post.Values[spelled[0]]):
 				t.Fatalf("ACT-AC24 %s: %q is kept as %q", where, f.Name, value)
 			case f.Required && sender.Blank(value):
 				t.Fatalf("ACT-AC25 %s: %q is needed, and was not there", where, f.Name)

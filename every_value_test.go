@@ -234,12 +234,13 @@ func TestATrapOfTheOwnersNameIsSprungByAnyValue(t *testing.T) { // TAG-R14, E24
 	}
 }
 
-// TestOneWrongValueRefusesAChosenField of each kind, and the visitor is told of the field once.
+// TestOneWrongValueRefusesAChosenField, and the visitor is told of the field once. Of an address only the
+// first that is filled in is judged.
 func TestOneWrongValueRefusesAChosenField(t *testing.T) { // TAG-R14, E24, ACT-AC25
 	t.Parallel()
 	r, s, _ := public(t, nil)
 	choose(t, s, "f1", usualTrap, aField("Size", fields.Number), aField("Second address", fields.Email), aField("Tools", fields.Text), aField("message", fields.Long))
-	right := slices.Concat(boxes("size", "3", "", "4", "3"), boxes("second address", "ada@example.org", "ada@example.org"), boxes("tools", "Design", "Hosting"), boxes("message", "one\ntwo", "three"))
+	right := slices.Concat(boxes("size", "3", "", "4", "3"), boxes("second address", "", "ada@example.org", "eve@example.org", "zz"), boxes("tools", "Design", "Hosting"), boxes("message", "one\ntwo", "three"))
 	for n, w := range eachWay {
 		where := "TAG-R14 sent " + w.how
 		accept := chrome
@@ -256,11 +257,10 @@ func TestOneWrongValueRefusesAChosenField(t *testing.T) { // TAG-R14, E24, ACT-A
 			more  []entry
 			wrong []aWrong
 		}{
-			"a number":   {boxes("size", "zz-many", "zz-more"), []aWrong{{"Size", "Size", isNoNumber}}},
-			"an address": {boxes("second address", "zz"), []aWrong{{"Second address", "Second address", isNoAddress}}},
-			"a line":     {boxes("tools", "zz\nzz"), []aWrong{{"Tools", "Tools", isTwoLines}}},
-			"each of them": {slices.Concat(boxes("tools", "zz\nzz"), boxes("second address", "zz"), boxes("size", "zz")),
-				[]aWrong{{"Size", "Size", isNoNumber}, {"Second address", "Second address", isNoAddress}, {"Tools", "Tools", isTwoLines}}},
+			"a number": {boxes("size", "zz-many", "zz-more"), []aWrong{{"Size", "Size", isNoNumber}}},
+			"a line":   {boxes("tools", "zz\nzz"), []aWrong{{"Tools", "Tools", isTwoLines}}},
+			"each of them": {slices.Concat(boxes("tools", "zz\nzz"), boxes("size", "zz")),
+				[]aWrong{{"Size", "Size", isNoNumber}, {"Tools", "Tools", isTwoLines}}},
 			"in another spelling": {boxes("SIZE", "5"), []aWrong{{"Size", "Size", isTwice}}},
 		} {
 			saysTheFields(t, where+", one wrong: "+what, accept, w.sentBy(t, r, 100+n, "/f/f1", append(slices.Clone(right), tt.more...)...), tt.wrong...)
@@ -271,45 +271,96 @@ func TestOneWrongValueRefusesAChosenField(t *testing.T) { // TAG-R14, E24, ACT-A
 	}
 }
 
-// TestTwoAddressesUnderOneNameAreNobodys: where the form takes such a message, it says both, and neither
-// gets an email, a place on a waitlist or a reply. The same one twice is one.
-func TestTwoAddressesUnderOneNameAreNobodys(t *testing.T) { // TAG-R14, E24, E20
+// TestOfAnAddressTheFirstThatIsFilledInCounts, as before: a message that was taken is taken still, the later
+// ones are kept nowhere, and nobody writes to them or puts them on a waitlist.
+func TestOfAnAddressTheFirstThatIsFilledInCounts(t *testing.T) { // TAG-R13, TAG-R14, E24
 	t.Parallel()
 	g := newGiving(t)
 	aWaitlist(t, g.s, "w1", "Workshop places", 0)
+	aWaitlist(t, g.s, "w2", "Itself", 0)
 	g.has(toList("w1"))
-	choose(t, g.s, "f1", usualTrap, aField("name", fields.Text), aField("Work mail", fields.Email), aField("message", fields.Long))
-	both := boxes("Work mail", "ada@example.org", "eve@example.org")
-	for n, w := range eachWay {
-		where := "TAG-R14 two addresses under one name, sent " + w.how
-		isTaken(t, where, w.sentBy(t, g.r, n, "/f/f1", append(boxes("name", "Ada"), both...)...))
-		id := value(t, g.s.DB(), "SELECT id FROM submissions ORDER BY rowid DESC LIMIT 1")
-		g.tries(id)
-		if left, has := lastOf(t, g.s, "/f/f1"); has != n+1 || left.held || left.fields["Work mail"] != "ada@example.org, eve@example.org" {
-			t.Errorf("%s: %d are stored, the last %+v; want both kept", where, has, left)
+	withMail := func(name string, kind fields.Kind) fields.Rules {
+		return fields.Rules{List: []fields.Field{aField("name", fields.Text), aField(name, kind), aField("message", fields.Long)}}
+	}
+	n := 0
+	for _, tt := range []struct {
+		what, name string
+		rules      fields.Rules
+	}{
+		{"any field", "email", fields.Rules{Any: true}},
+		{"a chosen one named email", "email", withMail("email", fields.Text)},
+		{"a chosen one of the kind Email", "Work mail", withMail("Work mail", fields.Email)},
+	} {
+		if err := g.s.SaveFields("f1", tt.rules, usualTrap); err != nil {
+			t.Fatal(err)
 		}
-		if to := hrefs(must(t, g.v.get(g.at(id)), http.StatusOK), "Reply"); len(to) != 0 {
-			t.Errorf("%s: \"Reply\" writes to %q", where, to)
+		for _, w := range eachWay {
+			sends := map[string][]string{"another after it": {"", "eve@evil.example"}, "what is none after it": {"", "call me", "zz\nzz"}, "an empty one before it": {" ", ""}}
+			for more, others := range sends {
+				n++
+				first := fmt.Sprintf("p%d@example.org", n)
+				where := fmt.Sprintf("TAG-R13 %s, %s, sent %s", tt.what, more, w.how)
+				typed := append([]string{first}, others...)
+				if more == "an empty one before it" {
+					typed = append(slices.Clone(others), first, "eve@evil.example")
+				}
+				isTaken(t, where, w.sentBy(t, g.r, n, "/f/f1", append(boxes("name", "Ada"), boxes(tt.name, typed...)...)...))
+				left, has := lastOf(t, g.s, "/f/f1")
+				if has != n || left.held || !maps.Equal(left.fields, map[string]string{"name": "Ada", tt.name: first}) {
+					t.Fatalf("%s: %d are stored, want %d, the last %+v, want the address %s", where, has, n, left, first)
+				}
+				id := value(t, g.s.DB(), "SELECT id FROM submissions ORDER BY rowid DESC LIMIT 1")
+				g.tries(id)
+				if tt.name == "email" {
+					g.got(where, first, 1)
+					if to := hrefs(must(t, g.v.get(g.at(id)), http.StatusOK), "Reply"); !slices.Equal(to, []string{"mailto:" + first}) {
+						t.Errorf("%s: \"Reply\" writes to %q", where, to)
+					}
+				}
+				isTaken(t, where, w.sentBy(t, g.r, n, "/w/w2", boxes("email", typed...)...))
+				if left, has := lastOf(t, g.s, "/w/w2"); has != n || left.email != first {
+					t.Errorf("%s, to a waitlist: %d are on it, want %d, the last %+v", where, has, n, left)
+				}
+			}
 		}
 	}
-	for _, m := range g.box.Got() {
-		t.Errorf("TAG-R14 of two addresses under one name, %q got an email", m.To)
+	g.got("TAG-R13 a later address", "eve@evil.example", 0)
+	for _, list := range []string{"w1", "w2"} {
+		if on := strings.Join(peopleOf(t, g.s, list), " "); strings.Contains(on, "evil") || !strings.Contains(on, "p1@example.org") {
+			t.Errorf("TAG-R13 on the waitlist %s are %q", list, on)
+		}
 	}
-	if on := peopleOf(t, g.s, "w1"); len(on) != 0 {
-		t.Errorf("TAG-R14 of two addresses under one name, on the waitlist are %q", on)
-	}
+}
 
-	// The field that every form knows takes one address, or the message is refused.
-	choose(t, g.s, "f1", usualTrap, aField("email", fields.Email), aField("message", fields.Long))
-	for n, w := range eachWay {
-		_, had := lastOf(t, g.s, "/f/f1")
-		a := w.sentBy(t, g.r, 100+n, "/f/f1", append(boxes("email", "ada@example.org", "eve@example.org"), text("message", "hello"))...)
-		if _, has := lastOf(t, g.s, "/f/f1"); has != had || a.status != http.StatusBadRequest && a.status != http.StatusUnprocessableEntity {
-			t.Errorf("TAG-R14 two addresses in the chosen field email, sent %s: %d, and %d more are stored; want it refused", w.how, a.status, has-had)
+// TestAFileBehindAnAddressIsNothing: it refuses no message that was taken before, and its name is never the
+// address of anybody.
+func TestAFileBehindAnAddressIsNothing(t *testing.T) { // TAG-R13, TAG-R14, E24
+	t.Parallel()
+	r, s, _ := public(t, nil)
+	const work = "Work mail"
+	choose(t, s, "f1", usualTrap, aField("message", fields.Long), aField(work, fields.Email))
+	hello, file := text("message", "hello"), func(name string) entry { return chosen(name, "eve@evil.example", "x") }
+	for i, w := range inPartsWays {
+		for n, tt := range []struct {
+			what string
+			sent []entry
+			kept string
+		}{
+			{"behind an address", []entry{hello, text(work, "ada@example.org"), file(work)}, "ada@example.org"},
+			{"behind an empty one and an address", []entry{hello, text(work, ""), text(work, "ada@example.org"), file(work)}, "ada@example.org"},
+			{"behind an empty one", []entry{hello, text(work, ""), file(work)}, ""},
+		} {
+			where := fmt.Sprintf("TAG-R13 a file %s, sent %s", tt.what, w.how)
+			_, had := lastOf(t, s, "/f/f1")
+			isTaken(t, where, w.sentBy(t, r, 10*i+n, "/f/f1", tt.sent...))
+			if left, has := lastOf(t, s, "/f/f1"); has != had+1 || left.fields[work] != tt.kept {
+				t.Errorf("%s: %d more are stored, the last %q; want one with the address %q", where, has-had, left.fields, tt.kept)
+			}
 		}
-		isTaken(t, "TAG-R14", w.sentBy(t, g.r, 200+n, "/f/f1", append(boxes("email", "ada@example.org", "", "ada@example.org"), text("message", "hello"))...))
-		if left, has := lastOf(t, g.s, "/f/f1"); has != had+1 || left.fields["email"] != "ada@example.org" {
-			t.Errorf("TAG-R14 one address twice in the chosen field email, sent %s: %d more are stored, the last %q", w.how, has-had, left.fields)
+		email := fmt.Sprintf("p%d@example.org", i)
+		isTaken(t, "TAG-R13", w.sentBy(t, r, 10*i+5, "/w/w1", text("email", email), file("email")))
+		if left, has := lastOf(t, s, "/w/w1"); has != i+1 || left.email != email {
+			t.Errorf("TAG-R13 a file behind the address of a sign-up, sent %s: %d are on the list, the last %+v", w.how, has, left)
 		}
 	}
 }

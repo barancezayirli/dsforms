@@ -480,7 +480,8 @@ func TestTheFieldsOfAFormHoldForJSON(t *testing.T) { // TAG-R10, E18
 	}{
 		{"all is well", `{"name":"Ada","size":400,"zz-more":"x"}`, nil, map[string]string{"Name": "Ada", "size": "400"}},
 		{"all of a list", `{"name":["Ada","","Eve"],"size":[-1.50,4]}`, nil, map[string]string{"Name": "Ada, Eve", "size": "-1.50, 4"}},
-		{"one of a list is wrong", `{"name":["Ada","Eve\nzz"],"size":[3,"zz-many"],"email":["ada@example.org","zz"]}`, []aWrong{{"Name", "Name", isTwoLines}, {"email", "Email", isNoAddress}, {"size", "Size", isNoNumber}}, nil},
+		{"one of a list is wrong", `{"name":["Ada","Eve\nzz"],"size":[3,"zz-many"],"email":["zz","ada@example.org"]}`, []aWrong{{"Name", "Name", isTwoLines}, {"email", "Email", isNoAddress}, {"size", "Size", isNoNumber}}, nil},
+		{"the first address of a list", `{"name":"Ada","email":["",null,"ada@example.org","eve@example.org","zz"]}`, nil, map[string]string{"Name": "Ada", "email": "ada@example.org"}},
 		{"a required one is a list of nothing", `{"name":[""," ",null]}`, []aWrong{{"Name", "Name", isMissing}}, nil},
 		{"a required one is missing", `{"size":3}`, []aWrong{{"Name", "Name", isMissing}}, nil},
 		{"a required one is null", `{"name":null}`, []aWrong{{"Name", "Name", isMissing}}, nil},

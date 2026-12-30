@@ -14,7 +14,7 @@ import (
 )
 
 // That no place takes one value of what a visitor sent and leaves the others (T57 of phase 5; TAG-R14,
-// design E23 and E24): fields.Joined says what is kept of them. It is looked for in every function that a
+// design E23 and E24): fields.Joined says what is kept of them, and fields.First of an address. It is looked for in every function that a
 // message or a sign-up comes through in internal/handler, found from the two that answer them by who
 // calls whom, so that a helper that is new is looked at too, and in all of the packages that judge it.
 
@@ -193,12 +193,12 @@ func never() {}`, 0)
 			for _, one := range takesOne(fn.Body) {
 				place := path.Base(dir) + " " + name + ": " + one
 				if mayTakeOne[place] == "" {
-					t.Errorf("TAG-R14 %s: %s takes one value, and what a visitor sent beside it is lost or not checked: ask fields.Joined, or go through all of them", fset.Position(fn.Pos()).Filename, place)
+					t.Errorf("TAG-R14 %s: %s takes one value, and what a visitor sent beside it is lost or not checked: ask fields.Joined, for an address fields.First, or go through all of them", fset.Position(fn.Pos()).Filename, place)
 				}
 			}
 		}
 	}
-	for _, name := range []string{"SubmitHandler.accept", "trapped", "readPost", "readParts", "readJSON", "redirectTarget", "Rules.Judge", "Joined"} {
+	for _, name := range []string{"SubmitHandler.accept", "trapped", "readPost", "readParts", "readJSON", "redirectTarget", "Rules.Judge", "Joined", "First"} {
 		if !seen[name] {
 			t.Errorf("%s is not looked at, so this looks at too little", name)
 		}

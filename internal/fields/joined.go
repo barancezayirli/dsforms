@@ -6,3 +6,9 @@ package fields
 //
 // A stub: T57 of phase 5 writes it.
 func Joined(values []string) string { return "" }
+
+// First is what is kept of a field that holds an address: the first of these values that is filled
+// in, as it was sent. The later ones do nothing. One value alone stays as it was sent.
+//
+// A stub: T57 of phase 5 writes it.
+func First(values []string) string { return "" }
