@@ -16,8 +16,8 @@ func (h *hosting) asksTerms(w http.ResponseWriter, r *http.Request, root, userID
 }
 
 // openBeforeTerms says whether a request is one of those to leave: to delete the account, to take
-// an organization along, delete it, leave it or make somebody else an owner, and, where plans are
-// sold, to end one first. Whom each is for is the route's to say.
+// an organization along, delete it, leave it (from its page, which is read) or make somebody else
+// an owner, and, where plans are sold, to end one first. Whom each is for is the route's to say.
 func openBeforeTerms(r *http.Request, root string, sells bool) bool {
 	rest, ok := strings.CutPrefix(r.URL.Path, root+"/admin/")
 	if !ok {
@@ -27,7 +27,7 @@ func openBeforeTerms(r *http.Request, root string, sells bool) bool {
 	switch rest {
 	case "account/delete", "organization/data", "organization/delete":
 		return reads || sends
-	case "organization/data/file", "members":
+	case "organization", "organization/data/file", "members":
 		return reads
 	case "organization/leave":
 		return sends

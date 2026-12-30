@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -32,16 +33,17 @@ func (c command) tell(dir string, args []string) int {
 		return c.fail("Error: %s", problem)
 	}
 	return c.onMain(dir, func(m *service.Main) int {
-		people, already, err := m.Tell(service.Telling{Subject: subject, Text: text, Plan: plan})
+		unreached := 0
+		people, already, err := m.Tell(service.Telling{Subject: subject, Text: text, Plan: plan, Unreached: &unreached})
 		if err != nil {
 			return c.refused(err)
 		}
-		who := fmt.Sprintf("%d people", people)
-		if people == 1 {
-			who = "1 person"
-		}
+		who := sender.Counted(people, "person", "people")
 		if already {
 			fmt.Fprintf(c.out, "This text was noted already. It is for %s, and who has it gets no second one.\n", who)
+			if unreached > 0 {
+				fmt.Fprintf(c.out, "%s could not be told: the mail server refused the address.\n", sender.Count(unreached))
+			}
 			return 0
 		}
 		fmt.Fprintf(c.out, "Noted for %s: the service sends it within a minute.\n", who)

@@ -166,9 +166,12 @@ func (e LimitEmail) key(before ...any) []any {
 type ownerEmail struct {
 	table, where string
 	key          []any
+	failed       string // what else a refused try writes, "" for nothing
 }
 
-func (e LimitEmail) row() ownerEmail { return ownerEmail{"limit_emails", oneLimit, e.key()} }
+func (e LimitEmail) row() ownerEmail {
+	return ownerEmail{table: "limit_emails", where: oneLimit, key: e.key()}
+}
 
 func (m *Main) claimEmail(e ownerEmail, until time.Time, tried int) (bool, error) {
 	at, far := dbconn.Moment(m.now())
@@ -191,7 +194,7 @@ const (
 
 func (m *Main) emailFailed(e ownerEmail) (givenUp int, err error) {
 	err = m.write(func(tx *sql.Tx) error {
-		return tx.QueryRow("UPDATE "+e.table+" SET tries = tries + 1, claimed_until = '', settled = settled OR tries + 1 >= ?"+e.where+" RETURNING tries >= ?",
+		return tx.QueryRow("UPDATE "+e.table+" SET tries = tries + 1, claimed_until = '', settled = settled OR tries + 1 >= ?"+e.failed+e.where+" RETURNING tries >= ?",
 			slices.Concat([]any{sender.SendTries}, e.key, []any{sender.SendTries})...).Scan(&givenUp)
 	})
 	return givenUp, err

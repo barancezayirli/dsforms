@@ -73,13 +73,21 @@ The service emails people by itself, within a minute of a start, each person onc
 
 - **New terms** (another version in the program): everybody with an account, 30 to 60 days
   before their day, with the terms in full. From that day, and never sooner than 30 days
-  after their email, each is asked to accept them before anything else of the app. Exporting
-  and deleting stay open.
-- **Another text about privacy**: everybody with an account, to be read.
-- **A company added under Settings** as one that helps: the owners of all organizations.
+  after their email, each is asked to accept them before anything else of the app. Exporting,
+  deleting, leaving an organization and signing out stay open.
+- **"Acceptable use" and "Who is responsible for the data"** are part of the terms. A change
+  of either needs a new version of the terms, with its `changed` line. The email then has the
+  new text of each page that changed since the version that this person last accepted, and the
+  page that asks links them.
+- **Another text about privacy**: everybody with an account, to be read. Give it a `from` at
+  least 30 days ahead. With less, the log says so as the service starts, and how many people
+  were told too late. Whoever confirms their address afterwards is told then.
+- **A company added under Settings** as one that helps: the owners of all organizations. The
+  email says that it begins 35 days after the service first saw it, the same day for all.
 
-A refused address is tried again at night, three tries in all. Whoever never got the email is
-not asked to accept anything.
+A refused address is tried again at night, three tries in all. Then the log says how many
+people could not be told, without an address. For new terms they are asked in the app all the
+same, from the day they would have been if the first try had arrived.
 
 ### A text of yours to the owners
 
@@ -92,7 +100,7 @@ formward tell <file> plan=<plan>
 
 The first line of the file is the subject, then an empty line, then the text. It goes to the
 owners of all organizations, or of those on one plan, as you wrote it. Run again with the same
-text, it reaches nobody a second time.
+text, it reaches nobody a second time, and says how many could not be told.
 
 ## The website
 

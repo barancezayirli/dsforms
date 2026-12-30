@@ -83,6 +83,7 @@ type Store interface {
 	DeleteAccount(u access.User) error
 
 	ToldOfTerms(userID, version string) (accepted bool, told time.Time, err error)
+	AcceptedTerms(userID string) (service.Terms, error)
 	AcceptTerms(userID, version string) error
 }
 
@@ -101,8 +102,8 @@ type Options struct {
 	SecretKey string
 	BaseURL   string // the address every link is made of
 
-	Terms string     // which version of the terms somebody accepts
-	Text  legal.Page // those terms: asked for again once they change, and sent to whoever is new
+	Terms string       // which version of the terms somebody accepts
+	Texts []legal.Page // the legal texts of now, the terms first: asked for again once they change, and sent to whoever is new
 
 	// Left takes the address of somebody who deleted their account off the forms of the
 	// organizations they were in, behind the answer.
@@ -124,6 +125,10 @@ type Accounts struct {
 	// root is what stands before /admin in the addresses these pages lead to: they are
 	// below no organization.
 	root string
+
+	// agreed holds, by the id of a person, the version of the terms that they are known to have
+	// accepted (terms.go).
+	agreed sync.Map
 
 	// emails and places count wrong passwords.
 	emails, places *ratelimit.LoginGuard

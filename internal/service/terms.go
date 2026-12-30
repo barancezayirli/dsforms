@@ -27,7 +27,7 @@ func (m *Main) ToldOfTerms(userID, version string) (accepted bool, told time.Tim
 		return true, told, nil
 	}
 	var at sql.NullTime
-	err = m.db.QueryRow("SELECT told_at FROM announced_to WHERE announcement = ? AND user_id = ?", announcementID(newTerms, version), userID).Scan(&at)
+	err = m.db.QueryRow("SELECT told_at FROM announced_to WHERE announcement = ? AND user_id = ?", announcementID(NewTerms, version), userID).Scan(&at)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, told, failed("read when the terms were told", err)
 	}

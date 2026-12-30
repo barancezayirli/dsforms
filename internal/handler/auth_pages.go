@@ -19,6 +19,8 @@ type Piece struct {
 type TermsData struct {
 	Send, AssetVer, Day, Changed, Version, To, Wrong, Export, Delete string
 	Words                                                            []Piece
+	Also                                                             []Piece // which pages that are part of the terms are new too
+	Out                                                              string  // where "Sign out" sends
 }
 
 // SignUpData is signup.html.

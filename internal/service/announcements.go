@@ -12,31 +12,36 @@ import (
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
+// Kind is what an announcement is about. A later version of the program may note one that this
+// one doesn't know: nobody is sent it.
+type Kind string
+
 // The kinds of announcement.
 const (
-	newTerms   = "terms"
-	newPrivacy = "privacy"
-	newHelper  = "helper"
-	newText    = "text"
+	NewTerms   Kind = "terms"
+	NewPrivacy Kind = "privacy"
+	NewHelper  Kind = "helper"
+	NewText    Kind = "text"
 )
 
 // announcementID is the id of one announcement: its kind, and what tells it from the others of it.
-func announcementID(kind, name string) string { return kind + "-" + name }
+func announcementID(kind Kind, name string) string { return string(kind) + "-" + name }
 
-// Whom an announcement is for. Who waits to verify their address may be anybody, and is told nothing.
+// Whom an announcement is for. Who waits to verify their address may be anybody: they are noted, and
+// sent nothing until they have verified it (AnnouncementsDue).
 const (
-	everyAccount = "SELECT id FROM users WHERE waits = 0"
+	everyAccount = "SELECT id FROM users"
 	everyOwner   = "SELECT DISTINCT m.user_id FROM members m JOIN organizations o ON o.id = m.organization_id WHERE m.role = 'owner' AND o.leaving_at IS NULL"
 )
 
 // dropOthers leaves the announcements of a kind that a newer one takes the place of.
-func dropOthers(tx *sql.Tx, kind, keep string) error {
+func dropOthers(tx *sql.Tx, kind Kind, keep string) error {
 	_, err := tx.Exec("UPDATE announcements SET dropped = (id <> ?1) WHERE kind = ?2", keep, kind)
 	return err
 }
 
 // addAnnouncement notes one announcement, when it isn't there, and says whether it was.
-func addAnnouncement(tx *sql.Tx, id, kind, subject, text string) (was bool, err error) {
+func addAnnouncement(tx *sql.Tx, id string, kind Kind, subject, text string) (was bool, err error) {
 	n, err := dbconn.Changed(tx.Exec("INSERT OR IGNORE INTO announcements (id, kind, subject, text) VALUES (?, ?, ?, ?)", id, kind, subject, text))
 	return n == 0, err
 }
@@ -52,12 +57,12 @@ func addressTo(tx *sql.Tx, id, who string, args ...any) error {
 // other version is left, and, where this one is to be told by now (due), everybody is noted who
 // has not accepted it.
 func (m *Main) NoteTerms(version string, due bool) error {
-	id := announcementID(newTerms, version)
+	id := announcementID(NewTerms, version)
 	err := m.write(func(tx *sql.Tx) error {
-		if err := dropOthers(tx, newTerms, id); err != nil || !due {
+		if err := dropOthers(tx, NewTerms, id); err != nil || !due {
 			return err
 		}
-		if _, err := addAnnouncement(tx, id, newTerms, "", ""); err != nil {
+		if _, err := addAnnouncement(tx, id, NewTerms, "", ""); err != nil {
 			return err
 		}
 		_, err := tx.Exec("INSERT OR IGNORE INTO announced_to (announcement, user_id) SELECT ?1, id FROM users WHERE waits = 0 AND NOT EXISTS "+
@@ -71,24 +76,30 @@ func (m *Main) NoteTerms(version string, due bool) error {
 }
 
 // Seen is one thing the program runs with that is told of when it is new: the version of the
-// text about privacy, or a company that helps. Text is what the email says of it.
-type Seen struct{ Name, Text string }
+// text about privacy, or a company that helps. Text is what the email says of it, and Begins the
+// day from which it holds.
+type Seen struct {
+	Name, Text string
+	Begins     time.Time
+	// Noted, where set, becomes true as this is noted for somebody to be told.
+	Noted *bool
+}
 
 // NotePrivacy is NoteNew of the text about privacy, which everybody is told of. Only the newest
 // is told.
 func (m *Main) NotePrivacy(now Seen, due bool) error {
-	return m.noteNew(newPrivacy, []Seen{now}, everyAccount, due, true)
+	return m.noteNew(NewPrivacy, []Seen{now}, everyAccount, due, true)
 }
 
 // NoteHelpers is NoteNew of the companies that help to run the service, which owners are told
 // of, each by itself.
 func (m *Main) NoteHelpers(now []Seen) error {
-	return m.noteNew(newHelper, now, everyOwner, true, false)
+	return m.noteNew(NewHelper, now, everyOwner, true, false)
 }
 
 // noteNew notes what of now was never there before, for those of who. The first time a kind is
 // seen at all, nothing of it is new. What is not due yet is left to a later time.
-func (m *Main) noteNew(kind string, now []Seen, who string, due, newestAlone bool) error {
+func (m *Main) noteNew(kind Kind, now []Seen, who string, due, newestAlone bool) error {
 	err := m.write(func(tx *sql.Tx) error {
 		var before bool
 		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM announced_before WHERE kind = ?)", kind).Scan(&before); err != nil {
@@ -117,11 +128,14 @@ func (m *Main) noteNew(kind string, now []Seen, who string, due, newestAlone boo
 			if !before {
 				continue
 			}
-			if _, err := addAnnouncement(tx, id, kind, "", one.Text); err != nil {
+			if _, err := addAnnouncement(tx, id, kind, one.Begins.Format(time.DateOnly), one.Text); err != nil {
 				return err
 			}
 			if err := addressTo(tx, id, who); err != nil {
 				return err
+			}
+			if one.Noted != nil {
+				*one.Noted = true
 			}
 		}
 		return nil
@@ -132,25 +146,37 @@ func (m *Main) noteNew(kind string, now []Seen, who string, due, newestAlone boo
 	return nil
 }
 
-// Announcement is one email of many: what it is about, and for whom. Name is what announcementID was made of.
-type Announcement struct{ ID, Kind, Name, Subject, Text, User string }
+// Announcement is one email of many: what it is about, and for whom. Name is what announcementID
+// was made of. Subject is that of a text of whoever runs the service, and of the others that have
+// one the day from which they hold, as 2027-01-15. Accepted is the newest version of the terms that
+// the person accepted, "" for none. Written is when the email was written, which whoever sends it
+// sets; the zero time is now.
+type Announcement struct {
+	ID            string
+	Kind          Kind
+	Name, Subject string
+	Text, User    string
+	Accepted      string
+	Written       time.Time
+}
 
-// Terms, Privacy, Helper and Told say of which kind an announcement is.
-func (n Announcement) Terms() bool   { return n.Kind == newTerms }
-func (n Announcement) Privacy() bool { return n.Kind == newPrivacy }
-func (n Announcement) Helper() bool  { return n.Kind == newHelper }
+// newestAccepted orders the versions that somebody accepted, the newest day first, and after the
+// days whatever else stands there.
+const newestAccepted = "version GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' DESC, version DESC"
 
 // announcedAtOnce is how many emails are read at a time.
 const announcedAtOnce = 500
 
-// AnnouncementsDue is the emails that are due, that nobody is sending and that were not tried more than
-// tried times: those after after, a page at a time.
+// AnnouncementsDue is the emails that are due, that nobody is sending, that were not tried more than
+// tried times and whose address is verified: those after after, a page at a time.
 func (m *Main) AnnouncementsDue(tried int, after Announcement) ([]Announcement, error) {
 	at, far := dbconn.Moment(m.now())
 	out, err := dbconn.All(m.db, func(r dbconn.RowScanner) (n Announcement, err error) {
-		err = r.Scan(&n.ID, &n.Kind, &n.Name, &n.Subject, &n.Text, &n.User)
+		err = r.Scan(&n.ID, &n.Kind, &n.Name, &n.Subject, &n.Text, &n.User, &n.Accepted)
 		return n, err
-	}, "SELECT n.id, n.kind, substr(n.id, length(n.kind) + 2), n.subject, n.text, t.user_id FROM announced_to t JOIN announcements n ON n.id = t.announcement "+
+	}, "SELECT n.id, n.kind, substr(n.id, length(n.kind) + 2), n.subject, n.text, t.user_id, "+
+		"COALESCE((SELECT version FROM terms_accepted WHERE user_id = t.user_id ORDER BY "+newestAccepted+" LIMIT 1), '') "+
+		"FROM announced_to t JOIN announcements n ON n.id = t.announcement JOIN users u ON u.id = t.user_id AND u.waits = 0 "+
 		"WHERE n.dropped = 0 AND t.settled = 0 AND t.tries <= ? AND "+dbconn.Unclaimed("t.claimed_until")+
 		" AND (t.announcement, t.user_id) > (?, ?) ORDER BY t.announcement, t.user_id LIMIT ?", tried, at, far, after.ID, after.User, announcedAtOnce)
 	if err != nil {
@@ -160,13 +186,16 @@ func (m *Main) AnnouncementsDue(tried int, after Announcement) ([]Announcement, 
 }
 
 // AnnouncedTo is the address that an email goes to, and whether it is still for them: they have an
-// account, have not accepted terms they are told of, and own something where owners are told.
+// account, have not accepted terms they are told of, and own something where owners are told. An
+// announcement of no known kind is for nobody.
 func (m *Main) AnnouncedTo(n Announcement) (to string, holds bool, err error) {
-	still, args := "1", []any{n.User}
+	still, args := "0", []any{n.User}
 	switch n.Kind {
-	case newTerms:
+	case NewTerms:
 		still, args = "NOT "+hasAccepted, append(args, n.Name)
-	case newHelper, newText:
+	case NewPrivacy:
+		still = "1"
+	case NewHelper, NewText:
 		still = "?1 IN (" + everyOwner + ")"
 	}
 	err = m.db.QueryRow("SELECT username, "+still+" FROM users WHERE id = ?1", args...).Scan(&to, &holds)
@@ -180,7 +209,7 @@ func (m *Main) AnnouncedTo(n Announcement) (to string, holds bool, err error) {
 }
 
 func (n Announcement) row() ownerEmail {
-	return ownerEmail{"announced_to", " WHERE announcement = ? AND user_id = ?", []any{n.ID, n.User}}
+	return ownerEmail{table: "announced_to", where: " WHERE announcement = ? AND user_id = ?", key: []any{n.ID, n.User}}
 }
 
 // ClaimAnnouncement claims an email until a moment, as ClaimLimit does.
@@ -199,17 +228,28 @@ func (m *Main) setAnnouncement(n Announcement, set string) error {
 	return nil
 }
 
-// SettleAnnouncement, UnclaimAnnouncement and AnnouncementSent note what became of a claimed email. When it was sent is
-// kept: from then on somebody was told.
+// SettleAnnouncement, UnclaimAnnouncement and AnnouncementSent note what became of a claimed email. When the email that
+// went was written is kept: that is when somebody was told, and it named its day from then.
 func (m *Main) SettleAnnouncement(n Announcement) error  { return m.setAnnouncement(n, settledEmail) }
 func (m *Main) UnclaimAnnouncement(n Announcement) error { return m.setAnnouncement(n, unclaimedEmail) }
 func (m *Main) AnnouncementSent(n Announcement) error {
-	return m.setAnnouncement(n, sentEmail+", told_at = '"+dbconn.Timestamp(m.now())+"'")
+	return m.setAnnouncement(n, sentEmail+", told_at = '"+m.written(n)+"'")
+}
+
+// written is when the email of an announcement was written, as a column keeps a moment.
+func (m *Main) written(n Announcement) string {
+	if n.Written.IsZero() {
+		return dbconn.Timestamp(m.now())
+	}
+	return dbconn.Timestamp(n.Written)
 }
 
 // AnnouncementFailed counts a try that the mail server refused, and says whether it was given up.
+// Where none of them went, the first is when somebody was told: they are asked in the app all the same.
 func (m *Main) AnnouncementFailed(n Announcement) (givenUp int, err error) {
-	if givenUp, err = m.emailFailed(n.row()); err != nil {
+	row := n.row()
+	row.failed = ", told_at = COALESCE(told_at, '" + m.written(n) + "')"
+	if givenUp, err = m.emailFailed(row); err != nil {
 		return 0, failed("count the email of an announcement", err)
 	}
 	return givenUp, nil

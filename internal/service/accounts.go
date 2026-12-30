@@ -102,11 +102,10 @@ func acceptTerms(tx *sql.Tx, userID, version string, now time.Time) error {
 	return err
 }
 
-// AcceptedTerms is what an account accepted when it was made.
-// Exported for the tests of other packages: the program calls it nowhere.
+// AcceptedTerms is the newest version of the terms that an account accepted, and when.
 func (m *Main) AcceptedTerms(userID string) (Terms, error) {
 	var t Terms
-	if err := m.db.QueryRow("SELECT version, accepted_at FROM terms_accepted WHERE user_id = ?", userID).Scan(&t.Version, &t.At); err != nil {
+	if err := m.db.QueryRow("SELECT version, accepted_at FROM terms_accepted WHERE user_id = ? ORDER BY "+newestAccepted+" LIMIT 1", userID).Scan(&t.Version, &t.At); err != nil {
 		return Terms{}, fmt.Errorf("accepted terms: %w", err)
 	}
 	return t, nil

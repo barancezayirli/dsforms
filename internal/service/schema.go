@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS terms_accepted (
 
 -- What many are told by email, each once: new terms, another text about privacy, a company that
 -- helps to run the service, a text of whoever runs it. subject and text are kept of what the
--- program can't write again. dropped is what a newer one took the place of.
+-- program can't write again; of a text about privacy and a company that helps, subject is the day
+-- from which it holds. dropped is what a newer one took the place of.
 CREATE TABLE IF NOT EXISTS announcements (
     id      TEXT PRIMARY KEY,
     kind    TEXT NOT NULL CHECK (kind IN ('terms', 'privacy', 'helper', 'text')),
@@ -38,7 +39,8 @@ CREATE TABLE IF NOT EXISTS announcements (
     dropped INTEGER NOT NULL DEFAULT 0
 );
 
--- Whom one of them is for, and what became of their email. told_at is when it went out.
+-- Whom one of them is for, and what became of their email. told_at is when the email that went
+-- was written, or, where none did, the first that the mail server refused.
 CREATE TABLE IF NOT EXISTS announced_to (
     announcement  TEXT NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
     user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
