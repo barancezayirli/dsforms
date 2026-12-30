@@ -57,6 +57,7 @@ type verdict struct {
 	known bool      // else nothing is known of it, and what was found before stays
 	over  []string  // what differs in months that are over
 	upTo  time.Time // the last payment that was judged, zero for none
+	again bool      // something was found, and could not be read once more: the next night looks
 }
 
 // paidLately reads what the last nights kept, and the list of what was paid lately. With an
@@ -199,6 +200,7 @@ func (b *Background) lookAndJudge(ctx context.Context, begun time.Time, p *paidN
 		case looked != nil:
 			says = verdict{}
 		}
+		says.again = !says.known && says.line == "" && len(says.over) == 0
 	}
 	return errors.Join(looked, b.judged(ctx, p, organization, says, newest))
 }
@@ -257,8 +259,11 @@ func (b *Background) heldBeside(ctx context.Context, p *paidNight, organization 
 	all := []monthsPaid{over}
 	if toJudge(c, newest) {
 		before, err := b.before(ctx, p, organization, c, sub, sold)
-		if err != nil || before.waits {
+		if err != nil {
 			return verdict{}, err
+		}
+		if before.waits {
+			return verdict{line: out.line, month: out.month}, nil
 		}
 		all = []monthsPaid{before, over}
 	}
@@ -494,12 +499,13 @@ func (all soldNames) of(prices []pay.Price) string {
 }
 
 // judged keeps what a look says, and how far one is judged after it. Where nothing is known of the
-// running month and there is a payment to judge, it stays to be judged. What was told is forgotten once
+// running month and there is a payment to judge, or something was found and not confirmed, it stays to be
+// judged. What was told is forgotten once
 // it is right, so that it is told when it comes back. What is still to be told of the running month
 // gives way to what is so now, and that of a month that is over is told whatever comes.
 func (b *Background) judged(ctx context.Context, p *paidNight, organization string, says verdict, newest time.Time) error {
 	return b.keep(ctx, organization, func(c *service.PaidCheck) {
-		due := !says.known && toJudge(*c, newest)
+		due := !says.known && (says.again || toJudge(*c, newest))
 		if says.upTo.After(c.Looked) {
 			c.Looked = says.upTo
 		}
