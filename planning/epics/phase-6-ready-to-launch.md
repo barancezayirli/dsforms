@@ -61,7 +61,7 @@ Builder: screen-builder
 - [x] LCH-AC1
 
 ### T62 · A suspended organization, and the log
-Status: to-do
+Status: done
 Covers: LCH-R11, LCH-R13, LCH-R14, LCH-AC11, LCH-AC13
 Depends on: T60
 Touches: internal/service, internal/hosted, internal/stripepay, internal/cli, hosted.go, mcp.go
@@ -84,7 +84,7 @@ Builder: adapter-builder · strict review
 - LCH-R11: `formward org suspend` and `org open` for when there is no agent → the same (default)
 
 #### Criteria
-- [ ] LCH-AC13
+- [x] LCH-AC13
 
 ### T63 · The legal pages
 Status: done
