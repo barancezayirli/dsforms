@@ -26,6 +26,12 @@ func (c toolCall) changes() bool {
 	return c.scope != "read" && !slices.Contains([]string{"list_tags", "get_form", "try_block_rule"}, c.tool)
 }
 
+// oursAlone says whether a failure is one that the agent hears of in our words alone: of a tool that tags or sets
+// up, and of any while it looks whether the token reaches the form.
+func (c toolCall) oursAlone(said string) bool {
+	return c.scope == "tag" || c.scope == "setup" || strings.Contains(said, "reading forms") && slices.Contains([]string{"mark_all_read", "empty_quarantine"}, c.tool)
+}
+
 // toolCalls is one of every tool, or some.
 var toolCalls = []toolCall{
 	{"list_forms", "read", nil, false},
@@ -165,6 +171,9 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 					}
 					if strings.TrimSpace(said) == "" || strings.HasPrefix(said, "no ") {
 						t.Errorf("T15-AC2 %s, %s: the agent is told %q, as if what it asks for were not there", c.tool, refused, said)
+					}
+					if c.oursAlone(said) && strings.Contains(said, dbfail.Word) {
+						t.Errorf("TAG-R5 %s, %s: the agent is told %q, which is the error of the database in its own words", c.tool, refused, said)
 					}
 					return
 				}

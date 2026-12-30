@@ -1004,3 +1004,57 @@ func TestTheNoticeHoldsForEachWayOfFailing(t *testing.T) { // ACT-AC1, E65, form
 		}
 	}
 }
+
+// TestTheNoticeStandsWhereAMessageHasTheButton, and only there: it says that the message can be tried again.
+func TestTheNoticeStandsWhereAMessageHasTheButton(t *testing.T) { // P5E-1, ACT-AC1, ACT-AC13, TAG-R3
+	t.Parallel()
+	const says = "You can try it again on that message."
+	for what, does := range map[string]func(s *store.Store, step store.Step) error{
+		"nothing happened since": nil,
+		"the tag was taken off": func(s *store.Store, _ store.Step) error {
+			_, err := s.Untag("m1", "Sales lead", time.Now())
+			return err
+		},
+		"the step is for another tag": func(s *store.Store, step store.Step) error {
+			step.OnlyTag = "big order"
+			return s.ChangeStep(step)
+		},
+		"it was marked as spam": func(s *store.Store, _ store.Step) error {
+			_, err := s.HoldByHand("m1", "ada", store.NoLimit())
+			return err
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			r, s := testRouterWith(t, func(d *serverDeps) { d.work = noRounds() })
+			v, now := admin(t, r), time.Now().UTC().Truncate(time.Second)
+			aForm(t, s, "f1", "Quote request")
+			step, err := s.AddStep(store.Step{FormID: "f1", Kind: store.StepWebhook, On: true, Target: "https://hooks.example/zz", OnlyTag: "sales lead", AddedAt: now.Add(-time.Hour)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.TakeSubmission(store.Submission{ID: "m1", FormID: "f1", RawData: `{"name":"Ada"}`, CreatedAt: now.Add(-time.Minute)}, store.NoLimit()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Tag("m1", "Sales lead", false, now); err != nil {
+				t.Fatal(err)
+			}
+			endsAs(t, s, "m1", step.ID, "fails", now)
+			if does != nil {
+				if err := does(s, step); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list, message := v.theList("f1"), must(t, v.lands(v.get("/admin/forms/f1/submissions/m1")), http.StatusOK)
+			missed, err := s.Missed(store.StepWebhook)
+			if err != nil {
+				t.Fatal(err)
+			}
+			button := message.buttonOf("Try again") != nil
+			if want := does == nil; button != want || (missed == 1) != want || strings.Contains(notices(list), says) != want || strings.Contains(list.reads(), "failing") != want {
+				t.Errorf("P5E-1 %s: the message has the button: %v, %d can be tried again, and the list says %q, and its steps are %.300s; want all of it: %v",
+					what, button, missed, notices(list), list.reads(), want)
+			}
+		})
+	}
+}

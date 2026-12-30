@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -102,5 +103,21 @@ func TestAnAgentThatHangsUpWhileItSetsUpLeavesAllOrNothing(t *testing.T) { // TA
 				t.Errorf("TAG-R5 %s has %d queries at which an agent can hang up: this tests little", tool, left)
 			}
 		})
+	}
+}
+
+// TestARefusalWithoutATextEndsWithItsTitle, and with no blank: a plan for no form at all has nothing more to say.
+func TestARefusalWithoutATextEndsWithItsTitle(t *testing.T) { // D5 of the end of phase 5, TAG-R5, E14
+	t.Parallel()
+	for _, tt := range []struct {
+		used, of int
+		want     string
+	}{{0, 0, "You use 0 of 0 forms."}, {2, 2, "You use 2 of 2 forms. The forms you have keep working."}} {
+		full := &plan.FullError{Room: plan.Room{Limit: plan.Forms, Used: tt.used, Of: tt.of}}
+		h := newHarnessOpts(t, Options{Setup: Setup{Make: func(bool, string, func() error) error { return full }}}, "test-token", "setup")
+		res := call(t, h.connect(t), "create_form", map[string]any{"name": "Orders"})
+		if got := resultText(res); !res.IsError || got != tt.want {
+			t.Errorf("D5 with %d of %d forms the agent is told %q, want %q", tt.used, tt.of, got, tt.want)
+		}
 	}
 }

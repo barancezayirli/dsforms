@@ -3,6 +3,8 @@ package screen
 import (
 	"slices"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/fields"
 )
 
 // TestAKeptValueIsTriedWholeAndByItsPieces: a rule for one address finds it among several, and a rule for the whole
@@ -105,6 +107,17 @@ func TestTheRuleThatDoesItAlreadyIsFound(t *testing.T) { // TAG-R5, E22, T56 W1
 		}
 		if got, is := ThereAlready(tt.tried, nil); is {
 			t.Errorf("E22 where there is no rule %+v does it already", got)
+		}
+	}
+}
+
+// TestWhatIsJoinedIsTakenApartAgain: a rule is tried on each value of a field that was sent several.
+func TestWhatIsJoinedIsTakenApartAgain(t *testing.T) { // D3 of the end of phase 5, TAG-R14, E22, E23
+	t.Parallel()
+	for _, sent := range [][]string{{"ada@lind.example", "eve@evil.example"}, {"a", "b", "c"}, {"a,b", "c"}, {" a ", "b;", "c\nd"}} {
+		kept := fields.Joined(sent)
+		if got, want := Pieces(kept), append([]string{kept}, sent...); !slices.Equal(got, want) {
+			t.Errorf("D3 %q was sent and is kept as %q, and a rule is tried on %q, want %q", sent, kept, got, want)
 		}
 	}
 }
