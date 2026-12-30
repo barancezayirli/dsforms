@@ -444,6 +444,10 @@ func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG
 					t.Errorf("ACT-AC50 %s says %s", what, strings.Join(found, "\n\t"))
 				}
 			}
+			// One that an agent added, so that its page is looked at too.
+			if _, err := c.s.AddStep(store.Step{FormID: "f1", Kind: store.StepWebhook, Target: "https://hooks.example.com/zz", Waits: true, AddedBy: "an agent"}); err != nil {
+				t.Fatal(err)
+			}
 			all := append(everyPage(c, id), theBranding)
 			areAllPages(t, c.r, all)
 			for _, path := range all {

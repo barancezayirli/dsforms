@@ -40,6 +40,7 @@
       </div>
       {{range .Left}}<span class="field-hint">{{.}}</span>{{end}}
       {{with .Twice}}<span class="field-error" id="map-wrong"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+      <hr class="hr">
       {{template "run-for" .Run}}
     </div>
     {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}

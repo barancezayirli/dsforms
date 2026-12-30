@@ -16,7 +16,7 @@
   <div class="card">
     {{template "notice" (dict "Kind" "info" "Icon" "robot" "Text" .Says)}}
     <div class="field-grid field-beside">
-      {{range .Facts}}<div class="field-key">{{.Name}}</div><div class="field-val">{{if .Address}}<strong><bdi dir="ltr">{{breakable .Value}}</bdi></strong>{{else}}<bdi>{{.Value}}</bdi>{{end}}</div>
+      {{range .Facts}}<div class="field-key">{{.Name}}</div><div class="field-val">{{if .Address}}<strong><bdi dir="ltr">{{breakAddress .Value}}</bdi></strong>{{else}}<bdi>{{.Value}}</bdi>{{end}}</div>
       {{end}}
     </div>
   </div>

@@ -177,7 +177,7 @@
   <div class="card">
     {{template "notice" (dict "Kind" "info" "Icon" "robot" "Text" .Says)}}
     <div class="field-grid field-beside">
-      <div class="field-key">Link</div><div class="field-val"><strong><bdi dir="ltr">{{.Shown}}</bdi></strong></div>
+      <div class="field-key">Link</div><div class="field-val"><strong><bdi dir="ltr">{{breakAddress .Shown}}</bdi></strong></div>
       <div class="field-key">Added by</div><div class="field-val" dir="auto">{{.By}}</div>
     </div>
   </div>

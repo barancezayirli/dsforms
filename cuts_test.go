@@ -53,7 +53,6 @@ func TestWhateverIsShortenedIsCutBetweenSigns(t *testing.T) { // T58
 		"pages.go":                                            ownText + ": the number of a version",
 
 		// These wait for the tasks that work on their files.
-		"internal/handler/form_steps.go saysOf":    "the end of an address of a chat, which is in plain letters unless somebody typed another",
 		"internal/mcpserver/mcpserver.go truncate": "the name of a token, in the marks of an agent",
 		"internal/oauth/register.go clientName":    "the name of an app, in a package that imports nothing of ours",
 	}

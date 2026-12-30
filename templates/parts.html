@@ -336,8 +336,7 @@
 {{/* run-for: for which messages a step runs, on the page of a kind that sends something
      (handler.runFor). */}}
 {{define "run-for"}}
-<hr class="hr">
-<div class="field-picks" role="radiogroup" aria-labelledby="run-for-label">
+<div class="field-pick-group" role="radiogroup" aria-labelledby="run-for-label">
   <span id="run-for-label">Run it for</span>
   <label class="field-pick">
     <input type="radio" name="run_for" value="every" {{if not .Tagged}}checked{{end}}>
