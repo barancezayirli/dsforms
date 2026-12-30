@@ -193,8 +193,8 @@ func leaveOutOfTag(tx *sql.Tx, submissionID, key string, now time.Time) error {
 	}
 	// A step that was switched off, or got another tag, meanwhile stays marked so.
 	_, err = tx.Exec("UPDATE runs SET why = ?, said = CASE why WHEN ? THEN ? ELSE said END, ended_at = CASE why WHEN ? THEN ended_at ELSE '' END "+
-		"WHERE submission_id = ? AND state = 'waits' AND why NOT IN (?, ?)"+of,
-		WhyUntagged, WhyPutOff, pauseSaid, WhyPutOff, submissionID, WhyOff, WhyRemoved, key)
+		"WHERE submission_id = ? AND state = 'waits' AND why NOT IN (?, ?, ?)"+of,
+		WhyUntagged, WhyPutOff, pauseSaid, WhyPutOff, submissionID, WhyOff, WhyRemoved, WhyOtherTag, key)
 	return err
 }
 

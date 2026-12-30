@@ -79,16 +79,16 @@ func length(name string) (n int) {
 
 // marked are the letters that can be typed as a letter and a mark after it, by the mark: the
 // letters without it, and in the same order those with it. They are the Latin ones of U+00C0 to
-// U+017F, Ș ș Ț ț, and the Greek ones with tonos or dialytika.
+// U+017F, Ș ș Ț ț, the Greek ones with tonos or dialytika, and the Cyrillic й ё ї ў ѓ ќ ѐ ѝ.
 var marked = map[rune][2]string{
-	0x0300: {"AEIOUaeiou", "ÀÈÌÒÙàèìòù"},
-	0x0301: {"AEIOUYaeiouyCcLlNnRrSsZzΑΕΗΙΟΥΩϊαεηιϋουω", "ÁÉÍÓÚÝáéíóúýĆćĹĺŃńŔŕŚśŹźΆΈΉΊΌΎΏΐάέήίΰόύώ"},
+	0x0300: {"AEIOUaeiouЕИеи", "ÀÈÌÒÙàèìòùЀЍѐѝ"},
+	0x0301: {"AEIOUYaeiouyCcLlNnRrSsZzΑΕΗΙΟΥΩϊαεηιϋουωГКгк", "ÁÉÍÓÚÝáéíóúýĆćĹĺŃńŔŕŚśŹźΆΈΉΊΌΎΏΐάέήίΰόύώЃЌѓќ"},
 	0x0302: {"AEIOUaeiouCcGgHhJjSsWwYy", "ÂÊÎÔÛâêîôûĈĉĜĝĤĥĴĵŜŝŴŵŶŷ"},
 	0x0303: {"ANOanoIiUu", "ÃÑÕãñõĨĩŨũ"},
 	0x0304: {"AaEeIiOoUu", "ĀāĒēĪīŌōŪū"},
-	0x0306: {"AaEeGgIiOoUu", "ĂăĔĕĞğĬĭŎŏŬŭ"},
+	0x0306: {"AaEeGgIiOoUuИУиу", "ĂăĔĕĞğĬĭŎŏŬŭЙЎйў"},
 	0x0307: {"CcEeGgIZz", "ĊċĖėĠġİŻż"},
-	0x0308: {"AEIOUaeiouyYΙΥιυ", "ÄËÏÖÜäëïöüÿŸΪΫϊϋ"},
+	0x0308: {"AEIOUaeiouyYΙΥιυЕІеі", "ÄËÏÖÜäëïöüÿŸΪΫϊϋЁЇёї"},
 	0x030A: {"AaUu", "ÅåŮů"},
 	0x030B: {"OoUu", "ŐőŰű"},
 	0x030C: {"CcDdEeLlNnRrSsTtZz", "ČčĎďĚěĽľŇňŘřŠšŤťŽž"},

@@ -87,12 +87,12 @@ func (s *Store) ShiftStep(id string, by int) error {
 }
 
 // leaveOutOfStep has what waits of a step left out, for why: it is switched off, or it is another
-// rule now (WhyRemoved). A run that somebody is at says what came of it, and is marked so that it
-// is not tried once more.
+// rule now (WhyOtherTag). A run that somebody is at says what came of it, and is marked so that it
+// is not tried once more. The mark of another tag stays, whatever becomes of the step after it.
 func leaveOutOfStep(tx *sql.Tx, step string, why Why, now time.Time) error {
 	at, far := moment(now)
 	ids, err := dbconn.All(tx, func(row dbconn.RowScanner) (id string, err error) { return id, row.Scan(&id) },
-		"SELECT id FROM runs WHERE step_id = ? AND state = 'waits' AND "+unclaimed, step, at, far)
+		"SELECT id FROM runs WHERE step_id = ? AND state = 'waits' AND why <> ? AND "+unclaimed, step, WhyOtherTag, at, far)
 	if err != nil {
 		return err
 	}
@@ -101,7 +101,13 @@ func leaveOutOfStep(tx *sql.Tx, step string, why Why, now time.Time) error {
 			return err
 		}
 	}
-	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits'", why, step)
+	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits' AND why <> ?", why, step, WhyOtherTag)
+	if err != nil || why != WhyOtherTag {
+		return err
+	}
+	// Nor does "Not spam" have one wait again that was left out or not sent before.
+	_, err = tx.Exec("UPDATE runs SET why = ?, said = ? WHERE step_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)",
+		why, stepSaid[why], step, WhySpam, WhyOld)
 	return err
 }
 

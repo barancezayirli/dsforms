@@ -45,3 +45,18 @@ func TestALinkThatOnlyWaitsGivesNothing(t *testing.T) { // TAG-R6, E12
 	b.want("its runs", b.ran("m1"), "")
 	b.want("who got one", value(t, b.Store, "SELECT COUNT(*) FROM gifts"), 0)
 }
+
+// One that was too old to be sent at an update is taken up by "Not spam" too.
+func TestNotSpamDoesNotSendWhatWasTooOldToAnotherTag(t *testing.T) { // TAG-R3, E9
+	t.Parallel()
+	b := inMemoryBox(t)
+	id := b.hasFor("", "f1", mailTo)[0]
+	b.comes("m1", 9)
+	b.must(second(b.DB().Exec("UPDATE runs SET state = 'failed', why = ?", WhyOld)))
+	b.must(b.SaveStep(Step{ID: id, Kind: StepEmail, On: true, Target: "new@example.com", OnlyTag: forLead}))
+	b.tags("m1", forLead)
+	b.marked("m1")
+	b.release(99, "m1")
+	b.want("given back", b.due(), "")
+	b.want("its run", b.ran("m1"), "email failed other_tag 0")
+}

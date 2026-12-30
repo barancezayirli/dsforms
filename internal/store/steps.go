@@ -209,7 +209,7 @@ func (s *Store) SaveStep(one Step) error {
 			}
 			if clean.Key != tag {
 				tag, added = clean.Key, dbconn.Timestamp(time.Now())
-				if err := leaveOutOfStep(tx, one.ID, WhyRemoved, time.Now()); err != nil {
+				if err := leaveOutOfStep(tx, one.ID, WhyOtherTag, time.Now()); err != nil {
 					return err
 				}
 			}
