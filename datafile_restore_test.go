@@ -602,13 +602,18 @@ func TestOnlyANewDataFileIsMade(t *testing.T) {
 	makers := []string{filepath.Join("internal", "store"), filepath.Join("internal", "service")}
 	makesWithoutAsking.Verify(t)
 	astcheck.Declared(t, ".", storePackage+".New", storePackage+".Open", dbconnPackage+".Create")
+	// It makes one on purpose, in a new temporary folder of its own, and is run by hand alone: nothing of it ships.
+	byHand := filepath.Join("e2e", "support", "agentruns", "run")
 	users := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() || slices.Contains(makers, path) {
 			return err
 		}
-		if name := d.Name(); path != "." && (strings.HasPrefix(name, ".") || name == "planning" || name == "testdata" || name == "e2e") {
+		if name := d.Name(); path != "." && (strings.HasPrefix(name, ".") || name == "planning" || name == "testdata" || name == "node_modules") {
 			return fs.SkipDir
+		}
+		if path == byHand {
+			return nil
 		}
 		if made, err := filepath.Glob(filepath.Join(path, "*.go")); err != nil || len(made) == 0 {
 			return err

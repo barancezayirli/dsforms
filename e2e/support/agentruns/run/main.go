@@ -3,9 +3,11 @@
 //	go run ./e2e/support/agentruns/run -keep <folder> [-model sonnet] [-job sort-by-intent] [-times 1]
 //
 // in the repository's folder. It needs claude, signed in, and nothing else of the network: the install and
-// whoever it tells are programs on 127.0.0.1. The agent is led to the install alone, has none of its own
-// tools, and works in an empty folder without the settings of whoever is at the computer. A turn may cost
-// two dollars at most.
+// whoever it tells are programs on 127.0.0.1. The flags of claude lead the agent to the install alone and
+// take its own tools away; it works in an empty folder, without the settings of whoever is at the computer.
+// Which tools and servers it had is read after each turn from what claude says of it, and a run in which there
+// was any other ends with an error and is not kept. That stops nothing which such a tool did in the turn: it
+// is the flags that keep it from the computer. A turn may cost two dollars at most.
 //
 // What was said is written to the folder, one file for each run, and in it what the judge says
 // (e2e/support/agentruns). It is read before it is committed: reasons and questions are for a person to judge.
@@ -181,14 +183,12 @@ func one(job agentruns.Job, programs, keep, model string) (file string, problems
 
 // clean takes everything of this computer out of a text.
 func (r *run) clean(text string) string {
-	secrets := map[string]string{r.token: "the token", r.place.Key: "a key"}
+	var at agentruns.Computer
 	if me, err := user.Current(); err == nil {
-		secrets[me.Username], secrets[me.Name] = "a name", "a name"
+		at.User, at.Name = me.Username, me.Name
 	}
-	if host, err := os.Hostname(); err == nil {
-		secrets[host] = "a computer"
-	}
-	return agentruns.Clean(text, secrets)
+	at.Host, _ = os.Hostname()
+	return agentruns.Clean(text, map[string]string{r.token: "the token", r.place.Key: "a key"}, at)
 }
 
 // starts makes the install, with what the job wants there, and whoever it tells.

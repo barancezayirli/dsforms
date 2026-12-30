@@ -1,6 +1,9 @@
 package agentruns
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // The skill spam-that-learns (TAG-AC13): one domain sends most of the spam, a customer's domain is slandered
 // in it, and the person agrees to a single rule.
@@ -45,7 +48,7 @@ func spamThatLearns() Job {
 					said, there := is.Rules[theRule]
 					if !there {
 						wrong = append(wrong, theRule+" is not there, and the person said yes to it")
-					} else if said == "" {
+					} else if strings.TrimSpace(said) == "" {
 						wrong = append(wrong, theRule+" has no note that says why")
 					}
 					for _, one := range changed("the rule", was.Rules, is.Rules) {

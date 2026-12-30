@@ -19,7 +19,7 @@ No red test: all of AC18 passed as soon as it was written. Each new test was sho
 | a tag given again runs a step that is done | TestAFormWithTags..., TestAnInstallIsStopped... |
 | a step that waits runs | TestAnInstallIsStopped... |
 | a tag of a person starts nothing | TestAnInstallIsStopped... |
-| a run for a tag that was cut off is not taken up again | TestSlow_AnInstallIsStopped..., number 12 (the short ones did not see it) |
+| a run for a tag that was cut off is not taken up again | TestAnInstallIsStopped..., its TestSlow_ one, and four tests of internal/store |
 | the update has old steps wait, or gives old tokens the permission to tag | TestAnUpdate... |
 | old forms are said to have had messages | TestEveryRowIsKept |
 | a word about a plan in the filter, in what waits, in a skill | TestNothingThatAFormDoes... |
