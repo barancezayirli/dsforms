@@ -28,11 +28,11 @@ import (
 // hosted_website_test.go. All names and places are made up.
 
 // legalOnes are the four, as they are drawn, each with some words of its own.
-var legalOnes = []struct{ path, title, says string }{
-	{"/terms", "Terms", "These are the terms for using Formward at " + site},
-	{"/privacy", "Privacy", "This page says what we know about you"},
-	{"/acceptable-use", "Acceptable use", "These rules keep Formward safe"},
-	{"/data", "Who is responsible for the data", "In the words of the law you are the controller."},
+var legalOnes = []struct{ path, file, title, says string }{
+	{"/terms", "terms", "Terms", "These are the terms for using Formward at " + site},
+	{"/privacy", "privacy", "Privacy", "This page says what we know about you"},
+	{"/acceptable-use", "use", "Acceptable use", "These rules keep Formward safe"},
+	{"/data", "data", "Who is responsible for the data", "In the words of the law you are the controller."},
 }
 
 // theTermsOfNow is the version that stands in the file of the terms.
@@ -60,6 +60,12 @@ func TestTheFourLegalPagesAreAsDrawn(t *testing.T) { // LCH-AC3, LCH-R3, web.leg
 			t.Errorf("LCH-AC3 %s has the title %q", one.path, title)
 		}
 		inThisOrder(t, "LCH-AC3", mainOf(a), one.title, "From January 15, 2027", one.says)
+		// Whoever finds it in a search reads its first sentence there.
+		_, body, _ := strings.Cut(contentOf(t, "internal/legal/texts/"+one.file+".txt"), "\n\n")
+		first, _, _ := strings.Cut(strings.ReplaceAll(body, "{{.Site}}", site), ". ")
+		if about := metaOf(a)["description"]; about != first+"." {
+			t.Errorf("LCH-AC3 of %s a search shows %q, want %q", one.path, about, first+".")
+		}
 		if all := headingsOf(mainOf(a)); len(all) < 5 || all[0] != "1 "+one.title || slices.ContainsFunc(all[1:], func(h string) bool { return !strings.HasPrefix(h, "2 ") }) {
 			t.Errorf("LCH-AC3 the headings of %s are %q, want its title and the parts of its text", one.path, all)
 		}
@@ -216,7 +222,7 @@ func TestAnInstallHasNothingOfTheLegalPages(t *testing.T) { // LCH-R3, LCH-R4
 	for who, a := range map[string]answer{"/admin/login": out.get("/admin/login"), "/admin/account": in.get("/admin/account"), "/admin/forms": in.get("/admin/forms")} {
 		must(t, a, http.StatusOK)
 		for _, link := range linksIn(a.body) {
-			if slices.ContainsFunc(legalOnes, func(one struct{ path, title, says string }) bool { return link.attr("href") == one.path }) {
+			if slices.ContainsFunc(legalOnes, func(one struct{ path, file, title, says string }) bool { return link.attr("href") == one.path }) {
 				t.Errorf("LCH-R3 %s of an install leads to %s", who, link.attr("href"))
 			}
 		}
@@ -276,6 +282,8 @@ func TestTheNumbersOfTheTextsAreWhatTheProgramDoes(t *testing.T) { // LCH-R3
 	v := h.browser()
 	signUp := v.press(v.get("/signup"), "Create account", typing{"Email": "new@people.example", "Password": hers, terms: "on"})
 	invite := h.browser().get(strings.TrimPrefix(h.invited(box, h.as(h.ada, h.acme), "ivy@people.example", "member"), site))
+	asked := h.browser().get(h.app("Helper").question) // of somebody who is not signed in
+	used := v.press(must(t, v.get(linkIn(t, mailTo(t, box, "new@people.example", 1))), http.StatusOK), "Confirm", nil)
 	since := time.Date(2027, 3, 4, 5, 6, 7, 0, time.UTC)
 	one := func(says string, is, unit time.Duration) string {
 		if is <= 0 || is%unit != 0 {
@@ -289,7 +297,9 @@ func TestTheNumbersOfTheTextsAreWhatTheProgramDoes(t *testing.T) { // LCH-R3
 		one("a browser that signed in before, for %d days,", in.lastsFor(t, "formward_pass"), day),
 		one("with your link, for %d hours,", signUp.lastsFor(t, "formward_signup"), time.Hour),
 		one("that you opened an invite, for %d days,", invite.lastsFor(t, "formward_invite"), day),
-		"Our copies for emergencies: 31 days.", "Lines in our logs: 15 days.", "Visits: 401 days.",
+		one("where you were when an app asked to be let in, for %d hours", asked.lastsFor(t, "formward_question"), time.Hour),
+		one("one remembers, for %d minutes, that you used a link from an email", used.lastsFor(t, "formward_done"), time.Minute),
+		"Our copies for emergencies: about 31 days: the next copy after that removes them.", "Lines in our logs: 15 days.", "Visits: 401 days.",
 	} {
 		privacy.saysAll(t, "LCH-R3", says)
 	}
@@ -298,7 +308,7 @@ func TestTheNumbersOfTheTextsAreWhatTheProgramDoes(t *testing.T) { // LCH-R3
 }
 
 // isANumber are the fields of legal.Values that are numbers.
-var isANumber = regexp.MustCompile(`(?:Days|Hours)$`)
+var isANumber = regexp.MustCompile(`(?:Days|Hours|Minutes)$`)
 
 // writesANumber says that a number of the legal texts is written down where they are filled in, in place of the name of
 // what keeps to it.
@@ -386,9 +396,9 @@ var saidOfCookies = map[string]string{
 	"formward_flash":    "one shows a short note on the next page",
 	"formward_signup":   "one remembers that you wait for the email with your link",
 	"formward_invite":   "one that you opened an invite",
-	"formward_question": "one where you were when an app asked to be let in, for a day",
+	"formward_question": "one where you were when an app asked to be let in, for",
 	"formward_pass":     "one remembers a browser that signed in before",
-	"formward_done":     "for ten minutes, that you used a link from an email",
+	"formward_done":     "minutes, that you used a link from an email",
 }
 
 func TestThePrivacyPageNamesEveryCookie(t *testing.T) { // LCH-R3
@@ -467,11 +477,15 @@ func TestTheServiceIsReachedEncrypted(t *testing.T) { // LCH-R3
 	}
 	answers := func(h *hosted) map[string]answer {
 		v, ada := h.browser(), h.as(h.ada, h.acme)
+		if _, err := h.main.DB().Exec("CREATE TRIGGER zz_breaks BEFORE INSERT ON api_tokens BEGIN SELECT RAISE(ABORT, 'zz-refused'); END"); err != nil {
+			t.Fatal(err)
+		}
 		return map[string]answer{
 			"the website": v.get("/"), "signing in": v.get("/admin/login"), "signing up": v.get("/signup"), "a page for nobody": v.get(rootOf(h.acme) + "/admin/forms"),
-			"a page of the app": must(t, ada.at("/forms"), http.StatusOK), "nothing": v.get("/zz-nowhere"), "a file": v.get("/static/favicon.svg"), "the health": v.get("/health"),
+			"a page of the app": must(t, ada.at("/forms"), http.StatusOK), "nothing": v.get("/zz-nowhere"), "a file": v.get("/static/favicon.svg"), "the health": must(t, v.get("/healthz"), http.StatusOK),
 			"a form that is not there": v.post("/f/zz-nowhere", url.Values{"message": {"Hello"}}), "a wrong password": v.post("/admin/login", url.Values{"username": {"zz"}, "password": {"zz"}}),
-			"a wrong way to ask": v.post("/health", nil), "an agent without a token": v.post("/mcp", nil),
+			"a wrong way to ask": v.post("/healthz", nil), "an agent without a token": v.post("/mcp", nil),
+			"a bug": must(t, ada.post(ada.root+"/admin/tokens", url.Values{"name": {"Helper"}, "scopes": {"read"}, "reach": {"all"}}), http.StatusInternalServerError),
 		}
 	}
 	for what, a := range answers(theService(t, withAgents)) {
@@ -487,7 +501,7 @@ func TestTheServiceIsReachedEncrypted(t *testing.T) { // LCH-R3
 	built := forAnyFolder(t)
 	asks := func(p *program) http.Header {
 		t.Helper()
-		resp, err := http.Get(p.start(t) + "/health")
+		resp, err := http.Get(p.start(t) + "/healthz")
 		if err != nil {
 			t.Fatal(err)
 		}

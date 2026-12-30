@@ -153,17 +153,17 @@ func TestNothingShowsWhatWaits(t *testing.T) { // ORG-AC19, ORG-D3, E7
 // panel and file, while some wait and some that are held can't be read.
 func TestNoPageHasAnythingOfWhatIsKeptBack(t *testing.T) { // ORG-AC19, ORG-AC21, ORG-D3, E7, E8
 	t.Parallel()
-	for _, role := range []roles.Role{roles.Owner, roles.Admin, roles.Member} {
+	// The pages that each opens, as many as there were in phase 6.
+	for role, fewest := range map[roles.Role]int{roles.Owner: 100, roles.Admin: 98, roles.Member: 65} {
 		t.Run(string(role), func(t *testing.T) {
 			t.Parallel()
 			h := theService(t, nil)
 			h.becomes(h.mia, h.acme, role)
 			h.puts()
 			h.hides()
-			mia, pages, hidden := h.as(h.mia, h.acme), 0, false
+			mia, hidden := h.as(h.mia, h.acme), false
 			ofAccounts := map[string]bool{mia.root + "/admin/account": false, "/signup": false, "/forgot": false}
 			look := func(path string, a answer) {
-				pages++
 				if _, one := ofAccounts[path]; one {
 					ofAccounts[path] = true
 				}
@@ -172,13 +172,13 @@ func TestNoPageHasAnythingOfWhatIsKeptBack(t *testing.T) { // ORG-AC19, ORG-AC21
 					t.Errorf("ORG-AC19 %s shows %s %q", path, role, found)
 				}
 			}
-			eachPageOf(t, mia, func(string) bool { return true }, func(path, _ string, a answer) {
+			pages, _ := eachPageOf(t, mia, func(string) bool { return true }, func(path, _ string, a answer) {
 				look(path, a)
 				if strings.Contains(path, "/submissions/") || strings.Contains(path, "sel=") {
 					look(path+" (the panel)", opened(mia, path))
 				}
 			})
-			if pages < 25 || !hidden {
+			if pages < fewest || !hidden {
 				t.Errorf("%d pages were opened, a hidden one among them: %v; so this looks at little", pages, hidden)
 			}
 			for path, seen := range ofAccounts {

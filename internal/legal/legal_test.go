@@ -28,7 +28,7 @@ func someValues() Values {
 			{"Made-up Payments", "Thirdland", "taking payments", false},
 		},
 		NoticeDays: 101, BackupDays: 102, LogDays: 103, VisitDays: 104, TriesAgainDays: 105, UnpaidEndsDays: 106,
-		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111,
+		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111, QuestionHours: 112, UsedLinkMinutes: 113,
 	}
 }
 
@@ -364,10 +364,10 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 			"at least 101 days and at most 60 days"},
 		"/privacy": {"Ada Example, a person, runs Formward at https://forms.example and is in charge of your data.", "signed in, for 107 days",
 			"with your link, for 111 hours, one that you opened an invite, for 109 days", "signed in before, for 108 days", "A finished export: 110 days.",
-			"emergencies: 102 days.", "Lines in our logs: 103 days.", "Visits: 104 days.", "at least 101 days before.",
+			"asked to be let in, for 112 hours", "one remembers, for 113 minutes, that you used a link", "emergencies: about 102 days: the next copy after that removes them.", "Lines in our logs: 103 days.", "Visits: 104 days.", "at least 101 days before.",
 			"Sample Servers (Farland): the computer it all runs on", "Example Mail (Otherland): sending our emails", "Made-up Payments (Thirdland): taking payments"},
 		"/acceptable-use": {"Write to hello@forms.example with the address"},
-		"/data": {"We, Ada Example, keep and pass on", "at least 101 days ahead.", "still have it for 102 days", "We are in Nowhereland.",
+		"/data": {"We, Ada Example, keep and pass on", "at least 101 days ahead.", "still have it for about 102 days", "We are in Nowhereland.",
 			"Sample Servers (Farland): the computer it all runs on", "Example Mail (Otherland): sending our emails"},
 	} {
 		is := pageAt(t, someValues(), path)
@@ -393,7 +393,7 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 // are filled in.
 var writtenOut = map[string]string{
 	"from the 1st to the 1st": "the first day of a month", "changes on the next 1st": "the same",
-	"within 60 days of a payment": "Stripe's rule", "at least 90 days before": "what the operator promises",
+	"within 60 days of a payment": "Stripe's rule", "at least 90 days before": "what the operator promises", "at least 14 days before": "the same",
 	"for example within 14 days": "a law", "at most 60 days before": "what the operator promises",
 	"in the 12 months before": "what is answered for", "or 100 {{.Currency}}": "the same",
 	"We answer within 30 days": "what the operator promises", "we will say within 30 days": "the same",
@@ -440,6 +440,27 @@ func TestThePartsThatTheTermsNameAreThere(t *testing.T) { // LCH-R3
 	for _, one := range named {
 		if !strings.Contains(body, "\n## "+one[1]+"\n") {
 			t.Errorf("LCH-R3 the terms name a part %q, and have none", one[1])
+		}
+	}
+}
+
+// TestTheSummaryIsTheFirstSentence: a search shows it below the title, where a link has no address and a name with a full
+// stop in it ends nothing.
+func TestTheSummaryIsTheFirstSentence(t *testing.T) { // LCH-R3, LCH-AC3
+	t.Parallel()
+	v := someValues()
+	v.Name = "Dr. Ada <b>Example</b>, Ph. D."
+	for body, want := range map[string]string{
+		"This is short. This is more.\n\nAnd more.":                     "This is short.",
+		"This is all of it.\n\nAnd more.":                               "This is all of it.",
+		"## A heading. With two\n\n- one. And two\n\nThis is it. More.": "This is it.",
+		"It is **bold, and** short. More.":                              "It is bold, and short.",
+		"It is part of the [terms](/terms) here. More.":                 "It is part of the terms here.",
+		"It is between you and {{.Name}} from now on. More.":            "It is between you and " + v.Name + " from now on.",
+		"It is on two\nlines of the file. More.":                        "It is on two lines of the file.",
+	} {
+		if got := reads(t, aText(body), v).Summary; got != want {
+			t.Errorf("LCH-AC3 the first sentence of %q is %q, want %q", body, got, want)
 		}
 	}
 }

@@ -86,6 +86,14 @@ func sameAnswer(a, b answer) string {
 	return ""
 }
 
+// asTheServiceGives is an answer of an install with what the service says beside each: that it comes encrypted
+// (hosted_legal_test.go).
+func asTheServiceGives(a answer) answer {
+	a.header = a.header.Clone()
+	a.header.Set("Strict-Transport-Security", staysEncrypted)
+	return a
+}
+
 // TestTwoAnswersAreTheSameWhateverTheOrderOfTheirMethods: that alone is no difference.
 func TestTwoAnswersAreTheSameWhateverTheOrderOfTheirMethods(t *testing.T) { // ORG-AC9, ORG-AC19
 	t.Parallel()

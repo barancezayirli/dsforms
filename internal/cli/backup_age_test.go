@@ -57,19 +57,120 @@ func TestCopiesThatAreTooOldGoOnceANewOneIsWhole(t *testing.T) { // LCH-R3
 	}
 
 	last := o.madeOn(then.Add(200 * aDay))
-	o.isLeft("months later", last)
+	o.isLeft("months later, with the newest one before it", fourth, last)
 	o.isWhole(filepath.Join(o.backups, last), []string{o.box, o.acme, o.pub})
 
 	// The setting is what counts, and it is read each time.
-	t.Setenv("KEEP_BACKUPS_DAYS", "2")
-	next := o.madeOn(then.Add(203 * aDay))
-	o.isLeft("with another number of days", next)
+	next := o.madeOn(then.Add(201 * aDay))
+	t.Setenv("KEEP_BACKUPS_DAYS", "7")
+	seventh := o.madeOn(then.Add(208*aDay + time.Hour))
+	o.isLeft("with another number of days", next, seventh)
+}
+
+// TestTwoWholeCopiesStayWhateverTheirAge: the new one and the newest whole one before it. After a long pause, or with a clock
+// that is years ahead, one night would else take all but one.
+func TestTwoWholeCopiesStayWhateverTheirAge(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	first, second := o.madeOn(then), o.madeOn(then.Add(aDay))
+	// These are newer than the second, and none that everything could be put back from.
+	partly := "not-whole-" + wholeName + then.Add(2*aDay).Format(stamp)
+	o.must(os.CopyFS(filepath.Join(o.backups, partly), os.DirFS(filepath.Join(o.backups, second))))
+	o.must(os.Remove(filepath.Join(o.backups, partly, "orgs", o.box+".db")))
+	empty := wholeName + then.Add(3*aDay).Format(stamp)
+	o.must(os.Mkdir(filepath.Join(o.backups, empty), 0o700))
+	want := dirstate.Of(t, filepath.Join(o.backups, second))
+
+	years := then.Add(20 * 365 * aDay)
+	o.at(years)
+	out, errOut, code := run("backup", "create")
+	third := wholeName + years.Format(stamp)
+	o.isLeft("years later", second, empty, third)
+	if dirstate.Of(t, filepath.Join(o.backups, second)) != want {
+		t.Error("LCH-R3 the one that stays is not as it was")
+	}
+	if code != 1 || !strings.Contains(out, "Backup created: ") || !strings.Contains(out, first) || !strings.Contains(errOut, empty) || strings.Contains(errOut, second) {
+		t.Errorf("LCH-R3 it ends with %d, %q and %q; want 1 for the folder with nothing in it", code, out, errOut)
+	}
+	o.must(os.Remove(filepath.Join(o.backups, empty)))
+
+	fourth := o.madeOn(years.Add(aDay))
+	o.isLeft("once a further one stands beside it", third, fourth)
+}
+
+// staysOf makes a copy that finds an old one which it is to leave alone, and to name with why. It gives the new one.
+func (o *offices) staysOf(moment time.Time, old string) string {
+	o.t.Helper()
+	o.at(moment)
+	was := dirstate.Of(o.t, filepath.Join(o.backups, old))
+	out, errOut, code := run("backup", "create")
+	if code != 1 || !strings.Contains(out, "Backup created: ") || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, old) || !strings.Contains(errOut, "organization") {
+		o.t.Errorf("LCH-R3 beside an old copy of another service it ends with %d, %q and %q; want 1, the new copy, and that %s has none of its organizations", code, out, errOut, old)
+	}
+	if now := dirstate.Of(o.t, filepath.Join(o.backups, old)); now != was {
+		o.t.Errorf("LCH-R3 the old copy of another service is not as it was:\n%s\nwas\n%s", now, was)
+	}
+	return wholeName + moment.Format(stamp)
+}
+
+// TestAFolderWithNothingInItTakesNoRealCopyAway: the disk with the service's folder isn't there, for some nights, and the
+// command makes the folder anew.
+func TestAFolderWithNothingInItTakesNoRealCopyAway(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	real := o.madeOn(then)
+	hostedIn(t, t.TempDir())
+	var empty []string
+	for n := range 3 {
+		empty = append(empty, o.staysOf(then.Add(time.Duration(100+n)*aDay), real))
+	}
+	o.isLeft("after three nights without the disk", append([]string{real}, empty...)...)
+
+	// The disk is back. Of copies with nothing in them none is the second good one.
+	t.Setenv("HOSTED_DIR", o.dir)
+	back := o.madeOn(then.Add(103 * aDay))
+	o.isLeft("with the disk back", append([]string{real, back}, empty...)...)
+	next := o.madeOn(then.Add(104 * aDay))
+	o.isLeft("a day later", append([]string{back, next}, empty...)...)
+	last := o.madeOn(then.Add(200 * aDay)) // one with nothing in it is too old some day, too
+	o.isLeft("months later", next, last)
+}
+
+// TestTwoServicesInOneFolderTakeNothingFromEachOther: each has its own two, and says of the other's that they stay.
+func TestTwoServicesInOneFolderTakeNothingFromEachOther(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	mine := o.madeOn(then)
+	other := hostedIn(t, t.TempDir())
+	works(t, "plan", "set", "small", "name=Small", "forms=9", "users=9", "messages=70", "held-days=9", "emails=9", "agents=yes", "twenty=yes", "freebie=yes", "own-name=yes")
+	id := other.organization("Harbour", "nora@people.example")
+	other.must(other.opens(id).Close())
+	theirs := o.staysOf(then.Add(100*aDay), mine)
+	o.isWhole(filepath.Join(o.backups, theirs), []string{id})
+
+	t.Setenv("HOSTED_DIR", o.dir)
+	second := o.madeOn(then.Add(100*aDay + time.Hour)) // the newest one before it is the other's
+	o.isLeft("with one of its own and one of the other's before it", mine, theirs, second)
+	third := o.madeOn(then.Add(101 * aDay))
+	o.isLeft("with two of its own", theirs, second, third)
+	fourth := o.staysOf(then.Add(200*aDay), theirs)
+	o.isLeft("months later", theirs, third, fourth)
+}
+
+// TestOneOrganizationInCommonIsEnough: others came and went since.
+func TestOneOrganizationInCommonIsEnough(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	old := o.madeOn(then)
+	for _, id := range []string{o.box, o.acme} {
+		databases := filepath.Join(o.backups, old, "orgs")
+		o.must(os.Rename(filepath.Join(databases, id+".db"), filepath.Join(databases, "00000000-0000-4000-8000-"+id[len(id)-12:]+".db")))
+	}
+	next, last := o.madeOn(then.Add(aDay)), o.madeOn(then.Add(100*aDay))
+	o.isLeft("months later", next, last)
 }
 
 // TestNothingElseInTheFolderGoes: whatever is not a copy exactly as the command makes it stays as it is, however old.
 func TestNothingElseInTheFolderGoes(t *testing.T) { // LCH-R3
 	o := newOffices(t)
 	old := o.madeOn(then)
+	o.madeOn(then.Add(aDay)) // so that it is not one of the two that stay
 	made := filepath.Join(o.backups, old)
 	of := func(day string) string { return wholeName + "2027-02-" + day + "-033000" }
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
@@ -130,8 +231,8 @@ func TestNothingElseInTheFolderGoes(t *testing.T) { // LCH-R3
 
 	o.at(then.Add(100 * aDay))
 	out, errOut, code := run("backup", "create")
-	if code != 0 || !strings.Contains(out, "Backup created: ") {
-		t.Errorf("LCH-R3 it ends with %d, %q and %q", code, out, errOut)
+	if code != 1 || !strings.Contains(out, "Backup created: ") {
+		t.Errorf("LCH-R3 it ends with %d, %q and %q; want 1, as something too old stays", code, out, errOut)
 	}
 	if _, err := os.Stat(made); err == nil {
 		t.Error("LCH-R3 the old copy is still there, so this tests nothing")
@@ -167,6 +268,7 @@ func TestNoCopyGoesWhereTheNewOneIsNotWhole(t *testing.T) { // LCH-R3
 		t.Run(name, func(t *testing.T) {
 			o := newOffices(t)
 			old := o.madeOn(then)
+			o.madeOn(then.Add(aDay))
 			before := dirstate.Of(t, filepath.Join(o.backups, old))
 			o.at(then.Add(100 * aDay))
 			breaks(t, o)
@@ -182,18 +284,19 @@ func TestNoCopyGoesWhereTheNewOneIsNotWhole(t *testing.T) { // LCH-R3
 
 // TestWithoutTheNumberOfDaysACopyIsMadeAndNoneGoes: a copy too many is better than none, and whoever runs it hears why.
 func TestWithoutTheNumberOfDaysACopyIsMadeAndNoneGoes(t *testing.T) { // LCH-R3
-	for _, value := range []string{"", "0", "-30", "thirty"} {
+	for _, value := range []string{"", "0", "-30", "thirty", "3"} {
 		t.Run("KEEP_BACKUPS_DAYS="+value, func(t *testing.T) {
 			o := newOffices(t)
 			old := o.madeOn(then)
+			o.madeOn(then.Add(aDay))
 			o.at(then.Add(100 * aDay))
 			t.Setenv("KEEP_BACKUPS_DAYS", value)
 			out, errOut, code := run("backup", "create")
 			if code != 1 || !strings.Contains(out, "Backup created: ") || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, "KEEP_BACKUPS_DAYS") {
 				t.Errorf("LCH-R3 it ends with %d, %q and %q; want 1, the new copy, and which setting is wrong", code, out, errOut)
 			}
-			if all := o.whole(); len(all) != 2 || !slices.Contains(all, old) {
-				t.Errorf("LCH-R3 there are the copies %q, want the old and the new one", all)
+			if all := o.whole(); len(all) != 3 || !slices.Contains(all, old) {
+				t.Errorf("LCH-R3 there are the copies %q, want the old ones and the new one", all)
 			}
 		})
 	}
@@ -203,16 +306,8 @@ func TestWithoutTheNumberOfDaysACopyIsMadeAndNoneGoes(t *testing.T) { // LCH-R3
 // was removed halfway never has the name of a whole copy, or somebody puts it back.
 func TestAnOldCopyThatCanNotBeRemovedIsNamed(t *testing.T) { // LCH-R3
 	o := newOffices(t)
-	old := o.madeOn(then)
-	databases := filepath.Join(o.backups, old, "orgs")
-	o.must(os.Chmod(databases, 0o500))
-	t.Cleanup(func() { // wherever it is by then
-		found, _ := filepath.Glob(filepath.Join(o.backups, "*", "orgs"))
-		hidden, _ := filepath.Glob(filepath.Join(o.backups, ".*", "orgs"))
-		for _, one := range append(found, hidden...) {
-			_ = os.Chmod(one, 0o700)
-		}
-	})
+	old, before := o.madeOn(then), o.madeOn(then.Add(aDay))
+	may := o.staysFull(old)
 	o.at(then.Add(100 * aDay))
 	out, errOut, code := run("backup", "create")
 	if code != 1 || !strings.Contains(out, "Backup created: ") || !strings.Contains(errOut, old) {
@@ -221,11 +316,43 @@ func TestAnOldCopyThatCanNotBeRemovedIsNamed(t *testing.T) { // LCH-R3
 	for _, name := range o.whole() {
 		o.isWhole(filepath.Join(o.backups, name), []string{o.box, o.acme, o.pub})
 	}
+	if strings.Contains(out, old) {
+		t.Errorf("LCH-R3 it says %q, as if it were gone", out)
+	}
+
+	// The next copy takes away what is left. Whatever else has a name like that stays.
+	like := []string{".removing-notes", ".removing-" + old + "-mine", ".removing-" + wholeName + "2027-02-01-033000"}
+	o.must(errors.Join(os.Mkdir(filepath.Join(o.backups, like[0]), 0o700), os.Mkdir(filepath.Join(o.backups, like[1]), 0o700),
+		os.WriteFile(filepath.Join(o.backups, like[2]), []byte("mine"), 0o600)))
+	may()
+	second := wholeName + then.Add(100*aDay).Format(stamp)
+	third := o.madeOn(then.Add(101 * aDay))
+	o.isLeft("a day later, when it can be removed", append(like, second, third)...)
+	if slices.Contains(o.whole(), before) {
+		t.Errorf("LCH-R3 %s is still there, with two newer ones", before)
+	}
+}
+
+// staysFull keeps the databases of a copy from being removed, wherever it is by then, until may is called.
+func (o *offices) staysFull(copied string) (may func()) {
+	o.t.Helper()
+	o.must(os.Chmod(filepath.Join(o.backups, copied, "orgs"), 0o500))
+	may = func() {
+		found, err := filepath.Glob(filepath.Join(o.backups, "*", "orgs"))
+		hidden, hiddenErr := filepath.Glob(filepath.Join(o.backups, ".*", "orgs"))
+		o.must(errors.Join(err, hiddenErr))
+		for _, one := range append(found, hidden...) {
+			o.must(os.Chmod(one, 0o700))
+		}
+	}
+	o.t.Cleanup(may)
+	return may
 }
 
 // TestACopyThatARestoreReadsStays until a copy is made after it.
 func TestACopyThatARestoreReadsStays(t *testing.T) { // LCH-R3, ORG-AC31
 	s := newStory(t)
+	s.madeOn(then.Add(20 * aDay)) // so that the one it reads is not one of the two that stay
 	restore := atWork(t, s)
 	s.at(then.Add(100 * aDay))
 	works(t, "backup", "create")
@@ -246,8 +373,9 @@ func TestACopyThatARestoreReadsStays(t *testing.T) { // LCH-R3, ORG-AC31
 // TestTwoCopiesAtOnceRemoveTheOldOnesTogether: neither fails for what the other took away.
 func TestTwoCopiesAtOnceRemoveTheOldOnesTogether(t *testing.T) { // LCH-R3
 	o := newOffices(t)
+	var old []string
 	for n := range 4 {
-		o.madeOn(then.Add(time.Duration(n) * time.Hour))
+		old = append(old, o.madeOn(then.Add(time.Duration(n)*time.Hour)))
 	}
 	o.at(then.Add(100 * aDay))
 	one := begins(t, "backup", "create")
@@ -258,8 +386,10 @@ func TestTwoCopiesAtOnceRemoveTheOldOnesTogether(t *testing.T) { // LCH-R3
 			t.Errorf("LCH-R3 beside the other it ends with %d, %q and %q", code, out, errOut)
 		}
 	}
-	if all := o.inBackups(); len(all) != 2 || len(o.whole()) != 2 {
-		t.Errorf("LCH-R3 there is %q, want the two new copies", all)
+	// Where the one that is ahead is the last to look, the newest old one is still one of the two of the other.
+	all := slices.DeleteFunc(o.inBackups(), func(name string) bool { return name == old[3] })
+	if want := []string{wholeName + then.Add(100*aDay).Format(stamp), wholeName + then.Add(100*aDay+time.Minute).Format(stamp)}; !slices.Equal(slices.Sorted(slices.Values(all)), want) {
+		t.Errorf("LCH-R3 there is %q, want the two new copies and at most %s", all, old[3])
 	}
 }
 

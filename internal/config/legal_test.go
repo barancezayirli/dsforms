@@ -39,10 +39,10 @@ func TestWhoRunsTheServiceIsAsItIsSet(t *testing.T) { // LCH-R4, LCH-AC4, E4
 
 	// The person founds a company, which moves.
 	cfg, _, refused = hostedWith(t, map[string]string{"SERVICE_NAME": " Example & Söhne <GmbH> ", "SERVICE_KIND": "company", "SERVICE_ADDRESS": "Box 7, 99999 Sampleville, Farland",
-		"SERVICE_LAW": "Farland", "SERVICE_CURRENCY": "XXX", "CONTACT_EMAIL": "office@example.org", "KEEP_BACKUPS_DAYS": "2", "KEEP_LOGS_DAYS": "3650", "KEEP_VISITS_DAYS": "31"})
+		"SERVICE_LAW": "Farland", "SERVICE_CURRENCY": "XXX", "CONTACT_EMAIL": "office@example.org", "KEEP_BACKUPS_DAYS": "7", "KEEP_LOGS_DAYS": "3650", "KEEP_VISITS_DAYS": "2"})
 	h := cfg.Hosted
 	if refused != "" || h.Name != "Example & Söhne <GmbH>" || h.Kind != "company" || h.Address != "Box 7, 99999 Sampleville, Farland" || h.Law != "Farland" || h.Currency != "XXX" ||
-		h.Contact != "office@example.org" || h.KeepBackups != 2 || h.KeepLogs != 3650 || h.KeepVisits != 31 || len(h.Helpers) != 2 {
+		h.Contact != "office@example.org" || h.KeepBackups != 7 || h.KeepLogs != 3650 || h.KeepVisits != 2 || len(h.Helpers) != 2 {
 		t.Errorf("LCH-AC4 of the company it has %+v, %q", h, refused)
 	}
 }
@@ -69,9 +69,13 @@ func refusesOnly(t *testing.T, name, value string) {
 	}
 }
 
+// nothingSeen are values that somebody sees nothing of: signs without a width, a filler, what says how bytes are ordered and
+// where a word may be parted.
+var nothingSeen = []string{"\u200b", "\u3164", "\u2060", "\ufeff", "\u00ad", " \u200b\u00a0\u2060 "}
+
 func TestAMissingOrBlankSettingOfThePagesIsNamed(t *testing.T) { // LCH-AC4, E4
 	for _, name := range append([]string{"KEEP_BACKUPS_DAYS", "KEEP_LOGS_DAYS", "KEEP_VISITS_DAYS"}, theirNames...) {
-		for _, value := range []string{"", " ", "\t\u00a0"} {
+		for _, value := range append([]string{"", " ", "\t\u00a0"}, nothingSeen...) {
 			refusesOnly(t, name, value)
 		}
 	}
@@ -114,6 +118,19 @@ func TestWhoHelpsIsSaidWhole(t *testing.T) { // LCH-R3
 	// Every message lies on the server, and stands in the email about it: no page is to say otherwise.
 	refusesOnly(t, "HELPER_SERVER", "Sample Servers | Farland | the computer it all runs on | no messages")
 	refusesOnly(t, "HELPER_EMAIL", "Example Mail | Otherland | sending our emails | no messages")
+	for _, nothing := range nothingSeen {
+		for _, value := range []string{nothing + " | Farland | the computer | messages", "Sample Servers | " + nothing + " | the computer | messages", "Sample Servers | Farland | " + nothing + " | messages"} {
+			for _, name := range []string{"HELPER_SERVER", "HELPER_EMAIL", "HELPER_OTHERS"} {
+				refusesOnly(t, name, value)
+			}
+		}
+		// The others may be missing.
+		for _, value := range []string{nothing, "Made-up Payments | Thirdland | taking payments | no messages;" + nothing} {
+			if cfg, _, refused := hostedWith(t, map[string]string{"HELPER_OTHERS": value}); refused != "" || len(cfg.Hosted.Helpers) != 2+strings.Count(value, ";") {
+				t.Errorf("LCH-R3 with HELPER_OTHERS=%q there are the helpers %+v, %q", value, cfg.Hosted.Helpers, refused)
+			}
+		}
+	}
 	// A ";" after the last one is a slip and no helper without a name.
 	if cfg, _, refused := hostedWith(t, map[string]string{"HELPER_OTHERS": "Made-up Payments | Thirdland | taking payments | no messages; "}); refused != "" || len(cfg.Hosted.Helpers) != 3 {
 		t.Errorf("LCH-R3 with a ; at the end there are the helpers %+v, %q", cfg.Hosted.Helpers, refused)
@@ -124,11 +141,17 @@ func TestWhoHelpsIsSaidWhole(t *testing.T) { // LCH-R3
 // one would be gone as the next is made.
 var notDays = []string{"0", "1", "-3", "thirty", "30d", "30 days", "1.5", "1e3", "3651", "99999999999999999999", "٣٠"}
 
+// tooFewForCopies are days that something else may be kept for: a 3 typed for 30 would take the copies of a month away.
+var tooFewForCopies = []string{"2", "3", "6"}
+
 func TestHowLongThingsAreKeptIsANumberOfDays(t *testing.T) { // LCH-R3
 	for _, name := range []string{"KEEP_BACKUPS_DAYS", "KEEP_LOGS_DAYS", "KEEP_VISITS_DAYS"} {
 		for _, value := range notDays {
 			refusesOnly(t, name, value)
 		}
+	}
+	for _, value := range tooFewForCopies {
+		refusesOnly(t, "KEEP_BACKUPS_DAYS", value)
 	}
 }
 
@@ -137,13 +160,13 @@ func TestACommandReadsHowLongCopiesAreKeptAsTheServiceDoes(t *testing.T) { // LC
 	for name := range needed() {
 		t.Setenv(name, "")
 	}
-	for _, value := range append([]string{"", " "}, notDays...) {
+	for _, value := range slices.Concat([]string{"", " "}, notDays, tooFewForCopies) {
 		t.Setenv("KEEP_BACKUPS_DAYS", value)
 		if days, err := BackupDays(); err == nil || !strings.Contains(err.Error(), "KEEP_BACKUPS_DAYS") {
 			t.Errorf("LCH-R3 KEEP_BACKUPS_DAYS=%q is read as %d, %v; want an error that names it", value, days, err)
 		}
 	}
-	for value, want := range map[string]int{"2": 2, "30": 30, "3650": 3650} {
+	for value, want := range map[string]int{"7": 7, "30": 30, "3650": 3650} {
 		t.Setenv("KEEP_BACKUPS_DAYS", value)
 		if days, err := BackupDays(); err != nil || days != want {
 			t.Errorf("LCH-R3 KEEP_BACKUPS_DAYS=%q is read as %d, %v", value, days, err)
@@ -236,6 +259,9 @@ func TestTheServiceStartsWithAnEncryptedAddressAlone(t *testing.T) { // LCH-R3
 		"http://me:zz-secret@localhost:8080", "https://me:zz-secret@forms.example", "https://me@forms.example",
 		"http://192.0.2.7", "http://10.0.0.5:8080", "http://0.0.0.0:8080", "http://[::]:8080", "http://[2001:db8::1]:8080", "http://127.1:8080",
 		"http://", "https://", "https:///zz", "https:forms.example", "https//forms.example", "httpsomething.example", "//forms.example", "forms.example", "localhost:8080", "ftp://localhost",
+		// Every address that is shown and sent is this one with a path after it.
+		"https://forms.example?", "https://forms.example/?", "https://forms.example?a=b", "https://forms.example/#", "https://forms.example#", "https://forms.example#top",
+		"https://forms.example/app", "https://forms.example/app/", "https://forms.example//", "https://forms.example/.", "https://forms.example/%2F", "http://localhost:8080/app",
 	} {
 		_, _, refused := hostedWith(t, map[string]string{"BASE_URL": address})
 		if !strings.Contains(refused, "BASE_URL") || strings.Count(refused, "\n") != 1 {
@@ -245,13 +271,14 @@ func TestTheServiceStartsWithAnEncryptedAddressAlone(t *testing.T) { // LCH-R3
 			t.Errorf("LCH-R3 with BASE_URL=%q the reason repeats the password: %q", address, refused)
 		}
 	}
-	// A cookie is kept for https where the setting begins so, in small letters: it is read as one.
+	// A cookie is kept for https where the setting begins so, in small letters: it is read as one. Paths are put after it,
+	// so it ends without a "/".
 	for address, want := range map[string]string{
 		"https://forms.example": "https://forms.example", "https://forms.example/": "https://forms.example", "https://forms.example:8443": "https://forms.example:8443", "HTTPS://forms.example": "https://forms.example",
 		"http://localhost": "http://localhost", "http://localhost:8080": "http://localhost:8080", "HTTP://localhost:8080/": "http://localhost:8080",
 		"http://127.0.0.1:8080": "http://127.0.0.1:8080", "http://[::1]": "http://[::1]", "http://[::1]:8080": "http://[::1]:8080", "https://localhost:8443": "https://localhost:8443",
 	} {
-		if cfg, _, refused := hostedWith(t, map[string]string{"BASE_URL": address}); refused != "" || strings.TrimSuffix(cfg.BaseURL, "/") != want {
+		if cfg, _, refused := hostedWith(t, map[string]string{"BASE_URL": address}); refused != "" || cfg.BaseURL != want {
 			t.Errorf("LCH-R3 with BASE_URL=%q it has the address %q, want %q; it says %q", address, cfg.BaseURL, want, refused)
 		}
 	}

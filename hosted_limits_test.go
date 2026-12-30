@@ -152,7 +152,7 @@ func TestAVisitorCanNotTellThatTheMonthIsFull(t *testing.T) { // ORG-AC19, ORG-A
 		t.Helper()
 		n++
 		a = writes(t, h, n, path, accept, fields)
-		if is := sameAnswer(a, writes(t, install, n, path, accept, fields)); is != "" {
+		if is := sameAnswer(a, asTheServiceGives(writes(t, install, n, path, accept, fields))); is != "" {
 			t.Errorf("ORG-AC19 %s: on the service and on an install: %s", what, is)
 		}
 		return a
