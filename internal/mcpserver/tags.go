@@ -133,10 +133,11 @@ func (s *Server) registerTagTools(srv *mcp.Server) {
 		Name:  "tag_submissions",
 		Title: "Tag submissions",
 		Description: "Add one tag to up to 100 submissions, or with remove=true take it off them. " +
-			"An action of the form that is set to run for a tag runs when the tag is added. " +
+			"An action of the form that is set to run for a tag runs when the tag is added: once " +
+			"for a message, and not for a message that came in before the action was made. " +
 			"The answer says for each id what became of it: check ok in each row.",
 		Annotations: mutating(),
-	}, func(_ context.Context, req *mcp.CallToolRequest, in tagSubmissionsIn) (*mcp.CallToolResult, tagSubmissionsOut, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in tagSubmissionsIn) (*mcp.CallToolResult, tagSubmissionsOut, error) {
 		if err := requireScope(req, ScopeTag); err != nil {
 			return nil, tagSubmissionsOut{}, err
 		}
@@ -150,22 +151,33 @@ func (s *Server) registerTagTools(srv *mcp.Server) {
 		if _, err := tags.Clean(in.Tag); err != nil {
 			return nil, tagSubmissionsOut{}, err
 		}
-		out, failed := s.tag(req, in)
+		out, failed := s.tag(ctx, req, in)
 		// The rows go with a failure too: what was done stays done.
 		return &mcp.CallToolResult{IsError: failed}, out, nil
 	})
 }
 
+// longestTagging is how long one call goes on tagging: a save waits for its turn to write, and
+// a hundred of them can take long.
+const longestTagging = 30 * time.Second
+
 // tag puts the tag on each message, or takes it off, and says what became of each. It is noted
 // before a step can wait, and the runner is told afterwards of those that got the tag. failed
-// is true where something of ours went wrong, and not where a message takes no tag.
-func (s *Server) tag(req *mcp.CallToolRequest, in tagSubmissionsIn) (out tagSubmissionsOut, failed bool) {
+// is true where something of ours went wrong or an id was not reached, and not where a message
+// takes no tag. No id is begun once the call is given up or has had its time.
+func (s *Server) tag(ctx context.Context, req *mcp.CallToolRequest, in tagSubmissionsIn) (out tagSubmissionsOut, failed bool) {
 	defer steps.Coming(s.opts.Limits, s.now)()
 
 	var added []string
+	until := s.now().Add(longestTagging)
 	out.Results = make([]taggedOut, 0, len(in.SubmissionIDs))
 	for _, id := range in.SubmissionIDs {
 		row := taggedOut{SubmissionID: id}
+		if ctx.Err() != nil || !s.now().Before(until) {
+			row.Message, failed = "Not tried. Call again for this one.", true
+			out.Results = append(out.Results, row)
+			continue
+		}
 		var changed bool
 		_, err := s.inScope(req, id) // a token tags only what it reaches
 		switch {

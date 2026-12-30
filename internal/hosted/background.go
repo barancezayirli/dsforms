@@ -652,7 +652,7 @@ func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(mon
 	months := map[string]bool{}
 	at := limits.now() // of all the pieces, which are one release
 	// The note of steps is held as a page holds it around a message.
-	around := func() (over func()) { return limits.Coming(limits.now().Add(time.Minute)) }
+	around := func() (over func()) { return steps.Coming(limits, limits.now) }
 	if a != nil {
 		if a.err != nil {
 			return 0, a.err // nobody is let in of whom nobody could know

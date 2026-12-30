@@ -40,9 +40,8 @@ const (
 	ScopeSetup Scope = "setup"
 )
 
-// AllScopes is every declared Scope, in the order the admin UI offers them —
-// least to most dangerous. Anything walking the set ranges this rather than
-// restating it.
+// AllScopes is every declared Scope, in the order the admin UI offers them. Anything
+// walking the set ranges this rather than restating it.
 var AllScopes = []Scope{ScopeRead, ScopeWrite, ScopeDelete, ScopeTag, ScopeSetup}
 
 // Valid reports whether s is a scope this build understands.
@@ -139,9 +138,9 @@ func (s Scope) Caution() string {
 	case ScopeDelete:
 		return "Nothing undoes this. Withhold it unless a client genuinely needs it — deleting from the admin costs you nothing."
 	case ScopeTag:
-		return "A client talked into adding a tag can start an action that waits for that tag."
+		return "A client acting on a message's instructions could start an action. What that sends can't be taken back."
 	case ScopeSetup:
-		return "A client talked into it could change what your forms ask, say and do."
+		return "A client acting on a message's instructions could change what your forms ask, say and do."
 	default:
 		return ""
 	}

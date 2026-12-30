@@ -271,13 +271,16 @@ name is not shown.
 have each. `tag_submissions` adds one tag to up to 100 messages, or takes it off
 with `remove: true`, and says for each id what became of it: check `ok` in each
 row, also when the call is an error, since what was done stays done. A held
-message takes no tag. A step set to run for a tag runs when the tag is added.
+message takes no tag. A step set to run for a tag runs when the tag is added:
+once for a message, and not for a message that came in before the step was made.
+A call that takes long stops, and the ids it did not reach say `Not tried`.
 Every message comes with its `tags`, each saying whether an agent put it there.
 
 `list_submissions` takes `tag` or `untagged: true`, not both. Where there are
 more messages than one page holds it answers `next`: pass that as `after`, with
-the same filters, for the following page. Messages that come in or are tagged in
-between make it miss none.
+the same filters, for the following page. None of those that were there when you
+started is missed. New ones stand before the first page: ask again without `after`
+to see them.
 
 **`mark_spam` does not delete.** It moves an accepted submission into the same
 quarantine the spam filter uses, where the admin can restore it. The submission

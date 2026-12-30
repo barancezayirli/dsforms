@@ -33,6 +33,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -463,7 +464,7 @@ func (s *Server) actor(req *mcp.CallToolRequest) string {
 	return truncate(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
 }
 
-// truncate bounds a string by runes, so a multi-byte name cannot be cut in half.
+// truncate bounds a string by runes, and cuts it between two characters as a reader sees them.
 func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -472,7 +473,7 @@ func truncate(s string, max int) string {
 	if len(r) <= max {
 		return s
 	}
-	return string(r[:max])
+	return string(r[:sender.WholeSigns(r, max)])
 }
 
 // clampLimit bounds a client-supplied page size.
