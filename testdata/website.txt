@@ -81,7 +81,7 @@ client config
 Copy
 { "mcpServers": { "NAME": { "type": "http", "url": "https://forms.you.dev/mcp", "headers": { "Authorization": "Bearer TOKEN_…" } } } }
 Tokens you can take back
-Shown once, stored as a hash, revocable one at a time. Scoped to read, write or delete — delete is its own scope, because a client that files spam should not also be able to erase it.
+Shown once, stored as a hash, revocable one at a time. Scoped to read, write, delete, tag or set up forms. Delete is its own scope, because a client that files spam should not also be able to erase it.
 Or let it sign in
 For clients that cannot carry a token, turn on OAuth: the client finds where to sign in, you approve it on a consent page that starts at read only, and it shows up under Connected apps until you disconnect it.
 Bound to the forms you pick

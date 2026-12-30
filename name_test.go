@@ -84,7 +84,8 @@ func TestTheCommandsSayFormward(t *testing.T) {
 
 // TestTheWebsiteSaysFormwardAndIsOtherwiseAsBefore is GRD-AC1. What the page
 // said before is in testdata/website.txt, with NAME for the product's name in
-// either form and TOKEN for the start of a token.
+// either form and TOKEN for the start of a token. One sentence is newer: which
+// permissions a token can have (T53 of phase 5).
 func TestTheWebsiteSaysFormwardAndIsOtherwiseAsBefore(t *testing.T) {
 	t.Parallel()
 	page, err := os.ReadFile("docs/index.html")
