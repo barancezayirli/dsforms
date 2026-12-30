@@ -36,8 +36,6 @@ def legal(k):
     t,h=LG[k]
     return '<div class="legal"><nav aria-label="Legal pages">'+''.join(f'<a href="{P("web.legal."+x)}"{" aria-current=page" if x==k else ""}>{LG[x][0]}</a>' for x in LG)+f'</nav><article><h1>{t}</h1><p class="muted">From January 15, 2027</p>'+''.join(f'<h2>{x}</h2><p>Two or three plain sentences here, in the words the rest of the product uses, so that nobody needs a lawyer to read them.</p>' for x in h)+'</article></div>'
 for k in LG: web('web.legal.'+k,LG[k][0],legal(k),LG[k][0],cta=False)
-CK='<div class="cookie" role="region" aria-label="Cookies"><p>May we count visits with a cookie? The site works the same without it.</p>'+acts(btn('No','secondary',href=P('web.cookies.answered')),btn('Yes','secondary',href=P('web.cookies.answered')))+'</div>'
-web('web.cookies.shown','Shown, only if one is needed',HOME+CK,'Forms for your website'); web('web.cookies.answered','Answered',HOME,'Forms for your website')
 # short names used in links
 for a,b in (('web.home','web.home.page'),('web.pricing','web.pricing.month'),('web.selfhost','web.selfhost.page'),('web.formspree','web.formspree.page')): open(f'sk/{a}.html','w').write(open(f'sk/{b}.html').read())
 save(6)

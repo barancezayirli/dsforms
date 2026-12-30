@@ -1,6 +1,6 @@
 # Screens
 
-Every screen Formward has or will have, in six batches. All are drawn: pictures in `batch-1/` to `batch-6/`, and every one can be opened with [`sketch/`](sketch/README.md). It comes from [`features.md`](../features.md): every feature that shows something has its screens here.
+Every screen Formward has or will have, in ten batches. All are drawn: pictures in `batch-1/` to `batch-10/`, and every one can be opened with [`sketch/`](sketch/README.md). It comes from [`features.md`](../features.md): every feature that shows something has its screens here.
 
 - **Now:** `live` is in the app today, in the Nocturne design, and gets the new look. `grows` is live and gains something new. `new` is not in the app yet.
 - **Where:** `both`, `hosted` or `self-hosted`. A self-hosted install never shows a hosted screen or a link to one.
@@ -109,11 +109,11 @@ All new, and all hosted.
 | Screen | For what, and what is on it | States | Where | Now | Features |
 |---|---|---|---|---|---|
 | `web.home` | What Formward is, with real screens; start free or host it yourself | one page | website | grows | F51 |
-| `web.pricing` | The plans side by side, questions people ask | monthly and yearly, if there are both | website | new | F51 |
+| `web.pricing` | The plans side by side, as they are in Stripe, and questions people ask | one page | website | new | F51 |
 | `web.selfhost` | Hosted or your own server, side by side, and how to install | one page | website | new | F51 |
 | `web.formspree` | How to switch from Formspree | one page | website | new | F46, after launch |
 | `web.legal` | One layout: terms, privacy, acceptable use, who is responsible for the data | each page | website | new | F52 |
-| `web.cookies` | A cookie notice, only if one is needed | shown, answered | website | new | F52 |
+| `web.cookies` | Not needed: visits are counted without a cookie (owner, 2026-12-30: OpenPanel) | – | – | dropped | F52 |
 
 ## Batch 7: the small states of organizations and limits
 
@@ -144,7 +144,18 @@ Status: Approved (owner, 2026-12-24). What batch 2 left out or drew otherwise. P
 | `plan.billing.extra`, `plan.failed.pay` | Invoices with an extra, and a failed payment with no card field; in the place of `plan.billing.paying` and `plan.failed.page` | one each | hosted | new | F34 |
 | `plan.usage.admin` | The plan for somebody who can't change it | one | hosted | new | F34 |
 
+## Batch 10: running the service, and changed terms
+
+Status: Approved (owner, 2026-12-30). Only on the hosted service. The website of batch 6 was corrected with it: it names nothing that comes after the launch.
+
+| Screen | For what, and what is on it | States | Where | Now | Features |
+|---|---|---|---|---|---|
+| `service.approve` | The service's owner lets an agent in, and chooses what it may do | one | hosted | new | F54 |
+| `service.delete` | A deletion an agent prepared, with what goes with it; a person says yes or no | an organization, an account, still pays, deleted, kept, too old or answered | hosted | new | F54 |
+| `terms.changed` | The terms have changed: what is new, and a box to accept | one | hosted | new | F52 |
+| `email.service` | To the owner of an organization, with the reason | suspended, open again, deleted | hosted | new | F54 |
+
 ## Without a design for now
 
-- **Nothing to draw:** F4, F21, F22 and F23. F54 is used from an agent; what a customer sees of it is `org.suspended`.
+- **Nothing to draw:** F4, F21, F22 and F23. F54 is used from an agent; its few pages are in batch 10, and what a customer sees is `org.suspended`.
 - **Later:** redeem a code (F55), choose a language (F59), more switching guides (F60).
