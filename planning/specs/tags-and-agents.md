@@ -46,6 +46,7 @@ Every message looks the same today, whether it is a big order or a question abou
 **Self-hosted and hosted**
 - **R12.** An install has all of it, without a limit or a word about plans. On hosted a plan says whether agents, Twenty and the freebie are in it. (F31)
 - **R13.** An existing form, step, token and connection does the same after the update as before. (F47, F58)
+- **R14.** Every value of a field that is sent several times is kept, and every one is checked. (F56, F65)
 
 ## 5. Acceptance criteria
 **Tags**
@@ -71,6 +72,7 @@ Every message looks the same today, whether it is a big order or a question abou
 - **AC17.** A message whose address stands in "Work email" can be answered, and gets its freebie. (R11)
 **Both**
 - **AC18.** The whole way on an install and on hosted, after an update from the version before, too. (R12, R13)
+- **AC19.** Three ticked boxes of one name arrive as "Design, Hosting, Support" in the message, its email, the export and Twenty, sent as a form, in parts or as JSON. (R14)
 
 ## 6. Edge cases
 The rules across several parts are in the design, E1 to E22.

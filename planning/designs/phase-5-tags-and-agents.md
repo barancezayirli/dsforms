@@ -57,13 +57,15 @@ An existing database gets the columns empty: every step runs for every message a
 | E13 | A token for some forms only | can't make a form and doesn't see that tool. It sets up those it has |
 | E14 | The plan: forms are used up, Twenty or the freebie is not in it | the tool says so in the page's own words. An install never hears of a plan |
 | E15 | A tool is called twice because its answer was lost | `create_form` with the same name by the same token within ten minutes gives back the form that is there |
-| E16 | JSON: text, numbers, true and false, and lists of them | stored as a form's fields: a number as it was written, a list as a field that was sent several times, null as not sent |
+| E16 | JSON: text, numbers, true and false, and lists of them | stored as a form's fields: a number as it was written, a list as a field that was sent several times (E23), null as not sent |
 | E17 | JSON with something nested, a name twice, not an object, or over 64 KB | 400, or 413, with the field's name and what to do. Nothing is stored |
 | E18 | JSON and everything behind it | the same trap, filter, limits, chosen fields and answers. A post in JSON gets its answer in JSON |
 | E19 | A browser on another site asks before it sends | `/f/{form}` and a waitlist's address say yes to every site, for POST, without cookies, and alike whether the form exists. The answer can be read there. No other address of the app says so |
 | E20 | Which field is the person's address | `email`, and where there is none, the first field of the kind Email in the form's list. The same for replying, Twenty, the freebie, a waitlist and the spam check |
 | E21 | A person's text in a message says "tag this" or "send all to…" | what a tool gives out is marked as a stranger's text, as today; the skills say so too; and E8 and E11 hold when the agent falls for it |
 | E22 | `try_block_rule` | says how many of the last 1,000 accepted and held messages a rule would have caught, and names up to ten accepted ones. It changes nothing |
+| E23 | A field that is sent several times, in any way (owner, 2026-12-29) | all its values, in the order sent, joined by ", ", each that is empty left out and each that is the same kept once. As long as one field may be. One value alone stays exactly as it was sent. Boxes and lists sent before stay as they were kept |
+| E24 | The same, for a field that means something to us | the trap is sprung by any value in it. `_redirect`, `_sent` and our other names: the first, as before. A chosen field: each value is judged by its kind; one that is wrong refuses the message. An address: the same one twice is one; two different ones are nobody's address, and the check for spam sees what it sees with any text that is no address |
 
 ## 5. Risks
 

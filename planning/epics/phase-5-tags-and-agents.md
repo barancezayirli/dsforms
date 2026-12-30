@@ -8,7 +8,7 @@ First what everything stands on: the tags with their steps, and the rules for se
 
 ## Waves
 - W1: T47 ∥ T48 ∥ T49      (T47 owns the store's tables and the runs; T48 the rules in the form handlers; T49 the submit path)
-- W2: T50 ∥ T51 ∥ T52 ∥ T53      (T50 the person's address; T51 inbox and message; T52 After a submit; T53 scopes, tokens and the tag tools)
+- W2: T50, T57 ∥ T51 ∥ T52 ∥ T53 ∥ T58      (T50 the person's address; T51 inbox and message; T52 After a submit; T53 scopes, tokens and the tag tools)
 - W3: T54      (the tools that set up)
 - W4: T55      (the skills and their page)
 - W5: T56
@@ -192,3 +192,35 @@ Builder: adapter-builder · strict review
 - [ ] TAG-AC14
 - [ ] TAG-AC15
 - [ ] TAG-AC18
+
+### T57 · Every ticked box is kept
+Status: todo
+Covers: TAG-R14, TAG-AC19
+Depends on: T49, T50
+Touches: internal/handler (submit_chosen, waitlist_submit), internal/fields, docs
+Builder: logic-builder · strict review
+#### Cases
+- TAG-AC19: three boxes of one name, as a form, in parts and as JSON → all three in the message, the email, a chat, the export, Twenty and what an agent reads
+- TAG-R14: empty ones among them, the same twice, one alone with blanks around it, one with a comma, a hidden field before a box, 1,000 of them, files of one name → E23
+- TAG-R14: a trap whose second value is filled; `_redirect` twice; a word that the filter knows in the third value; a chosen field of each kind with one wrong value; `email` twice, the same and not the same → E24
+- TAG-R14: a waitlist's address, the same way
+- TAG-R14: a place that takes the first value by itself fails a test
+
+#### Criteria
+- [ ] TAG-AC19
+
+### T58 · Every test counts for coverage, wherever it stands
+Status: todo
+Covers: none (owner, 2026-12-29)
+Depends on: none
+Touches: scripts (go-part.sh, go-test.sh, cover.sh), .github/workflows/test.yml, .claude/workflow.conf (tooling), AGENTS.md §2
+Builder: logic-builder
+#### Cases
+- A line that only a test of another package runs → counted; the minimums stay 90 and 80
+- A package that nothing runs, or that is missing from the output → still under
+- The made-up Twenty is tooling, as the made-up Stripe is
+- A test that starts the program in a process of its own, with a limit on the size of files → not disturbed by what counts
+- How much longer a part takes on GitHub → measured, none over 600 s
+
+#### Criteria
+- none of its own: the job "cover" is green in the long run at the end of the phase
