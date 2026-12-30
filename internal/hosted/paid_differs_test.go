@@ -477,7 +477,7 @@ func TestADifferenceWhoseEmailMayHaveArrivedIsNotToldAgain(t *testing.T) { // LC
 // where there is another one.
 func TestAPauseByHandIsToldAndLeft(t *testing.T) { // LCH-R15, design E8, E8d, E19
 	t.Parallel()
-	const told = "paid Small and Email, has Small and Email, paused at Stripe"
+	const told, unpaid = "paid Small and Email, has Small and Email, paused at Stripe", "paid nothing, has Small and Email"
 	s, r, customers, subscriptions := bothPay(t)
 	s.pausesByHand(subscriptions[0])
 	s.unheard()
@@ -490,12 +490,14 @@ func TestAPauseByHandIsToldAndLeft(t *testing.T) { // LCH-R15, design E8, E8d, E
 	s.is("design E8 two months later there are", s.money(customers[0]), "1 taken, 0 back")
 	s.stripe.Does("POST", "subscriptions/"+subscriptions[0], "pause_collection", "")
 	s.unheard()
+	s.goesOnTo(r, mayFirst.Add(5*day))
+	s.isNamed("LCH-R15 it goes on, and nobody paid for May:", 0, told, unpaid)
 	s.goesOnTo(r, juneFirst.Add(2*day)) // which is paid
-	s.isNamed("LCH-R15 it goes on, and", 0, told)
+	s.isNamed("LCH-R15 June is paid, and", 0, told, unpaid)
 	s.pausesByHand(subscriptions[0])
 	s.unheard()
 	s.sleeps(r)
-	s.isNamed("LCH-R15 paused again, and", 0, told, told)
+	s.isNamed("LCH-R15 paused again, and", 0, told, unpaid, told)
 	s.isNamed("LCH-R15 of the other one", 1)
 }
 

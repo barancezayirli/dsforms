@@ -241,6 +241,15 @@ var agreeing = map[string]func(x *aShape){
 		x.heard()
 		x.goesTo(midMarch)
 	},
+	"price from before, and somebody at Stripe sets it to the one of now": func(x *aShape) {
+		x.has("small", "mail")
+		before := x.pricesThere(x.subscription)
+		x.changesPrice("small", 1900)()
+		x.heard()
+		x.isMovedByHand(x.subscription, "small")
+		x.isSo("it has another price", x.pricesThere(x.subscription) != before)
+		x.heard()
+	},
 	"plan that is sold no more": func(x *aShape) {
 		x.has("small", "mail")
 		x.stripe.Does("POST", "products/"+x.product["small"], "active", "false")
