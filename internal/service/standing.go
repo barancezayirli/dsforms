@@ -279,11 +279,11 @@ func (m *Main) standingBy(ask func(string, ...any) *sql.Row, organization string
 	err := ask("SELECT COALESCE(b.customer, ''), COALESCE(b.subscription, ''), COALESCE(b.state, 0), "+
 		"COALESCE(b.prices, 'null'), COALESCE(b.next, 'null'), COALESCE(b.next_at, 0), COALESCE(b.paid_until, 0), "+
 		"COALESCE(b.failed, 0), COALESCE(b.card_kind, ''), COALESCE(b.card_brand, ''), COALESCE(b.card_last4, ''), "+
-		"COALESCE(b.asked, 0), COALESCE(p.disputed, 0), COALESCE(p.confirm, 0), COALESCE(p.invoice, '') FROM organizations o "+
+		"COALESCE(b.asked, 0), COALESCE(p.disputed, 0), COALESCE(p.confirm, 0), COALESCE(p.invoice, ''), "+pausedOf+" FROM organizations o "+
 		"LEFT JOIN subscriptions b ON b.organization_id = o.id "+
 		"LEFT JOIN missing_payments p ON p.organization_id = o.id AND p.since = b.failed WHERE o.id = ?",
 		organization).Scan(&s.Customer, &s.Subscription, &s.State, &prices, &next, &nextAt, &paidUntil, &failed,
-		&s.Card.Kind, &s.Card.Brand, &s.Card.Last4, &asked, &s.Disputed, &s.Confirm, &s.Invoice)
+		&s.Card.Kind, &s.Card.Brand, &s.Card.Last4, &asked, &s.Disputed, &s.Confirm, &s.Invoice, &s.Paused)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		err = noOrganization(organization)
@@ -293,6 +293,7 @@ func (m *Main) standingBy(ask func(string, ...any) *sql.Row, organization string
 	if err != nil {
 		return pay.Standing{}, fmt.Errorf("how organization %q stands: %w", organization, err)
 	}
+	s.Paused = s.Paused && s.State != pay.Ended
 	s.NextAt, s.PaidUntil, s.Failed, s.Asked = fromNanos(nextAt), fromNanos(paidUntil), fromNanos(failed), fromNanos(asked)
 	// What was chosen last, where Stripe may not have heard of it yet.
 	var wish string

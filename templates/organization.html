@@ -10,7 +10,7 @@
 {{template "page-head" (dict "Title" .Name "Text" .You)}}
 
 <div class="stack narrow" {{if .Delete}}inert{{end}}>
-  {{if or .Edits .Tabs}}
+  {{if and (or .Edits .Tabs) (not .ByItself)}}
   {{$at := "general"}}{{if or .Export .Delete}}{{$at = "data"}}{{end}}
   {{template "settings-tabs" (dict "Root" $.Root "At" $at "Organization" true "Data" .Tabs)}}
   {{end}}

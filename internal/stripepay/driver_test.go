@@ -101,6 +101,11 @@ func (s *shop) owes(t *testing.T, with stripetest.Card) *shop {
 	return s
 }
 
+// isPaused has the subscription be paused, as somebody does it at Stripe.
+func (s *shop) isPaused() {
+	s.Does("POST", "subscriptions/"+s.subscription, "pause_collection[behavior]", "void")
+}
+
 // picks changes the card on Stripe's own page.
 func (s *shop) picks(with stripetest.Card) {
 	by := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
@@ -260,6 +265,15 @@ func everyCall() []call {
 		{"EndNow", owing, func(ctx context.Context, s *shop) (any, error) {
 			return nothing(s.client.EndNow(ctx, aKey, s.subscription))
 		}, true},
+		{"Pause", paying, func(ctx context.Context, s *shop) (any, error) {
+			return nothing(s.client.Pause(ctx, s.subscription))
+		}, true},
+		{"GoOn", func(t *testing.T, s *shop) {
+			paying(t, s)
+			s.isPaused()
+		}, func(ctx context.Context, s *shop) (any, error) {
+			return nothing(s.client.GoOn(ctx, s.subscription))
+		}, true},
 		{"PayAgain", mended, func(ctx context.Context, s *shop) (any, error) { return s.client.PayAgain(ctx, aKey, s.invoice) }, true},
 		{"StopTries", owing, func(ctx context.Context, s *shop) (any, error) {
 			return nothing(s.client.StopTries(ctx, aKey, s.invoice))
@@ -360,6 +374,9 @@ func (s *shop) has() string {
 			prices = append(prices, one.(map[string]any)["price"].(map[string]any)["id"].(string))
 		}
 		note("a subscription %v of %v, ends %v", sub["status"], sorted(prices...), sub["cancel_at"])
+		if sub["pause_collection"] != nil {
+			note("which is paused")
+		}
 		if id, ok := sub["schedule"].(string); ok {
 			phases, _ := json.Marshal(s.Does("GET", "subscription_schedules/"+id)["phases"])
 			note("noted is %s", phases)

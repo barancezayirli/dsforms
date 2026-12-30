@@ -6,6 +6,7 @@ import "time"
 type Standing struct {
 	Subscription, Customer string
 	State                  State
+	Paused                 bool // as of Subscription
 	// Prices are those of the plan and the extras that count at Asked. There are none where the
 	// subscription gives nothing.
 	Prices []Price
@@ -79,7 +80,7 @@ func StandsDue(s Subscription, asked time.Time) Standing {
 }
 
 func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) []Price) Standing {
-	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
+	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, Paused: s.Paused, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
 	if s.State != Active && s.State != Late {
 		return out
 	}

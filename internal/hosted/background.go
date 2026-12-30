@@ -194,6 +194,8 @@ type dueNote struct {
 	writing int
 	// counted is how often something of the steps began or ended to be coming.
 	counted int
+	// came is how often of those it was one that is coming: its data is read anew after that.
+	came int
 }
 
 // noteOf is the dueNote of an organization in notes, held: whoever asks for it lets go of it.
@@ -648,6 +650,9 @@ func (b *Background) takeBack(o *orgs.Org) error {
 // and says how many went in. Each piece goes by what is in force right before it. a says that
 // a round has seen to the note of steps already (noted); nil, as for a page, has it made here.
 func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error, a *ahead) (n int, err error) {
+	if b.suspendedNow(limits.id) {
+		return 0, nil // what waits stays, until it is restored
+	}
 	b.notesSteps(limits) // whatever lets in notes it, as a page does
 	months := map[string]bool{}
 	at := limits.now() // of all the pieces, which are one release
@@ -691,6 +696,9 @@ func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(mon
 // owed, in turn with the others. It runs beside all else: the claim of each keeps it from
 // whoever else sends. tried is how often a confirmation may have failed.
 func (b *Background) tell(ctx context.Context, id string, tried int, count *handler.Count) error {
+	if b.suspendedNow(id) {
+		return nil
+	}
 	var broken error // of one, which keeps no other from being told of
 	note := func(err error) {
 		if broken == nil {
@@ -760,8 +768,12 @@ func (b *Background) notesSteps(l *Limits) {
 func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over func()) {
 	note := b.noteOf(b.stepNotes, organization)
 	defer note.letGo()
-	*of(note)++
+	n := of(note)
+	*n++
 	note.counted++
+	if n == &note.coming {
+		note.came++
+	}
 	note.none = false
 	return func() {
 		note := b.noteOf(b.stepNotes, organization)
@@ -769,6 +781,9 @@ func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over
 		*of(note)--
 		// A look that read before this was stored is worth nothing either.
 		note.counted++
+		if of(note) == &note.coming {
+			note.came++
+		}
 		b.takeStepsNote(organization, note)
 	}
 }
@@ -803,22 +818,29 @@ func (b *Background) noteNext(due service.DueNote, next time.Time, seen int) err
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
 // note of its steps away where nothing does, so that nobody opens it for nothing. It opens
 // none: the caller has it open. Where something was counted while it looked, the look is
-// worth nothing, and whoever counted it looks after.
+// worth nothing. Where one came or was coming, that one looks after. Where a note alone was
+// written it looks again, as nobody else does: the end of that write looks at nothing.
 func (b *Background) stepsOver(organization string, s *store.Store) {
-	of := b.noteOf(b.stepNotes, organization)
-	counted := of.counted
-	of.letGo()
-	_, waits, err := s.NextRun()
-	if err != nil {
-		log.Printf("organization %s: %v", organization, err)
-		return
-	}
-	of = b.noteOf(b.stepNotes, organization)
-	defer of.letGo()
-	if of.counted == counted {
-		// One that is coming may be stored after this look.
-		of.none = !waits && of.coming == 0
-		b.takeStepsNote(organization, of)
+	for {
+		of := b.noteOf(b.stepNotes, organization)
+		counted, came := of.counted, of.came
+		of.letGo()
+		_, waits, err := s.NextRun()
+		if err != nil {
+			log.Printf("organization %s: %v", organization, err)
+			return
+		}
+		of = b.noteOf(b.stepNotes, organization)
+		same, another := of.counted == counted, of.came != came || of.coming > 0
+		if same {
+			// One that is coming may be stored after this look.
+			of.none = !waits && !another
+			b.takeStepsNote(organization, of)
+		}
+		of.letGo()
+		if same || another {
+			return
+		}
 	}
 }
 
@@ -861,6 +883,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	handler.SendsFreebies(r, confirms, o.Store, b.o.Site, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
+	r.Stale = func(lastDue time.Time, never bool) bool { return b.stale(o.ID, lastDue, never) }
 	r.Trouble = func(err error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -1016,6 +1039,13 @@ func (b *Background) beginSteps(ctx context.Context, due []service.DueNote) {
 		b.stepping[id] = true
 		b.mu.Unlock()
 		if at {
+			<-b.steppingPlaces
+			continue
+		}
+		if b.suspendedNow(id) { // not opened: its note stays for when it is restored
+			b.mu.Lock()
+			delete(b.stepping, id)
+			b.mu.Unlock()
 			<-b.steppingPlaces
 			continue
 		}
@@ -1203,7 +1233,8 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
 	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Until: b.o.Until,
-		Halted: func() bool { return b.o.Orgs.Removing(o.ID) }}
+		Halted: func() bool { return b.o.Orgs.Removing(o.ID) || b.suspendedNow(o.ID) },
+		Stale:  func(came time.Time) bool { return b.stale(o.ID, came.Add(steps.LastAfter()), true) }}
 	return owed.Send(id, b.now, tried, count)
 }
 
@@ -1217,6 +1248,7 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	b.tellDeeds()
 	looks, err := b.o.Main.ToLookAt()
 	if err != nil {
 		log.Printf("changes: %v", err)
@@ -1480,7 +1512,7 @@ func (b *Background) sendDue(ctx context.Context, of func(string) bool) {
 		// One that may not send now is not opened: it would keep others from their place.
 		room, err := roomOf(b.o.Main, id, plan.Emails)
 		b.say("may an email go out", id, err)
-		if err != nil || room.Full() {
+		if err != nil || room.Full() || b.suspendedNow(id) {
 			b.o.Orgs.LeaveLine(id) // it will not ask for the place
 			continue
 		}
@@ -1578,6 +1610,9 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	w.May = func() (bool, error) {
 		emails, err := b.mayMail(id)
 		var one func(bool)
+		if err == nil && b.suspendedNow(id) {
+			err = errSuspended
+		}
 		if err == nil {
 			one, err = b.oneEmail(id, emails)
 		}

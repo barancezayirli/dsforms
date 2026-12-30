@@ -42,6 +42,8 @@ var (
 	ErrNotActive = errors.New("the subscription isn't active")
 	// ErrNothingToPay is an invoice that is closed, so that nobody owes it.
 	ErrNothingToPay = errors.New("there is nothing to pay")
+	// ErrNotYet is that a paused subscription can't go on now: the bill of its last paused month would be charged.
+	ErrNotYet = errors.New("not before the bill of the paused month is void")
 	// ErrRequest is a request of our own that Stripe can't accept as it is written. It is a
 	// mistake of ours, and asking again doesn't help. The error names the field and Stripe's
 	// code for it, for the log.
@@ -189,6 +191,8 @@ type Subscription struct {
 	Organization string // the id we gave it, "" where it isn't ours
 	State        State
 	Word         string    // Stripe's own for State
+	Paused       bool      // the bills of its months are void, though Stripe says that it is active
+	PausedByHand bool      // the pause has no mark of ours: somebody set it at Stripe, and it is theirs to end
 	Prices       []Price   // the plan and the extras that count now
 	Began        time.Time // Stripe's own start of it
 	PaidUntil    time.Time
@@ -307,6 +311,7 @@ const (
 	InvoiceOpen
 	InvoicePaid
 	InvoiceClosed
+	InvoiceNotCharged // of a month in which the subscription was paused: void, and no card was asked
 )
 
 // Order is what somebody wants to pay for on Stripe's page.

@@ -174,6 +174,10 @@ func stateOf(i pay.Invoice) string {
 		return "not paid"
 	case i.State == pay.InvoiceClosed:
 		return "closed"
+	case i.State == pay.InvoiceNotCharged:
+		return "not charged"
+	case i.State != pay.InvoicePaid:
+		return "unknown" // nothing but one that was paid reads as paid
 	case i.Disputed:
 		return "disputed"
 	case i.PaidBack.Amount <= 0:

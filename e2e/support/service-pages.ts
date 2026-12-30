@@ -60,8 +60,8 @@ const { owner, admin, member, alone, newcomer } = people;
 export const first = 'Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamte'.slice(0, 60);
 export const second = 'Rindfleischetikettierungsueberwachungsaufgabenuebertragungsgesetz'.slice(0, 60);
 
-const form = { id: 'long-form', name: 'Quotes', messages: ['The first one', 'The second one'], held: ['An offer', 'Another offer'] };
-const list = { id: 'long-list', name: 'Launch', people: ['one@list.example', 'two@list.example'] };
+export const form = { id: 'long-form', name: 'Quotes', messages: ['The first one', 'The second one'], held: ['An offer', 'Another offer'] };
+export const list = { id: 'long-list', name: 'Launch', people: ['one@list.example', 'two@list.example'] };
 const team = [{ email: owner, role: 'owner' as const }, { email: admin, role: 'admin' as const }, { email: member, role: 'member' as const }];
 export const world: Holds = {
   organizations: [
@@ -109,6 +109,14 @@ const givesOne = (words: string) => async ({ page, hosted }: Here) => {
 const nameSwitch = (page: Page) => main(page).getByRole('switch', { name: /Made with Formward/ });
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
+
+/** Suspends the first organization, and opens a page of it. */
+const toASuspended = async ({ page, hosted, allowStatus }: Here, path: string) => {
+  allowStatus(403);
+  hosted.suspends(first);
+  await page.goto(at(path)(hosted));
+  await heading(page, `${first} is suspended`);
+};
 
 /** To the page before the payment, of the first plan that costs something. */
 const toThePlan = async ({ page, hosted }: Here) => {
@@ -773,6 +781,36 @@ export const ofTheService: ServiceState[] = [
   { name: 'the organization is deleted, and there is no other', template: 'account_state.html', who: owner, path: removalOfAll, drawn: { not: '"org.delete.done" with "Go on"' }, act: async ({ page }) => {
     await goes(page, first);
     await says(page, 'Go on');
+  } },
+
+  // A suspended organization, whatever page of it is opened.
+  ...([
+    ['its owner', owner, 'org.suspended.owner', `We sent the reason to ${owner}.`],
+    ['an admin', admin, { not: '"org.suspended.member", which is of everybody but an owner' }, `Ask ${owner}, the owner, what happened.`],
+    ['a member', member, 'org.suspended.member', `Ask ${owner}, the owner, what happened.`],
+  ] as const).map(([name, who, drawn, says_]): ServiceState => ({
+    name: `the organization is suspended, for ${name}`, template: 'account_state.html', drawn, who, act: async (here) => {
+      await toASuspended(here, '/admin/forms');
+      await says(here.page, says_);
+      await says(here.page, 'Its forms do not accept messages for now. Nothing is deleted.');
+      await expect(here.page.getByText('A reason for its owner alone')).toHaveCount(0);
+      for (const its of ['Write to us', 'Export everything', 'Delete organization']) await expect(here.page.getByRole('link', { name: its, exact: true }), its).toHaveCount(who === owner ? 1 : 0);
+      await expect(here.page.getByRole('link', { name: 'Change organization', exact: true })).toBeVisible();
+      await expect(here.page.getByRole('link', { name: 'Sign out', exact: true }).or(here.page.getByRole('button', { name: 'Sign out', exact: true }))).toBeVisible();
+    },
+  })),
+  { name: 'the export of a suspended organization, in a frame without the menu', template: 'base.html', who: owner, frame: true, drawn: { not: '"org.suspended", whose frame it has' }, act: async (here) => {
+    await toASuspended(here, '/admin');
+    await here.page.getByRole('link', { name: 'Export everything', exact: true }).click();
+    await says(here.page, 'is suspended.');
+    await expect(here.page.getByRole('link', { name: 'Go back', exact: true })).toBeVisible();
+    await expect(here.page.getByRole('navigation')).toHaveCount(0);
+  } },
+  { name: 'delete a suspended organization', template: 'organization.html', who: owner, drawn: { not: '"org.delete.confirm" of one that is suspended' }, act: async (here) => {
+    await toASuspended(here, '/admin');
+    await here.page.getByRole('link', { name: 'Delete organization', exact: true }).click();
+    await says(here.page, '1 form and 4 messages');
+    await expect(itsName(here.page)).toBeVisible();
   } },
 
   // Deleting one's account.

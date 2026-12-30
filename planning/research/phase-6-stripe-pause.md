@@ -134,3 +134,7 @@ Left alone under the pause it runs out as without one: invoice void, `customer.s
 
 ## Not tried `[⚠]`
 A bank confirmation on the hosted page; `resumes_at`; live mode. Stripe's other pause (`POST /v1/subscriptions/{id}/pause`, status `paused`) is another thing and was not run: `[DOC]` https://docs.stripe.com/billing/subscriptions/pause stops invoices altogether, credits unused time unless told not to, and refuses a subscription with a schedule.
+
+## Tried later
+2026-12-30, test account, API 2026-12-16.endive: `pause_collection` and `metadata` in one request are both taken, other metadata stays, also while a change waits for the bank (`pending_update`); `pause_collection=""` with an empty mark in one request takes both away. Not tried: a subscription made through Managed Payments.
+2026-12-30, test account with a test clock: the pause and our mark both survive the 1st when a schedule brings a smaller plan, noted before the pause or after it, and stay after the schedule has let go.

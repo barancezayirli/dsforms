@@ -222,6 +222,8 @@ func (b *Background) tellOnce(o *orgs.Org, what, organization, person string, on
 	}
 	to, e, so, err := one.write()
 	switch {
+	case errors.Is(err, errSuspended): // not yet: it stays due
+		return one.unclaim()
 	case err != nil:
 		return errors.Join(err, one.unclaim())
 	case !so:

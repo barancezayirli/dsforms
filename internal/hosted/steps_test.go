@@ -134,7 +134,8 @@ func TestTriesWhereNobodyOpensTheOrganization(t *testing.T) { // ACT-AC12, E4, E
 				}
 				last := began
 				for i, one := range got {
-					if late := one.Sub(last) - after[i]; late < 0 || late > time.Minute {
+					// It is noted to the second (dbconn.Timestamp), so that a part of one can be missing.
+					if late := one.Sub(last) - after[i]; late <= -time.Second || late > time.Minute {
 						t.Errorf("ACT-AC12 try %d was %v after the one before, want %v and at most a minute more", i+1, one.Sub(last), after[i])
 					}
 					last = one

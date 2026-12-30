@@ -144,6 +144,9 @@ func (a Asking) Mail() string {
 // change the plan, and where no owner is known.
 func (a Asking) Whom() []Piece { return a.owners("Ask ", " or ", ", an owner,", " for more.") }
 
+// Happened tells anybody but an owner of a suspended organization whom to ask about it.
+func (a Asking) Happened() []Piece { return a.owners("Ask ", " or ", ", an owner,", " what happened.") }
+
 // WhoChanges is Whom where owners change the plan themselves.
 func (a Asking) WhoChanges() []Piece { return a.owners("", " and ", ", the owners,", canChange) }
 

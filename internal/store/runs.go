@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -33,6 +34,7 @@ const (
 	WhySaidNo     Why = "said_no"     // the address ended these emails itself
 	WhyNoServer   Why = "no_server"   // an install without a mail server
 	WhyTries      Why = "tries"       // each try failed
+	WhyWaited     Why = "waited"      // its organization was suspended past its last try; asked again, it has them all
 	WhyPutOff     Why = "put_off"     // the other program asked for a pause; see RunFailed
 	WhyRefused    Why = "refused"     // no try will change the answer
 	WhyOld        Why = "old"         // of a message from before the update, more than a day old
@@ -69,6 +71,17 @@ type Run struct {
 	// is now.
 	Target string
 }
+
+// NotAsked is why as RunFailed takes it of a try that asked nobody: the try of the claim is given back with it.
+func (w Why) NotAsked() Why { return notAsked + w }
+
+// read is why without that mark, and whether somebody was asked.
+func (w Why) read() (why Why, asked bool) {
+	rest, not := strings.CutPrefix(string(w), notAsked)
+	return Why(rest), !not
+}
+
+const notAsked = "-"
 
 const (
 	// ClaimedFor is how long a run is one worker's alone.
@@ -329,6 +342,7 @@ func (s *Store) RunDone(id, said string, now time.Time) error {
 // failed: it waits until again, as the other program asked, its claim was no try, and PutOff
 // keeps the first time that this was so. A run that waits has not ended, so ended_at holds it.
 func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time) error {
+	why, asked := why.read()
 	return s.write("run failed", func(tx *sql.Tx) error {
 		waits, spam, err := ofSpam(tx, id)
 		if err != nil || !waits {
@@ -343,10 +357,19 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 				return err
 			}
 		}
+		// Nobody was asked: the try of the claim is given back, in this one write, so that no other look
+		// claims it in between.
+		if !asked {
+			if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0) WHERE id = ?", id); err != nil {
+				return err
+			}
+		}
 		switch {
 		// Not as spam: "Not spam" would have it wait again, without its tag.
 		case spam && mark != WhyUntagged && mark != WhyOtherTag:
 			return endRun(tx, id, RunIsOut, WhySpam, said, now)
+		case !asked && mark != "":
+			return endOut(tx, id, mark, now)
 		case again.IsZero():
 			if why == "" {
 				why = WhyTries
@@ -444,7 +467,8 @@ const canBeAgain = failedAsItWas +
 // those alone whose step is on and whose message is in the inbox.
 func (s *Store) again(which string, with any) (int, error) {
 	return dbconn.Changed(s.conn().Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '', "+
-		"claimed_until = '', tries = max(tries, ?) WHERE "+which+" AND "+canBeAgain, RunTries, with, stateInbox))
+		"claimed_until = '', tries = CASE why WHEN ? THEN 0 ELSE max(tries, ?) END WHERE "+which+" AND "+canBeAgain,
+		WhyWaited, RunTries, with, stateInbox))
 }
 
 // AgainRun has a run that failed tried once more, and no other. mine is false, and nothing of

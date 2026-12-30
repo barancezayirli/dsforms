@@ -61,7 +61,8 @@
   function fail(which, more) {
     said.textContent = failed.getAttribute('data-' + which) + (more || '');
     failed.hidden = false;
-    button.textContent = button.getAttribute('data-again');
+    // Trying again at a closed form does nothing, so the button doesn't offer it.
+    button.textContent = which === 'closed' ? label : button.getAttribute('data-again');
   }
 
   // What the browser can tell by itself, a needed field that is empty and an address that is
@@ -186,7 +187,7 @@
     if (why === 'address') return noAddress();
     if (status === 429) return fail('many');
     if (status === 503) return fail('busy');
-    if (status === 404 && read.error) return fail('closed');
+    if (status === 403 || (status === 404 && read.error)) return fail('closed');
     fail('other');
   }
 
