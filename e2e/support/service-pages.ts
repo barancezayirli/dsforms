@@ -307,6 +307,12 @@ const asked = async ({ page, hosted }: Here) => {
   await page.goto(path);
   await heading(page, /Assistant/);
 };
+/** Opens the question of an agent that wants to run the service. */
+const asksToRunIt = async ({ page, hosted }: Here, client = 'Claude') => {
+  const { path } = await appThatAsks(hosted.url, client, { at: '/service' });
+  await page.goto(path);
+  await heading(page, new RegExp(client));
+};
 /** An invite from the owner, and the page of its link in this browser. */
 const invited = async ({ as, hosted, mail, page }: Here, email: string, role?: string) => {
   const from = await as(owner);
@@ -1508,6 +1514,15 @@ export const ofTheService: ServiceState[] = [
     await expect(main(here.page).locator('.field-error').first()).toBeVisible();
   } },
   { name: 'an app asks, with a plan that has no agents', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: like('settings.tokens.plan'), holds: noAgents, act: asked },
+
+  // An agent of whoever runs the service (T66 of phase 6).
+  { name: 'an agent asks to run the service', template: 'service_approve.html', who: owner, drawn: 'service.approve', act: (here) => asksToRunIt(here) },
+  { name: 'an agent with a long name asks to run the service, and nothing is ticked', template: 'service_approve.html', who: owner, drawn: { not: '"service.approve" with what is wrong, as "settings.approve.errors" says it' }, act: async (here) => {
+    await asksToRunIt(here, 'Assistant'.repeat(8));
+    for (const right of await main(here.page).getByRole('checkbox').all()) await right.uncheck();
+    await button(here.page, 'Allow').click();
+    await expect(main(here.page).getByText('Pick at least one thing it may do.')).toBeVisible();
+  } },
 
   // Who may not.
   { name: 'a page that is not for a member', template: 'role_no.html', who: member, path: '/', drawn: 'role.no.page', act: async ({ page, hosted, allowStatus }) => {

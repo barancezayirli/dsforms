@@ -67,6 +67,7 @@ const (
 	leadsTo     = "it leads to the page of the id, which is asked for by itself"
 	toWhom      = "an invite is told of to whom it was sent alone"
 	ofTheDoor   = "a page of the service, outside every organization"
+	ofTheOwner  = "whoever runs the service has it alone, for an agent of theirs (hosted_owner_access_test.go)"
 )
 
 // callsOf says how each route is called. A route that is an install's, an organization's or
@@ -260,12 +261,19 @@ var callsOf = map[string][]call{
 	"POST /invite": {{path: "/invite", fields: fieldsWith("do", "join", "id", "<invite>"), idle: toWhom},
 		{path: "/invite", fields: fieldsWith("do", "no", "id", "<invite>"), idle: toWhom}},
 
-	"* /.well-known/oauth-protected-resource":     {{no: ofTheDoor}},
-	"* /.well-known/oauth-protected-resource/mcp": {{no: ofTheDoor}},
-	"* /.well-known/oauth-authorization-server":   {{no: ofTheDoor}},
-	"* /oauth/register":                           {{no: ofTheDoor}},
-	"* /oauth/token":                              {{no: oneIsSecret}},
-	"GET /oauth/authorize":                        {{path: "{question}", no: "what an app asks names no organization"}},
+	"* /.well-known/oauth-protected-resource":             {{no: ofTheDoor}},
+	"* /.well-known/oauth-protected-resource/mcp":         {{no: ofTheDoor}},
+	"* /.well-known/oauth-authorization-server":           {{no: ofTheDoor}},
+	"* /oauth/register":                                   {{no: ofTheDoor}},
+	"* /oauth/token":                                      {{no: oneIsSecret}},
+	"* /service/mcp":                                      {{no: ofTheOwner}},
+	"* /service/oauth/authorize":                          {{no: ofTheOwner}},
+	"* /service/oauth/register":                           {{no: ofTheOwner}},
+	"* /service/oauth/token":                              {{no: ofTheOwner}},
+	"* /service/apps/{id}/disconnect":                     {{path: "/service/apps/<app>/disconnect", idle: ofTheOwner}},
+	"* /.well-known/oauth-protected-resource/service/mcp": {{no: ofTheOwner}},
+	"* /.well-known/oauth-authorization-server/service":   {{no: ofTheOwner}},
+	"GET /oauth/authorize":                                {{path: "{question}", no: "what an app asks names no organization"}},
 	"POST /oauth/authorize": {{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<organization>")},
 		{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<own organization>", "reach", "listed", "form_ids", "<form>")}},
 }

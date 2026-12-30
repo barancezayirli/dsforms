@@ -1,12 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { emptyForAMember, navigations, notAsked, ofDeleting, ofRemoving, onlyOnTheService, startHosted } from './support/hosted.ts';
+import { emptyForAMember, navigations, notAsked, ofDeleting, ofRemoving, ofTheOwner, onlyOnTheService, startHosted } from './support/hosted.ts';
 import { look } from './support/look.ts';
 import { keptMail } from './support/mailserver.ts';
 import { withoutMarks } from './support/naming.ts';
 import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { notSeen, unseenOf } from './support/seen.ts';
-import { ofTheService, world, type ServiceState } from './support/service-pages.ts';
+import { ofTheService, people, world, type ServiceState } from './support/service-pages.ts';
 import { startStripe, type AtStripe } from './support/stripe.ts';
 import { expect, test } from './support/test.ts';
 
@@ -31,6 +31,7 @@ const answers: Record<string, string[]> = {
   '/self-hosting': ['web_selfhost.html'], '/pricing': ['web_pricing.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
   '/robots.txt': [], '/sitemap.xml': [], // two files: hosted_website_test.go
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
+  '/service/oauth/authorize': ['service_approve.html'], ...Object.fromEntries(ofTheOwner.forAgents.map((route) => [route, []])),
 };
 
 /** Words that no state on the list can show, each with why. */
@@ -145,7 +146,7 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| (?:hosted|website) \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'service': 'T66 and T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion', 'terms.changed': 'T65 of phase 6', 'waitlist.write.address': 'T72 of phase 6',
+  'service.delete': 'T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion', 'terms.changed': 'T65 of phase 6', 'waitlist.write.address': 'T72 of phase 6',
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'settings.domain': 'phase 4',
@@ -216,7 +217,7 @@ async function notWhereItIs(page: Page) {
 async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
   const mail = await keptMail();
   const stripe = state.sells && (await startStripe(state.sells));
-  const hosted = await startHosted(state.holds ?? world, { mail, stripe, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } });
+  const hosted = await startHosted(state.holds ?? world, { mail, stripe, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true', SERVICE_OWNER: people.owner } });
   const open: BrowserContext[] = [];
   const as = async (email?: string) => {
     const context = await browser.newContext({ baseURL: hosted.url });

@@ -21,6 +21,7 @@ type Hosted struct {
 	Dir     string         // HOSTED_DIR, the folder with every database
 	Own     []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
 	Contact string         // CONTACT_EMAIL, where an owner asks for more
+	Owner   string         // SERVICE_OWNER, the account that may let an agent run the service; empty for nobody
 
 	Name        string   // SERVICE_NAME, who runs the service
 	Kind        string   // SERVICE_KIND, "person" or "company"
