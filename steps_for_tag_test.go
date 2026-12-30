@@ -294,6 +294,43 @@ func TestTheTagsOfTheFormStandUnderTheField(t *testing.T) { // TAG-AC4, form.act
 	}
 }
 
+// TestOnlyTheTagsMostUsedStandUnderTheField, twelve of them, and how many others there are: the field takes any.
+func TestOnlyTheTagsMostUsedStandUnderTheField(t *testing.T) { // F3 of the check of phase 5, TAG-AC4, form.action.tag
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	aForm(t, s, "f1", "Quote request")
+	many(t, s, "f1", 60)
+	names := make([]string, 12)
+	for i := range names {
+		names[i] = fmt.Sprintf("tag %03d", i+1)
+	}
+	for _, tt := range []struct {
+		tags int
+		says string
+	}{
+		{1, "tag 001."},
+		{12, strings.Join(names, ", ") + "."},
+		{13, strings.Join(names, ", ") + " and 1 more."},
+		{15, strings.Join(names, ", ") + " and 3 more."},
+		{250, strings.Join(names, ", ") + " and 238 more."}, // more than are ever listed
+	} {
+		// The first ones are on more messages, so that they are the most used.
+		if _, err := s.DB().Exec(`DELETE FROM tags`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB().Exec(`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?), m(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM m WHERE k < 20)
+			INSERT INTO tags (submission_id, form_id, key, name) SELECT 'f1-' || (1 + (n + k) % 60), 'f1', printf('tag %03d', n), printf('tag %03d', n) FROM i, m WHERE k <= max(1, 20 - n)`, tt.tags); err != nil {
+			t.Fatal(err)
+		}
+		page := v.adds("f1", kindNamed(store.StepSlack))
+		_, says, there := strings.Cut(page.reads(), usedHere)
+		if !there || !strings.HasPrefix(strings.Replace(says, ", and ", " and ", 1), tt.says) {
+			t.Errorf("F3 of %d tags the page says %q%.300q, want %q", tt.tags, usedHere, says, tt.says)
+		}
+	}
+}
+
 // TestATestOfAStepForATag sends what is typed at once, saves nothing, and keeps what was chosen.
 func TestATestOfAStepForATag(t *testing.T) { // TAG-AC4, ACT-R3
 	t.Parallel()

@@ -45,50 +45,57 @@ const (
 // a number as it was written, true and false as these words, a list as a field that was sent
 // several times, and null as not sent.
 //
+// unticked has each name of which every value is false, null or "", and one false at least: a
+// box that nobody ticked. A form sends nothing for it.
+//
 // It goes by tokens and stops at the first field that is nested or there twice, so that the
 // field is named however deep the rest is. Token lets some text pass that is no JSON, which
 // json.Valid finds once nothing is nested.
-func readJSON(w http.ResponseWriter, r *http.Request) error {
+func readJSON(w http.ResponseWriter, r *http.Request) (unticked map[string]bool, err error) {
 	// For this kind ParseForm reads the address only.
 	if err := r.ParseForm(); err != nil {
-		return err
+		return nil, err
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxText))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	read := json.NewDecoder(bytes.NewReader(body))
 	read.UseNumber()
 	if open, err := read.Token(); err != nil || open != json.Delim('{') {
-		return errNotJSON
+		return nil, errNotJSON
 	}
+	unticked = map[string]bool{}
 	seen := map[string]bool{}
 	for read.More() {
 		token, err := read.Token()
 		name, isName := token.(string)
 		if err != nil || !isName {
-			return errNotJSON
+			return nil, errNotJSON
 		}
 		if seen[name] {
-			return &badField{fields.Problem{Name: name, Why: sendOnce}, "is there twice"}
+			return nil, &badField{fields.Problem{Name: name, Why: sendOnce}, "is there twice"}
 		}
 		seen[name] = true
 		value, err := read.Token()
 		if err != nil {
-			return errNotJSON
+			return nil, errNotJSON
 		}
 		list := value == json.Delim('[')
+		ticked, isFalse := false, false
 		// Once for a value that stands alone, and once for each of a list.
 		for !list || read.More() {
 			if list {
 				if value, err = read.Token(); err != nil {
-					return errNotJSON
+					return nil, errNotJSON
 				}
 			}
 			text, sent, ok := simple(value)
 			if !ok {
-				return &badField{fields.Problem{Name: name, Why: sendSimple}, "is nested"}
+				return nil, &badField{fields.Problem{Name: name, Why: sendSimple}, "is nested"}
 			}
+			isFalse = isFalse || value == false
+			ticked = ticked || value != nil && value != false && value != ""
 			if sent {
 				r.PostForm.Add(name, text)
 			}
@@ -98,15 +105,18 @@ func readJSON(w http.ResponseWriter, r *http.Request) error {
 		}
 		if list {
 			if _, err := read.Token(); err != nil {
-				return errNotJSON
+				return nil, errNotJSON
 			}
+		}
+		if isFalse && !ticked {
+			unticked[name] = true
 		}
 	}
 	if !json.Valid(body) {
-		return errNotJSON
+		return nil, errNotJSON
 	}
 	putFirst(r)
-	return nil
+	return unticked, nil
 }
 
 // simple is a value of JSON as the text of a field. sent is false for null, and ok for what

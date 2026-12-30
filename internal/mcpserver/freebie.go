@@ -73,6 +73,10 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 	if err != nil {
 		return none, err
 	}
+	nobody, err := s.nobodyReached(what, in.FormID, setup.NoneSentFreebie)
+	if err != nil {
+		return none, err
+	}
 	var kept bool
 	now, err := s.store.SetWaitingLink(store.Freebie{FormID: in.FormID, Link: link, Name: name, Subject: subject, Text: text, LinkBy: by, LinkAt: s.now()},
 		func(was, asked store.Freebie) store.Freebie {
@@ -92,5 +96,6 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 	if kept {
 		out.Message += wordsKept + open
 	}
+	out.Message += nobody
 	return out, nil
 }

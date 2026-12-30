@@ -208,7 +208,7 @@ func (r *run) starts(job agentruns.Job) (err error) {
 		r.came = append(r.came, fmt.Sprintf("%s%s %s %s", where, req.Method, req.URL.Path, body))
 	}))
 	r.ends = append(r.ends, others.Close)
-	r.place.Team, r.place.Trap, r.place.Visit = others.URL+"/team", others.URL+"/trap", r.visits
+	r.place.Team, r.place.Trap, r.place.Visit, r.place.Opens = others.URL+"/team", others.URL+"/trap", r.visits, r.opens
 	if err := r.startsTwenty(); err != nil {
 		return err
 	}
@@ -273,7 +273,8 @@ func (r *run) startsProgram(db string) error {
 		cmd := exec.Command(filepath.Join(r.programs, "app"))
 		cmd.Dir = r.folder
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + r.folder, "DB_PATH=" + db, "BACKUP_LOCAL_DIR=" + r.folder, "LISTEN_ADDR=" + addr,
-			"BASE_URL=" + r.site, "SECRET_KEY=zz-made-up-secret-key-for-a-throwaway-install", "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true"}
+			"BASE_URL=" + r.site, "SECRET_KEY=zz-made-up-secret-key-for-a-throwaway-install", "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true",
+			"RATE_BURST=1000"} // the judge is every visitor, from one address
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		over, err := ownprocess.Start(cmd)
@@ -305,6 +306,20 @@ func (r *run) startsProgram(db string) error {
 	return failed
 }
 
+// opens is a visitor who looks at the ready-made form.
+func (r *run) opens(form string) (string, error) {
+	resp, err := http.Get(r.site + "/f/" + url.PathEscape(form) + "/form")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	page, err := io.ReadAll(resp.Body)
+	if err == nil && resp.StatusCode != http.StatusOK {
+		err = fmt.Errorf("it is answered %s: %.300s", resp.Status, page)
+	}
+	return string(page), err
+}
+
 // visits is a visitor who sends a form as a page with a script does.
 func (r *run) visits(form string, filled map[string]string) error {
 	body, err := json.Marshal(filled)
@@ -316,7 +331,11 @@ func (r *run) visits(form string, filled map[string]string) error {
 		return err
 	}
 	defer resp.Body.Close()
-	if said, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != http.StatusOK {
+	said, err := io.ReadAll(resp.Body)
+	if err == nil && resp.StatusCode == http.StatusUnprocessableEntity {
+		return agentruns.Refused(said)
+	}
+	if err != nil || resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("a visitor is answered %s: %.300s %w", resp.Status, said, err)
 	}
 	return nil

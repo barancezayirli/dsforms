@@ -1,6 +1,7 @@
 // How a state of a page is looked at: opened once, and then at every width, in light and dark, by axe, with the keyboard.
 // every-page.spec.ts does it to the pages of an install, and every-service-page.spec.ts to those of the hosted service.
 import type { Page } from '@playwright/test';
+import { ofAnotherChoice } from './choices.ts';
 import { inFront, tooPale } from './drawn.ts';
 import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, slides, stickOut, tablet, wide } from './expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './keyboard.ts';
@@ -66,6 +67,7 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     if (!opened) { // the same at every width
       note('ORG-AC33, not said', await notSaid(page.locator(part)));
       note('ORG-AC33, a field that a password manager does not know', await unknownFields(page.locator(part)));
+      note('F1 of the check of phase 5, a box of what is not chosen', await ofAnotherChoice(page));
     }
     opened = true;
 

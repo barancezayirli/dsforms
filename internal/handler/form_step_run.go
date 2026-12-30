@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -24,11 +25,19 @@ type runFor struct {
 
 const usedOnThisForm = "Used on this form: "
 
+// mostUsedNamed is how many tags stand under the field, the most used first. The field takes any.
+const mostUsedNamed = 12
+
 // runsFor is the part as a step stands, with the tags that the form has. Where those can't be read
 // the page says that it is not whole.
 func (h *AdminHandler) runsFor(data *PageData, form, tag string) runFor {
 	run := runFor{Tagged: tag != "", Tag: tag}
 	counts, _, err := h.Store.TagCounts(form)
+	all := len(counts)
+	if err == nil && all > mostUsedNamed {
+		all, err = h.Store.HowManyTags(form)
+		counts = counts[:mostUsedNamed]
+	}
 	if err != nil {
 		log.Printf("steps: the tags of %s: %v", logline.ID(form), err)
 		data.Degraded = true
@@ -39,7 +48,11 @@ func (h *AdminHandler) runsFor(data *PageData, form, tag string) runFor {
 		names[i] = one.Name
 	}
 	if len(names) > 0 {
-		run.Used = usedOnThisForm + strings.Join(names, ", ") + "."
+		named := strings.Join(names, ", ")
+		if others := all - len(names); others > 0 {
+			named += fmt.Sprintf(" and %d more", others)
+		}
+		run.Used = usedOnThisForm + named + "."
 	}
 	return run
 }

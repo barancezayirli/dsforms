@@ -63,6 +63,18 @@ type Shape struct {
 	Rules fields.Rules
 }
 
+// Nothing says that nothing is asked: an empty list and empty colours ask for nothing.
+func (a Asked) Nothing() bool {
+	return a.Name == nil && a.Title == nil && a.Button == nil && a.Thanks == nil && a.Trap == nil && a.Threshold == nil &&
+		a.OnlyChosen == nil && len(a.Fields) == 0 && (a.Colours == nil || *a.Colours == "")
+}
+
+// NoAddressField says that no message of these rules can have the address of who wrote it. Of a
+// form that takes any field nobody knows.
+func NoAddressField(r fields.Rules) bool {
+	return !r.Any && !slices.ContainsFunc(r.List, func(f fields.Field) bool { return f.Kind == fields.Email || sender.NamedAddress(f.Name) })
+}
+
 // NewShape is that of a form before it is made.
 func NewShape() Shape {
 	return Shape{store.Form{Trap: fields.UsualTrap}, fields.Rules{Any: true}}
@@ -70,7 +82,15 @@ func NewShape() Shape {
 
 // Agent is a form as it is after what an agent asks, or everything that stops it. was is the form
 // as it is, hasMessages whether it has or ever had one.
+//
+// A list that an agent gives counts: of a form that never had messages it is all that is taken,
+// unless the agent says otherwise, and then the list would do nothing and is refused. An empty
+// list asks for nothing.
 func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake) {
+	listed := len(asked.Fields) > 0
+	if listed && asked.OnlyChosen != nil && !*asked.OnlyChosen {
+		return was, []Mistake{{"only_these_fields", listInert}}
+	}
 	is := was
 	is.Rules.List = slices.Clone(was.Rules.List)
 	var wrong []Mistake
@@ -115,8 +135,10 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 	}
 	if asked.OnlyChosen != nil {
 		is.Rules.Any = !*asked.OnlyChosen
+	} else if listed && !hasMessages {
+		is.Rules.Any = false
 	}
-	if asked.Fields != nil {
+	if listed {
 		is.Rules.List = slices.Clone(asked.Fields)
 		for i := range is.Rules.List {
 			is.Rules.List[i].Name = sender.TrimBlank(is.Rules.List[i].Name)
@@ -140,7 +162,7 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 
 	// The fields and the trap are judged whether or not only the chosen ones are accepted: what is
 	// wrong would else be dropped without a word.
-	if asked.Fields != nil || asked.OnlyChosen != nil || asked.Trap != nil {
+	if listed || asked.OnlyChosen != nil || asked.Trap != nil {
 		judged := is.Rules
 		judged.Any = false
 		m := fields.Check(judged, is.Form.Trap, false)
@@ -154,7 +176,7 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 		}
 	}
 	if hasMessages {
-		wrong = append(wrong, onlyAdds(was, is)...)
+		wrong = append(wrong, onlyAdds(was, is, listed)...)
 	}
 	return is, wrong
 }
@@ -163,7 +185,8 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 func stays(was, is string) bool { return was != "" && was != is }
 
 // onlyAdds is what of a change could lose a message, or stands where a person's word stood.
-func onlyAdds(was, is Shape) (wrong []Mistake) {
+// listed says that a list was given, which a form that takes any field has no use for.
+func onlyAdds(was, is Shape, listed bool) (wrong []Mistake) {
 	if was.Form.Name != is.Form.Name {
 		wrong = append(wrong, Mistake{InBasics, nameStays})
 	}
@@ -173,7 +196,9 @@ func onlyAdds(was, is Shape) (wrong []Mistake) {
 	if kept {
 		added = is.Rules.List[len(list):]
 	}
-	if !kept || slices.ContainsFunc(added, func(f fields.Field) bool { return f.Required }) || was.Rules.Any != is.Rules.Any || was.Form.Trap != is.Form.Trap {
+	if listed && was.Rules.Any {
+		wrong = append(wrong, Mistake{InFields, takesAny})
+	} else if !kept || slices.ContainsFunc(added, func(f fields.Field) bool { return f.Required }) || was.Rules.Any != is.Rules.Any || was.Form.Trap != is.Form.Trap {
 		wrong = append(wrong, Mistake{InFields, fieldsStay})
 	} else if !was.Rules.Any && slices.ContainsFunc(added, func(f fields.Field) bool { return !f.RefusesNothing() }) {
 		// A field of another kind refuses what it can't read, and a message would be lost.

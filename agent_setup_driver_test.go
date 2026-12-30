@@ -32,7 +32,8 @@ import (
 //	                button, thanks, colours, spam_threshold, has_messages, actions [{action_id, kind, state "on",
 //	                "off" or "waits", goes_to, tag, added_by, open}], freebie {name, subject, text, state, open},
 //	                waitlists [{waitlist_id, name}]
-//	create_form     name, fields, only_these_fields, title, button, thanks, colours, spam_threshold → form_id, message
+//	create_form     name, fields, only_these_fields, title, button, thanks, colours, spam_threshold → form_id, message.
+//	                With fields and nothing said of others the form takes these alone (Q2 of the check of phase 5)
 //	change_form     form_id and any of those, trap, take_back (an action_id of its own that waits) → message
 //	add_action      form_id, kind, to, tag, fields [{field, place}] → action_id, state, open, message. A page without
 //	                "to" is our own page of thanks

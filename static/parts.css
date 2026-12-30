@@ -245,7 +245,11 @@
 .lines-sorted .line > .field-hint { flex-basis: 100%; margin: -4px 0 0; }
 .line-moving { background: var(--wash-2); }
 .lines-chosen { display: flex; flex-direction: column; gap: 8px; }
-.card:has(input[name="accept"][value="any"]:checked) .lines-chosen { display: none; }
+/* What belongs to one choice of two is there only while that one is chosen. The two radios are
+   "field-pick-first" and "field-pick-second", what belongs to one is "field-pick-of-first" or
+   "field-pick-of-second", and one card holds them all. */
+.card:has(.field-pick-first:checked) .field-pick-of-second,
+.card:has(.field-pick-second:checked) .field-pick-of-first { display: none; }
 @media (max-width: 640px) {
   .lines-sorted .line { border-top: 1px solid var(--line); padding: 12px 0; }
   .lines-sorted .field-switch { margin-inline-start: 32px; min-height: 44px; }
@@ -288,6 +292,7 @@
 .tag-add { display: flex; align-items: center; gap: 6px; }
 .tag-add .input { width: 130px; min-height: 32px; padding-block: 3px; border-radius: var(--radius-pill); font-size: 13px; }
 .tag-add .btn { color: var(--blue-ink); font-weight: 650; }
+.tag-line { display: flex; flex-direction: column; gap: 10px; }
 .tag-line:not(:has(*)) { display: none; }
 @media (max-width: 640px) {
   .tag-add .input, .tag-add .btn { min-height: 44px; }
@@ -456,9 +461,10 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .tabs-counted bdi { min-width: 0; overflow-wrap: anywhere; }
 .tabs-counted a > span { color: var(--quiet); }
 .tabs-counted a[aria-current] > span { color: inherit; }
-/* Three lines of them at most, and the rest is moved to within. The room is for the ring of
-   the focus. */
-.tabs-counted { max-height: 126px; overflow-y: auto; margin: -4px; padding: 4px; scroll-padding: 4px; }
+/* Three lines of them, as drawn, and where there are more half of a fourth, so that one sees it.
+   The rest is moved to within: the room for the ring of the focus, three lines of 34 px with
+   8 px under each, and 17 px. That room is kept all round. */
+.tabs-counted { max-height: 147px; overflow-y: auto; margin: -4px; padding: 4px; scroll-padding: 4px; }
 @media (max-width: 640px) {
   .tabs a { min-height: 44px; }
   /* On a phone one line, moved sideways, as drawn. */

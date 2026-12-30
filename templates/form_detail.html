@@ -66,10 +66,10 @@
     {{- range .}}
     <a href="{{.To}}"{{if .Chosen}} aria-current="page"{{end}}><bdi>{{.Name}}</bdi> <span>{{.Count}}</span></a>
     {{- end}}
-    {{- if $.MoreTags}}
-    <span class="muted">200 most used</span>
-    {{- end}}
   </nav>
+  {{- if $.MoreTags}}
+  <span class="muted">200 most used</span>
+  {{- end}}
   {{- end}}
 </div>
 

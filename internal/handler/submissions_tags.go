@@ -81,6 +81,9 @@ const (
 	// refusedTag is the kind of the notice of a tag that is refused: the sentence, and after a
 	// new line what was typed.
 	refusedTag = "tag-refused"
+	// changedTag is the mark that a tag was put on or taken off. It says nothing: the page that
+	// follows puts the focus in the field for the next one.
+	changedTag = "tag-changed"
 	// typedKept is how much of it a cookie takes along.
 	typedKept = 200
 )
@@ -113,8 +116,11 @@ func (h *AdminHandler) TagSubmission(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.Broke(w, fmt.Errorf("tag submission %s: %w", logline.ID(sub.ID), err))
 		return
-	case adds:
-		h.Runner.Message(sub.ID) // for what now waits, and nothing where nothing does
+	default:
+		h.tell(w, changedTag, "")
+		if adds {
+			h.Runner.Message(sub.ID) // for what now waits, and nothing where nothing does
+		}
 	}
 	http.Redirect(w, r, h.Root+"/admin/forms/"+sub.FormID+"/submissions/"+sub.ID+placeOf(r, fromPage).Query(fromPage), http.StatusSeeOther)
 }

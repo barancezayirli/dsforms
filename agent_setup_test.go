@@ -44,7 +44,7 @@ func TestAnAgentSetsAFormUpFromNothing(t *testing.T) { // TAG-AC8, TAG-R5, TAG-R
 	atBoth(t, func(t *testing.T, b *builds) {
 		made := b.does("create_form", aQuote("Quote request"))
 		form := made.at("form_id")
-		if want := "Quote request|Get a quote|Send it|We answer within a day.|dark|0|_honeypot|0|name text 1, email email 1, message long 0"; b.theirs(form) != want {
+		if want := "Quote request|Get a quote|Send it|We answer within a day.|dark|0|_honeypot|1|name text 1, email email 1, message long 0"; b.theirs(form) != want {
 			t.Fatalf("TAG-AC8 the form is\n%s\nwant\n%s", b.theirs(form), want)
 		}
 		_, mail := b.adds(form, "email", knownMail, "")

@@ -609,7 +609,8 @@ func TestTheLogHasNothingOfJSONThatIsRefused(t *testing.T) { // TAG-R10
 			t.Errorf("TAG-R10 the log has %q, which was sent:\n%s", never, log)
 		}
 	}
-	lines := slices.DeleteFunc(strings.Split(log, "\n"), func(line string) bool { return !strings.Contains(line, "f1") })
+	byTheForm := regexp.MustCompile(`\bf1\b`) // and not where a random id has these signs
+	lines := slices.DeleteFunc(strings.Split(log, "\n"), func(line string) bool { return !byTheForm.MatchString(line) })
 	if len(lines) < len(bodies) {
 		t.Errorf("TAG-R10 of %d messages that were refused the log tells of %d, by their form:\n%s", len(bodies), len(lines), log)
 	}

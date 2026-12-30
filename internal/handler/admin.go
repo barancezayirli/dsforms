@@ -56,6 +56,7 @@ type AdminStore interface {
 	Untag(submissionID, name string, now time.Time) (gone bool, err error)
 	TagsOf(ids []string) (map[string][]store.Tagged, error)
 	TagCounts(formID string) (counts []store.TagCount, more bool, err error)
+	HowManyTags(formID string) (int, error)
 	MarkRead(submissionID string) error
 	Neighbours(formID, subID string, tag store.TagFilter) (newerID, olderID string, position, total int, err error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)

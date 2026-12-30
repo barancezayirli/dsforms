@@ -8,6 +8,7 @@ import { everywhere, type Full } from './full.ts';
 import { aHook, beside, emailsEnded, fiveSteps, happened, notSoon, saysAllFive, sendsAgain, steps as whatHappened } from './happened.ts';
 import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, tag, write } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
+import { manyTags } from './many-tags.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
@@ -885,10 +886,7 @@ export const states: State[] = [
     await says(at.page, /Nothing has the tag/);
   } },
   { name: 'form, more tags than it shows', template: 'form_detail.html', path: '/admin/forms', data: 'own', act: async (at) => {
-    beside(join(at.app.folder, 'app.db'), (db) => {
-      db.prepare("INSERT INTO submissions (id, form_id, data) WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 25) SELECT 'tagged-' || n, ?, '{\"name\":\"Ada\"}' FROM i").run(at.d.form.id);
-      db.prepare("INSERT INTO tags (submission_id, form_id, key, name) WITH RECURSIVE i(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM i WHERE n < 249) SELECT 'tagged-' || (1 + n / 10), ?, 'tag ' || n, 'tag ' || n FROM i").run(at.d.form.id);
-    });
+    manyTags(join(at.app.folder, 'app.db'), at.d.form.id);
     await at.page.goto(`/admin/forms/${at.d.form.id}`);
     await says(at.page, /200 most used/);
   } },

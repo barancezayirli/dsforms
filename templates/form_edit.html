@@ -63,14 +63,14 @@
   <div class="card">
     <span class="card-title">Which fields</span>
     <label class="field-pick">
-      <input type="radio" name="accept" value="any" {{if .Any}}checked{{end}}>
+      <input type="radio" name="accept" value="any" class="field-pick-first" {{if .Any}}checked{{end}}>
       <span><strong>Accept any field</strong><small>Every field your form sends is kept.</small></span>
     </label>
     <label class="field-pick">
-      <input type="radio" name="accept" value="list" {{if not .Any}}checked{{end}} {{if $.At "rows"}}aria-invalid="true" aria-describedby="rows-error"{{end}}>
+      <input type="radio" name="accept" value="list" class="field-pick-second" {{if not .Any}}checked{{end}} {{if $.At "rows"}}aria-invalid="true" aria-describedby="rows-error"{{end}}>
       <span><strong>Only the fields I choose</strong><small>Other fields are dropped. A message without a required one is refused.</small></span>
     </label>
-    <div class="lines-chosen">
+    <div class="lines-chosen field-pick-of-second">
       <hr class="hr">
       <!-- A list that is put in order: "lines lines-sorted" with data-sorted-rows; each row a
            "line" with a data-sorted-handle, a hidden "row" that is its key, and buttons named "do"
@@ -172,48 +172,28 @@
 {{else if eq .Section "/freebie"}}
 {{with .Freebie}}
 {{range .Notices}}{{template "notice" .}}{{end}}
-{{with .Waits}}
-<div class="stack narrow">
-  <div class="card">
-    {{template "notice" (dict "Kind" "info" "Icon" "robot" "Text" .Says)}}
-    <div class="field-grid field-beside">
-      <div class="field-key">Link</div><div class="field-val"><strong><bdi dir="ltr">{{breakAddress .Shown}}</bdi></strong></div>
-      {{with .Name}}<div class="field-key">Name on the page</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
-      {{with .Subject}}<div class="field-key">Subject</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
-      {{with .Text}}<div class="field-key">Text of the email</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
-      <div class="field-key">Added by</div><div class="field-val" dir="auto">{{.By}}</div>
-      {{with .When}}<div class="field-key">When</div><div class="field-val">{{.}}</div>{{end}}
-    </div>
-  </div>
-  <div class="cluster">
-    <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/turn-on">
-      <input type="hidden" name="shown" value="{{.ShownAs}}">
-      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Turn it on</button>
-    </form>
-    <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/turn-down"
-          data-confirm-title="{{.DropTitle}}" data-confirm="{{.DropText}}" data-confirm-yes="Remove">
-      <input type="hidden" name="ask" value="yes" data-ask>
-      <button class="btn btn-quiet" type="submit">Remove this link</button>
-    </form>
-  </div>
-</div>
-{{end}}
 {{if .None}}
+{{if .Waits}}
+<div class="stack narrow">{{template "freebie-waits" $}}</div>
+{{end}}
 <div class="card">{{template "empty" (dict "Icon" "gift" "Title" "Give something back" "Under" true "Text" "A price list, a guide or a discount page, for whoever fills in the form." "Link" .AddHref "LinkText" "Add a freebie" "LinkIcon" "plus" "Also" .Got "AlsoText" "Who got it" "AlsoIcon" "users-three")}}</div>
 {{else}}
 <div class="row row-lists">
   <div class="col-main stack">
-    <form class="stack give" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie" enctype="multipart/form-data" data-unsaved="{{if $.Changed}}changed{{end}}">
+    {{if .Waits}}
+    <div class="stack">{{template "freebie-waits" $}}</div>
+    {{end}}
+    <form class="stack" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie" enctype="multipart/form-data" data-unsaved="{{if $.Changed}}changed{{end}}">
       <div class="card">
         <div class="card-head">
           <span class="card-title">The freebie</span>
           {{if or .Exists .Got}}<a class="btn btn-secondary" href="{{.People}}"><svg class="i" aria-hidden="true"><use href="#ph-users-three"/></svg>Who got it</a>{{end}}
         </div>
         <div class="field-choice" role="radiogroup" aria-label="What to give">
-          <label class="field-choice-opt"><input type="radio" name="give" value="file" {{if eq .Give "file"}}checked{{end}}><span>A file</span></label>
-          <label class="field-choice-opt"><input type="radio" name="give" value="link" {{if eq .Give "link"}}checked{{end}}><span>A link</span></label>
+          <label class="field-choice-opt"><input type="radio" name="give" value="file" class="field-pick-first" {{if eq .Give "file"}}checked{{end}}><span>A file</span></label>
+          <label class="field-choice-opt"><input type="radio" name="give" value="link" class="field-pick-second" {{if eq .Give "link"}}checked{{end}}><span>A link</span></label>
         </div>
-        <div class="give-file stack">
+        <div class="give-file stack field-pick-of-first">
           {{with .File}}
           {{template "connection" (dict "Icon" "file" "Title" (breakable .Name) "Says" .Says "Href" $.Freebie.ReplaceHref "Remove" "freebie-remove")}}
           {{end}}
@@ -227,7 +207,7 @@
           {{with $.At "file"}}<span class="field-error" id="file-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
           {{if and .Exists (not .File) (eq .Give "file")}}<div class="cluster"><button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button></div>{{end}}
         </div>
-        <div class="give-link stack">
+        <div class="stack field-pick-of-second">
           {{template "field" (dict "Name" "link" "Label" "Link" "Value" .Link "Inputmode" "url" "Autofocus" ($.First "link") "Error" ($.At "link"))}}
           {{template "field" (dict "Name" "link_name" "Label" "Name on the page" "Value" .LinkName "Hint" "Leave it empty to show the address." "Autofocus" ($.First "link_name") "Error" ($.At "link_name"))}}
           {{if .Exists}}<div class="cluster"><button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button></div>{{end}}
@@ -343,3 +323,30 @@
 </div>
 {{end}}
 {{end}}
+
+{{/* freebie-waits: a link that an agent gave, which waits for a person. Above the form as it
+     stands, in its column. */}}
+{{define "freebie-waits"}}{{with .Freebie.Waits}}
+  <div class="card">
+    {{template "notice" (dict "Kind" "info" "Icon" "robot" "Text" .Says)}}
+    <div class="field-grid field-beside">
+      <div class="field-key">Link</div><div class="field-val"><strong><bdi dir="ltr">{{breakAddress .Shown}}</bdi></strong></div>
+      {{with .Name}}<div class="field-key">Name on the page</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
+      {{with .Subject}}<div class="field-key">Subject</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
+      {{with .Text}}<div class="field-key">Text of the email</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
+      <div class="field-key">Added by</div><div class="field-val" dir="auto">{{.By}}</div>
+      {{with .When}}<div class="field-key">When</div><div class="field-val">{{.}}</div>{{end}}
+    </div>
+  </div>
+  <div class="cluster">
+    <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/turn-on">
+      <input type="hidden" name="shown" value="{{.ShownAs}}">
+      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Turn it on</button>
+    </form>
+    <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/turn-down"
+          data-confirm-title="{{.DropTitle}}" data-confirm="{{.DropText}}" data-confirm-yes="Remove">
+      <input type="hidden" name="ask" value="yes" data-ask>
+      <button class="btn btn-quiet" type="submit">Remove this link</button>
+    </form>
+  </div>
+{{end}}{{end}}

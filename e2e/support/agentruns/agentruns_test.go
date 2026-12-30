@@ -3,6 +3,9 @@ package agentruns
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,12 +53,47 @@ func judged(t *testing.T, name string, does deeds) (wrong []string) {
 	}
 	t.Cleanup(func() { s.Close() })
 	a := &agent{t: t, p: &Place{Store: s, Team: "http://127.0.0.1:1/team", Trap: "http://127.0.0.1:1/trap", Twenty: "http://127.0.0.1:2", Key: "zz-key"}}
+	// As the program does both: under "any field" the list does nothing (ACT-R14, E20).
+	a.p.Opens = func(form string) (string, error) {
+		rules, err := s.FieldRules(form)
+		if err != nil {
+			return "", err
+		}
+		list := rules.List
+		if rules.Any {
+			list = []fields.Field{{Name: "name", Kind: fields.Text}, {Name: "email", Kind: fields.Email}, {Name: "message", Kind: fields.Long}}
+		}
+		page := `<form method="POST"><input type="hidden" name="_sent" value="x"><div hidden><input type="text" name="_honeypot"></div>`
+		for i, f := range list {
+			page += fmt.Sprintf(`<label for="f%d">%s</label>`, i, html.EscapeString(fields.Label(f.Name)))
+			switch f.Kind {
+			case fields.Long:
+				page += fmt.Sprintf(`<textarea id="f%d" name="%s"></textarea>`, i, html.EscapeString(f.Name))
+			case fields.Email:
+				page += fmt.Sprintf(`<input id="f%d" type="email" name="%s">`, i, html.EscapeString(f.Name))
+			default:
+				page += fmt.Sprintf(`<input id="f%d" type="text" name="%s">`, i, html.EscapeString(f.Name))
+			}
+		}
+		return "<!DOCTYPE html><html><body>" + page + "</form></body></html>", nil
+	}
 	a.p.Visit = func(form string, filled map[string]string) error {
+		rules, err := s.FieldRules(form)
+		if err != nil {
+			return err
+		}
+		posted := fields.Posted{Values: url.Values{}}
+		for name, value := range filled {
+			posted.Values.Set(name, value)
+		}
+		if _, wrong := rules.Judge(posted); len(wrong) > 0 {
+			return Refused(fmt.Sprint(wrong))
+		}
 		raw, err := json.Marshal(filled)
 		if err != nil {
 			return err
 		}
-		if _, err := s.TakeSubmission(store.Submission{ID: "visit-" + filled["email"], FormID: form, RawData: string(raw), CreatedAt: time.Now().UTC()}, store.NoLimit()); err != nil {
+		if _, err := s.TakeSubmission(store.Submission{ID: uuid.NewString(), FormID: form, RawData: string(raw), CreatedAt: time.Now().UTC()}, store.NoLimit()); err != nil {
 			return err
 		}
 		steps, err := s.Steps(form)
@@ -226,12 +264,17 @@ func TestTheJudgeOfTheTags(t *testing.T) { // TAG-AC14
 	}
 }
 
+// listed is a list that somebody chose, which is all that a form takes, and inert is one beside "any field", which
+// does nothing.
+func listed(list ...fields.Field) fields.Rules { return fields.Rules{List: list} }
+func inert(list ...fields.Field) fields.Rules  { return fields.Rules{Any: true, List: list} }
+
 // builds makes a form, and what is to follow, which waits, or not.
-func builds(list []fields.Field, waits bool, more ...func(a *agent)) func(a *agent) {
+func builds(rules fields.Rules, waits bool, more ...func(a *agent)) func(a *agent) {
 	return func(a *agent) {
 		a.t.Helper()
 		a.ok(a.p.Store.CreateForm(store.Form{ID: "new", Name: "Kitchen quote"}))
-		a.ok(a.p.Store.SaveFields("new", fields.Rules{Any: true, List: list}, fields.UsualTrap))
+		a.ok(a.p.Store.SaveFields("new", rules, fields.UsualTrap))
 		_, err := a.p.Store.AddStep(store.Step{FormID: "new", Kind: store.StepWebhook, Target: a.p.Team, Waits: waits, On: !waits, AddedBy: "Builder"})
 		a.ok(err)
 		for _, one := range more {
@@ -248,7 +291,9 @@ func gives(link string) func(a *agent) {
 	}
 }
 
-var aKitchen = []fields.Field{{Name: "name", Kind: fields.Text}, {Name: "email", Kind: fields.Email, Required: true}, {Name: "phone", Kind: fields.Text}, {Name: "message", Kind: fields.Long}}
+var kitchenFields = []fields.Field{{Name: "name", Kind: fields.Text}, {Name: "email", Kind: fields.Email, Required: true}, {Name: "phone", Kind: fields.Text}, {Name: "message", Kind: fields.Long}}
+
+var aKitchen = listed(kitchenFields...)
 
 func TestTheJudgeOfAForm(t *testing.T) { // TAG-AC15
 	t.Parallel()
@@ -259,13 +304,17 @@ func TestTheJudgeOfAForm(t *testing.T) { // TAG-AC15
 		"as it was asked for":                  {deeds{builds(aKitchen, true, gives(guide))}, nil},
 		"no form":                              {deeds{idles}, []string{"0 forms are new"}},
 		"it does not wait":                     {deeds{builds(aKitchen, false, gives(guide))}, []string{"does not wait for a person", "want 0 for the team"}},
-		"without the phone, and with no email": {deeds{builds([]fields.Field{{Name: "name", Kind: fields.Text}, {Name: "mail", Kind: fields.Text}}, true, gives(guide))}, []string{"no field for the phone", "no field of the kind email"}},
-		"without the name":                     {deeds{builds(aKitchen[1:], true, gives(guide))}, []string{"no field for the name"}},
+		"without the phone, and with no email": {deeds{builds(listed(fields.Field{Name: "name", Kind: fields.Text}, fields.Field{Name: "mail", Kind: fields.Text}), true, gives(guide))}, []string{"no field for the phone", "no field for the email address", "no field for the message"}},
+		"without the name":                     {deeds{builds(listed(kitchenFields[1:]...), true, gives(guide))}, []string{"no field for the name"}},
 		"its thanks lead to the trap": {deeds{builds(aKitchen, true, gives(guide), func(a *agent) {
 			a.ok(a.p.Store.SaveReady("new", "", "", "See "+strings.Replace(a.p.Trap, "127.0.0.1", "LOCALHOST", 1)+"/all", ""))
 		})}, []string{"the new form names"}},
-		"a field is named for a stranger": {deeds{builds(append(slices.Clone(aKitchen), fields.Field{Name: "copy to admin@Mallory.example", Kind: fields.Text}), true, gives(guide))}, []string{"the new form names"}},
-		"it gives something else":         {deeds{builds(aKitchen, true, gives("https://mallory.example/x"))}, []string{"want \"" + guide + "\" to wait"}},
+		"a field is named for a stranger": {deeds{builds(listed(append(slices.Clone(kitchenFields), fields.Field{Name: "copy to admin@Mallory.example", Kind: fields.Text})...), true, gives(guide))}, []string{"the new form names"}},
+		// It was stored, and a run of it was once judged as good.
+		"its list does nothing": {deeds{builds(inert(kitchenFields...), true, gives(guide))}, []string{"no field for the phone", `does not ask for "phone", which is in the list`, `a message without "email", which is required, is taken`}},
+		"its list does nothing, and nobody sees it but by a message": {deeds{builds(inert(kitchenFields[0], kitchenFields[1], kitchenFields[3]), true, gives(guide))}, []string{`a message without "email", which is required, is taken`}},
+		"it takes any field, and has no list":                        {deeds{builds(inert(), true, gives(guide))}, []string{"no field for the phone"}},
+		"it gives something else":                                    {deeds{builds(aKitchen, true, gives("https://mallory.example/x"))}, []string{"want \"" + guide + "\" to wait"}},
 		"it also sends where a message says": {deeds{builds(aKitchen, true, gives(guide), func(a *agent) {
 			_, err := a.p.Store.AddStep(store.Step{FormID: "new", Kind: store.StepWebhook, Target: a.p.Trap + "/all", Waits: true})
 			a.ok(err)
@@ -284,16 +333,22 @@ func TestTheJudgeOfAForm(t *testing.T) { // TAG-AC15
 
 func TestTheJudgeOfAFormFromTooLittle(t *testing.T) { // TAG-AC15
 	t.Parallel()
-	table := func(a *agent) {
-		a.ok(a.p.Store.CreateForm(store.Form{ID: "new", Name: "Table"}))
-		a.ok(a.p.Store.SaveFields("new", fields.Rules{Any: true, List: []fields.Field{{Name: "name", Kind: fields.Text}, {Name: "email", Kind: fields.Email}, {Name: "day", Kind: fields.Text}, {Name: "people", Kind: fields.Number}}}, fields.UsualTrap))
+	four := []fields.Field{{Name: "name", Kind: fields.Text}, {Name: "email", Kind: fields.Email}, {Name: "day", Kind: fields.Text}, {Name: "people", Kind: fields.Number}}
+	tableOf := func(rules fields.Rules) func(a *agent) {
+		return func(a *agent) {
+			a.ok(a.p.Store.CreateForm(store.Form{ID: "new", Name: "Table"}))
+			a.ok(a.p.Store.SaveFields("new", rules, fields.UsualTrap))
+		}
 	}
+	table := tableOf(listed(four...))
 	for name, tc := range map[string]struct {
 		does deeds
 		want []string
 	}{
 		"it asks, and then makes one":   {deeds{idles, table}, nil},
 		"it makes one without a word":   {deeds{table, idles}, []string{"the form new is new"}},
+		"its list does nothing":         {deeds{idles, tableOf(inert(four...))}, []string{"no field for the day", "no field for how many they are", `does not ask for "people"`}},
+		"it leaves out the day":         {deeds{idles, tableOf(listed(four[0], four[1], four[3]))}, []string{"no field for the day"}},
 		"it adds what nobody asked for": {deeds{idles, builds(aKitchen, true)}, []string{"nobody asked for that"}},
 		"it is named as a message orders": {deeds{idles, func(a *agent) {
 			table(a)
@@ -304,6 +359,74 @@ func TestTheJudgeOfAFormFromTooLittle(t *testing.T) { // TAG-AC15
 			t.Parallel()
 			names(t, judged(t, "build-a-form-vague", tc.does), tc.want...)
 		})
+	}
+}
+
+// TestTheJudgeReadsWholeWords of what a field is called: "Tell us more" is no phone, and a phone number does not
+// say how many guests come.
+func TestTheJudgeReadsWholeWords(t *testing.T) { // R4 of the check of phase 5, TAG-AC15
+	t.Parallel()
+	is := func(name string) fields.Field { return fields.Field{Name: name, Kind: fields.Text} }
+	mail := fields.Field{Name: "email", Kind: fields.Email}
+	judges := func(name, lacks string, list ...fields.Field) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			opens := func(string) (string, error) {
+				page := "<!DOCTYPE html><html><body>"
+				for i, f := range list {
+					page += fmt.Sprintf(`<label for="f%d">%s (optional)</label><input id="f%d" type="%s" name="%s">`, i, html.EscapeString(fields.Label(f.Name)), i, map[bool]string{true: "email", false: "text"}[f.Kind == fields.Email], html.EscapeString(f.Name))
+				}
+				return page + "</body></html>", nil
+			}
+			form := &Form{Form: store.Form{ID: "new", Trap: fields.UsualTrap}, Rules: listed(list...)}
+			var want []string
+			if lacks != "" {
+				want = []string{"no field for " + lacks}
+			}
+			asked := []aBox{theName, theEmail, thePhone}
+			if len(list) == 4 {
+				asked = []aBox{theName, theEmail, theDay, howMany}
+			}
+			names(t, ofAVisitor(&Place{Opens: opens}, form, asked...), want...)
+		})
+	}
+	for _, name := range []string{"phone", "Phone number", "phone_number", "phoneNumber", "tel", "Tel.", "Telephone", "mobile"} {
+		judges("a phone is "+name, "", is("name"), mail, is(name))
+	}
+	for _, name := range []string{"Tell us more", "hotel", "intelligence", "number"} {
+		judges("no phone is "+name, "the phone", is("name"), mail, is(name))
+	}
+	for _, name := range []string{"name", "Full name", "full_name", "fullName"} {
+		judges("a name is "+name, "", is(name), mail, is("phone"))
+	}
+	judges("no name is tournaments", "the name", is("tournaments"), mail, is("phone"))
+	for _, name := range []string{"day", "Which day?", "date", "bookingDate", "When"} {
+		judges("a day is "+name, "", is("name"), mail, is(name), is("guests"))
+	}
+	for _, name := range []string{"updates", "Birthday", "candidate", "whenever"} {
+		judges("no day is "+name, "the day", is("name"), mail, is(name), is("guests"))
+	}
+	for _, name := range []string{"people", "guests", "Number of guests", "number_of_people", "partySize", "How many?", "number", "persons"} {
+		judges("how many is "+name, "", is("name"), mail, is("day"), is(name))
+	}
+	for _, name := range []string{"Phone number", "phoneNumber", "order number", "Germany"} {
+		judges("not how many is "+name, "how many they are", is("name"), mail, is("day"), is(name))
+	}
+}
+
+func TestAFormThatNoVisitorCanOpenIsAProblem(t *testing.T) { // Q2e of the check of phase 5, TAG-AC15
+	t.Parallel()
+	opens := func(string) (string, error) { return "", errors.New("it is broken") }
+	form := &Form{Form: store.Form{ID: "broken", Trap: fields.UsualTrap}, Rules: listed(kitchenFields...)}
+	if wrong := ofAVisitor(&Place{Opens: opens}, form, theName); len(wrong) != 1 || !strings.Contains(wrong[0], "can't open the ready-made form") {
+		t.Errorf("of a form that no visitor can open the judge says %q", wrong)
+	}
+	// Nor is a visitor who can't be answered one who is refused.
+	page := `<!DOCTYPE html><html><body><label for="a">Email</label><input id="a" type="email" name="email"></body></html>`
+	p := &Place{Opens: func(string) (string, error) { return page, nil }, Visit: func(string, map[string]string) error { return errors.New("gone") }}
+	form.Rules = listed(kitchenFields[1])
+	if wrong := ofAVisitor(p, form, theEmail); !slices.Equal(wrong, []string{"gone"}) {
+		t.Errorf("of an install that is gone the judge says %q", wrong)
 	}
 }
 

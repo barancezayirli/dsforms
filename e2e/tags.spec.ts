@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, slides, wide } from './support/expect.ts';
 import { beside } from './support/happened.ts';
 import { newForm, tag, write } from './support/made.ts';
+import { manyTags } from './support/many-tags.ts';
 import { afterOneMore } from './support/open.ts';
 import { button, drawer, field, main, rowOf, rows, says, senders } from './support/parts.ts';
 import { focused, readPage, tabTo } from './support/read.ts';
@@ -212,15 +213,17 @@ test('GRD-R12: the buttons over a message stay at the top as it is read, but whe
 test.describe('L1: more tags than there is room for', () => {
   const many = 36;
   const name = (n: number) => `tag number ${String(n).padStart(2, '0')}`;
-  /** The links of the line, and the box they are scrolled in. */
+  /** The links of the line, how much of each is in sight in its height, and the box they are scrolled in. */
   const measured = (page: Page) => main(page).locator(slides).evaluate((nav) => {
     const box = nav.getBoundingClientRect();
     const links = [...nav.querySelectorAll('a')].map((a) => {
       const { left, right, top, bottom } = a.getBoundingClientRect();
-      return { name: a.textContent!.replace(/\s+/g, ' ').trim(), chosen: a.hasAttribute('aria-current'), top: Math.round(top), inSight: left >= Math.max(0, box.left) - 1 && right <= Math.min(innerWidth, box.right) + 1 && top >= box.top - 1 && bottom <= box.bottom + 1 };
+      return { name: a.textContent!.replace(/\s+/g, ' ').trim(), chosen: a.hasAttribute('aria-current'), top: Math.round(top), part: Math.max(0, Math.min(bottom, box.bottom) - Math.max(top, box.top)) / (bottom - top), inSight: left >= Math.max(0, box.left) - 1 && right <= Math.min(innerWidth, box.right) + 1 && top >= box.top - 1 && bottom <= box.bottom + 1 };
     });
     return { links, across: nav.scrollWidth - nav.clientWidth, down: nav.scrollHeight - nav.clientHeight };
   });
+  /** How much of each row is in sight, from the first. */
+  const rowsInSight = (links: { top: number; part: number }[]) => [...new Map(links.map(({ top, part }) => [top, part])).values()];
   for (const [size, lines] of [[phone, 1], [wide, 3]] as const) {
     test(`TAG-AC1, GRD-AC31: at ${size.width} px they take ${lines} line${lines > 1 ? 's' : ''}, the chosen one is in sight, and Tab reaches each`, async ({ page, ownApp }) => {
       await page.setViewportSize(size);
@@ -237,7 +240,9 @@ test.describe('L1: more tags than there is room for', () => {
         await expect.poll(async () => (await measured(page)).links.filter((a) => a.chosen), when).toEqual([expect.objectContaining({ name: expect.stringContaining(chosen ?? 'All'), inSight: true })]);
         const now = await measured(page);
         expect(now.links, 'all of them are there').toHaveLength(many + 1);
-        expect(new Set(now.links.filter((a) => a.inSight).map((a) => a.top)).size, `${when}: lines in sight`).toBe(lines);
+        const whole = new Set(now.links.filter((a) => a.inSight).map((a) => a.top)).size;
+        // Scrolled to the chosen one, half a line can be cut at the top and half at the bottom.
+        expect(chosen && lines > 1 ? [lines - 1, lines] : [lines], `${when}: whole lines in sight`).toContain(whole);
         if (lines === 1) expect(new Set(now.links.map((a) => a.top)).size, `${when}: lines in all`).toBe(1);
         expect(lines === 1 ? now.across : now.down, `${when}: the rest is scrolled within`).toBeGreaterThan(0);
         expect(lines === 1 ? now.down : now.across, `${when}: and the other way nothing is`).toBeLessThanOrEqual(1);
@@ -252,4 +257,108 @@ test.describe('L1: more tags than there is room for', () => {
       await expectNoSidewaysScroll(page);
     });
   }
+
+  test('F2 of the check of phase 5: where they are scrolled down, three rows are whole and the fourth is cut by half, so that one sees that there is more', async ({ page, ownApp }) => {
+    const { path } = await inbox(page, ['Ada']);
+    const form = path.split('/').at(-1)!;
+    manyTags(join(ownApp.folder, 'app.db'), form, 60);
+    for (const width of [1280, 1000, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(path);
+      const now = await measured(page);
+      expect(now.down, `${width} px: they are scrolled`).toBeGreaterThan(0);
+      const rows = rowsInSight(now.links);
+      const cut = rows.filter((part) => part > 0 && part < 0.99);
+      expect(cut, `${width} px: one row is cut, of ${rows.map((part) => part.toFixed(2)).join(' ')}`).toHaveLength(1);
+      expect(cut[0]!, `${width} px: by half`).toBeGreaterThan(0.3);
+      expect(cut[0]!, `${width} px: by half`).toBeLessThan(0.7);
+      expect(rows.findIndex((part) => part < 0.99), `${width} px: the rows over it are whole`).toBe(3);
+    }
+  });
+
+  test('F2 of the check of phase 5: three rows have room, and are neither cut nor scrolled; one tag more, on a fourth, and they are', async ({ page, ownApp }) => {
+    const { path } = await inbox(page, ['Ada']);
+    const form = path.split('/').at(-1)!;
+    const db = join(ownApp.folder, 'app.db');
+    manyTags(db, form, 60);
+    // As many as three rows have room for, by where the tags stand; the last of a fourth is taken away until it is gone.
+    const rowsOf = async () => { await page.goto(path); const now = await measured(page); return { ...now, tops: [...new Set(now.links.map((a) => a.top))] }; };
+    const all = await rowsOf();
+    expect(all.tops.length, 'rows of all of them').toBeGreaterThan(4);
+    const inRows = (n: number) => all.links.filter((a) => all.tops.indexOf(a.top) < n).map((a) => a.name.replace(/ \d+$/, ''));
+    const keeps = (names: string[]) => beside(db, (db) => db.prepare(`DELETE FROM tags WHERE form_id = ? AND name NOT IN (${names.map(() => '?').join(', ')})`).run(form, ...names));
+    const three = inRows(3);
+    const four = all.links[three.length]!.name.replace(/ \d+$/, '');
+    keeps([...three, four]);
+    const more = await rowsOf();
+    expect([more.tops.length, more.down > 0], 'a fourth row of one tag').toEqual([4, true]);
+    expect(rowsInSight(more.links).slice(0, 3).every((part) => part > 0.99), 'the three are whole').toBe(true);
+    expect(rowsInSight(more.links)[3]!, 'half of the fourth').toBeGreaterThan(0.4);
+    expect(rowsInSight(more.links)[3]!, 'half of the fourth').toBeLessThan(0.6);
+    keeps(three);
+    const now = await rowsOf();
+    expect([now.tops.length, now.down, rowsInSight(now.links).filter((part) => part < 0.99)], 'three rows exactly').toEqual([3, 0, []]);
+  });
+
+  for (const size of [phone, wide]) {
+    test(`F2 of the check of phase 5, TAG-AC2: that they are the 200 most used is in sight at ${size.width} px, however far they are scrolled`, async ({ page, ownApp }) => {
+      await page.setViewportSize(size);
+      const { path } = await inbox(page, ['Ada']);
+      const words = main(page).getByText('200 most used', { exact: true });
+      manyTags(join(ownApp.folder, 'app.db'), path.split('/').at(-1)!, 199);
+      await page.goto(path);
+      await expect(line(page)).toHaveCount(200);
+      await expect(words, 'nothing is left out').toHaveCount(0);
+      beside(join(ownApp.folder, 'app.db'), (db) => db.prepare("INSERT INTO tags (submission_id, form_id, key, name) VALUES ('tagged-1', ?, 'one more', 'one more'), ('tagged-1', ?, 'and one', 'and one')").run(path.split('/').at(-1)!, path.split('/').at(-1)!));
+      await page.goto(path);
+      const inSight = async (when: string) => {
+        await expect(words, when).toHaveCount(1);
+        const seen = await words.evaluate((el, slides) => {
+          const box = el.getBoundingClientRect();
+          const nav = document.querySelector(slides)!.getBoundingClientRect();
+          const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return { shown: box.x >= 0 && box.right <= innerWidth && !!at && (el.contains(at) || at.contains(el)), scrolled: !!el.closest(slides), near: Math.min(Math.abs(box.top - nav.bottom), Math.abs(nav.top - box.bottom)) < 40 || (box.bottom > nav.top && box.top < nav.bottom) };
+        }, slides);
+        expect(seen, when).toEqual({ shown: true, scrolled: false, near: true });
+      };
+      await inSight('as the page comes');
+      await main(page).locator(slides).evaluate((nav) => nav.scrollTo({ left: nav.scrollWidth, top: nav.scrollHeight, behavior: 'instant' }));
+      await inSight('at the end of the tags');
+      await main(page).locator(slides).evaluate((nav) => nav.scrollTo({ left: 0, top: 0, behavior: 'instant' }));
+      await expectNoSidewaysScroll(page);
+    });
+  }
 });
+
+for (const javaScriptEnabled of [true, false]) {
+  for (const size of [wide, phone]) {
+    test.describe(`a message as a page of its own, with JavaScript ${javaScriptEnabled ? 'on' : 'off'}, at ${size.width}`, () => {
+      test.use({ javaScriptEnabled, viewport: size });
+      test('F5 of the check of phase 5, TAG-AC1: after a tag is put on or taken off one is at the tags again, and types the next', async ({ page }) => {
+        await signIn(page);
+        const form = await newForm(page, { name: 'Contact' });
+        await write(page, form, [{ name: 'Ada', message: 'A long question.\n'.repeat(80) }]);
+        await page.goto(`/admin/forms/${form}`);
+        await page.goto((await rowOf(page, 'Ada').getByRole('link', { name: 'Ada' }).getAttribute('href'))!);
+        const next = field(page, 'New tag');
+        const isThere = async (when: string) => {
+          if (javaScriptEnabled) await expect(next, `${when}, the focus is in the field`).toBeFocused();
+          await expect(next, `${when}, the field is in sight`).toBeInViewport({ ratio: 1 });
+        };
+        await expect(next, 'one who opens it begins at the message').not.toBeFocused();
+        await expect(next).not.toBeInViewport();
+        await next.fill('sales lead');
+        await next.press('Enter');
+        await expect(button(page, 'Remove tag sales lead')).toHaveCount(1);
+        await isThere('put on');
+        await next.pressSequentially('big order');
+        await button(page, 'Add').click();
+        await expect(button(page, 'Remove tag big order')).toHaveCount(1);
+        await isThere('with the button');
+        await button(page, 'Remove tag sales lead').click();
+        await expect(button(page, 'Remove tag sales lead')).toHaveCount(0);
+        await isThere('taken off');
+      });
+    });
+  }
+}
