@@ -1,0 +1,400 @@
+package main
+
+import (
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// A suspended organization at the front door (T62 of phase 6): every page of it, every tool of an agent, and what
+// its visitors are told. Which route is closed and which goes on is judged by hand here, so a new one fails until
+// it is. What is expected comes from planning/specs/ready-to-launch.md (LCH-R11, LCH-R14, LCH-AC11), the design's
+// E6, and the drawing org.suspended. The walk is that of hosted_apart_test.go.
+
+const itsReason = "It sent spam to people who never asked."
+
+// closedToItsPeople are the pages of a suspended organization that show org.suspended and do nothing.
+var closedToItsPeople = []string{
+	"GET /admin",
+	"GET /admin/forms", "GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{formID}/submissions/{subID}", "POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "GET /admin/forms/{id}", "GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}", "GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/on", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link", "GET /admin/forms/{id}/after/{step}/turn-on", "POST /admin/forms/{id}/after/{step}/turn-on", "GET /admin/forms/{id}/connect", "POST /admin/forms/{id}/delete", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit", "GET /admin/forms/{id}/export", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again", "POST /admin/forms/{id}/freebie/remove", "POST /admin/forms/{id}/freebie/turn-down", "POST /admin/forms/{id}/freebie/turn-on", "POST /admin/forms/{id}/read-all", "GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/send-link", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam", "POST /admin/forms/{id}/submissions/bulk-delete",
+	"GET /admin/members", "GET /admin/members/invite", "POST /admin/members/invite", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back", "POST /admin/members/{id}/remove", "POST /admin/members/{id}/role",
+	"GET /admin/organization", "POST /admin/organization", "GET /admin/organization/delete", "POST /admin/organization/delete",
+	"GET /admin/plan",
+	"GET /admin/quarantine", "POST /admin/quarantine/delete", "POST /admin/quarantine/empty", "POST /admin/quarantine/picked", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/{id}/restore",
+	"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete",
+	"GET /admin/search",
+	"GET /admin/settings/branding", "POST /admin/settings/branding",
+	"GET /admin/skills", "GET /admin/skills/{file}",
+	"POST /admin/submissions/{id}/delete", "POST /admin/submissions/{id}/tag",
+	"GET /admin/tokens", "POST /admin/tokens", "POST /admin/tokens/grants/{id}/delete", "GET /admin/tokens/new", "POST /admin/tokens/{id}/delete",
+	"GET /admin/twenty", "POST /admin/twenty", "POST /admin/twenty/again", "POST /admin/twenty/disconnect",
+	"GET /admin/waitlists", "GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}", "GET /admin/waitlists/{id}/broadcast", "POST /admin/waitlists/{id}/broadcast", "GET /admin/waitlists/{id}/broadcasts/{bid}", "POST /admin/waitlists/{id}/delete", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/entries/{entryID}/delete", "GET /admin/waitlists/{id}/export",
+}
+
+// closedToVisitors answer that the form is closed, and keep nothing.
+var closedToVisitors = []string{"* /f/{formID}", "* /w/{waitlistID}", "GET /f/{formID}/form", "GET /f/{formID}/thanks", "GET /f/{formID}/thanks/{key}", "GET /f/{formID}/thanks/{key}/file"}
+
+// whatGoesOn is each route that answers as before, by why.
+var whatGoesOn = map[string][]string{
+	"a person's own account, whatever they belong to": {"GET /admin/login", "POST /admin/login", "POST /admin/logout", "GET /admin/account", "POST /admin/account/email", "POST /admin/account/password",
+		"GET /admin/account/delete", "POST /admin/account/delete"},
+	"its owner takes everything with them":  {"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"},
+	"a person leaves it, or begins another": {"POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"},
+	"whoever is on a waitlist can leave it": {"GET /w/{waitlistID}/leave/{key}", "POST /w/{waitlistID}/leave/{key}", "* /w/{waitlistID}/leave/{key}"},
+	"it is of the service, and of no organization": {"GET /", "GET /healthz", "GET /embed.js", "* /static/*", "GET /success", "GET /signup", "POST /signup", "GET /forgot", "POST /forgot",
+		"GET /verify", "GET /verify/", "POST /verify/", "GET /verify/{secret}", "POST /verify/{secret}", "POST /verify/again", "GET /verify/done",
+		"GET /reset/", "POST /reset/", "GET /reset/{secret}", "POST /reset/{secret}", "GET /reset/done", "GET /address/", "POST /address/", "GET /address/{secret}", "POST /address/{secret}", "GET /address/done",
+		"GET /account/deleted", "GET /organization/deleted", "GET /notify/done"},
+	"somebody ends the emails that they get, or says that they want none": {"GET /notify/{secret}", "POST /notify/{secret}", "GET /notify/end/{key}", "POST /notify/end/{key}"},
+	"an invite is of a person, who sees the closed page then":             {"GET /invite", "POST /invite", "GET /invite/{secret}"},
+	"an app is refused where it asks for something":                       {"* /.well-known/oauth-protected-resource", "* /.well-known/oauth-protected-resource/mcp", "* /.well-known/oauth-authorization-server", "* /oauth/register", "* /oauth/token"},
+}
+
+// closedToAgents refuse it by name, each in a test of its own below: a token and an app, and to let another app in.
+var closedToAgents = []string{"* /mcp", "GET /oauth/authorize", "POST /oauth/authorize"}
+
+// listedAs is the name by which a route stands in a list, "" for one that is in none.
+func listedAs(name string, in []string) string {
+	method, path, _ := strings.Cut(name, " ")
+	for _, one := range []string{name, map[string]string{http.MethodHead: "GET "}[method] + path, "* " + path} {
+		if slices.Contains(in, one) {
+			return one
+		}
+	}
+	return ""
+}
+
+func theyGoOn() (all []string) {
+	for _, some := range whatGoesOn {
+		all = append(all, some...)
+	}
+	return all
+}
+
+// TestEveryRouteIsJudgedForASuspendedOrganization: a route that is added fails here until somebody says whether it is
+// closed. The next test asks it whether that holds.
+func TestEveryRouteIsJudgedForASuspendedOrganization(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	h := theService(t, withApps)
+	lists := map[string][]string{"closed to its people": closedToItsPeople, "closed to visitors": closedToVisitors, "closed to agents": closedToAgents, "goes on": theyGoOn()}
+	used := map[string]bool{}
+	for _, name := range h.everyRoute() {
+		var in []string
+		for what, list := range lists {
+			if one := listedAs(name, list); one != "" {
+				in = append(in, what)
+				used[one] = true
+			}
+		}
+		if len(in) != 1 {
+			t.Errorf("LCH-R14 of %s it is said that for a suspended organization it is %q, want one of: closed to its people, closed to visitors, closed to agents, goes on", name, in)
+		}
+	}
+	for what, list := range lists {
+		for _, one := range list {
+			if !used[one] {
+				t.Errorf("LCH-R14 %s is said to be %s, and is no route", one, what)
+			}
+		}
+	}
+}
+
+// suspends does the deed as another program does it: nothing that runs is told.
+func (h *hosted) suspends(id string) {
+	h.t.Helper()
+	if changed, err := h.main.Suspend(id, itsReason, service.By{}); err != nil || !changed {
+		h.t.Fatalf("LCH-R11 to suspend it: %v, %v", changed, err)
+	}
+}
+
+func (h *hosted) restores(id string) {
+	h.t.Helper()
+	if changed, err := h.main.Restore(id, service.By{}); err != nil || !changed {
+		h.t.Fatalf("LCH-R11 to restore it: %v, %v", changed, err)
+	}
+}
+
+// saidBy is what an answer says to whoever reads it.
+func saidBy(a answer) string {
+	_, words := readHTML(a.body)
+	return strings.NewReplacer("\u2068", "", "\u2069", "", "\u2019", "'").Replace(words)
+}
+
+func isSuspendedPage(a answer, name string) bool {
+	return a.status == http.StatusForbidden && strings.Contains(saidBy(a), name+" is suspended") && strings.Contains(saidBy(a), "Nothing is deleted.")
+}
+
+// TestEveryRouteOfASuspendedOrganization, asked for by an owner who gives the ids of what is there: each that is
+// closed says so and changes nothing, and each that goes on answers as it does in one that is open.
+func TestEveryRouteOfASuspendedOrganization(t *testing.T) { // LCH-R14, LCH-AC11, design E6
+	t.Parallel()
+	open := twoApart(t, false)
+	w := twoApart(t, false, func(w *twins) { w.suspends(w.acme) })
+	own := func(int, string) (string, string) { return "own", "as it is" }
+	name := w.nameOf(w.acme)
+	asked := 0
+	for _, route := range w.everyRoute() {
+		method, _, _ := strings.Cut(route, " ")
+		closed, visitors := listedAs(route, closedToItsPeople) != "", listedAs(route, closedToVisitors) != ""
+		if !slices.Contains([]string{http.MethodGet, http.MethodPost, http.MethodHead}, method) || listedAs(route, closedToAgents) != "" {
+			continue
+		}
+		// What takes posts alone says so to any other method, as ever.
+		visitors = visitors && (method == http.MethodPost || !strings.HasPrefix(listedAs(route, closedToVisitors), "* "))
+		for n, c := range callsOfRoute(route) {
+			what := fmt.Sprintf("%s, called for time %d", route, n+1)
+			got := w.does(what, method, w.fill(c, route, own), rootOf(w.acme), "")
+			asked++
+			switch {
+			case method == http.MethodHead:
+				if closed && got.status != http.StatusForbidden || visitors && got.status < http.StatusBadRequest {
+					t.Errorf("design E6 %s is answered %d", what, got.status)
+				}
+			case closed:
+				if !isSuspendedPage(got.answer, name) {
+					t.Errorf("LCH-AC11 %s is answered %d, to %q: %.200q; want 403 and that it is suspended", what, got.status, got.to, saidBy(got.answer))
+				}
+			case visitors:
+				if got.status < 400 || got.status > 499 || !strings.Contains(strings.ToLower(saidBy(got.answer)), "closed") {
+					t.Errorf("design E6 %s is answered %d, to %q: %.200q; want that the form is closed", what, got.status, got.to, saidBy(got.answer))
+				}
+			default:
+				want := open.does(what, method, open.fill(c, route, own), rootOf(open.acme), "")
+				if got.status != want.status {
+					t.Errorf("design E6 %s is answered %d: %.200q; want %d as in one that is open", what, got.status, saidBy(got.answer), want.status)
+				}
+			}
+			if (closed || visitors) && got.changed {
+				t.Errorf("LCH-R14 %s changed something:\n%s", what, got.rows)
+			}
+		}
+	}
+	if asked < 120 {
+		t.Errorf("only %d calls were made, so this tests little", asked)
+	}
+}
+
+// TestEveryToolOfASuspendedOrganizationIsRefused, by a token and by an app that was let in, with the reason. None is
+// ended by that: restored, each works again.
+func TestEveryToolOfASuspendedOrganizationIsRefused(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	var tools []string
+	w := twoApart(t, false, func(w *twins) {
+		tools = namesOf(toolsOf(t, w.hosted, w.token))
+		w.suspends(w.acme)
+	})
+	if len(tools) < 20 {
+		t.Fatalf("there are only the tools %q, so this tests little", tools)
+	}
+	own := func(int, string) (string, string) { return "own", "as it is" }
+	for who, token := range map[string]string{"a token": w.token, "an app": w.granted} {
+		for _, tool := range tools {
+			for _, c := range callsOfTools[tool] {
+				got := w.asksATool(token, tool, w.fill(c, "POST /mcp", own).args)
+				if got.status != http.StatusForbidden || !strings.Contains(got.body, "is suspended") {
+					t.Errorf("design E6 %s that uses %s is told %d %.200q, want 403 and that the organization is suspended", who, tool, got.status, got.body)
+				}
+				if got.changed {
+					t.Errorf("LCH-R14 %s that uses %s changed something:\n%s", who, tool, got.rows)
+				}
+			}
+		}
+		if a := w.calls("198.51.100.7", token); a.Code != http.StatusForbidden || !strings.Contains(a.Body.String(), "is suspended") {
+			t.Errorf("design E6 %s that says hello is told %d %.200q", who, a.Code, a.Body.String())
+		}
+	}
+	w.restores(w.acme)
+	w.works("design E6 restored, a token", w.token)
+	w.works("design E6 restored, an app", w.granted)
+}
+
+// TestWhatASuspendedOrganizationShowsToWhom, on any page: an owner can write to us and take everything along, and
+// anybody else is told whom to ask.
+func TestWhatASuspendedOrganizationShowsToWhom(t *testing.T) { // LCH-AC11, LCH-R14, org.suspended
+	t.Parallel()
+	h := theService(t, withContact)
+	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+	h.suspends(h.acme)
+	name := h.nameOf(h.acme)
+	const first = "Its forms do not accept messages for now. Nothing is deleted."
+	for _, path := range []string{"/admin", "/admin/forms", "/admin/members", "/admin/plan", "/admin/organization", "/admin/organization/delete", "/admin/zz-no-page"} {
+		for _, one := range []struct {
+			who  access.User
+			owns bool
+		}{{h.ada, true}, {h.jon, false}, {h.mia, false}} {
+			a := h.as(one.who, h.acme).get(rootOf(h.acme) + path)
+			what := one.who.Username + " at " + path
+			if !isSuspendedPage(a, name) {
+				t.Errorf("LCH-AC11 %s is answered %d: %.200q", what, a.status, saidBy(a))
+				continue
+			}
+			words := saidBy(a)
+			for _, says := range []string{first, "Change organization", "Sign out"} {
+				if !strings.Contains(words, says) {
+					t.Errorf("org.suspended %s isn't told %q: %s", what, says, words)
+				}
+			}
+			for says, is := range map[string]bool{"We sent the reason to " + h.ada.Username: one.owns, "Write to us": one.owns, "Export everything": one.owns, "the owner, what happened": !one.owns, "Ask " + h.ada.Username: !one.owns} {
+				if strings.Contains(words, says) != is {
+					t.Errorf("org.suspended %s is told %q: %v, want %v: %s", what, says, !is, is, words)
+				}
+			}
+			if strings.Contains(words, itsReason) {
+				t.Errorf("org.suspended %s is told the reason, which went by email: %s", what, words)
+			}
+		}
+	}
+	page := h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin")
+	if to := page.link(t, "Export everything"); !strings.HasSuffix(to, "/admin/organization/data") {
+		t.Errorf("org.suspended Export everything leads to %q", to)
+	}
+	if to := page.link(t, "Write to us"); !strings.HasPrefix(to, "mailto:"+contact) {
+		t.Errorf("org.suspended Write to us leads to %q", to)
+	}
+	// Mia is in the other one too, which is as it was, and can be gone to.
+	must(t, h.as(h.mia, h.box).get(rootOf(h.box)+"/admin"), http.StatusOK)
+	// Whoever is in none of the two is told nothing, as of any other.
+	if a := h.as(h.ben, h.box).get(rootOf(h.acme) + "/admin"); a.status != http.StatusNotFound || strings.Contains(saidBy(a), "suspended") {
+		t.Errorf("LCH-R14 somebody of another organization is told %d: %.200q", a.status, saidBy(a))
+	}
+	h.restores(h.acme)
+	must(t, h.as(h.ada, h.acme).get(rootOf(h.acme)+"/admin"), http.StatusOK)
+}
+
+// TestAnOwnerExportsAndLeavesASuspendedOrganization: nobody else has its file, and whoever is in it can go.
+func TestAnOwnerExportsAndLeavesASuspendedOrganization(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	h := theService(t, withContact)
+	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+	h.addsForm(h.acme, store.Form{ID: "zz-f9", Name: "Zz-form"})
+	h.suspends(h.acme)
+	owner := h.as(h.ada, h.acme)
+	file := owner.loads(owner.makesFile(nil))
+	if !strings.HasPrefix(file.body, "PK") || len(file.body) < 200 {
+		t.Errorf("design E6 the file of everything is %d bytes, beginning %.20q", len(file.body), file.body)
+	}
+	for _, who := range []access.User{h.jon, h.mia} {
+		for _, path := range []string{"/admin/organization/data", "/admin/organization/data/file"} {
+			if a := h.as(who, h.acme).get(rootOf(h.acme) + path); a.status == http.StatusOK || strings.HasPrefix(a.body, "PK") {
+				t.Errorf("design E6 %s at %s is answered %d, want no file", who.Username, path, a.status)
+			}
+		}
+	}
+	h.as(h.mia, h.acme).leaves()
+	if is, err := h.main.Members(h.acme); err != nil || len(is) != 2 {
+		t.Errorf("design E6 once Mia left there are %+v, %v, want the two others", is, err)
+	}
+}
+
+// TestTheVisitorsOfASuspendedOrganization are told that the form is closed, in the way they asked, and nothing is
+// kept. Those of another one are not. Restored, each is taken again.
+func TestTheVisitorsOfASuspendedOrganization(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	h := theService(t, nil)
+	h.hasFreebies(true)
+	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact"})
+	h.addsWaitlist(h.acme, store.Waitlist{ID: "w1", Name: "Spring"})
+	h.addsForm(h.box, store.Form{ID: "f9", Name: "Contact"})
+	h.gives(h.acme, "f1", "ours.pdf", []byte("zz-the-gift"))
+	h.spring("hannah@example.org")
+	link := h.leaveLink("hannah@example.org")
+	before, thanks, _ := isGiven(t, h, 1, "f1", elif)
+	h.settled()
+	had := h.holds(h.acme)
+	h.suspends(h.acme)
+
+	v := newVisitor(t, h)
+	posts := map[string]string{"/f/f1": elif, "/w/w1": "email=zz-new@example.org"}
+	for path, body := range posts {
+		for _, accept := range []string{chrome, firefox, asJSON, "*/*", "none"} {
+			a := v.sends(path, accept, urlencoded, body)
+			if a.status < 400 || a.status > 499 || a.to != "" || !strings.Contains(strings.ToLower(a.body), "closed") {
+				t.Errorf("design E6 %s asked with %.12q is answered %d, to %q: %.200q; want that it is closed", path, accept, a.status, a.to, a.body)
+			}
+			if accept == asJSON && !strings.HasPrefix(a.header.Get("Content-Type"), "application/json") {
+				t.Errorf("design E6 %s asked for JSON is answered with %q", path, a.header.Get("Content-Type"))
+			}
+			if strings.Contains(strings.ToLower(a.body), "suspended") || strings.Contains(a.body, itsReason) {
+				t.Errorf("design E6 %s tells a visitor of the suspension: %.200q", path, a.body)
+			}
+		}
+	}
+	for _, path := range []string{"/f/f1/form", "/f/f1/thanks", thanks, thanks + "/file"} {
+		a := before.get(strings.TrimPrefix(path, site))
+		if a.status < 400 || a.status > 499 || strings.Contains(a.body, "zz-the-gift") || !strings.Contains(strings.ToLower(a.body), "closed") || strings.Contains(a.body, "<form") {
+			t.Errorf("design E6 %s is answered %d: %.200q; want that it is closed", path, a.status, a.body)
+		}
+	}
+	h.settled()
+	if now := h.holds(h.acme); now != had {
+		t.Errorf("LCH-R14 while it is suspended something came in.\nbefore:\n%s\nafter:\n%s", had, now)
+	}
+	// Whoever is on the list can leave it.
+	leavesByMail(t, "design E6", h, link)
+	h.isOut("design E6 suspended,", "hannah@example.org", true)
+	must(t, newVisitor(t, h).get(strings.TrimPrefix(link, site)), http.StatusOK)
+	if _, a := fillsIn(t, h, 5, "f9", chrome, elif); a.status != http.StatusFound {
+		t.Errorf("LCH-R14 the form of another one is answered %d", a.status)
+	}
+
+	h.restores(h.acme)
+	for path, body := range posts {
+		if a := newVisitor(t, h).sendsFrom("2001:db8:62::1", path, chrome, urlencoded, strings.NewReader(body)); a.status != http.StatusFound {
+			t.Errorf("LCH-R11 restored, %s is answered %d: %.200q", path, a.status, a.body)
+		}
+	}
+	isDownload(t, "LCH-R11 restored, the file", before.get(strings.TrimPrefix(thanks, site)+"/file"), "ours.pdf", []byte("zz-the-gift"))
+}
+
+// TestAnAppIsNotLetIntoASuspendedOrganization, by whoever may do so in one that is open.
+func TestAnAppIsNotLetIntoASuspendedOrganization(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	h := theService(t, withApps)
+	a := h.app("Assistant")
+	v := h.as(h.mia, h.box)
+	page := v.askedBy(a) // before the deed, and it is answered after it
+	h.suspends(h.box)
+	allow := page.buttonOf("Allow")
+	if allow == nil {
+		t.Fatalf("the question has no button Allow: %s", page.words)
+	}
+	values := maps.Clone(allow.values)
+	values.Set("organization", h.box)
+	got := v.post(allow.action, values)
+	if strings.Contains(got.to, "code=") {
+		t.Errorf("design E6 an app is let into it: %d, to %q", got.status, got.to)
+	}
+	var grants int
+	if err := h.main.DB().QueryRow("SELECT count(*) FROM oauth_auth_codes WHERE organization_id = ?", h.box).Scan(&grants); err != nil || grants != 0 {
+		t.Errorf("design E6 %d codes were made for it, %v", grants, err)
+	}
+}
+
+// TestNoRoleOpensAPageOfASuspendedOrganization, by a post either, whatever is sent with it.
+func TestNoRoleOpensAPageOfASuspendedOrganization(t *testing.T) { // LCH-R14, LCH-AC11
+	t.Parallel()
+	h := theService(t, nil)
+	h.suspends(h.acme)
+	for _, role := range []roles.Role{roles.Member, roles.Admin, roles.Owner} {
+		h.becomes(h.mia, h.acme, role)
+		v := h.as(h.mia, h.acme)
+		for _, path := range []string{"/admin/forms/new", "/admin/members/invite", "/admin/organization", "/admin/organization/delete", "/admin/settings/branding"} {
+			a := v.post(rootOf(h.acme)+path, url.Values{"name": {"zz-changed"}, "email": {"zz-new@people.example"}, "role": {"member"}, "show": {"off"}})
+			if !isSuspendedPage(a, h.nameOf(h.acme)) {
+				t.Errorf("LCH-AC11 a post of a person with the role %q to %s is answered %d, to %q", role, path, a.status, a.to)
+			}
+		}
+	}
+	if got := h.nameOf(h.acme); strings.Contains(got, "zz-changed") {
+		t.Errorf("LCH-R14 its name is %q now", got)
+	}
+}

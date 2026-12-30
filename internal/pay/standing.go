@@ -6,6 +6,7 @@ import "time"
 type Standing struct {
 	Subscription, Customer string
 	State                  State
+	Paused                 bool // as of Subscription
 	// Prices are those of the plan and the extras that count at Asked. There are none where the
 	// subscription gives nothing.
 	Prices []Price

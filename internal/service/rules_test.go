@@ -47,6 +47,7 @@ func TestEveryRuleOfTheDatabaseIsKeptByItsTrigger(t *testing.T) { // ORG-AC13, O
 		w.must(err)
 		return i.ID
 	}
+	w.must(second(w.Suspend(free, "Made up.", service.By{Person: ada.ID}))) // for a line of the log
 	hers, his := invited(ada, "hers@x.example"), invited(omar, "his@x.example")
 
 	const when = "2027-03-14 12:00:00"
@@ -72,6 +73,8 @@ func TestEveryRuleOfTheDatabaseIsKeptByItsTrigger(t *testing.T) { // ORG-AC13, O
 		"an invite's email is none":             {[]statement{does("UPDATE invites SET email = 'new' WHERE id = ?", his)}, service.ErrNotAnEmail},
 		"a link without an email":               {[]statement{does("INSERT INTO email_links (link_hash, user_id, purpose, email, until) VALUES ('new', ?, 'verify', 'new', ?)", mia.ID, when)}, service.ErrNotAnEmail},
 		"a link's email is none":                {[]statement{does("UPDATE email_links SET email = 'new'")}, service.ErrNotAnEmail},
+		"a line of the log is changed":          {[]statement{does("UPDATE service_log SET ended = 'refused'")}, service.ErrLogStays},
+		"a line of the log is deleted":          {[]statement{does("DELETE FROM service_log")}, service.ErrLogStays},
 		"a second free organization":            {[]statement{does("INSERT INTO organizations (id, name, plan, made_by, made_at) VALUES ('new', 'New', ?, ?, ?)", small, ada.ID, when)}, service.ErrOneOnFirstPlan},
 		"another one becomes free":              {[]statement{does("UPDATE organizations SET plan = ? WHERE id = ?", small, id)}, service.ErrOneOnFirstPlan},
 		"the free one gets another plan":        {[]statement{does("UPDATE organizations SET plan = ? WHERE id = ?", big, free)}, nil},

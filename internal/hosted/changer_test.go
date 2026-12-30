@@ -175,10 +175,10 @@ func (b *buyer) reads(what string, g got, words ...string) {
 func (b *buyer) lastsUntilDone() { b.t.Helper(); b.goes(10 * time.Second) }
 
 // lettersTo are the emails of the service itself to somebody, each as one text.
-func (b *buyer) lettersTo(who string) (all []string) {
-	b.outside.mu.Lock()
-	defer b.outside.mu.Unlock()
-	for _, l := range b.letters {
+func (f *folder) lettersTo(who string) (all []string) {
+	f.outside.mu.Lock()
+	defer f.outside.mu.Unlock()
+	for _, l := range f.letters {
 		if l.to == who {
 			text := l.subject + "\n" + fmt.Sprint(l.Letter)
 			if l.Button != nil {

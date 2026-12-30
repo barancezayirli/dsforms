@@ -388,6 +388,7 @@ func notThere() map[string]func(f *filled) error {
 			return none(len(slices.DeleteFunc(all, func(e service.Exception) bool { return e.Organization != f.id })), err)
 		},
 		// What somebody would do to it or in it.
+		"Suspended":          func(f *filled) error { return refused(second(f.Suspended(f.id))) },
 		"RenameOrganization": func(f *filled) error { return refused(f.RenameOrganization(f.id, "Another")) },
 		"PutOnPlan":          func(f *filled) error { return refused(f.PutOnPlan(f.id, small)) },
 		"Join":               func(f *filled) error { return refused(second(f.Join(f.toShare, f.mia.ID))) },
@@ -452,7 +453,7 @@ func TestFromTheFirstStepOnNobodyFindsIt(t *testing.T) { // PAY-AC37, ORG-R6, de
 var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", "EmailsUsed", "Members", "TokensFor", "Invites", "Leavers",
 	"AddressesOf", "NoticeAddress", "NoticeAddresses", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "StepsNote", "HasFreeOne", "Exports", "BeingDeleted",
-	"Warned", "Seconds", "DeletedAt", "Sold", "GetUserByUsername", "CheckPassword",
+	"Warned", "Seconds", "DeletedAt", "Sold", "ServiceLog", "GetUserByUsername", "CheckPassword",
 	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever

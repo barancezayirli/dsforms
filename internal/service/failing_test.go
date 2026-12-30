@@ -29,6 +29,7 @@ type filled struct {
 	ada, omar, mia          access.User
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
 	going                   string // one of omar's that is being deleted
+	stopped                 string // one that is suspended, of nan
 	token, forNew           string // forNew invites eve, who has no account
 	inviteID, code, toShare string
 	notice                  string // the secret of a link that asks an address for its yes
@@ -127,8 +128,10 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.DeleteOrganization(f.going, "Going", f.omar.ID))
 	w.must(w.ExportBegun(f.export))
 	nan := w.account("nan")
-	ready, _, err := w.AskExport(w.organization("Of Nan", nan), nan.ID)
+	f.stopped = w.organization("Of Nan", nan)
+	ready, _, err := w.AskExport(f.stopped, nan.ID)
 	w.must(err)
+	w.must(second(w.Suspend(f.stopped, "Made up.", service.By{Person: f.ada.ID})))
 	f.mailed = ready.ID
 	w.must(second(w.ExportDone(f.mailed, "b.zip", 1, noon.Add(time.Hour))))
 	w.must(w.MailDue(f.id, noon))
@@ -236,6 +239,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"StepsNote":           func(f *filled) error { return third(f.StepsNote(f.id)) },
 		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
+		"Suspended":           func(f *filled) error { return second(f.Suspended(f.id)) },
+		"ServiceLog":          func(f *filled) error { return second(f.ServiceLog()) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
 		"OnlyOwnerOf":         func(f *filled) error { return second(f.OnlyOwnerOf(f.ada.ID)) },
 		"ExportsOf":           func(f *filled) error { return second(f.ExportsOf(f.id)) },
@@ -272,6 +277,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"RenameOrganization": func(f *filled) error { return f.RenameOrganization(f.id, "Another") },
 		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },
 		"DeleteOrganization": func(f *filled) error { return f.DeleteOrganization(f.id, "Boxworks", f.ada.ID) },
+		"Suspend":            func(f *filled) error { return second(f.Suspend(f.id, "Made up.", service.By{Person: f.ada.ID})) },
+		"Restore":            func(f *filled) error { return second(f.Restore(f.stopped, service.By{})) },
 		"OrganizationGone":   func(f *filled) error { return f.OrganizationGone(f.going) },
 		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member, f.ada.ID) },
 		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID, f.ada.ID) },

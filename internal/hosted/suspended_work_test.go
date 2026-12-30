@@ -1,0 +1,525 @@
+package hosted_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+)
+
+// What is under way as an organization is suspended, what a night does with it meanwhile, and the email of each
+// deed to its owners (T62 of phase 6). What is expected comes from planning/specs/ready-to-launch.md (LCH-R11,
+// LCH-R14), the design's E7 and E9, and the drawing email.service. The drivers are in background_test.go,
+// killed_test.go and waitlist_mail_test.go; suspends, restores and turn are in suspended_money_test.go.
+
+// TestAListOfAThousandStopsAsItIsSuspended: the one that is with the mail server goes out, and no other. Restored,
+// each of the others has it once.
+func TestAListOfAThousandStopsAsItIsSuspended(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	const people = 1000
+	for _, stops := range []int{1, 2, 500, 999, people} {
+		t.Run(fmt.Sprint("at the ", stops), func(t *testing.T) {
+			t.Parallel()
+			byTheClock(t, 1, func(t *testing.T, f *folder) {
+				f.usualRoom()
+				f.writes(0, people)
+				f.due(f.now(), 0)
+				out := 0
+				f.answersInTurn(func(line string) error {
+					if strings.HasSuffix(line, " News") {
+						if out++; out == stops {
+							f.suspends(0)
+						}
+					}
+					return nil
+				})
+				r := f.starts(setup{clock: time.Now, atOnce: 1})
+				r.Start()
+				support.Passes(2 * day)
+				if got := f.toPeople(); len(got) != stops {
+					t.Errorf("design E7 suspended at the %dth, %d went out", stops, len(got))
+				}
+				f.restores(0)
+				support.Passes(day)
+				f.eachOnce("design E7 restored", newsOf(0, people))
+				r.stops()
+			})
+		})
+	}
+}
+
+// usualRoom has organization 0 have emails for all that a test sends.
+func (f *folder) usualRoom() { f.hasEmails(0, support.Plenty) }
+
+// toPeople is what was told but to the owners.
+func (f *folder) toPeople() []string {
+	return slices.DeleteFunc(f.asTold(), func(line string) bool { return strings.HasPrefix(line, "owner ") })
+}
+
+func (f *folder) eachOnce(what string, want []string) {
+	f.t.Helper()
+	got, want := f.toPeople(), slices.Clone(want)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		f.t.Errorf("%s %d went out, %d of them different ones, want %d each once", what, len(got), len(slices.Compact(slices.Clone(got))), len(want))
+	}
+}
+
+// TestSeveralAtOnceStopAsItIsSuspended: with many places for emails those that are under way are few, and all that
+// is not under way waits.
+func TestSeveralAtOnceStopAsItIsSuspended(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	const people, places = 60, 4
+	byTheClock(t, 2, func(t *testing.T, f *folder) {
+		f.usualRoom()
+		f.hasEmails(1, support.Plenty)
+		f.writes(0, people)
+		f.writes(1, people)
+		f.due(f.now(), 0, 1)
+		out := 0
+		f.answersInTurn(func(line string) error {
+			if strings.HasSuffix(line, "@0.example.org News") {
+				if out++; out == 10 {
+					f.suspends(0)
+				}
+			}
+			return nil
+		})
+		r := f.starts(setup{clock: time.Now, atOnce: places})
+		r.Start()
+		support.Passes(day)
+		theirs := 0
+		for _, line := range f.toPeople() {
+			if strings.Contains(line, "@0.example.org") {
+				theirs++
+			}
+		}
+		if theirs < 10 || theirs > 10+places {
+			t.Errorf("design E7 suspended at the 10th, %d went out, want at most the %d that were under way too", theirs, places)
+		}
+		if got := len(f.toPeople()) - theirs; got != people {
+			t.Errorf("LCH-R14 of another one %d went out, want all %d", got, people)
+		}
+		f.restores(0)
+		support.Passes(day)
+		f.eachOnce("design E7 restored", append(newsOf(0, people), newsOf(1, people)...))
+		r.stops()
+	})
+}
+
+// TestKilledWhileWhatWasUnderWayStops: a list of five and the steps of a message are on their way as it is
+// suspended, and the program is killed at any step around that. The next one sends nothing until it is restored.
+func TestKilledWhileWhatWasUnderWayStops(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	const people = 5
+	f := newFolder(t, 1)
+	f.usualRoom()
+	f.writes(0, people)
+	f.due(f.now(), 0)
+	f.comes(0, 9, f.now(), "m1")
+	killedAtEach(t, f, func(r *running) {
+		out := 0
+		r.answersInTurn(func(line string) error {
+			if strings.HasSuffix(line, " News") {
+				if out++; out == 2 {
+					r.suspends(0)
+				}
+			}
+			return nil
+		})
+		r.LookAtChanges(context.Background())
+		r.SendMail(context.Background())
+		r.settled()
+	}, func(t *testing.T, f *left) {
+		is := service.Suspension{}
+		f.by(func(m *service.Main) (err error) { is, err = m.Suspended(f.ids[0]); return err })
+		had := len(f.toPeople())
+		f.later(f.now().Add(2 * time.Hour)) // when a claim of the killed one is over
+		r := f.starts(setup{})
+		if is.At.IsZero() { // killed before the deed: then it is done now
+			f.suspends(0)
+		}
+		r.dues()
+		r.dues()
+		if got := len(f.toPeople()); got != had {
+			t.Errorf("design E7 suspended, the next program sends %d more: %q", got-had, f.toPeople()[had:])
+		}
+		f.restores(0)
+		r.dues()
+		r.dues()
+		f.later(f.now().Add(2 * time.Hour))
+		r.dues()
+		times, sent := map[string]int{}, 0
+		for _, line := range f.toPeople() {
+			if strings.HasSuffix(line, " News") {
+				sent++
+				if times[line]++; times[line] > 1 {
+					t.Errorf("design E7 somebody has the email twice: %s", line)
+				}
+			}
+		}
+		// Whether the one that was with the mail server as the program was killed went out nobody knows, and it is
+		// not sent twice (PAY-AC19).
+		if sent < people-1 {
+			t.Errorf("design E7 restored, %d of the list went out in all, want %d, or one less", sent, people)
+		}
+	})
+}
+
+// TestTheStepsOfAMessageWait: the email of a message failed, and is due again; its chat is told. Suspended, nothing
+// is tried. Restored before the last try would have been, it goes once; days after that it is given up.
+func TestTheStepsOfAMessageWait(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		stands time.Duration
+		goes   bool
+	}{
+		"restored within the hour": {40 * time.Minute, true},
+		"restored after five days": {5 * day, false}, // the last try is about seven hours after the first
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			byTheClock(t, 1, func(t *testing.T, f *folder) {
+				f.usualRoom()
+				r := f.starts(setup{clock: time.Now})
+				r.Start()
+				support.Passes(5 * time.Minute)
+				var mu sync.Mutex
+				away, tried := true, 0
+				f.answers(func(line string) error {
+					mu.Lock()
+					defer mu.Unlock()
+					if strings.HasPrefix(line, "owner ") {
+						return nil
+					}
+					tried++
+					if away && strings.HasPrefix(line, "email ") {
+						return errors.New("the mail server is away")
+					}
+					return nil
+				})
+				r.arrives(0, "zz-word")
+				support.Passes(30 * time.Second)
+				f.suspends(0)
+				mu.Lock()
+				before := tried
+				away = false
+				mu.Unlock()
+				if before != 2 {
+					t.Fatalf("before the deed %d tries were made, want one of each way, or this tests nothing", before)
+				}
+				support.Passes(tc.stands)
+				mu.Lock()
+				got := tried
+				mu.Unlock()
+				if got != before {
+					t.Errorf("design E7 while it is suspended %d more were tried", got-before)
+				}
+				f.restores(0)
+				support.Passes(12 * time.Hour)
+				emails := slices.DeleteFunc(f.toPeople(), func(line string) bool { return !strings.HasPrefix(line, "email ") })
+				if want := map[bool]int{true: 1, false: 0}[tc.goes]; len(emails) != want {
+					t.Errorf("design E7 %s, %d emails of the message went out, want %d", name, len(emails), want)
+				}
+				if got := len(f.toPeople()) - len(emails); got != 1 {
+					t.Errorf("design E7 %s, the chat was told %d times, want once", name, got)
+				}
+				if got := f.ran(0); strings.Contains(got, " waits") {
+					t.Errorf("design E7 %s, half a day later its steps stand as %q, want none that waits", name, got)
+				}
+				r.stops()
+			})
+		})
+	}
+}
+
+// TestNoKindOfStepIsDone while it is suspended: a kind that is added is in this by itself.
+func TestNoKindOfStepIsDone(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	kinds := slices.Sorted(maps.Values(astcheck.Constants(t, "../store", "StepKind")))
+	kinds = slices.DeleteFunc(kinds, func(one string) bool { return one == string(store.StepPage) }) // where a visitor lands, which has no run
+	if len(kinds) < 6 {
+		t.Fatalf("there are only the kinds %q, so this tests little", kinds)
+	}
+	f := newFolder(t, 2)
+	for n := range 2 {
+		f.comes(n, 9, f.now(), "m1")
+		for i, kind := range kinds {
+			f.sql(n, fmt.Sprintf("INSERT INTO runs (id, submission_id, step_id, kind, place) VALUES ('zz-%s', 'm1', 'zz-step-%d', '%s', %d)", kind, i, kind, 90+i))
+		}
+		f.by(func(m *service.Main) error { return m.StepsDue(f.ids[n], f.now()) })
+	}
+	untried := func(n int) string {
+		return f.list(n, "SELECT kind FROM runs WHERE id LIKE 'zz-%' AND state = 'waits' AND tries = 0 AND claimed_until = '' ORDER BY kind")
+	}
+	r := f.starts(setup{})
+	f.suspends(0)
+	r.turn()
+	r.nights(1)
+	f.is("design E7 suspended, these steps were not tried:", untried(0), strings.Join(kinds, ", "))
+	if left := untried(1); strings.Count(left, ",") > 1 {
+		t.Errorf("of one that is open these were not tried either, so this tests little: %s", left)
+	}
+	r.stops()
+}
+
+// TestAStepUnderWayIsTheLast: the first step of a message is with the server outside as it is suspended, so that is
+// done, and the other one waits. Restored, each is done once.
+func TestAStepUnderWayIsTheLast(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	byTheClock(t, 1, func(t *testing.T, f *folder) {
+		f.usualRoom()
+		r := f.starts(setup{clock: time.Now, atOnce: 1})
+		r.Start()
+		support.Passes(5 * time.Minute)
+		var once sync.Once
+		f.answersInTurn(func(line string) error {
+			if !strings.HasPrefix(line, "owner ") {
+				once.Do(func() { f.suspends(0) })
+			}
+			return nil
+		})
+		r.arrives(0, "zz-word")
+		r.arrives(0, "zz-more")
+		support.Passes(20 * time.Minute)
+		if got := len(f.toPeople()); got < 1 || got > 2 {
+			t.Errorf("design E7 %d steps were done, want the one that was under way, and at most one beside it: %q", got, f.toPeople())
+		}
+		f.restores(0)
+		support.Passes(time.Hour)
+		got := f.toPeople()
+		slices.Sort(got)
+		if len(got) != 4 || len(slices.Compact(got)) != 4 {
+			t.Errorf("design E7 restored, these were told: %q, want an email and a chat of each, once", got)
+		}
+		r.stops()
+	})
+}
+
+// TestAConfirmationWaits: somebody signed up a moment before, and the email to them is still to go out.
+func TestAConfirmationWaits(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	byTheClock(t, 1, func(t *testing.T, f *folder) {
+		f.usualRoom()
+		away := true
+		f.answersInTurn(func(line string) error {
+			if away && strings.HasSuffix(line, " Welcome") {
+				return errors.New("the mail server is away")
+			}
+			return nil
+		})
+		r := f.starts(setup{clock: time.Now})
+		r.Start()
+		r.meets(0, "/w/w0", url.Values{"email": {"zz-new@example.org"}})
+		support.Passes(10 * time.Second)
+		f.suspends(0)
+		f.outside.mu.Lock()
+		away = false
+		f.outside.mu.Unlock()
+		support.Passes(2 * time.Hour)
+		f.is("design E7 suspended, there went out", f.went(), "0 emails of messages, 0 to a chat, 0 confirmations, 0 of the waitlist")
+		f.restores(0)
+		support.Passes(day)
+		f.is("design E7 restored, there went out", f.went(), "0 emails of messages, 0 to a chat, 1 confirmations, 0 of the waitlist")
+		r.stops()
+	})
+}
+
+// TestTheNightsOfASuspendedOrganization: what is too old is deleted as in any other, and nobody is told of anything
+// that waits, such as a message that is let in.
+func TestTheNightsOfASuspendedOrganization(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	f := newFolder(t, 2)
+	for n := range 2 {
+		f.holds(n, night, store.Allow(night, 9, 9, theirDays), "h1")
+		f.comes(n, 0, night, "m1") // no room for it
+	}
+	r := f.starts(setup{})
+	f.suspends(0)
+	r.turn()
+	r.nights(theirDays + 2)
+	if got := f.where(0); strings.Contains(got, "h1") {
+		t.Errorf("design E7 a held message is there after %d days: %s", theirDays+2, got)
+	}
+	if got := f.where(1); strings.Contains(got, "h1") {
+		t.Fatalf("one that is open has %s, so this tests nothing", got)
+	}
+	for _, line := range f.toPeople() {
+		if strings.Contains(line, "hook.example/0") || strings.Contains(line, " 0@people.example") || strings.HasPrefix(line, "email 0@") {
+			t.Errorf("LCH-R14 while it is suspended somebody is told: %s", line)
+		}
+	}
+	if len(f.toPeople()) == 0 {
+		t.Error("nobody of the other one is told either, so this tests nothing")
+	}
+	f.restores(0)
+	r.dues()
+	r.nights(1)
+	if got := f.where(0); !strings.Contains(got, "m1 in") {
+		t.Errorf("design E7 restored, what waited is not let in: %s", got)
+	}
+}
+
+// ---- the email of each deed ----
+
+// TestTheOwnersAreToldOfEachDeedOnce, each by an email of their own, with the reason. Nobody else of it is, and
+// nobody of another organization.
+func TestTheOwnersAreToldOfEachDeedOnce(t *testing.T) { // LCH-R11, email.service, design E9
+	t.Parallel()
+	f := newFolder(t, 2)
+	f.tells = true
+	for name, role := range map[string]service.Role{"zz-ben": service.Owner, "zz-cleo": service.Admin, "zz-dan": service.Member} {
+		f.joins(0, name, role)
+	}
+	r := f.starts(setup{})
+	f.suspends(0)
+	r.turn()
+	r.turn()
+	deeds := func(want ...string) {
+		t.Helper()
+		got := f.ofDeeds()
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("LCH-R11 these were told: %q, want %q", got, want)
+		}
+	}
+	deeds("zz-ada: suspended", "zz-ben: suspended")
+	letters := f.lettersTo("zz-ben@people.example")
+	if len(letters) == 0 {
+		t.Fatal("LCH-R11 Ben has no email")
+	}
+	for _, words := range []string{"zz-name 0 is suspended", "Its forms don't accept messages for now. Nothing is deleted.", itsReason,
+		"You think this is a mistake? Answer this email. You can still sign in and export everything."} {
+		if !strings.Contains(letters[0], words) {
+			t.Errorf("email.service it doesn't say %q: %s", words, letters[0])
+		}
+	}
+	// The same deed once more is none, and has no email.
+	f.by(func(m *service.Main) error {
+		_, err := m.Suspend(f.ids[0], "Another reason.", service.By{})
+		return err
+	})
+	r.turn()
+	r.nights(1)
+	deeds("zz-ada: suspended", "zz-ben: suspended")
+
+	f.restores(0)
+	r.turn()
+	r.turn()
+	r.nights(1)
+	deeds("zz-ada: suspended", "zz-ben: suspended", "zz-ada: open again", "zz-ben: open again")
+	letters = f.lettersTo("zz-ben@people.example")
+	for _, words := range []string{"zz-name 0 is open again", "Its forms accept messages again. Everything is as it was before.", "Open zz-name 0"} {
+		if last := letters[len(letters)-1]; !strings.Contains(last, words) {
+			t.Errorf("email.service it doesn't say %q: %s", words, last)
+		}
+	}
+	f.suspends(0) // anew
+	r.turn()
+	deeds("zz-ada: suspended", "zz-ben: suspended", "zz-ada: open again", "zz-ben: open again", "zz-ada: suspended", "zz-ben: suspended")
+	r.stops()
+}
+
+// TestTheEmailOfADeedWaitsForTheMailServer, or for the program, and then goes once.
+func TestTheEmailOfADeedWaitsForTheMailServer(t *testing.T) { // LCH-R11, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	r := f.starts(setup{})
+	f.answers(func(string) error { return errors.New("the mail server is away") })
+	f.suspends(0)
+	r.turn()
+	r.stops()
+	if got := f.ofDeeds(); len(got) != 0 {
+		t.Fatalf("with no mail server these were told: %q", got)
+	}
+	f.answers(nil)
+	r = f.starts(setup{})
+	for range 6 {
+		f.later(f.now().Add(30 * time.Minute))
+		r.turn()
+	}
+	f.is("LCH-R11 with the mail server back", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended")
+	// Both before the next minute: each is a deed, and they are told in their order.
+	r.stops()
+	f.restores(0)
+	f.suspends(0)
+	r = f.starts(setup{})
+	r.turn()
+	r.turn()
+	f.is("LCH-R11 of two deeds within a minute", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended, zz-ada: open again, zz-ada: suspended")
+	r.stops()
+}
+
+// TestTwoAtTheSameMomentSendOneEmail: two programs do the deed, and the service looks at it twice at once.
+func TestTwoAtTheSameMomentSendOneEmail(t *testing.T) { // LCH-R11, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	r := f.starts(setup{})
+	twice := func(do func()) {
+		var all sync.WaitGroup
+		for range 2 {
+			all.Go(do)
+		}
+		all.Wait()
+	}
+	one, other := f.main(), f.main()
+	mains := make(chan *service.Main, 2)
+	mains <- one
+	mains <- other
+	errs := make(chan error, 2)
+	twice(func() { _, err := (<-mains).Suspend(f.ids[0], itsReason, service.By{}); errs <- err })
+	f.must(errors.Join(<-errs, <-errs))
+	twice(func() { r.LookAtChanges(context.Background()); r.SendMail(context.Background()) })
+	r.settled()
+	r.turn()
+	f.is("design E9 of two at the same moment", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended")
+	r.stops()
+}
+
+// TestKilledAtEachStepOfTellingOfADeed: the next program tells it, once but where the one before was killed right
+// after it was handed over.
+func TestKilledAtEachStepOfTellingOfADeed(t *testing.T) { // LCH-R11, LCH-R13, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	f.suspends(0)
+	killedAtEach(t, f, func(r *running) { r.LookAtChanges(context.Background()); r.SendMail(context.Background()); r.settled() }, func(t *testing.T, f *left) {
+		had := 0
+		for _, line := range f.asTold() {
+			if strings.HasPrefix(line, "owner ") {
+				had++
+			}
+		}
+		f.tells = true
+		r := f.starts(setup{})
+		for range 6 {
+			f.later(f.now().Add(30 * time.Minute))
+			r.turn()
+		}
+		all := 0
+		for _, line := range f.asTold() {
+			if strings.HasPrefix(line, "owner ") {
+				all++
+			}
+		}
+		if unsure := had == 1 && f.at-f.sent <= lost; all != 1 && !(unsure && all == 2) {
+			t.Errorf("design E9 %d emails of the deed went out, want one", all)
+		}
+		r.stops()
+	})
+}
