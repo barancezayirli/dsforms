@@ -23,7 +23,8 @@
   {{template "page-head" (dict "Title" .Form.Name)}}
   {{- end}}
   <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/read-all">
-    <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-envelope-open"/></svg>Mark all read</button>
+    {{- with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
+    <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-envelope-open"/></svg>{{if .Tag}}Mark all with this tag read{{else}}Mark all read{{end}}</button>
   </form>
 </div>
 
@@ -58,7 +59,22 @@
   </div>
 </div>{{end}}
 
-{{if or .Submissions .TotalUnknown}}
+<!-- Both wrappers are there also when empty, so that the panel's script can fill them. -->
+<div data-live="tags" class="tag-line">
+  {{- with .Pills}}
+  <nav class="tabs tabs-counted" aria-label="Filter by tag">
+    {{- range .}}
+    <a href="{{.To}}"{{if .Chosen}} aria-current="page"{{end}}><bdi>{{.Name}}</bdi> <span>{{.Count}}</span></a>
+    {{- end}}
+    {{- if $.MoreTags}}
+    <span class="muted">200 most used</span>
+    {{- end}}
+  </nav>
+  {{- end}}
+</div>
+
+<div data-live="list">
+{{if or .Submissions .ListUnknown}}
 {{- if .Can "delete"}}
 <!-- A form of its own, which the bar's button and each row's tick box name with
      form="": it can't stand around the list, whose rows have forms. -->
@@ -90,7 +106,7 @@
           {{if .Can "delete"}}<th class="cell-tick"><span class="unseen">Select</span></th>{{end}}
           <th class="cell-from">From</th>
           <th class="cell-preview">Preview</th>
-          <th class="cell-signals">Signals</th>
+          <th class="cell-signals">Tags</th>
           <th class="cell-when">Received</th>
           {{if .Can "delete"}}<th class="cell-delete"><span class="unseen">Delete</span></th>{{end}}
         </tr>
@@ -109,7 +125,7 @@
           </td>
           <td class="cell-preview truncate" dir="auto">{{or $w.Preview "—"}}</td>
           <!-- "new" says what the dot and the weight only show. -->
-          <td class="cell-signals"><div class="cluster">{{if not .Read}}<span class="tag tag-blue tag-sm">new</span>{{end}}{{if hasHidden .Data}}<span class="tag tag-sm" title="Carries hidden instructions, removed before any MCP client sees it">Contains hidden instructions</span>{{end}}</div></td>
+          <td class="cell-signals"><div class="cluster">{{if not .Read}}<span class="tag tag-blue tag-sm">new</span>{{end}}{{if hasHidden .Data}}<span class="tag tag-sm" title="Carries hidden instructions, removed before any MCP client sees it">Contains hidden instructions</span>{{end}}{{range index $.Tags .ID}}<span class="tag tag-own tag-sm"><bdi>{{.Name}}</bdi></span>{{end}}</div></td>
           <td class="cell-when dim nowrap">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
           {{- if $.Can "delete"}}
           <td class="cell-delete">
@@ -127,9 +143,13 @@
     </table>
   </div>
 
-  {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" (print $.Root "/admin/forms/" .Form.ID))}}
+  {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" (print $.Root "/admin/forms/" .Form.ID) "Tag" .Tag)}}
 </div>
 
+{{else if .Tag}}
+<div class="card">
+  {{template "empty" (dict "Under" true "Icon" "magnifying-glass" "Title" (print "Nothing has the tag " .Tag) "Text" "Open a message to tag it, or see them all." "Link" (print $.Root "/admin/forms/" .Form.ID) "LinkText" "See all messages" "Quiet" true)}}
+</div>
 {{else}}
 <div class="card">
   {{- if not (.Addresses.Has .Form.ID)}}
@@ -141,4 +161,5 @@
   {{- end}}
 </div>
 {{end}}
+</div>
 {{end}}

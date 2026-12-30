@@ -312,7 +312,9 @@ func (d quarantineData) ListPlace() string {
 func (d quarantineData) place() Place { return Place{Page: d.Pager.Page, Size: d.Pager.PageSize} }
 
 // PagesURL is the address of a page of the list, up to the page's number.
-func (d quarantineData) PagesURL() string { return pagesURL(quarantinePath(d.Root), d.Pager.PageSize) }
+func (d quarantineData) PagesURL() string {
+	return pagesURL(quarantinePath(d.Root), "", d.Pager.PageSize)
+}
 
 // quarantinePath is the address of the quarantine of the organization at root.
 func quarantinePath(root string) string { return root + "/admin/quarantine" }

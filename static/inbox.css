@@ -11,6 +11,10 @@
   .inbox-head form { grid-row: 1; grid-column: 2; }
   .inbox-head .tag { grid-column: 1 / -1; justify-self: start; }
 }
+@media (max-width: 640px) {
+  /* The longer button of a filter has a line of its own, and the title stays whole. */
+  .inbox-head:has(input[name="tag"]) form { grid-row: auto; grid-column: 1 / -1; justify-self: start; }
+}
 .number-strip-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .number-strip-3 :is(.number-value, .number-sub) { overflow-wrap: anywhere; hyphens: auto; }
 .unread-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
@@ -30,6 +34,8 @@
 .list-inbox .cell-signals .tag { white-space: normal; }
 /* Rows of one height, also for one without an address. */
 .list-inbox .person { min-height: 42px; }
+/* One that was typed breaks, also where the others stay on a line. */
+.list-inbox .cell-signals .tag.tag-own { white-space: normal; }
 /* The tags get what they need on one line, and the preview the rest. */
 @container (min-width: 680px) {
   .list-inbox th.cell-from { width: 22%; }
@@ -81,6 +87,8 @@
 .btn-back { max-width: 100%; }
 .drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; scroll-padding-top: 80px; }
 .drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
+/* On a page of its own the header stays, and the toolbar would stand under it. */
+.card-message .drawer-toolbar { position: static; }
 .drawer-steps { gap: 4px; }
 @media (min-width: 641px) {
   /* As in the picture: round buttons, the two steps a size smaller. */
@@ -98,6 +106,8 @@
 .message-when .mono { font-size: 12.5px; }
 .message-fields .field-grid + .message-label { margin-top: 18px; }
 .message-label { margin-bottom: 7px; }
+.message-tags { margin-top: 22px; }
+.message-tags .notice { margin-bottom: 10px; }
 .message-fields .panel-box { margin-bottom: 18px; }
 .message-fields .code, .message-check .code, .held-card .code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-check, .message-runs { margin: 12px 22px 0; }

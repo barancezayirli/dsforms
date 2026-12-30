@@ -27,15 +27,18 @@
   // asking is answered: show gets its HTML, and fail is called when it can't be
   // had, with the address the answer led to when it led elsewhere. came, when given, is called for every answer, late ones too. It is
   // never aborted: the server may mark the message as read all the same.
-  function askPiece(url, show, fail, came) {
+  // sent, when given, is a form that is posted: its body, and the path it may lead to.
+  function askPiece(url, show, fail, came, sent) {
     var mine = ++asked;
-    fetch(url, { headers: { 'X-Fragment': '1' }, credentials: 'same-origin' })
+    var how = { headers: { 'X-Fragment': '1' }, credentials: 'same-origin' };
+    if (sent) { how.method = 'POST'; how.body = sent.body; }
+    fetch(url, how)
       .then(function (r) {
         if (came) came();
         if (mine !== asked) return null;
         // A redirect is never a piece. fetch follows one, and it may lead to a
         // whole page, such as the sign-in, which must not land inside this one.
-        if (r.redirected) { fail(r.url); return null; }
+        if (r.redirected && !(sent && new URL(r.url).pathname === sent.leadsTo)) { fail(r.url); return null; }
         if (!r.ok) throw r.status;
         return r.text().then(function (html) { if (mine === asked) show(html); });
       })
@@ -91,6 +94,39 @@
     }, function () { bringUpToDate(behind); });
   }
 
+  // sendFromPanel posts a form of the open message and shows the message again, so that the
+  // list and what is ticked in it stay. Where that can't be done the form is sent as without
+  // the script.
+  function sendFromPanel(form, button) {
+    var state = history.state;
+    if (!state || !state.drawer) return false;
+    var body = new URLSearchParams(new FormData(form));
+    if (button && button.name) body.append(button.name, button.value);
+    var crosses = $$('button[name="remove"]', form);
+    var at = crosses.indexOf(button);
+    var typed = body.get('add');
+    askPiece(form.getAttribute('action'), function (html) {
+      var fresh = document.createElement('div');
+      fresh.innerHTML = html;
+      var panel = $('#drawer-root .drawer');
+      var now = $('.drawer', fresh);
+      if (!panel || !now) return;
+      var scrolled = $('.drawer-scroll', panel).scrollTop;
+      panel.innerHTML = now.innerHTML;
+      $('.drawer-scroll', panel).scrollTop = scrolled;
+      var left = at >= 0 ? $$('button[name="remove"]', panel) : [];
+      var field = $('input[name="add"]', panel);
+      // What was refused is there to be put right.
+      if (typed && field && $('.notice-error', panel)) field.value = typed;
+      var next = left[Math.min(at, left.length - 1)] || field;
+      if (next) focusOn(next, 'nearest');
+    }, function () {
+      form.removeAttribute('data-stays-in-panel');
+      form.requestSubmit(button || undefined);
+    }, function () { bringUpToDate(state.behind); }, { body: body, leadsTo: new URL(state.drawer, location.href).pathname });
+    return true;
+  }
+
   function closeDrawer(pop) {
     asked++;
     var root = $('#drawer-root');
@@ -118,10 +154,16 @@
       .then(function (html) {
         if (!html || mine !== listAsked) return;
         var fresh = new DOMParser().parseFromString(html, 'text/html');
+        var ticked = $$('[data-bulk-item]').filter(function (box) { return box.checked; })
+          .map(function (box) { return box.value; });
         $$('[data-live]').forEach(function (old) {
           var now = $('[data-live="' + old.getAttribute('data-live') + '"]', fresh);
           if (now) bring(old, now);
         });
+        // A part that was put there anew is as the server draws it.
+        $$('[data-bulk-item]').forEach(function (box) { if (ticked.indexOf(box.value) >= 0) box.checked = true; });
+        forScript();
+        $$('[data-bulk]').forEach(refreshBulk);
       })
       .catch(function () { /* the page stays as it was loaded */ });
   }
@@ -137,6 +179,8 @@
     Array.prototype.forEach.call(now.attributes, function (a) {
       if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
     });
+    // The chosen one of a line may be another now, as the tags of an inbox change places.
+    if (!now.hasAttribute('aria-current')) old.removeAttribute('aria-current');
     var a = old.children;
     var b = now.children;
     if (!a.length || a.length !== b.length || ownWords(old) !== ownWords(now)) {

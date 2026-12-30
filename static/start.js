@@ -9,6 +9,19 @@
     return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
   }
 
+  // What only the script can do is shown, and what only a page without it
+  // needs is put away.
+  function forScript() {
+    $$('[data-js]').forEach(function (el) { el.hidden = false; });
+    $$('[data-no-js]').forEach(function (el) { el.hidden = true; });
+  }
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!e.defaultPrevented && form.hasAttribute('data-stays-in-panel') && closest(form, '#drawer-root') &&
+        sendFromPanel(form, e.submitter)) e.preventDefault();
+  });
+
   /* — wiring ————————————————————————————————————————————————————————————— */
   document.addEventListener('click', function (e) {
     var el;
@@ -316,10 +329,7 @@
     lookAgain();
   }
 
-  // What only the script can do is shown, and what only a page without it
-  // needs is put away.
-  $$('[data-js]').forEach(function (el) { el.hidden = false; });
-  $$('[data-no-js]').forEach(function (el) { el.hidden = true; });
+  forScript();
 
   // Initial pass so a server-rendered page with pre-checked rows is consistent.
   $$('[data-bulk]').forEach(refreshBulk);

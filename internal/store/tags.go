@@ -355,16 +355,32 @@ func soundTags(ours *sql.DB) error {
 	return nil
 }
 
-// errFilteredToCome is the answer until the pages have tags (T51).
-var errFilteredToCome = errors.New("messages are not counted or marked by a tag yet")
-
 // CountFiltered is how many messages the inbox of a form has with this filter, also by a tag that
 // is not among the most used.
 func (s *Store) CountFiltered(formID string, tag TagFilter) (int, error) {
-	return 0, errFilteredToCome
+	clause, args, err := tag.clause(formID)
+	if err != nil {
+		return 0, fmt.Errorf("count submissions: %w", err)
+	}
+	var count int
+	err = s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE form_id = ? AND is_held = 0"+clause,
+		append([]any{formID}, args...)...).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count submissions: %w", err)
+	}
+	return count, nil
 }
 
 // MarkFilteredRead marks as read what the inbox of a form has with this filter.
 func (s *Store) MarkFilteredRead(formID string, tag TagFilter) error {
-	return errFilteredToCome
+	clause, args, err := tag.clause(formID)
+	if err != nil {
+		return fmt.Errorf("mark all read: %w", err)
+	}
+	_, err = s.conn().Exec("UPDATE submissions SET read = 1 WHERE form_id = ? AND is_held = 0"+clause,
+		append([]any{formID}, args...)...)
+	if err != nil {
+		return fmt.Errorf("mark all read: %w", err)
+	}
+	return nil
 }
