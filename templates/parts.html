@@ -62,7 +62,8 @@
      chosen. Strength, the least number of letters of a new password, draws
      how strong it is under the field. ID, where the name can't be one; Waits,
      for an error that a script fills in. Rows, of a text area: how many lines
-     it has; it grows with its text where the browser can. */}}
+     it has; it grows with its text where the browser can. Beside, under a tick,
+     is what is to be read and not agreed to, as Words are written. */}}
 {{define "field"}}{{$id := or .ID .Name}}
 <div {{if ne (print .Type) "tick"}}class="field"{{end}}>
   {{if ne (print .Type) "tick"}}<label for="{{$id}}">{{.Label}}</label>{{end}}
@@ -88,6 +89,7 @@
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
   {{if or .Error .Waits}}<span class="field-error" id="{{$id}}-error" {{if not .Error}}hidden{{end}}><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span data-why>{{.Error}}</span></span>{{end}}
+  {{with .Beside}}<p class="field-hint">{{range .}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</p>{{end}}
 </div>
 {{end}}
 

@@ -18,7 +18,8 @@ In the main database of the hosted service; an organization's own file gets noth
 | `service_log` (new) | when, who (a person, or which agent of whom), what, about which organization or account (its id), how it ended; the reason stands with the organization, since it is free text. Only ever added to; no name, address or message in it |
 | `deletions_asked` (new) | what is to go, its id, the reason, who asked, until when, answered how and when |
 | `owner_tokens` (new) | the tokens and connected apps of the service's owner, with their three permissions; a token of a customer is never looked for here, nor the other way |
-| `terms_accepted` | as it is: one row for each person and version |
+| `terms_accepted` | the key becomes (person, version): one row for each, by a migration that keeps every row |
+| `announcements`, `announced_to`, `announced_before` (new) | what many are told by email, whom of them and what became of each email, and what the program was started with before, so that only what is new is told |
 | `events_seen` (new) | organization or account, which first step (first form, first message), when it was reported: so that "first" happens once |
 | `paid_differs` (new) | organization, what differs, since when, told when |
 

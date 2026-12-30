@@ -19,10 +19,43 @@ const counts = `leaving_at IS NULL AND (as_made = 1 OR plan = (SELECT id FROM pl
 const tables = `
 
 -- Written before the account, in the same write, so that there is no account without it.
+-- One row for each version that somebody accepted: the earlier ones stay.
 CREATE TABLE IF NOT EXISTS terms_accepted (
-    user_id     TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     version     TEXT NOT NULL,
-    accepted_at DATETIME NOT NULL
+    accepted_at DATETIME NOT NULL,
+    PRIMARY KEY (user_id, version)
+);
+
+-- What many are told by email, each once: new terms, another text about privacy, a company that
+-- helps to run the service, a text of whoever runs it. subject and text are kept of what the
+-- program can't write again. dropped is what a newer one took the place of.
+CREATE TABLE IF NOT EXISTS announcements (
+    id      TEXT PRIMARY KEY,
+    kind    TEXT NOT NULL CHECK (kind IN ('terms', 'privacy', 'helper', 'text')),
+    subject TEXT NOT NULL DEFAULT '',
+    text    TEXT NOT NULL DEFAULT '',
+    dropped INTEGER NOT NULL DEFAULT 0
+);
+
+-- Whom one of them is for, and what became of their email. told_at is when it went out.
+CREATE TABLE IF NOT EXISTS announced_to (
+    announcement  TEXT NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    claimed_until TEXT NOT NULL DEFAULT '',
+    tries         INTEGER NOT NULL DEFAULT 0,
+    settled       INTEGER NOT NULL DEFAULT 0,
+    sent          INTEGER NOT NULL DEFAULT 0,
+    told_at       DATETIME,
+    PRIMARY KEY (announcement, user_id)
+);
+
+-- What the program was started with before, so that only what is new is told. A row without a
+-- name says that its kind has been seen, also where there was nothing of it.
+CREATE TABLE IF NOT EXISTS announced_before (
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (kind, name)
 );
 
 -- One link of each kind for an account: a newer one takes the place of the earlier.

@@ -77,7 +77,8 @@ func (a *Accounts) about(token string, change func(*signUp)) {
 
 func (a *Accounts) signUpData() handler.SignUpData {
 	return handler.SignUpData{AssetVer: a.AssetVer, Root: a.root, Terms: []handler.Piece{
-		{Text: "I accept the "}, {Text: "terms", Href: "/terms"}, {Text: " and the "}, {Text: "privacy policy", Href: "/privacy"}}}
+		{Text: "I accept the "}, {Text: "terms", Href: "/terms"}}, Privacy: []handler.Piece{
+		{Text: "See what we keep about you in our "}, {Text: "privacy policy", Href: "/privacy"}, {Text: "."}}}
 }
 
 // signUpAgain is where the button of a link that is too old leads a browser that waits for

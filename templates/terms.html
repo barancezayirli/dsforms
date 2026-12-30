@@ -1,0 +1,12 @@
+{{template "bare-start" (dict "Title" "New terms — Formward" "AssetVer" .AssetVer "Brand" true)}}
+<form class="card" method="POST" action="{{.Send}}">
+  <input type="hidden" name="next" value="{{.To}}">
+  <input type="hidden" name="version" value="{{.Version}}">
+  <h1>Our terms have changed</h1>
+  <p class="muted">They hold from {{.Day}}. In short:</p>
+  <ul class="plain"><li>{{.Changed}}</li></ul>
+  {{template "field" (dict "Name" "terms" "Type" "tick" "Words" .Words "Required" true "Error" .Wrong)}}
+  <button class="btn btn-primary btn-block" type="submit">Go on</button>
+</form>
+<p class="card-body bare-foot">You don't agree? {{if .Export}}<a class="link" href="{{.Export}}">Export everything</a> or {{end}}<a class="link" href="{{.Delete}}">delete your account</a>.</p>
+{{template "bare-end"}}

@@ -13,6 +13,14 @@ type Piece struct {
 	Code   bool // something to type, as a name of a setting
 }
 
+// TermsData is the page that asks for the new terms: what is new, the version that it shows,
+// where it leads once they are accepted (To), and the ways out. Export is "" for whoever owns
+// nothing. Send is where the form goes.
+type TermsData struct {
+	Send, AssetVer, Day, Changed, Version, To, Wrong, Export, Delete string
+	Words                                                            []Piece
+}
+
 // SignUpData is signup.html.
 type SignUpData struct {
 	// Again says that a link that was too old led here.
@@ -22,6 +30,7 @@ type SignUpData struct {
 	Email    string
 	Ticked   bool
 	Terms    []Piece // the words beside the box, with their links
+	Privacy  []Piece // what is said under it of the page about privacy
 	Error    string  // over the form
 	Mistakes
 }

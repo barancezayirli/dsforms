@@ -55,7 +55,7 @@ func (o otherTerms) gives(d *hostedDeps) {
 			return nil, err
 		}
 		p := &pages[0]
-		p.Version, p.From, p.Day, p.Changed = o.version(), o.from, date.Full(o.from), o.changed
+		p.Version, p.From, p.Day, p.Changed = o.version(), o.from, date.WithYear(o.from), o.changed
 		p.Text = strings.Replace(p.Text, "\n\nFrom ", "\n\n"+o.sentence()+"\n\nFrom ", 1)
 		return pages, nil
 	}
@@ -534,7 +534,7 @@ func TestNobodyIsAskedSoonerThanTheyWereTold(t *testing.T) { // LCH-R5, LCH-R3, 
 			from := start.AddDate(0, 0, one.asked)
 			said, ok := dayIn(mail.Text)
 			if !ok || said.Before(from.UTC().Truncate(24*time.Hour)) || said.After(from.AddDate(0, 0, 1)) {
-				t.Errorf("LCH-R3 told on %s the email names %s, want %s", date.Full(start), date.Full(said), date.Full(from))
+				t.Errorf("LCH-R3 told on %s the email names %s, want %s", date.WithYear(start), date.WithYear(said), date.WithYear(from))
 			}
 			for at, asks := range map[time.Time]bool{start: false, from.Add(-25 * time.Hour): false, from.Add(25 * time.Hour): true} {
 				h.clock.Store(at.UnixNano())
@@ -591,7 +591,7 @@ func TestWhatTheEmailAboutTheNewTermsSays(t *testing.T) { // LCH-R5, LCH-R3, E5
 	if !strings.Contains(strings.ToLower(mail.Subject), "terms") {
 		t.Errorf("LCH-R5 the email is %q", mail.Subject)
 	}
-	mail.Says(t, date.Full(o.from), o.changed)
+	mail.Says(t, date.WithYear(o.from), o.changed)
 	mail.Says(t, "free of charge")
 	saysInFull(t, mail, o)
 	if links := mail.Page.Links(); !slices.Contains(links, site+"/terms") {
@@ -1009,7 +1009,7 @@ func TestTheOwnersAreToldOfANewHelper(t *testing.T) { // LCH-R3, E22
 		mail.Says(t, added.For)
 		mail.NeverSays(t, "Sample Servers")
 		if day, ok := dayIn(mail.Text); !ok || day.Before(h.now().AddDate(0, 0, 29)) || day.After(h.now().AddDate(0, 0, 61)) {
-			t.Errorf("LCH-R3 on %s the email says that it begins on %s, want 30 days ahead", date.Full(h.now()), date.Full(day))
+			t.Errorf("LCH-R3 on %s the email says that it begins on %s, want 30 days ahead", date.WithYear(h.now()), date.WithYear(day))
 		}
 		if links := mail.Page.Links(); !slices.Contains(links, site+"/data") {
 			t.Errorf("E22 the email leads to %q, want the page with the list among them", links)

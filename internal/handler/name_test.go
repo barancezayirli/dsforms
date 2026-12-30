@@ -44,6 +44,8 @@ func standalonePageDataAt(root string) map[string][]any {
 			Error: "bad", Mistakes: Mistakes{{Field: "email", Text: "bad"}}}},
 		"forgot.html": {ForgotData{AssetVer: "a", Root: root, Email: "a@x.example", Error: "bad"}},
 		"reset.html":  {ResetData{AssetVer: "a", Root: root, Secret: "s", Mistakes: Mistakes{{Field: "new_password", Text: "bad"}}}},
+		"terms.html": {TermsData{Send: "/account/terms", AssetVer: "a", Day: "January 15", Changed: "zz", Version: "2030-01-15", To: root + "/admin", Export: root + "/admin/organization/data",
+			Delete: root + "/admin/account/delete", Words: []Piece{{Text: "I accept the new "}, {Text: "terms", Href: "/terms"}}}},
 		"account_state.html": {
 			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "check-circle", Do: "logout", Button: "Sign out", Foot: "f"},
 			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}},

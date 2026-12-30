@@ -67,6 +67,33 @@ program is what an account keeps.
 
 Read the four pages before you open the service: what they promise, you promise.
 
+### When something changes
+
+The service emails people by itself, within a minute of a start, each person once:
+
+- **New terms** (another version in the program): everybody with an account, 30 to 60 days
+  before their day, with the terms in full. From that day, and never sooner than 30 days
+  after their email, each is asked to accept them before anything else of the app. Exporting
+  and deleting stay open.
+- **Another text about privacy**: everybody with an account, to be read.
+- **A company added under Settings** as one that helps: the owners of all organizations.
+
+A refused address is tried again at night, three tries in all. Whoever never got the email is
+not asked to accept anything.
+
+### A text of yours to the owners
+
+For a limit that goes down, or anything else that owners have to hear:
+
+```
+formward tell <file>
+formward tell <file> plan=<plan>
+```
+
+The first line of the file is the subject, then an empty line, then the text. It goes to the
+owners of all organizations, or of those on one plan, as you wrote it. Run again with the same
+text, it reaches nobody a second time.
+
 ## The website
 
 At `/`, a visitor who isn't signed in reads the website: what Formward does, and at

@@ -28,8 +28,8 @@ import (
 func theTexts(terms, privacy time.Time) []legal.Page {
 	page := func(path, title string, from time.Time) legal.Page {
 		version := from.Format("2006-01-02")
-		return legal.Page{Path: path, Title: title, Version: version, From: from, Day: date.Full(from), Changed: "zz-changed " + title + " " + version,
-			Text: title + "\n\nFrom " + date.Full(from) + "\n\nzz-text " + title + " " + version + "\n"}
+		return legal.Page{Path: path, Title: title, Version: version, From: from, Day: date.WithYear(from), Changed: "zz-changed " + title + " " + version,
+			Text: title + "\n\nFrom " + date.WithYear(from) + "\n\nzz-text " + title + " " + version + "\n"}
 	}
 	return []legal.Page{page("/terms", "Terms", terms), page("/privacy", "Privacy", privacy), page("/acceptable-use", "Acceptable use", before), page("/data", "Who is responsible for the data", before)}
 }
@@ -469,7 +469,7 @@ func TestTheEmailAboutPrivacySaysWhatChanges(t *testing.T) { // LCH-R5, E5
 		t.Fatal("LCH-R5 nobody is told that the page about privacy changes")
 	}
 	all := fmt.Sprintf("%+v %+v", f.letters[0], f.letters[0].Button) // where it leads stands behind an address of its own
-	for _, words := range []string{f.texts[1].Changed, date.Full(soon), "/privacy"} {
+	for _, words := range []string{f.texts[1].Changed, date.WithYear(soon), "/privacy"} {
 		if !strings.Contains(all, words) {
 			t.Errorf("LCH-R5 the email about privacy has no %q: %.600s", words, all)
 		}

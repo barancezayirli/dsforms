@@ -114,6 +114,9 @@ type Background struct {
 	o     BackgroundOptions
 	now   func() time.Time
 	turns *broadcaster.Turns
+	// telling says that emails to many are being sent: a pass of each minute, and one of a
+	// night, which tries again what was refused.
+	telling [2]atomic.Bool
 	// freed is told when an organization has nothing left to send, so that the next
 	// one that has can be opened.
 	freed chan struct{}
@@ -337,6 +340,7 @@ func (b *Background) Round(ctx context.Context) {
 	// each customer goes on beside the night, which lets in by the limits that are known then: a
 	// Stripe that hangs holds up nothing but the deleting of what a payment could have kept.
 	b.soldAtStripe(ctx, true)
+	b.tellMany(ctx, store.SendTries-1)
 	stripe := make(chan struct{})
 	defer func() { <-stripe }()
 	var found compared
@@ -1222,6 +1226,7 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	b.tellMany(ctx, 0)
 	looks, err := b.o.Main.ToLookAt()
 	if err != nil {
 		log.Printf("changes: %v", err)
