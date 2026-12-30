@@ -152,7 +152,11 @@ func TestANoteThatCanNotBeTakenAwayStays(t *testing.T) { // ORG-AC30, E15
 	f.due(night, 1)
 	r := f.starts(setup{polls: time.Millisecond}) // it drops a trigger that it doesn't know
 	f.sql(-1, "CREATE TRIGGER zz_no BEFORE DELETE ON mail_due BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
-	r.sends(2)
+	r.SendMail(context.Background()) // not sends, which waits for a moment with nothing under way: with these polls there is hardly one
+	r.must(support.Until("2 notices", func() (bool, string, error) {
+		got := len(r.asTold())
+		return got >= 2, fmt.Sprint(got), nil
+	}))
 	r.must(support.Until("the note to be tried twice", func() (bool, string, error) {
 		n := strings.Count(said.String(), "organization "+f.ids[1]+": take a note of an email away")
 		return n >= 2, fmt.Sprint(n), nil
