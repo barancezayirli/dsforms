@@ -24,4 +24,8 @@ def em(n,l,*a,**k): page(10,'email.service.'+n,l,email(*a,**k),layout='raw',wher
 em('suspended','An organization is suspended','Boxworks is suspended','Its forms don\'t accept messages for now. Nothing is deleted.',body='<div class="m">One of your forms was used to send a false bank page.</div>',after='You think this is a mistake? Answer this email. You can still sign in and export everything.')
 em('restored','It is open again','Boxworks is open again','Its forms accept messages again. Everything is as it was before.',('Open Boxworks','#'))
 em('deleted','It was deleted by us','Boxworks is deleted','We deleted its forms, messages, waitlists and members on December 30.',body='<div class="m">You asked us to, by email.</div>',after='You did not ask for this? Answer this email.')
+# ---- the postal address that stands in every email to a waitlist
+def wr(v='',e=''): return head('Write to everyone','Early access')+narrow(card(field('Subject',inp('Places open on Monday'))+field('Text',area('Hello, the first places open on Monday at nine.',5))),card(field('Postal address',area(v,3),'' if e else 'A PO box is fine. We keep it for the next time.',e),'Where can people write to you?','It stands at the end of every email to a waitlist, next to the link to leave it. The law asks for it.'),acts(btn('Send to 51 people','primary','paper-plane-tilt'),btn('Cancel')))
+pg('waitlist.write.address','The first time',wr(),layout='app',title='Early access',active='waitlists')
+pg('waitlist.write.address.errors','Left empty',wr(e='Type the address people can write to.'),layout='app',title='Early access',active='waitlists')
 save(10)

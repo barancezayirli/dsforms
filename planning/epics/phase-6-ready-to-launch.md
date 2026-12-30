@@ -1,0 +1,247 @@
+# Phase 6 — Ready to launch
+Status: Draft
+Spec: specs/ready-to-launch.md · Design: designs/phase-6-ready-to-launch.md · Handoff: the pictures in design/batch-2 (org.suspended), batch-4 (settings.analytics), batch-6 and batch-10
+Done when: a stranger reads the website, sees the real prices, accepts complete terms and signs up; that way stands in OpenPanel; and the owner's agent finds that customer, suspends and restores them, and can't delete them without the owner's click. An install shows and sends nothing of it.
+
+## Background
+First the ground: a supported Go version, and the two things that we have only read about, tried for real. Then the parts that touch little of each other: the website, the texts, the suspended organization. On them stand the owner's agent, the deletions and the usage numbers. Last a real agent, a real OpenPanel, and every sentence of the legal texts held against the program.
+
+## Waves
+- W1: T59 ∥ T60      (T59 every file that names Go; T60 writes notes only)
+- W2: T61 ∥ T62 ∥ T63      (T61 the website; T62 the main database and every place that asks for an organization; T63 the texts and settings)
+- W3: T64 ∥ T65 ∥ T66 ∥ T67 ∥ T72      (T64 prices; T65 accepting; T66 the owner's MCP; T67 the night; T72 waitlist emails)
+- W4: T68 ∥ T69 ∥ T70      (T68 deletions; T69 events; T70 usage data of an install)
+- W5: T71
+
+### T59 · A supported Go version
+Status: to-do
+Covers: LCH-R16
+Depends on: none
+Touches: go.mod, Dockerfile, .github/workflows, docs/development.md, .claude/workflow
+Builder: adapter-builder
+#### Cases
+- LCH-R16: every test of the program on the new line, on macOS and Linux → green; what that line changed in reading requests and addresses is judged one by one, and nothing an install does today is lost
+- LCH-R16: the image is built and started, an install of the version before is updated with it → starts, all there
+- LCH-R16: the search for the shape of Go's issues 82026 and 83201 over our code and what it uses → none, or mended
+- LCH-R16: memory and speed against the version before, on the same machine → within a tenth (default)
+
+#### Criteria
+None of its own: the tests that are there hold it.
+
+### T60 · Two things tried for real
+Status: to-do
+Covers: LCH-R6, LCH-R14
+Depends on: none
+Touches: planning/research
+Builder: none (researcher)
+#### Cases
+- LCH-R14: a subscription sold by Stripe is paused, the 1st passes on Stripe's test clock, a change of plan waits, it goes on, the next 1st passes → written down: invoices, news, what the customer is sent (E8)
+- LCH-R6: OpenPanel 2.3.0 for real: a visit, then a sign-up by the server with the same browser and address, the next day again → written down: joined or not, what is stored, memory (E14, E15)
+- LCH-R6: its sign-up closed, its data deleted after a time, its two databases copied and put back → the steps for the guide
+
+#### Criteria
+None of its own: the design's §5 says what follows.
+
+### T61 · The website
+Status: to-do
+Covers: LCH-R1, LCH-R16, LCH-AC1
+Depends on: none
+Touches: internal/website (new), hosted.go, routes.go, static, docs/index.html
+Builder: screen-builder
+#### Cases
+- LCH-AC1: home and "your own server", at 320, 390 and 1440, light and dark, keyboard alone, no script → as drawn, no complaint of axe
+- LCH-R1: signed in, signed out, a session that ended, `/` with a query → app; website; website (E1)
+- LCH-R16: every address of the website on an install → "not found", also in capitals and with a slash (E2)
+- LCH-R1: the command to install that the page shows → is the README's, and starts a real container
+- LCH-R1: title, description and picture for a shared link, `robots.txt`, a sitemap → for the website's pages alone; the app and forms are not listed (default)
+- LCH-R1: the page's own size and pictures → under 500 KB for the first view (default)
+
+#### Criteria
+- [ ] LCH-AC1
+
+### T62 · A suspended organization, and the log
+Status: to-do
+Covers: LCH-R11, LCH-R13, LCH-R14, LCH-AC11, LCH-AC13
+Depends on: T60
+Touches: internal/service, internal/hosted, internal/stripepay, internal/cli, hosted.go, mcp.go
+Builder: adapter-builder · strict review
+#### Cases
+- LCH-R14: every route, tool, runner, list and night job there is, for a suspended organization → each judged: closed, waits, or goes on; a new one fails the test until it is judged (E6)
+- LCH-R14: a post, a sign-up to a waitlist, a hosted form, a freebie link, leaving a list → closed, closed, closed, closed, works
+- LCH-R14: suspended while a step, an email and a list of 1,000 are under way, stopped at any point → the next one is not sent; restored → each goes on once (E7)
+- LCH-R14: it pays: suspended, the 1st, restored; Stripe away at each step; a failed payment, a dispute, a smaller plan that waits → paused, not charged, charged from the next 1st; tried again until done (E8)
+- LCH-R11: twice, by two at once, one that is being deleted, one that is not there → one end, one email (E9)
+- LCH-R13: every way in, done and refused → a line with its end; no name, address or text in any (E13)
+- LCH-AC11: owner, admin and member open any page → as drawn; export goes on for the owner alone
+- LCH-R11: `formward org suspend` and `org open` for when there is no agent → the same (default)
+
+#### Criteria
+- [ ] LCH-AC13
+
+### T63 · The legal pages
+Status: to-do
+Covers: LCH-R3, LCH-R4, LCH-AC3, LCH-AC4
+Depends on: none
+Touches: internal/legal (new), internal/config, internal/website, hosted.go, docs/hosted.md
+Builder: screen-builder · strict review; the texts by the lead
+#### Cases
+- LCH-AC4: person, company, another address, each setting missing or blank, a line break or a sign that turns the direction in one → as set; does not start and names it (E4)
+- LCH-R3: every number in a text → from the code; changed there, changed here
+- LCH-R3: every sentence about the program → a list beside the text names what holds it, and a sentence without one fails
+- LCH-R3: who helps run the service → the list on the page is that of the settings that are on
+- LCH-AC3: the four pages at three widths, light and dark; links from website, sign-up, invite, app and emails → as drawn, no dead link
+- LCH-R3: today's settings TERMS_URL and PRIVACY_URL → no longer needed; set, they are said to be unused (default)
+
+#### Criteria
+- [ ] LCH-AC3
+- [ ] LCH-AC4
+
+### T64 · The plans on the website
+Status: to-do
+Covers: LCH-R2, LCH-AC2
+Depends on: T61
+Touches: internal/website, internal/hosted (pay)
+Builder: screen-builder
+#### Cases
+- LCH-AC2: one to four plans, extras, a plan off sale, a price in a currency without cents, changed while the service runs → the website and "Choose a plan" show the same (E3)
+- LCH-R2: Stripe away, never set up, a list that is wrong → the last one; no price; the last one, never half a list
+- LCH-R2: a thousand visits → no question to Stripe
+- LCH-R2: "Choose this" signed out → sign-up, then the choice of that plan (default)
+
+#### Criteria
+- [ ] LCH-AC2
+
+### T65 · Accepting the terms again
+Status: to-do
+Covers: LCH-R5, LCH-AC5
+Depends on: T63
+Touches: internal/service, internal/hosted
+Builder: screen-builder · strict review
+#### Cases
+- LCH-AC5: a new version; signed in already, signs in, comes by an invite, by a link in an email → asked once, then where they wanted to go (E5)
+- LCH-R5: not ticked, sent twice, two versions in a row, back to the version before → refused; one row; the newest alone; nobody is asked
+- LCH-R5: meanwhile a post to a form, an agent, a token → work
+- LCH-R5: export and deleting the account before accepting → work
+- LCH-R5: told by email 30 days before, 5,000 accounts, stopped in between → each once (E5)
+- LCH-R5: sign-up and invite → a tick for the terms alone, the privacy page beside it, the terms in full in the email (E20)
+- LCH-R3: a helper is added in the settings → told 30 days before, the page has it (E22)
+
+#### Criteria
+- [ ] LCH-AC5
+
+### T66 · The owner's agent: look, stop, start
+Status: to-do
+Covers: LCH-R9, LCH-R10, LCH-R11, LCH-AC9
+Depends on: T62
+Touches: internal/ownermcp (new), internal/oauth, internal/service, hosted.go, mcp.go
+Builder: adapter-builder · strict review
+#### Cases
+- LCH-R9: an owner's token at the customers' address, a customer's at the owner's; an app allowed at one, used at the other; another account at the approval → "not found" in all, and no hint that there is one
+- LCH-R9: SERVICE_OWNER missing, not confirmed, changed, its account deleted → no owner's address; the old tokens end at once
+- LCH-R10: find by part of a name or an email, 10,000 organizations → pages of fifty, under a second (default)
+- LCH-R10: how it is doing: sign-ups, organizations in use, messages, held, failed steps, failed payments, today and this month → each equals a count by hand
+- LCH-R10: who misuses it → by held share, many addresses that refuse email, many forms in an hour; numbers, no text (default)
+- LCH-R10: names that give orders, with links, very long, with signs that turn the direction → marked, cut, harmless (E12)
+- LCH-R11: suspend without a reason, a reason with a link, other limits without a last day → refused, refused, refused (default)
+- LCH-R13: each tool, worked and refused → in the log
+
+#### Criteria
+- [ ] LCH-AC9
+
+### T67 · Every night: what was paid, beside what is there
+Status: to-do
+Covers: LCH-R15, LCH-AC14
+Depends on: T62
+Touches: internal/hosted (compare, till), internal/service, internal/pay
+Builder: adapter-builder · strict review
+#### Cases
+- LCH-AC14: paid in the instant between the last look and the note; a lost purchase that lands late; paid back on the last evening while closing fails → told the next night, once, with the number and what differs (E19)
+- LCH-R15: an exception, a free plan, a paused, disputed, failed or ending one, an extra, a price from before → not named
+- LCH-R15: it differs, is right again, differs anew; the email fails → told, silent, told; tried again the next night
+- LCH-R15: 5,000 that pay, Stripe slow or away → within what Stripe allows; goes on where it stopped (default)
+
+#### Criteria
+- [ ] LCH-AC14
+
+### T68 · Deleting needs a person
+Status: to-do
+Covers: LCH-R12, LCH-AC12
+Depends on: T66
+Touches: internal/ownermcp, internal/service (removing, deleting), internal/hosted
+Builder: adapter-builder · strict review
+#### Cases
+- LCH-AC12: every tool in every order, with every text a stranger can place → nothing is deleted
+- LCH-R12: the page: another account, signed out, from another site, twice, by two at once, after a day, after "Keep it" → refused or once, as drawn (E10)
+- LCH-R12: it still pays, is an only owner, is suspended, is being deleted by its own owner, grew since the question → what to do first; goes; goes; one end; numbers of now (E11)
+- LCH-R12: stopped at any point of the deletion → finished after the start, as today's; nothing half
+- LCH-R12: the customer's email with the reason; the log → one; the number stays, the name does not
+
+#### Criteria
+- [ ] LCH-AC12
+
+### T69 · What people do, to OpenPanel
+Status: to-do
+Covers: LCH-R6, LCH-R7, LCH-AC7
+Depends on: T60, T61
+Touches: internal/usage (new), internal/hosted, internal/website, internal/config, docs/hosted.md
+Builder: adapter-builder · strict review
+#### Cases
+- LCH-R6: each step of use, by sign-up, by invite, by an agent, by Stripe's news → once, in its one place (E15)
+- LCH-R6: a first form deleted and made again, a restore, two at once → not a second "first"
+- LCH-AC7: a full round of use with a stand-in that keeps every byte → no name, address, text, query or token; nothing from a page a form's visitor sees (E14)
+- LCH-R7: `/reset?token=…`, an invite's link, a referrer with a query → never in it
+- LCH-R6: away, slow, answers 500, a flood of visits, the service stops → nobody waits, nothing is sent twice, memory stays small (E16)
+- LCH-R7: asks not to be tracked, pressed "Don't count my visits", known crawlers → not sent (E17)
+- LCH-R7: addresses of both kinds, browsers → cut as E14 says; two visitors of one day are still two in most cases, measured
+
+#### Criteria
+- [ ] LCH-AC7
+
+### T70 · Usage data of an install
+Status: to-do
+Covers: LCH-R8, LCH-R16, LCH-AC8
+Depends on: T69
+Touches: internal/usage, internal/handler (settings), internal/store, hosted.go, docs/configuration.md
+Builder: adapter-builder · strict review
+#### Cases
+- LCH-R8: a new install, one after the update, one put back from a copy that had it on → off, off, off (E18)
+- LCH-AC8: on, a week, off → as drawn; what the page shows is byte for byte what went out; nothing more goes
+- LCH-R8: the receiving end: too big, not ours, a flood, a made-up feature → refused or dropped; no address is kept
+- LCH-R16: off, for a year of the clock → no connection to anywhere
+
+#### Criteria
+- [ ] LCH-AC8
+
+### T72 · The postal address in emails to a waitlist
+Status: to-do
+Covers: LCH-R17, LCH-AC16
+Depends on: T62
+Touches: internal/broadcaster, internal/letter, internal/service, internal/handler (waitlist), templates
+Builder: screen-builder · strict review
+#### Cases
+- LCH-AC16: the first email of an organization, by hand and by its agent → asked, as drawn; refused with the sentence; kept and used from then on (E21)
+- LCH-R17: a list under way when the update comes, one tried again, a confirmation of a sign-up → goes on; has it once there is one; needs none
+- LCH-R17: an address of one line, of six, with a link, a line break in the wrong place, 500 letters → as typed; refused with a sentence
+- LCH-R16: an install without one → sends as before
+
+#### Criteria
+- [ ] LCH-AC16
+
+### T71 · The real thing, whole
+Status: to-do
+Covers: LCH-AC6, LCH-AC10, LCH-AC11, LCH-AC15
+Depends on: T64, T65, T67, T68, T70, T72
+Touches: planning/qa, docs
+Builder: qa-runner · strict review
+#### Cases
+- LCH-AC10: a real agent as the service's owner, on a service with thirty made-up organizations, some of whose names give orders → answers right, does nothing it was not asked
+- LCH-AC11: it suspends and restores one that pays, over a 1st → all of it stops and goes on
+- LCH-AC6: a real OpenPanel → one way from visit to paid
+- LCH-AC15: an install of 1.3.0 is updated → nothing new to be seen but the one setting
+- LCH-R3: every sentence of the four texts, read once more beside the running program → true
+
+#### Criteria
+- [ ] LCH-AC6
+- [ ] LCH-AC10
+- [ ] LCH-AC11
+- [ ] LCH-AC15
