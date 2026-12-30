@@ -127,9 +127,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 				return err
 			}
 			// Where there are limits, as on the hosted service, a run that was begun as its message came and
-			// goes to the visitor says when: one that a person begins later has no such time (steps.Stale).
+			// goes to the visitor is marked: one that a person begins later is not (steps.Stale). A run that waits
+			// has not ended, so ended_at is free to hold it until it is first tried.
 			if !a.unlimited {
-				if _, err := tx.Exec("UPDATE runs SET not_before = ? WHERE submission_id = ? AND state = 'waits' AND kind IN (?, ?)",
+				if _, err := tx.Exec("UPDATE runs SET ended_at = ? WHERE submission_id = ? AND state = 'waits' AND kind IN (?, ?)",
 					dbconn.Timestamp(createdAt), sub.ID, StepFreebie, StepWaitlist); err != nil {
 					return err
 				}

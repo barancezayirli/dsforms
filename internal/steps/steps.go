@@ -148,9 +148,6 @@ func LastAfter() (sum time.Duration) {
 	return sum
 }
 
-// forVisitor says whether a step of a kind goes to an address that whoever sent the message typed.
-func forVisitor(k store.StepKind) bool { return k == store.StepFreebie || k == store.StepWaitlist }
-
 // lastDue is when the last try of a claimed run is due by its schedule, where the run waited for a time: ok is
 // false for one that was never put off to one, as one that a person has tried again.
 func lastDue(run store.Run) (last time.Time, ok bool) {
@@ -710,7 +707,14 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 // do has the doer of a run do it.
 func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	// It has failed, as one whose tries are used up, so that a person can have it tried again.
-	if last, ok := lastDue(run); ok && r.Stale != nil && r.Stale(last, run.Tries <= 1 && forVisitor(run.Kind)) {
+	last, ok := lastDue(run)
+	// One that goes to whoever sent the message, begun as it came and never tried, carries a time that a run
+	// that waits has no other use for (store.TakeSubmission): its last try was due as long after the message.
+	never := run.Tries <= 1 && run.NotBefore.IsZero() && !run.At.IsZero()
+	if never {
+		last, ok = sub.CreatedAt.Add(LastAfter()), true
+	}
+	if ok && r.Stale != nil && r.Stale(last, never) {
 		return Outcome{Is: Refused, Why: store.WhyWaited, Untried: true, Said: "It waited too long to be done"}
 	}
 	doer := r.Do[string(run.Kind)]

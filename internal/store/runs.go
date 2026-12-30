@@ -435,8 +435,8 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 		// One that was put off keeps its time and its row of pauses, which ClaimRun alone ends:
 		// being put back says nothing of whether the other program still asks for one.
 		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), claimed_until = '', "+
-			"not_before = CASE WHEN why = ? OR ? THEN not_before ELSE ? END WHERE id = ?",
-			WhyPutOff, notBefore.IsZero(), stamp(notBefore), id); err != nil {
+			"not_before = CASE why WHEN ? THEN not_before ELSE ? END WHERE id = ?",
+			WhyPutOff, stamp(notBefore), id); err != nil {
 			return err
 		}
 		switch {
