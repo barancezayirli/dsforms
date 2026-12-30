@@ -354,3 +354,17 @@ func soundTags(ours *sql.DB) error {
 	}
 	return nil
 }
+
+// errFilteredToCome is the answer until the pages have tags (T51).
+var errFilteredToCome = errors.New("messages are not counted or marked by a tag yet")
+
+// CountFiltered is how many messages the inbox of a form has with this filter, also by a tag that
+// is not among the most used.
+func (s *Store) CountFiltered(formID string, tag TagFilter) (int, error) {
+	return 0, errFilteredToCome
+}
+
+// MarkFilteredRead marks as read what the inbox of a form has with this filter.
+func (s *Store) MarkFilteredRead(formID string, tag TagFilter) error {
+	return errFilteredToCome
+}

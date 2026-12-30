@@ -221,6 +221,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 			return w.ListSubmissionsFiltered("f1", ReadAny, TagFilter{Key: "zz-tag"}, all, 9, 0)
 		},
 		"TagsOf":                   func(w *world) (any, error) { return w.TagsOf([]string{"s0", "s1"}) },
+		"CountFiltered":            func(w *world) (any, error) { return w.CountFiltered("f1", TagFilter{Key: "zz-tag"}) },
 		"TagCounts":                func(w *world) (any, error) { return tagCounts(w.Store, "f1") },
 		"SearchSubmissions":        func(w *world) (any, error) { return w.SearchSubmissions("price", all, 9) },
 		"ListSubmissions":          func(w *world) (any, error) { return w.ListSubmissions("f1") },
@@ -318,6 +319,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"MarkRead":           func(w *world) error { return w.MarkRead("s1") },
 		"MarkUnread":         func(w *world) error { return w.MarkUnread("s0") },
 		"MarkAllRead":        func(w *world) error { return w.MarkAllRead("f1") },
+		"MarkFilteredRead":   func(w *world) error { return w.MarkFilteredRead("f1", TagFilter{Key: "zz-tag"}) },
 		"DeleteSubmission":   func(w *world) error { return w.DeleteSubmission("s1") },
 		"DeleteSubmissions":  func(w *world) error { return second(w.DeleteSubmissions("f1", []string{"s0", "s1"})) },
 		"CreateWaitlist":     func(w *world) error { return w.CreateWaitlist(Waitlist{ID: "w2", Name: "New"}) },

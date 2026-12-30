@@ -59,7 +59,7 @@ func exports() []anExport {
 		}
 	}
 	return []anExport{
-		{"messages", []string{"id", "submitted_at", "ip", "read"}, func(t *testing.T, records []map[string]string) func() []byte {
+		{"messages", []string{"id", "submitted_at", "ip", "read", "tags"}, func(t *testing.T, records []map[string]string) func() []byte {
 			s, r := setupAdmin(t)
 			took(t, s.CreateForm(store.Form{ID: "f1", Name: "C"}))
 			for i, record := range records {

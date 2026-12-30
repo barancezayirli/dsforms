@@ -97,6 +97,14 @@ export async function write(page: Asking, form: string, messages: Record<string,
   }));
 }
 
+/** Puts these tags on a message, as its page does. */
+export async function tag(page: Asking, message: string, ...names: string[]): Promise<void> {
+  for (const add of names) {
+    const put = await page.request.post(`/admin/submissions/${message}/tag`, { form: { add }, maxRedirects: 0 });
+    if (put.status() !== 303) throw new Error(`"${add}" was not put on ${message}: ${put.status()} ${await put.text()}`);
+  }
+}
+
 /** Gives every held message back to its inbox, as "Not spam" does: what is odd enough for a test is often held. */
 export async function restoreHeld(page: Asking): Promise<void> {
   const list = await (await page.request.get('/admin/quarantine')).text();

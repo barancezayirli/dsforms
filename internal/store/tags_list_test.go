@@ -110,6 +110,62 @@ func TestHowManyMessagesATagIsOn(t *testing.T) { // TAG-R1
 	b.want("TAG-R1 with two deleted", counts("f1"), "sales lead=Sales lead 2, never seen=never seen 1")
 }
 
+// filters are those of a list, each with what "sorted" has for it in f1, in the order of the ids.
+var filters = map[string]struct {
+	tag  TagFilter
+	want string
+}{
+	"every message":          {AnyTag(), "both lead1 lead2 none1 none2 order"},
+	"one tag":                {TagFilter{Key: "sales lead"}, "both lead1 lead2"},
+	"without a tag":          {TagFilter{None: true}, "none1 none2"},
+	"a tag that none has":    {TagFilter{Key: "zz"}, ""},
+	"one of a held one only": {TagFilter{Key: "never seen"}, ""},
+	"what is no tag":         {TagFilter{Key: "' OR 1=1 --"}, ""},
+}
+
+func TestAFilterIsCountedAsItIsListed(t *testing.T) { // TAG-AC2, TAG-R2
+	t.Parallel()
+	b := sorted(t)
+	for name, tc := range filters {
+		if n, err := b.CountFiltered("f1", tc.tag); err != nil || n != len(strings.Fields(tc.want)) {
+			t.Errorf("TAG-AC2 %s: %d messages, %v; want those of %q", name, n, err, tc.want)
+		}
+	}
+	if n, err := b.CountFiltered("f2", TagFilter{Key: "sales lead"}); err != nil || n != 1 {
+		t.Errorf("TAG-AC2 the other form has %d with the tag, %v; want 1", n, err)
+	}
+	if n, err := b.CountFiltered("f1", TagFilter{}); err == nil {
+		t.Errorf("TAG-AC2 a filter that names no tag counts %d messages, want an error", n)
+	}
+}
+
+func TestOnlyWhatAFilterHasIsMarkedAsRead(t *testing.T) { // TAG-AC2 (default)
+	t.Parallel()
+	read := func(b *box) string {
+		all, err := b.ListSubmissionsFiltered("", ReadRead, AnyTag(), access.AllForms(), 99, 0)
+		b.must(err)
+		ids := subIDs(all)
+		slices.Sort(ids)
+		return strings.Join(ids, " ")
+	}
+	for name, tc := range filters {
+		b := sorted(t)
+		b.must(b.MarkUnread("lead1")) // the one that was read
+		if err := b.MarkFilteredRead("f1", tc.tag); err != nil {
+			t.Errorf("TAG-AC2 %s: %v", name, err)
+		}
+		b.want("TAG-AC2 read after marking "+name, read(b), tc.want)
+		if held, err := b.GetSubmission("spam"); err != nil || held.Read {
+			t.Errorf("TAG-AC2 marking %s: the held one is read: %v, %v", name, held.Read, err)
+		}
+	}
+	b := sorted(t)
+	if err := b.MarkFilteredRead("f1", TagFilter{}); err == nil {
+		t.Error("TAG-AC2 a filter that names no tag marks messages, want an error")
+	}
+	b.want("TAG-AC2 read after a filter that names no tag", read(b), "lead1")
+}
+
 func TestTheTagsOfMoreMessagesThanOnePage(t *testing.T) { // TAG-R1
 	t.Parallel()
 	b := sorted(t)

@@ -76,6 +76,8 @@ var waysIn = map[string][]wayIn{
 	"internal/handler AdminHandler.again":        {}, // which lets nothing in: TestTryAgainIsNotedWheneverTheProgramIsKilled
 	"internal/handler AdminHandler.TryAllAgain":  {}, // which lets nothing in: TestTryingAllAgainIsNotedWheneverTheProgramIsKilled
 	"internal/handler AdminHandler.FreebieAgain": {}, // which lets nothing in: TestSendingAFreebieAgainIsNotedWheneverTheProgramIsKilled
+	// It has only the steps for its tag wait, which the others have none of: TestATagFromThePageIsNotedWheneverTheProgramIsKilled.
+	"internal/handler AdminHandler.TagSubmission": {},
 }
 
 type wayIn struct {

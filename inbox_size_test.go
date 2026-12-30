@@ -20,6 +20,7 @@ func TestALargeInboxAsksAndReadsNoMoreThanASmallOne(t *testing.T) { // GRD-AC20,
 	aForm(t, s, "f1", "Small")
 	aForm(t, s, "f2", "Large")
 	many(t, s, "f1", 200)
+	allHave(t, s, "f1", "sales lead")
 	v := admin(t, r)
 	paths := map[string]string{
 		"the inbox":     "/admin/forms/%?page=2",
@@ -27,6 +28,8 @@ func TestALargeInboxAsksAndReadsNoMoreThanASmallOne(t *testing.T) { // GRD-AC20,
 		"a message":     "/admin/forms/%/submissions/%-60",
 		"search":        "/admin/search?q=boxes",
 		"another query": "/admin/search?q=nowhere",
+		"one tag":       "/admin/forms/%?tag=sales+lead&page=2",
+		"of that tag":   "/admin/forms/%/submissions/%-60?tag=sales+lead",
 	}
 	q := watchQueries(t, s)
 	type cost struct {
@@ -54,6 +57,7 @@ func TestALargeInboxAsksAndReadsNoMoreThanASmallOne(t *testing.T) { // GRD-AC20,
 	}
 	small := of("f1")
 	many(t, s, "f2", 10_000)
+	allHave(t, s, "f2", "sales lead")
 	for what, large := range of("f2") {
 		if large.queries != small[what].queries || large.queries < 3 || large.queries > 15 {
 			t.Errorf("GRD-AC20 %s: %d queries with 200 messages, %d with 10,000", what, small[what].queries, large.queries)

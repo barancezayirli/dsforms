@@ -42,7 +42,7 @@ var theTable = []struct {
 	{"Read messages, held ones and waitlists", true, []string{"GET /admin", "GET /admin/forms", "GET /admin/forms/{id}", "GET /admin/forms/{formID}/submissions/{subID}",
 		"GET /admin/search", "GET /admin/quarantine", "GET /admin/waitlists", "GET /admin/waitlists/{id}"}},
 	{`mark; "Not spam"`, true, []string{"POST /admin/forms/{id}/read-all", "POST /admin/quarantine/{id}/restore", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/picked",
-		"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again"}},
+		"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "POST /admin/submissions/{id}/tag"}},
 	{"Delete", false, []string{"POST /admin/forms/{id}/submissions/bulk-delete", "POST /admin/submissions/{id}/delete", "POST /admin/quarantine/delete",
 		"POST /admin/quarantine/empty", "POST /admin/waitlists/{id}/entries/{entryID}/delete"}},
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
@@ -239,7 +239,7 @@ func (o offer) send(v *visitor) answer {
 }
 
 // fillIns is what somebody writes into the fields that a page leaves empty.
-var fillIns = url.Values{"name": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "email": {"zz-new@people.example"}, "password": {"another long passphrase"}}
+var fillIns = url.Values{"name": {"zz-new"}, "add": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "email": {"zz-new@people.example"}, "password": {"another long passphrase"}}
 
 // offersOf opens every page there is, as somebody who follows every link, with what the side
 // panel shows, and gives the first offer of each route: of a link, and of a form with what
