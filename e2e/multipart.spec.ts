@@ -9,8 +9,8 @@ test.use(inOwnApp);
 test('GRD-R22, GRD-D26: a website that sends its form with a script, or with a file, reaches its owner', async ({ page, ownApp }) => {
   await signIn(page);
   const id = await newForm(page, { name: 'Contact' });
-  // The website, at an address of its own. Its script asks for nothing of the answer, which a page of another site
-  // may not read.
+  // The website, at an address of its own. Its script asks for nothing of the answer, as those do that were written
+  // before a page of another site could read it (json.spec.ts).
   const website = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end(`<!DOCTYPE html><title>shop</title><link rel="icon" href="data:,">

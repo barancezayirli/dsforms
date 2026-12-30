@@ -375,8 +375,9 @@ func (in *anInstall) ledTo(emails, chats int) []string {
 }
 
 // TestAPostMeansTheSameHoweverItIsSent: one list of posts, each with what must come of
-// it, is sent in three ways, by a browser and by a program.
-func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, T17-1
+// it, is sent in each way, by a browser and by a program. Whoever sends JSON is answered in
+// it, whatever else they say they take (TAG-R10, E18 of phase 5).
+func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, T17-1, TAG-R10
 	t.Parallel()
 	type fields = map[string]string
 	const (
@@ -471,7 +472,7 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 			ways := []struct {
 				how string
 				put func(...entry) (kind, body string)
-			}{{"as always", asAlways}, {"in parts", inParts}, {"in parts, by a program", byAProgram}}
+			}{{"as always", asAlways}, {"in parts", inParts}, {"in parts, by a program", byAProgram}, {"as JSON", asAnObject}}
 			led := make([][]string, len(ways)) // what the posts led to
 			send := func(t *testing.T, n int) {
 				t.Parallel()
@@ -489,11 +490,17 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 
 					taken := strings.Contains(p.to, "/")
 					switch wantJSON := p.json; {
-					case accept == chrome && taken:
+					case kind == asJSON && !taken: // the same is wrong with it, and said in JSON
+						status := http.StatusBadRequest
+						if strings.HasSuffix(p.path, "/gone") {
+							status = http.StatusNotFound
+						}
+						saysInJSON(t, where, a, status, "")
+					case accept == chrome && kind != asJSON && taken:
 						if a.status != http.StatusFound || a.to != p.to {
 							t.Errorf("%s: %d, to %q, want %q: %.200q", where, a.status, a.to, p.to, a.words)
 						}
-					case accept == chrome:
+					case accept == chrome && kind != asJSON:
 						if a.status < 400 || a.status > 499 || !strings.Contains(a.words, p.to) {
 							t.Errorf("%s: %d, to %q, %q, want the page %q", where, a.status, a.to, a.words, p.to)
 						}
@@ -515,6 +522,9 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 				}
 				if !t.Failed() && accept == chrome { // or it can't lead to the right things
 					led[n] = in.ledTo(emails, chats)
+					for i := range led[n] { // the sign for what is no text, which is the same written out
+						led[n][i] = strings.ReplaceAll(led[n][i], `\\ufffd`, "\ufffd")
+					}
 				}
 			}
 			t.Run("all", func(t *testing.T) { // ends when each has
@@ -623,14 +633,18 @@ func TestTextHasOneLimitHoweverItIsSent(t *testing.T) { // GRD-AC50, T17-2
 	}
 }
 
-func TestTheGuidesSayHowAFormMayBeSent(t *testing.T) { // GRD-R22, GRD-D26
+func TestTheGuidesSayHowAFormMayBeSent(t *testing.T) { // GRD-R22, GRD-D26, TAG-R10
 	t.Parallel()
 	for _, file := range []string{"README.md", "docs/waitlists.md"} {
 		text := contentOf(t, file)
 		matches(t, text, "GRD-R22 "+file+":", "that a form may be sent in parts, and that its files are not kept", "`multipart/form-data`", `(?i)\bfiles?\b[^.]*\bnot kept\b`)
 		if file == "README.md" {
-			matches(t, text, "GRD-R22 "+file+":", "how a script on another website sends one, and that it can't know whether the message was taken",
-				"`mode: ?[\"']no-cors[\"']`", `(?i)\b(can't|cannot|can not) read the answer\b`, `(?i)\b(can't|cannot|can not) (tell|know|see)\b[^.]*\btaken\b`)
+			matches(t, text, "TAG-R10 "+file+":", "that a post in JSON may have text, numbers, true and false, and lists of them, and that nothing nested is taken",
+				`(?i)\bnumbers?\b`, `\btrue\b`, `(?i)\blists?\b`, `(?i)\bnested\b`)
+		}
+		matches(t, text, "TAG-R10 "+file+":", "that a script on another website may send JSON, and reads the answer", `(?i)\bscript\b`, `application/json`, `(?i)\breads? the answer\b`)
+		if old := regexp.MustCompile(`(?i)(can't|cannot|can\s+not)\s+(read\s+the\s+answer|tell\s+whether)|no-cors`).FindString(text); old != "" {
+			t.Errorf("TAG-R10 %s: the guide still says %q: a script reads the answer now", file, old)
 		}
 		matches(t, text, "GRD-D26 "+file+":", "how large a post may be", `\b64 ?KB\b`, `\b10 ?MB\b`)
 	}

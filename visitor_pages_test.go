@@ -167,9 +167,13 @@ func ownPage(t *testing.T, where string, a answer, status int, says ...string) {
 	publicHeaders(t, where, a)
 }
 
+// takesFromAnySite are the addresses that a script on any website sends to: a form's and a waitlist's.
+var takesFromAnySite = regexp.MustCompile(`^/[fw]/[^/?]+(\?|$)`)
+
 // publicHeaders is T14-6: what an answer of a public address carries, as before but
-// for one thing. A page may stand in a frame of the website, or a visitor whose form
-// is in one would see nothing.
+// for two things. A page may stand in a frame of the website, or a visitor whose form
+// is in one would see nothing. And whatever a form or a waitlist answers to a post, the
+// script of any site may read, but none that sends cookies along (TAG-R10, E19 of phase 5).
 func publicHeaders(t *testing.T, where string, a answer) {
 	t.Helper()
 	for name, want := range map[string]string{
@@ -183,8 +187,14 @@ func publicHeaders(t *testing.T, where string, a answer) {
 	if strings.HasPrefix(a.header.Get("Content-Type"), "text/html") && a.to == "" {
 		framed(t, where, a, true)
 	}
+	if a.posted && takesFromAnySite.MatchString(a.path) {
+		if to := a.header.Values(allowedOrigin); !slices.Equal(to, []string{"*"}) {
+			t.Errorf(`TAG-R10 %s: %s is %q, want "*": the page that sent it can't read the answer`, where, allowedOrigin, to)
+		}
+	}
 	for name := range a.header {
-		if strings.HasPrefix(name, "Access-Control-") || name == "Set-Cookie" || name == "Refresh" {
+		forAnySite := name == allowedOrigin && a.posted && takesFromAnySite.MatchString(a.path)
+		if strings.HasPrefix(name, "Access-Control-") && !forAnySite || name == "Set-Cookie" || name == "Refresh" {
 			t.Errorf("T14-6 %s: the answer has %s: %q", where, name, a.header.Values(name))
 		}
 	}
@@ -440,7 +450,7 @@ func TestEveryRefusalSaysWhatToDo(t *testing.T) { // T14-4, GRD-AC42
 
 // TestTheAddressOfAFormSaysNothingOfWhetherItIsThere: opened, or asked in any other way
 // than a post, it answers the same, byte for byte, for a form or a waitlist that is
-// there and for one that is not.
+// there and for one that is not. What a browser asks before a post is in asked_first_test.go.
 func TestTheAddressOfAFormSaysNothingOfWhetherItIsThere(t *testing.T) { // GRD-D20, T14-6
 	t.Parallel()
 	r, _, places := public(t, nil)
@@ -456,7 +466,6 @@ func TestTheAddressOfAFormSaysNothingOfWhetherItIsThere(t *testing.T) { // GRD-D
 		}
 		req.Header.Set("Accept", strings.Join(append(accept, chrome), ", "))
 		req.Header.Set("Origin", "https://shop.example")
-		req.Header.Set("Access-Control-Request-Method", "POST")
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
