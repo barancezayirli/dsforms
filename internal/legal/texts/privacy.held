@@ -15,7 +15,8 @@ More about that: [Who is responsible for the data](/data).
 **When you have an account:**
 	rule what the list is about
 - your email address, former ones while you are in an organization, and your password.
-	test TestEveryColumnThatNamesAPersonIsDecided
+	test TestWhoeverIsOutLeavesWithEveryAddressTheyHad
+	test TestNothingIsLeftOfWhoeverIsGone
 The password is kept in a form that nobody can read back
 	test TestCreateUserBcryptsPassword
 	test TestAThiefOfTheMainDatabaseGetsOnlyHashes
@@ -55,20 +56,28 @@ To tell two visitors of one day apart, we make a number out of your internet add
 We set no cookie for it, load no script for it, and follow nobody to other websites. What happens inside a form, a message or the pages of your organization isn't counted.
 	test TestTheWebsiteLoadsNothingFromElsewhereAndNeedsNoScript
 	waits T69 what is counted
-When you sign up, we also note that an account began, made its first form, got its first message, or started, changed or ended a plan. An account is only a number there, without a name or an email address.
+When you sign up, we keep that day's number with your account.
+	waits T69 the number that is kept with an account
+So we see the way from a first visit to the steps after it: that an account began, made its first form, got its first message, or started, changed or ended a plan.
 	waits T69 the steps of use
+Your name, your email address and what you write are never part of it.
+	waits T69 what is sent, byte for byte
+When you delete your account, the number goes from it.
+	waits T69 deleting an account
 The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest.
 	waits T69 where it is sent
 	promise the server is ours
 **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either.
 	waits T69 both ways to say no
+If you sign up that way, the steps after it aren't counted either.
+	waits T69 signing up while not to be counted
 Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from.
 	test TestOnlyTheLogAsksForAnAddress
 With it go your notes, tags, rules and files, and what happened after each message.
 	test TestAnOwnerTakesEverythingAlong
 	test TestAnOpenMessageSaysWhatEachStepDid
 When something sent through a form is refused, held or dropped, a line in our logs has the internet address it came from, so that misuse can be stopped.
-	test TestTheLogNamesAVisitorByAnAddress
+	untrue a post that comes too often or is too large, or goes to a form that is not there, is refused without such a line
 Each organization has a database of its own.
 	test TestEachOrganizationHasADatabaseOfItsOwn
 We do with it only what Formward does for you.
@@ -152,6 +161,7 @@ What you delete is still in them for that long, and we use them only to put the 
 	promise they are used for nothing else, are made every day, and a copy that is kept elsewhere goes as soon
 If we put one back for an organization, what it had just before is kept aside for no longer than that, too.
 	promise whoever puts it back removes the file before-restore-… in time
+	guide Remove that file within the days of `KEEP_BACKUPS_DAYS`
 - **Lines in our logs:** {{.LogDays}} days.
 	setting KEEP_LOGS_DAYS
 	promise the server throws them away then; the program doesn't
@@ -173,7 +183,7 @@ The spam filter does sort messages by itself, and people can look at what it hel
 	test TestAHeldMessageShowsTheSameAsAfterNotSpam
 	test TestAHiddenOneShowsWhyItWasHeldAndNothingElse
 What fills in the hidden trap field of a form is dropped.
-	test TestTheTrapAnswersAsASignUpDoes
+	test TestSubmitHoneypotIgnored
 **If you aren't happy with us,** tell us, and we will say within 30 days what we did about it. You can also go to the authority for privacy where you live or where we are, at any time and without asking us first.
 	promise it is answered in time
 	rule what a law says

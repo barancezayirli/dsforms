@@ -65,7 +65,7 @@ Our copies for emergencies still have it for {{.BackupDays}} days, and then it i
 	setting KEEP_BACKUPS_DAYS
 	test TestCopiesThatAreTooOldGoOnceANewOneIsWhole
 We keep only a number that says it was deleted, and what a law makes us keep.
-	test TestNothingIsRememberedOfADeletedOrganization
+	test TestNothingOfItIsLeft
 	rule what a law says
 We are in {{.Law}}.
 	setting SERVICE_LAW

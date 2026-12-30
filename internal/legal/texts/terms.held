@@ -102,7 +102,7 @@ If the law where you live gives you a right to withdraw from a purchase, for exa
 	rule what a law says
 	promise a withdrawal is paid back by hand
 For messages and for emails, we email the owners when most of a month's number is used and when all of it is.
-	test TestTheOwnersHearOfALimitTwice
+	untrue about messages the second email goes out with the first one that waits, not when all of the number is used (TestTheOwnersHearOfALimitTwice)
 	test TestTheOwnersHearThatEmailsAreNearlyUsedAndThatTheyAre
 - **Messages and sign-ups:** what comes in over the limit is still taken in and kept, unread, for one month.
 	test TestAVisitorCanNotTellThatTheMonthIsFull
@@ -147,7 +147,7 @@ While an organization is suspended, its forms are closed, nothing is sent, **and
 The owners are told by email what happened and why.
 	waits T62 the email with the reason
 An owner can still export the organization, or delete it.
-	waits T62 the export of a suspended organization
+	waits T62 exporting and deleting a suspended organization
 **If you think we are wrong, answer that email.** We will look at it again and tell you what we decided and why. You can also go to a court or an authority.
 	promise the answer is read, and answered
 	rule what a law says

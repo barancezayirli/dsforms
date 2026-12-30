@@ -225,3 +225,48 @@ func TestTheGuideHasEverySettingOfTheService(t *testing.T) { // LCH-R4, E4
 		}
 	}
 }
+
+// TestTheServiceStartsWithAnEncryptedAddressAlone: whoever signs in to it types a password, and what people wrote is read
+// there. Only the computer that it runs on is reached without. How it is written is no way around that.
+func TestTheServiceStartsWithAnEncryptedAddressAlone(t *testing.T) { // LCH-R3
+	for _, address := range []string{
+		"http://forms.example", "HTTP://forms.example", "hTtP://forms.example:8080", " http://forms.example",
+		"http://localhost.example", "http://127.0.0.1.example", "http://localhost-example.example", "http://forms.localhost.example:8080",
+		"http://localhost@forms.example", "http://127.0.0.1:80@forms.example", "http://[::1]@forms.example", "http://forms.example/localhost", "http://forms.example?http://localhost", "http://forms.example#@localhost",
+		"http://me:zz-secret@localhost:8080", "https://me:zz-secret@forms.example", "https://me@forms.example",
+		"http://192.0.2.7", "http://10.0.0.5:8080", "http://0.0.0.0:8080", "http://[::]:8080", "http://[2001:db8::1]:8080", "http://127.1:8080",
+		"http://", "https://", "https:///zz", "https:forms.example", "https//forms.example", "httpsomething.example", "//forms.example", "forms.example", "localhost:8080", "ftp://localhost",
+	} {
+		_, _, refused := hostedWith(t, map[string]string{"BASE_URL": address})
+		if !strings.Contains(refused, "BASE_URL") || strings.Count(refused, "\n") != 1 {
+			t.Errorf("LCH-R3 with BASE_URL=%q it says %q, want it to name that one alone and not to start", address, refused)
+		}
+		if strings.Contains(refused, "zz-secret") {
+			t.Errorf("LCH-R3 with BASE_URL=%q the reason repeats the password: %q", address, refused)
+		}
+	}
+	// A cookie is kept for https where the setting begins so, in small letters: it is read as one.
+	for address, want := range map[string]string{
+		"https://forms.example": "https://forms.example", "https://forms.example/": "https://forms.example", "https://forms.example:8443": "https://forms.example:8443", "HTTPS://forms.example": "https://forms.example",
+		"http://localhost": "http://localhost", "http://localhost:8080": "http://localhost:8080", "HTTP://localhost:8080/": "http://localhost:8080",
+		"http://127.0.0.1:8080": "http://127.0.0.1:8080", "http://[::1]": "http://[::1]", "http://[::1]:8080": "http://[::1]:8080", "https://localhost:8443": "https://localhost:8443",
+	} {
+		if cfg, _, refused := hostedWith(t, map[string]string{"BASE_URL": address}); refused != "" || strings.TrimSuffix(cfg.BaseURL, "/") != want {
+			t.Errorf("LCH-R3 with BASE_URL=%q it has the address %q, want %q; it says %q", address, cfg.BaseURL, want, refused)
+		}
+	}
+}
+
+// TestAnInstallMayBeReachedWithoutEncryption, as before: many stand in a network of their own.
+func TestAnInstallMayBeReachedWithoutEncryption(t *testing.T) { // LCH-R3
+	dataFolder(t)
+	t.Setenv("HOSTED_DIR", "")
+	t.Setenv("DB_PATH", "mine.db")
+	t.Setenv("SECRET_KEY", "test-secret-key-32-chars-long!!")
+	for _, address := range []string{"", "http://forms.example", "http://10.0.0.5:8080", "http://localhost:8080"} {
+		t.Setenv("BASE_URL", address)
+		if cfg := Load(); cfg.BaseURL != address {
+			t.Errorf("LCH-R3 an install with BASE_URL=%q has %q", address, cfg.BaseURL)
+		}
+	}
+}

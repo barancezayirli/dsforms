@@ -448,3 +448,64 @@ func TestWhatALegalPageIsAskedWithIsNotRepeated(t *testing.T) { // LCH-R3
 		}
 	}
 }
+
+// ---- encrypted ----
+
+// staysEncrypted tells a browser to come with https alone for a year. The domains below this one are none of the
+// service's to decide about, and so is a list that comes with a browser.
+const staysEncrypted = "max-age=31536000"
+
+// TestTheServiceIsReachedEncrypted: each answer says so, whatever it is, since the first one may be any. On the service's
+// own computer without https, and on an install, none does: a browser would then find neither any more.
+func TestTheServiceIsReachedEncrypted(t *testing.T) { // LCH-R3
+	t.Parallel()
+	of := func(where string, header http.Header, want ...string) {
+		t.Helper()
+		if got := header.Values("Strict-Transport-Security"); !slices.Equal(got, want) {
+			t.Errorf("LCH-R3 %s tells the browser %q about https, want %q", where, got, want)
+		}
+	}
+	answers := func(h *hosted) map[string]answer {
+		v, ada := h.browser(), h.as(h.ada, h.acme)
+		return map[string]answer{
+			"the website": v.get("/"), "signing in": v.get("/admin/login"), "signing up": v.get("/signup"), "a page for nobody": v.get(rootOf(h.acme) + "/admin/forms"),
+			"a page of the app": must(t, ada.at("/forms"), http.StatusOK), "nothing": v.get("/zz-nowhere"), "a file": v.get("/static/favicon.svg"), "the health": v.get("/health"),
+			"a form that is not there": v.post("/f/zz-nowhere", url.Values{"message": {"Hello"}}), "a wrong password": v.post("/admin/login", url.Values{"username": {"zz"}, "password": {"zz"}}),
+			"a wrong way to ask": v.post("/health", nil), "an agent without a token": v.post("/mcp", nil),
+		}
+	}
+	for what, a := range answers(theService(t, withAgents)) {
+		of(what, a.header, staysEncrypted)
+	}
+	for _, own := range []string{"http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"} {
+		for what, a := range answers(theService(t, func(d *hostedDeps) { withAgents(d); d.cfg.BaseURL = own })) {
+			of(what+" at "+own, a.header)
+		}
+	}
+
+	// The program itself, with the setting as somebody types it.
+	built := forAnyFolder(t)
+	asks := func(p *program) http.Header {
+		t.Helper()
+		resp, err := http.Get(p.start(t) + "/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.Header
+	}
+	p := newProgram(t, built)
+	p.last = append(p.hosting(), "BASE_URL=HTTPS://forms.example")
+	of("the service at HTTPS://forms.example", asks(p), staysEncrypted)
+	p = newProgram(t, built)
+	p.last = p.hosting() // at 127.0.0.1
+	of("the service on its own computer", asks(p))
+	p = newProgram(t, built)
+	p.last = []string{"BASE_URL=https://forms.example"}
+	of("an install", asks(p))
+	p = newProgram(t, built)
+	p.last = append(p.hosting(), "BASE_URL=http://forms.example")
+	if why := reason(t, p.refuses(t)); !strings.Contains(why, "BASE_URL") {
+		t.Errorf("LCH-R3 at http://forms.example it does not start, and says %q, want the setting", why)
+	}
+}

@@ -30,9 +30,9 @@ We want to know how many people read this website and whether they find their wa
 
 To tell two visitors of one day apart, we make a number out of your internet address, **with its last part cut off,** and the kind of browser. The next day it is another number. We set no cookie for it, load no script for it, and follow nobody to other websites. What happens inside a form, a message or the pages of your organization isn't counted.
 
-When you sign up, we also note that an account began, made its first form, got its first message, or started, changed or ended a plan. An account is only a number there, without a name or an email address.
+When you sign up, we keep that day's number with your account. So we see the way from a first visit to the steps after it: that an account began, made its first form, got its first message, or started, changed or ended a plan. Your name, your email address and what you write are never part of it. When you delete your account, the number goes from it.
 
-The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest. **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either.
+The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest. **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either. If you sign up that way, the steps after it aren't counted either.
 
 ## What we keep for you
 Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from. With it go your notes, tags, rules and files, and what happened after each message. When something sent through a form is refused, held or dropped, a line in our logs has the internet address it came from, so that misuse can be stopped. Each organization has a database of its own. We do with it only what Formward does for you.
