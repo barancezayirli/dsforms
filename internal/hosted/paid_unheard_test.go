@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -100,7 +101,7 @@ var nightsMissed = map[string]func(s *shop, r *running) *running{
 }
 
 // clientBy is Stripe, asked on this way.
-func (s *shop) clientBy(way *between) *stripepay.Client {
+func (s *shop) clientBy(way http.RoundTripper) *stripepay.Client {
 	s.t.Helper()
 	client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: way, Now: s.now})
 	s.must(err)

@@ -9,7 +9,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -101,9 +100,11 @@ func TestANightThatIsStoppedGoesOnInTheNext(t *testing.T) { // LCH-R15, design E
 	}
 }
 
-// aRealOne is Stripe as far away as it is: each answer takes its time. It notes when each request came.
+// aRealOne is Stripe as far away as it is: each answer takes its time. It notes when each request of
+// the comparison came.
 type aRealOne struct {
-	to http.RoundTripper
+	to    http.RoundTripper
+	takes time.Duration // for each answer
 
 	mu   sync.Mutex
 	came []time.Time
@@ -111,9 +112,11 @@ type aRealOne struct {
 
 func (w *aRealOne) RoundTrip(r *http.Request) (*http.Response, error) {
 	w.mu.Lock()
-	w.came = append(w.came, time.Now())
+	if r.URL.Path != "/v1/products" && r.URL.Path != "/v1/prices" { // which the night reads before it compares anything
+		w.came = append(w.came, time.Now())
+	}
 	w.mu.Unlock()
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(w.takes)
 	return w.to.RoundTrip(r)
 }
 
@@ -134,6 +137,54 @@ func (w *aRealOne) inASecond() (most int) {
 // allowed is how many requests in a second a night may have. Stripe's own limit is higher, and those who buy
 // at that hour have to fit beside it.
 const allowed = 25
+
+// TestAQuickStripeIsAskedNoMoreThanAllowed: one that answers at once is asked as often in a second as a slow one.
+func TestAQuickStripeIsAskedNoMoreThanAllowed(t *testing.T) { // LCH-R15
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, r, all := manyPay(t, 30)
+		r.stops()
+		way := &aRealOne{to: s.stripe.Transport(), takes: time.Millisecond}
+		r = s.starts(setup{till: s.clientBy(way), compare: time.Hour})
+		s.sleeps(r)
+		if len(way.came) < 3*len(all) {
+			t.Fatalf("the night asks %d times of %d that paid, so this tests nothing", len(way.came), len(all))
+		}
+		if most := way.inASecond(); most > allowed {
+			t.Errorf("LCH-R15 in one second Stripe was asked %d times, want at most %d", most, allowed)
+		}
+		r.stops()
+	})
+}
+
+// TestMoreThanOneEmailNamesAreToldInTheNextNight, each once, and the first email says how many are left.
+func TestMoreThanOneEmailNamesAreToldInTheNextNight(t *testing.T) { // LCH-R15, design E19
+	t.Parallel()
+	const many, inOne = 53, 50
+	s, r, all := manyPay(t, many)
+	s.at(s.now().Add(time.Hour))
+	for _, one := range all {
+		s.isMovedByHand(one, "big")
+	}
+	s.unheard()
+	told := func() (n int) {
+		for n0 := range all {
+			n += len(s.named(n0))
+		}
+		return n
+	}
+	s.sleeps(r)
+	if got := told(); got != inOne {
+		t.Errorf("LCH-R15 in the first night %d are named, want %d", got, inOne)
+	}
+	if last := s.hasWritten("LCH-R15 in the first night", 1); !strings.Contains(last, fmt.Sprintf("%d more", many-inOne)) {
+		t.Errorf("LCH-R15 the email doesn't say that there are %d more:\n%s", many-inOne, last)
+	}
+	for range 2 {
+		s.sleeps(r)
+	}
+	s.eachIsNamedOnce("LCH-R15 two nights later", ofBig, 0, many)
+}
 
 // isLikeTheFirst writes down one more organization, that pays for what the first one does.
 func (s *shop) isLikeTheFirst(id string, n int, customer, subscription string) []string {
@@ -176,9 +227,8 @@ func TestSlow_FiveThousandThatPaidOnThe1st(t *testing.T) { // LCH-R15, LCH-AC14
 			s.isMovedByHand(one, "big")
 		}
 		s.unheard()
-		way := &aRealOne{to: s.stripe.Transport()}
-		client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: way, Now: s.now})
-		s.must(err)
+		way := &aRealOne{to: s.stripe.Transport(), takes: 50 * time.Millisecond}
+		client := s.clientBy(way)
 		for range 4 { // each in a program of its own, with the time that the service gives it
 			r = s.starts(setup{till: client, compare: time.Hour})
 			s.sleeps(r)

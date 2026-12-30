@@ -237,6 +237,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(second(w.DB().Exec("INSERT OR REPLACE INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
 		"VALUES (?, ?, 1, ?, 0, 0, '', '', '', '')", id, "sub_of_"+mark, "in_"+mark)))
 	w.must(w.KeepStoppedExtras(id, []string{"prod_of_" + mark}))
+	w.must(w.KeepPaidCheck(id, service.PaidCheck{Looked: noon, Differs: "paid Big, has Small", Month: noon.Add(time.Hour)}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
@@ -398,7 +399,15 @@ func notThere() map[string]func(f *filled) error {
 		"PaymentsOwed": func(f *filled) error { return hasNot(f)(f.PaymentsOwed(9)) },
 		"MissingDue":   func(f *filled) error { return hasNot(f)(f.MissingDue(f.now)) },
 		"MissingAll":   func(f *filled) error { return hasNot(f)(f.MissingAll()) },
-		"ChangesDue":   func(f *filled) error { return hasNot(f)(f.ChangesDue(f.now)) },
+		"PaidChecks": func(f *filled) error {
+			all, err := f.PaidChecks()
+			n := 0
+			if _, is := all[f.id]; is {
+				n = 1
+			}
+			return none(n, err)
+		},
+		"ChangesDue": func(f *filled) error { return hasNot(f)(f.ChangesDue(f.now)) },
 		"ExportsOf": func(f *filled) error {
 			all, err := f.ExportsOf(f.id)
 			return none(len(all), err)
@@ -474,7 +483,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "NoticeAddresses", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "StepsNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "DeletedAt", "Sold", "ServiceLog", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched"}
+	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched", "PaidNight"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.
