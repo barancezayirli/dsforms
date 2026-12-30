@@ -58,6 +58,12 @@ func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := r.Context().Err(); errors.Is(err, context.Canceled) {
 		return nil, without(err)
 	}
+	// Only what asks is paced: money that goes back is not held up.
+	if r.Method == http.MethodGet {
+		if err := pay.Await(r.Context()); err != nil {
+			return nil, without(err)
+		}
+	}
 	res, err := g.next.RoundTrip(r)
 	if err != nil {
 		return nil, without(err)

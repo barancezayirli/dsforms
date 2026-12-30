@@ -316,10 +316,7 @@ func (r request) changeItems(sub obj) *refusal {
 		if k := s.objects[text(sub["schedule"])]; kind != "none" && (k != nil && k["end_behavior"] != "release" || sub["pending_update"] != nil) {
 			s.t.Errorf("stripetest: to put something back was only tried where no end is noted and nothing waits for the bank")
 		}
-		if paused(sub) {
-			s.t.Errorf("stripetest: to put something back was not tried under a pause")
-		}
-		s.setItems(sub, rows)
+		s.setItems(sub, rows) // under a pause as well (tried on 2026-12-30)
 		s.waits(sub, lines)
 		r.marks(sub)
 		return nil

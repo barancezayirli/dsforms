@@ -274,6 +274,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"ToldOfTerms":                  func(f *filled) error { return third(f.ToldOfTerms(f.ada.ID, "2030-01-01")) },
 		"AnnouncementsDue":             func(f *filled) error { return second(f.AnnouncementsDue(2, service.Announcement{})) },
 		"AnnouncedTo":                  func(f *filled) error { return third(f.AnnouncedTo(f.announced)) },
+		"PaidChecks":                   func(f *filled) error { return second(f.PaidChecks()) },
+		"PaidNight":                    func(f *filled) error { return second(f.PaidNight()) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
@@ -456,6 +458,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"TakeEmail":     func(f *filled) error { return third(f.TakeEmail(f.id)) },
 		"GiveEmailBack": func(f *filled) error { return f.GiveEmailBack(f.email) },
 		"RoundDone":     func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
+		"KeepPaidCheck": func(f *filled) error { return f.KeepPaidCheck(f.id, service.PaidCheck{Looked: noon}) },
+		"PaidNightDone": func(f *filled) error { return f.PaidNightDone(noon) },
 		"LookedAt":      func(f *filled) error { return f.LookedAt(f.look) },
 		"MailDue":       func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
 		"MailSent":      func(f *filled) error { return f.MailSent(f.mail) },

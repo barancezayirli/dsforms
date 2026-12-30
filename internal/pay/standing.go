@@ -169,6 +169,9 @@ func MonthBegins(t time.Time) time.Time {
 	return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
+// LastMoment is the last one here of a month that ends at until. Choices are kept to the full second.
+func LastMoment(until time.Time) time.Time { return MonthBegins(until).Add(-time.Second) }
+
 // turned is the moment at which what is noted for t begins: with the day for a 1st, which is
 // when the counts turn, and else at its own time.
 func turned(t time.Time) time.Time {

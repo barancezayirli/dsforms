@@ -266,7 +266,7 @@ func everyCall() []call {
 			return nothing(s.client.EndNow(ctx, aKey, s.subscription))
 		}, true},
 		{"Pause", paying, func(ctx context.Context, s *shop) (any, error) {
-			return nothing(s.client.Pause(ctx, s.subscription))
+			return nothing(s.client.Pause(ctx, s.subscription, time.Time{}))
 		}, true},
 		{"GoOn", func(t *testing.T, s *shop) {
 			paying(t, s)
@@ -284,6 +284,10 @@ func everyCall() []call {
 		{"GoneBack", func(t *testing.T, s *shop) { // only what tells of money that went back answers anything
 			s.bought(stripetest.Disputed, s.small)
 		}, func(ctx context.Context, s *shop) (any, error) { return s.client.GoneBack(ctx, time.Time{}) }, false},
+		{"PaidSince", paying, func(ctx context.Context, s *shop) (any, error) {
+			some, _, err := s.client.PaidSince(ctx, time.Time{}, "")
+			return some, err
+		}, false},
 		{"Invoices", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Invoices(ctx, s.customer) }, false},
 		{"Receipts", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Receipts(ctx, s.customer) }, false},
 		{"SendReceipts", paying, func(ctx context.Context, s *shop) (any, error) {
