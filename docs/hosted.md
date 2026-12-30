@@ -65,6 +65,8 @@ formward org list
 formward org plan <organization> <plan>
 formward org exception <organization> <setting=value>... until=<last day> why=<reason>
 formward org exception <organization> none
+formward org suspend <organization> why=<reason>
+formward org open <organization>
 ```
 
 | Setting | What it allows |
@@ -88,6 +90,56 @@ formward org exception <organization> none
 
 With [Stripe set up](#selling-plans-through-stripe), `plan set` and `org plan` are
 refused: plans are changed in Stripe. `org exception` stays.
+
+## Suspending an organization
+
+```bash
+formward org suspend <organization> why=<reason>
+formward org open <organization>
+```
+
+`org suspend` shuts an organization that must not go on. It deletes nothing, and
+`org open` opens it again as it was. (`org restore` is something else: it puts a copy
+back.) The reason is sent to its owners by email, so write it for them.
+
+While it is suspended:
+
+- Its forms, waitlists, hosted forms, freebies and pages of thanks answer that the form
+  is closed, and nothing is stored. Visitors aren't told why. The link to leave a
+  waitlist goes on working.
+- Anybody who opens one of its pages is told that it is suspended. An owner is offered
+  "Write to us" (`CONTACT_EMAIL`), "Export everything" and "Delete organization";
+  anybody else reads which owner to ask. Members can still leave it, and everybody
+  keeps their account and their other organizations.
+- Its tokens and connected apps are refused, and no app can be connected. None is
+  ended: they work again once it is open.
+- Nothing runs for it: no step after a message, no email to a waitlist, no notice of a
+  limit. A step whose last try fell into the suspension is not done later. Old messages
+  are deleted as always.
+- Nothing is charged. Its subscriptions are paused at Stripe, what was taken meanwhile
+  is paid back, and a payment that was missing gets these days on top of its two weeks.
+  A dispute runs on.
+- Its owner can delete it without cancelling first. What is left of a paid month is not
+  paid back.
+
+The command only writes in the database. The running service then pauses Stripe and
+sends the emails, within about a minute, or when it is started next. Opened on the
+1st of a month before 11:00 UTC, or while Stripe still has the month's bill as a
+draft, it goes on being paused until that month has passed, so that it isn't charged.
+
+### The log
+
+Each of these two commands is written in a log in the service's own database, also one that
+changed nothing, and so is what the service then did at Stripe, or that it still waits.
+The database is `service.db` in `HOSTED_DIR`.
+Lines are never changed or removed. No command shows it yet:
+
+```bash
+sqlite3 "$HOSTED_DIR/service.db" "SELECT at, did, about, ended FROM service_log ORDER BY rowid"
+```
+
+Going back to a version from before this one opens a suspended organization again,
+since that version doesn't know of it. What was paused at Stripe stays paused.
 
 ## Selling plans through Stripe
 
@@ -435,8 +487,8 @@ organization has to make somebody else an owner first.
 ## Deleting an organization
 
 An owner does it under Organization, Data, by typing its name. It can't be undone.
-Something paid that goes on has to be cancelled first; what is left of a paid month is
-not paid back.
+Something paid that goes on has to be cancelled first, except while it is
+[suspended](#suspending-an-organization); what is left of a paid month is not paid back.
 
 - From that moment nobody finds it: not its members, tokens or connected apps, not the
   visitors of its forms, and not whoever has an invite.
