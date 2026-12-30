@@ -54,3 +54,57 @@ func TestAWordThatTheFilterCountsItselfIsKnown(t *testing.T) { // TAG-R5, E22, T
 		}
 	}
 }
+
+func blocks(ruleType, value string) Rule {
+	return Rule{Kind: KindBlock, Type: ruleType, Value: value}
+}
+
+// TestAWordThatHasARuleIsCountedOnce: the score that a message has came with the word in it already.
+func TestAWordThatHasARuleIsCountedOnce(t *testing.T) { // TAG-R5, E22, T56 W1
+	t.Parallel()
+	theirs := []Rule{blocks(TypeKeyword, "cheap tea"), blocks(TypeDomain, "evil.example"), blocks(TypeKeyword, "pots")}
+	says := map[string]string{"message": "Cheap tea and pots"}
+	for word, want := range map[string]bool{"cheap tea": false, " Cheap TEA ": false, "pots": false, "tea": true, "cheap tea and": true, "nobody": false} {
+		// One word was counted, and one more reaches the line.
+		if got := Caught(blocks(TypeKeyword, word), theirs, says, "", "", 5, 10); got != want {
+			t.Errorf("E22 beside their own words a rule for %q would have held it: %v, want %v", word, got, want)
+		}
+	}
+	allows := []Rule{{Kind: KindAllow, Type: TypeKeyword, Value: "cheap tea"}} // which does nothing
+	if !Caught(blocks(TypeKeyword, "cheap tea"), allows, says, "", "", 5, 10) {
+		t.Error("E22 a word that no block rule is for is taken for one that has a rule")
+	}
+}
+
+// TestTheRuleThatDoesItAlreadyIsFound: one that is there and catches whatever the other would.
+func TestTheRuleThatDoesItAlreadyIsFound(t *testing.T) { // TAG-R5, E22, T56 W1
+	t.Parallel()
+	word, address, domain := blocks(TypeKeyword, "cheap tea"), blocks(TypeEmail, "eve@evil.example"), blocks(TypeDomain, "spam.example")
+	there := []Rule{word, address, domain, blocks(TypeKeyword, "casino"), {Kind: KindAllow, Type: TypeEmail, Value: "ada@lind.example"}, {Kind: KindAllow, Type: TypeDomain, Value: "lind.example"}}
+	for _, tt := range []struct {
+		tried, want Rule
+	}{
+		{word, word},
+		{blocks(TypeKeyword, "  Cheap TEA "), word},
+		{blocks(TypeKeyword, "tea"), Rule{}},
+		{blocks(TypeKeyword, "very cheap tea"), Rule{}}, // which adds to the score besides
+		{address, address},
+		{blocks(TypeEmail, "bob@evil.example"), Rule{}},
+		{blocks(TypeDomain, "evil.example"), Rule{}}, // more than the one address
+		{domain, domain},
+		{blocks(TypeEmail, "eve@spam.example"), domain},
+		{blocks(TypeEmail, "eve@mail.spam.example"), domain},
+		{blocks(TypeDomain, "mail.spam.example"), domain},
+		{blocks(TypeDomain, "notspam.example"), Rule{}},
+		{blocks(TypeDomain, "example"), Rule{}},
+		{blocks(TypeEmail, "ada@lind.example"), Rule{}}, // an allow rule holds nobody
+		{blocks(TypeDomain, "lind.example"), Rule{}},
+	} {
+		if got, is := ThereAlready(tt.tried, there); got != tt.want || is != (tt.want != Rule{}) {
+			t.Errorf("E22 what %s %q would do is done by %+v, %v; want %+v", tt.tried.Type, tt.tried.Value, got, is, tt.want)
+		}
+		if got, is := ThereAlready(tt.tried, nil); is {
+			t.Errorf("E22 where there is no rule %+v does it already", got)
+		}
+	}
+}

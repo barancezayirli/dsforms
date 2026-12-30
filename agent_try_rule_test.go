@@ -127,6 +127,53 @@ func TestAWordThatTheFilterCountsAlreadyIsSaidToBeOne(t *testing.T) { // TAG-R5,
 	}
 }
 
+// TestARuleThatIsThereAlreadyIsSaidToBeThere, whatever it is for, and a word is not counted twice for it.
+func TestARuleThatIsThereAlreadyIsSaidToBeThere(t *testing.T) { // TAG-R5, E22, T56 W1
+	t.Parallel()
+	const (
+		there    = "There is a rule for this already, so another one would change nothing."
+		byDomain = "The rule for the domain spam.example holds this already, so another one would change nothing."
+	)
+	b := buildsAtHome(t)
+	b.form("f1")
+	b.in(func(s *store.Store) {
+		m := written(t, "f1", "tea", time.Hour, map[string]string{"email": "ada@lind.example", "message": "Cheap tea boxes"})
+		m.SpamScore, m.HeldThreshold = 5, 6 // for the word that has a rule
+		if _, err := s.TakeSubmission(m, store.NoLimit()); err != nil {
+			t.Fatal(err)
+		}
+		held(t, s, "f1", "eve", time.Hour, map[string]string{"email": "eve@evil.example", "message": "Hello"})
+		held(t, s, "f1", "sam", time.Hour, map[string]string{"email": "sam@spam.example", "message": "Hello"})
+		for _, one := range [][3]string{
+			{screen.KindBlock, screen.TypeKeyword, "cheap tea"}, {screen.KindBlock, screen.TypeEmail, "eve@evil.example"},
+			{screen.KindBlock, screen.TypeDomain, "spam.example"}, {screen.KindAllow, screen.TypeEmail, "bob@bond.example"},
+		} {
+			if _, err := s.AddFilterRule(one[0], one[1], one[2], ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	for _, tt := range []struct{ kind, value, found, says string }{
+		{screen.TypeKeyword, "cheap tea", "0 accepted, 0 held; ", there},
+		{screen.TypeKeyword, "  Cheap TEA ", "0 accepted, 0 held; ", there},
+		{screen.TypeKeyword, "tea boxes", "1 accepted, 0 held; tea", ""},
+		{screen.TypeEmail, "eve@evil.example", "0 accepted, 1 held; ", there},
+		{screen.TypeEmail, "EVE@evil.example", "0 accepted, 1 held; ", there},
+		{screen.TypeDomain, "spam.example", "0 accepted, 1 held; ", there},
+		{screen.TypeEmail, "sam@spam.example", "0 accepted, 1 held; ", byDomain},
+		{screen.TypeDomain, "evil.example", "0 accepted, 1 held; ", ""},
+		{screen.TypeEmail, "bob@bond.example", "0 accepted, 0 held; ", ""}, // they are let in, and a block rule is none of that
+	} {
+		if got := b.tries(tt.kind, tt.value); got != "of 3: "+tt.found {
+			t.Errorf("E22 a rule for the %s %q is tried: %q, want %q", tt.kind, tt.value, got, "of 3: "+tt.found)
+		}
+		said := b.does("try_block_rule", map[string]any{"type": tt.kind, "value": tt.value}).at("message")
+		if got := strings.Contains(said, "would change nothing"); got != (tt.says != "") || !strings.HasSuffix(said, tt.says) {
+			t.Errorf("E22 of the %s %q it says %q, want %q at its end", tt.kind, tt.value, said, tt.says)
+		}
+	}
+}
+
 // TestARuleIsTriedOnTheLastThousand alone, accepted and held together, and names the ten newest.
 func TestARuleIsTriedOnTheLastThousand(t *testing.T) { // E22
 	t.Parallel()
