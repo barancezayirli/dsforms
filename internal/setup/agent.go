@@ -83,10 +83,13 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 	set(&is.Form.ReadyTitle, asked.Title)
 	set(&is.Form.ReadyButton, asked.Button)
 	set(&is.Form.ReadyThanks, asked.Thanks)
+	name := is.Form.Name // one that is refused, however long, is not looked through for addresses
 	// A name that stays is not asked again. A new form has none, so it is always asked then.
 	if asked.Name != nil && (is.Form.Name != was.Form.Name || was.Form.Name == "") {
-		_, found, _ := r.Basics(store.Form{Name: is.Form.Name}, nil) // nothing is read, so no error
-		wrong = append(wrong, found...)
+		_, found, _ := r.Basics(store.Form{Name: is.Form.Name}, nil, nil) // nothing is read, so no error
+		if wrong = append(wrong, found...); len(found) > 0 {
+			name = was.Form.Name
+		}
 	}
 
 	words, found := Ready(store.Form{ReadyTitle: is.Form.ReadyTitle, ReadyButton: is.Form.ReadyButton, ReadyThanks: is.Form.ReadyThanks})
@@ -122,7 +125,7 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 
 	// Only what the agent writes is held to have no address: what a person wrote may have one.
 	var written []string
-	for _, one := range [][2]string{{was.Form.Name, is.Form.Name}, {was.Form.ReadyTitle, is.Form.ReadyTitle},
+	for _, one := range [][2]string{{was.Form.Name, name}, {was.Form.ReadyTitle, is.Form.ReadyTitle},
 		{was.Form.ReadyButton, is.Form.ReadyButton}, {was.Form.ReadyThanks, is.Form.ReadyThanks}, {was.Form.Trap, is.Form.Trap}} {
 		if one[0] != one[1] {
 			written = append(written, one[1])

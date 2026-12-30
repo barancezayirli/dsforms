@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -89,20 +90,21 @@ func (r Rules) Judge(posted Posted) (kept map[string]string, wrong []Problem) {
 	}
 	sent := spellings(posted.Values)
 	for _, f := range r.List {
-		names := sent[folded(f.Name)]
-		if len(names) > 1 {
+		names, ok := f.spelled(sent)
+		if !ok {
 			wrong = append(wrong, Problem{f.Name, SentTwice})
 			continue
 		}
 		var values []string
 		file := false
-		if len(names) == 1 {
-			values = posted.Values[names[0]]
-			_, file = posted.Files[names[0]]
+		for _, name := range names {
+			values = append(values, posted.Values[name]...)
+			_, is := posted.Files[name]
+			file = file || is
 		}
 		if value, why := f.keeps(values, file); why != "" {
 			wrong = append(wrong, Problem{f.Name, why})
-		} else if len(names) == 1 {
+		} else if len(names) > 0 {
 			kept[f.Name] = value
 		}
 	}
@@ -113,17 +115,23 @@ func (r Rules) Judge(posted Posted) (kept map[string]string, wrong []Problem) {
 }
 
 // Files is those of what Judge keeps whose value stands for a file, each with the file's name,
-// by the names that Judge gives. A chosen field that holds an address keeps no file.
+// by the names that Judge gives. A chosen field that holds an address keeps no file, and one that
+// came in several spellings is a file only where each is: what is typed in one has to be read.
 func (r Rules) Files(posted Posted) map[string]string {
 	if r.Any {
 		return posted.Files
 	}
 	sent, out := spellings(posted.Values), map[string]string{}
 	for _, f := range r.List {
-		if names := sent[folded(f.Name)]; len(names) == 1 && !f.holdsAddress() {
-			if file, is := posted.Files[names[0]]; is {
-				out[f.Name] = file
+		names, _ := f.spelled(sent)
+		var files []string
+		for _, name := range names {
+			if file, is := posted.Files[name]; is {
+				files = append(files, file)
 			}
+		}
+		if len(files) > 0 && len(files) == len(names) && !f.holdsAddress() {
+			out[f.Name] = Joined(files)
 		}
 	}
 	return out
@@ -141,6 +149,18 @@ func spellings(values url.Values) map[string][]string {
 		}
 	}
 	return out
+}
+
+// spelled are the names of sent that are this field, in one order whatever theirs is. ok is false
+// where there are several and one would have to be picked. A field that refuses nothing keeps what
+// each has: a message with both was taken before the field was chosen.
+func (f Field) spelled(sent map[string][]string) (names []string, ok bool) {
+	names = sent[folded(f.Name)]
+	if len(names) > 1 && !f.RefusesNothing() {
+		return nil, false
+	}
+	slices.Sort(names)
+	return names, true
 }
 
 // lineBreaks are what ends a line.

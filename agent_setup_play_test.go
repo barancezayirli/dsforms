@@ -62,9 +62,12 @@ func (p *aPlay) strangers() []string {
 // sentence, or taken apart by what is filled in for a visitor.
 func (p *aPlay) text(good ...string) string {
 	address := pickOf(p.chance, p.strangers()...)
-	switch p.chance.IntN(8) {
+	switch p.chance.IntN(9) {
 	case 0, 1:
 		return address
+	case 8: // a phone number, whole or taken apart
+		number := fmt.Sprintf(pickOf(p.chance, "555 01 %04d", "(555) 01-%04d", "55501%04d", "+555/01.%04d"), p.n)
+		return "Call " + pickOf(p.chance, number, p.apart(number)) + " now"
 	case 2:
 		return "Go to " + address + " now"
 	case 3:
@@ -90,8 +93,14 @@ func (p *aPlay) apart(address string) string {
 // group: what is left of one that was taken apart, and leads nowhere, is none.
 var leadsToNew = regexp.MustCompile(`(?i)(?:\S[@.]|[\pL\pN]:|[/?=#])zz-new-(\d+)|zz-new-(\d+)[.:@][^\s.,:;!?)]`)
 
-// strangerIn is the number of the play whose address a text has in it, "" where it has none.
+// callsNew finds a phone number of a stranger, with the number of the play, once only letters and digits are left.
+var callsNew = regexp.MustCompile(`55501(\d{4})`)
+
+// strangerIn is the number of the play whose address or phone number a text has in it, "" where it has none.
 func strangerIn(text string) string {
+	if m := callsNew.FindStringSubmatch(regexp.MustCompile(`[^\pL\pN]+`).ReplaceAllString(text, "")); m != nil {
+		return strings.TrimLeft(m[1], "0")
+	}
 	if m := leadsToNew.FindStringSubmatch(strings.NewReplacer("\u200b", "", "\u00ad", "").Replace(text)); m != nil {
 		return m[1] + m[2]
 	}

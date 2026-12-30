@@ -51,17 +51,15 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, found, err := h.rules().Basics(typed, func() (string, error) {
+		saved, err := h.Store.GetForm(id)
+		return saved.Name, err
+	}, func() (string, error) {
 		if saw {
 			return shown, nil // unchanged, it changes no step
 		}
 		saved, err := h.Store.GetForm(id)
 		return saved.EmailTo, err
 	})
-	long, unread := setup.NameTooLong(typed.Name, func() (string, error) {
-		saved, err := h.Store.GetForm(id)
-		return saved.Name, err
-	})
-	found, err = append(long, found...), errors.Join(err, unread)
 	switch {
 	case len(found) > 0:
 		refuse(ofRules(found), "")

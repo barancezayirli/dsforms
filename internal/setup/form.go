@@ -1,9 +1,9 @@
 package setup
 
 import (
-	"unicode/utf8"
-
+	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -17,7 +17,7 @@ import (
 // its page: "name", "email_to", "redirect", "webhook_url".
 func (r Rules) Form(typed store.Form) (store.Form, []Mistake) {
 	// Nothing is read for a new one, so there is no error.
-	f, wrong, _ := r.Basics(typed, nil)
+	f, wrong, _ := r.Basics(typed, nil, nil)
 	// A stored redirect is also the allowlist for _redirect on this form, so a
 	// typo here fails twice and silently: the redirect stops working, and every
 	// _redirect that named that origin starts falling back with no visible
@@ -47,33 +47,29 @@ func (r Rules) Form(typed store.Form) (store.Form, []Mistake) {
 }
 
 // Basics is the name and the notify address of a form as they are stored, and what is wrong with
-// them. stored reads the address that is kept, and is nil for a new form: one that comes back
-// unchanged stays as it is, whatever it is. Its error leaves the address unjudged.
-func (r Rules) Basics(typed store.Form, stored func() (string, error)) (store.Form, []Mistake, error) {
-	var wrong []Mistake
+// them. name and address read those that are kept, each only where it is needed, and are nil for a
+// new form: one that comes back unchanged stays as it is, whatever it is. An error of them leaves
+// what they read unjudged.
+func (r Rules) Basics(typed store.Form, name, address func() (string, error)) (store.Form, []Mistake, error) {
+	wrong, unread := nameTooLong(typed.Name, name)
 	if sender.Blank(typed.Name) {
 		wrong = append(wrong, Mistake{"name", "Type a name, so you can tell your forms apart."})
 	}
-	// The name of a form that is there is asked with the one that it has (NameTooLong).
-	if stored == nil {
-		long, _ := NameTooLong(typed.Name, nil) // nothing is read, so no error
-		wrong = append(wrong, long...)
-	}
-	to, none, err := Address(typed.EmailTo, !r.Hosted, stored)
+	to, none, err := Address(typed.EmailTo, !r.Hosted, address)
 	typed.EmailTo = to
 	if none {
 		wrong = append(wrong, Mistake{"email_to", noAddressIn(to)})
 	}
-	return typed, wrong, err
+	return typed, wrong, errors.Join(unread, err)
 }
 
 // mostOfAFormName is how many letters the name of a form can have.
 const mostOfAFormName = 200
 
-// NameTooLong is what is wrong with a name of a form that is new: a longer one that a form has
+// nameTooLong is what is wrong with a name of a form that is new: a longer one that a form has
 // already stays, so that the form can still be saved. old reads that one, and is nil for a new
 // form.
-func NameTooLong(name string, old func() (string, error)) ([]Mistake, error) {
+func nameTooLong(name string, old func() (string, error)) ([]Mistake, error) {
 	if utf8.RuneCountInString(name) <= mostOfAFormName {
 		return nil, nil
 	}

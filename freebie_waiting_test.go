@@ -344,6 +344,50 @@ func TestALinkWithAnotherNameIsShownFirst(t *testing.T) { // TAG-R6, E9
 	}
 }
 
+// TestALinkIsTurnedOnWithTheEmailThatWasShown: an agent can write the subject and the text again while its link waits.
+// The page shows both, whatever the form gives now, and a person who pressed on others is shown the new ones first.
+func TestALinkIsTurnedOnWithTheEmailThatWasShown(t *testing.T) { // TAG-R6, E9, E12, T58
+	t.Parallel()
+	for what, gives := range givesFirst {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			r, s := testRouter(t)
+			v := admin(t, r)
+			aForm(t, s, "f1", "Quote request")
+			gives(t, s)
+			linkWaits(t, s, "f1", newGuide)
+			writes := func(subject, text string) {
+				if _, err := s.DB().Exec("UPDATE freebies SET subject = ?, body = ? WHERE form_id = 'f1'", subject, text); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writes("Your <b>prices</b>", "Hi {{name}},\n\nhere they are.")
+			shows := func(a answer, subject, text string) {
+				t.Helper()
+				if reads := plainly(a).reads(); !strings.Contains(reads, "Subject "+subject+" Text of the email "+text) {
+					t.Errorf("E9 the page does not say the subject %q and the text %q: %.600q", subject, text, mainOf(plainly(a)).reads())
+				}
+			}
+			page := v.get(itsFreebie)
+			shows(page, "Your <b>prices</b>", "Hi {{name}}, here they are.")
+			for _, now := range [][2]string{{"Your bank", "Hi {{name}},\n\nhere they are."}, {"Your bank", "Hi {{name}}, your bank wrote."}} {
+				writes(now[0], now[1])
+				was := givenBy(t, s, "f1")
+				a := v.lands(v.press(page, turnItOn, nil))
+				if givenBy(t, s, "f1") != was || waitsAt(t, s, "f1") != newGuide || !saysChanged.MatchString(notices(a)) || !strings.Contains(notices(a), "email") {
+					t.Errorf("TAG-R6 with another email since, the page says %q, the form gives %.200q, and %q waits", notices(a), givenBy(t, s, "f1"), waitsAt(t, s, "f1"))
+				}
+				shows(a, now[0], strings.Join(strings.Fields(now[1]), " "))
+				page = a
+			}
+			v.lands(v.press(page, turnItOn, nil))
+			if f, err := s.Freebie("f1"); err != nil || f.Link != newGuide || f.Subject != "Your bank" || f.Text != "Hi {{name}}, your bank wrote." {
+				t.Errorf("TAG-R6 pressed on the page that shows it, the form gives %+v, %v", f, err)
+			}
+		})
+	}
+}
+
 // TestASecondPressOnALinkChangesNothing, also once its owner has another freebie, or none, or no form.
 func TestASecondPressOnALinkChangesNothing(t *testing.T) { // TAG-AC9, TAG-R6, E12
 	t.Parallel()

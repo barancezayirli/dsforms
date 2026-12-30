@@ -15,17 +15,19 @@ import (
 
 // waitingLink is that link as the section shows it.
 // ShownAs is what "Turn it on" sends back.
-type waitingLink struct{ Shown, ShownAs, Name, By, When, Says, DropTitle, DropText string }
+type waitingLink struct{ Shown, ShownAs, Name, Subject, Text, By, When, Says, DropTitle, DropText string }
 
-// linkShownAs tells the link that waits from another, by it and by its name.
-func linkShownAs(f store.Freebie) string { return hashed(f.LinkWaits, f.LinkName) }
+// linkShownAs tells the link that waits from another, by it, its name and its email.
+func linkShownAs(f store.Freebie) string {
+	return hashed(f.LinkWaits, f.LinkName, f.Subject, f.Text)
+}
 
 // linkWaiting is the link that waits of what a form gives, nil for none.
 func linkWaiting(f store.Freebie) *waitingLink {
 	if f.LinkWaits == "" {
 		return nil
 	}
-	w := &waitingLink{Shown: readableAddress(f.LinkWaits), ShownAs: linkShownAs(f), Name: f.LinkName, By: f.LinkBy,
+	w := &waitingLink{Shown: readableAddress(f.LinkWaits), ShownAs: linkShownAs(f), Name: f.LinkName, Subject: f.Subject, Text: f.Text, By: f.LinkBy,
 		Says: linkWaitsSays, DropTitle: dropTitle, DropText: dropText(f)}
 	if !f.LinkAt.IsZero() {
 		w.When = f.LinkAt.UTC().Format(lineTime)
