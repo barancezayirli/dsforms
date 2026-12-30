@@ -360,10 +360,14 @@ func TestSomebodyElseIsAtItJustThen(t *testing.T) { // TAG-AC9, TAG-R6, E9
 		fine func(now *store.Step, says string) bool // now is nil where the step is gone
 	}{
 		"changes the address": {
-			func(s *store.Store, was store.Step) error { return s.RetargetStep(was.ID, other) },
+			// An agent can change it while it waits alone.
+			func(s *store.Store, was store.Step) error {
+				_, err := s.DB().Exec("UPDATE steps SET target = ? WHERE id = ? AND waits = 1", other, was.ID)
+				return err
+			},
 			// Turned on first as it was shown, or not at all.
 			func(now *store.Step, says string) bool {
-				return now != nil && (now.On && strings.Contains(says, itIsOn) || now.Waits && !strings.Contains(says, itIsOn))
+				return now != nil && (now.On && now.Target == ordersHook && strings.Contains(says, itIsOn) || now.Waits && now.Target == other && !strings.Contains(says, itIsOn))
 			}},
 		"removes it": {
 			func(s *store.Store, was store.Step) error { return s.RemoveStep(was.ID) },
@@ -612,7 +616,7 @@ func TestWhatGoesIntoTwentyIsSeenFirst(t *testing.T) { // TAG-AC9, TAG-R6, E9
 	if got := buttonsOf(mainOf(page)); !slices.Equal(got, []string{turnItOn, "Remove"}) {
 		t.Errorf("TAG-AC9 in Twenty the buttons are %q", got)
 	}
-	if err := c.s.RemapStep(made.ID, store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}, {From: "zz phone", To: store.ToNote}, {From: "zz salary", To: store.ToCompany}})); err != nil {
+	if err := c.s.SaveStep(store.Step{ID: made.ID, Kind: store.StepTwenty, Fields: store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}, {From: "zz phone", To: store.ToNote}, {From: "zz salary", To: store.ToCompany}})}); err != nil {
 		t.Fatal(err)
 	}
 	a := plainly(c.v.lands(c.v.press(page, turnItOn, nil)))

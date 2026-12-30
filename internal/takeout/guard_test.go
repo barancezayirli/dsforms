@@ -171,7 +171,7 @@ var notInTheFile = map[string]string{
 	"connections.key_until": ofTheKey, "connections.lost_at": ofTheKey, "connections.lost_why": ofTheKey,
 	"forms.steps_made": "whether the program made steps of the settings",
 	"steps.id":         itsStep, "runs.step_id": itsStep, "runs.id": "nobody ever sees it",
-	"runs.not_before": onItsWay, "runs.claimed_until": onItsWay,
+	"runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.for_tag": "whether a tag had it done, which says when it is tried again",
 	"freebies.id": "nobody ever sees it", "freebies.file": itsBytes, "freebie_files.freebie_id": itsBytes, "freebie_files.file": itsBytes, "freebie_files.piece": itsBytes, "freebie_files.bytes": itsBytes,
 	"gifts.key": "it opens the page with the freebie", "gifts.person": "the email address in one spelling, to compare by",
 	"gift_keys.key": "it opens the page with the freebie", "gift_keys.submission_id": "whose key it is, and a key is in no file", "gift_keys.until": "until when that opens it",

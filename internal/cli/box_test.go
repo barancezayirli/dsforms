@@ -87,7 +87,7 @@ var boxHas = []struct {
 		{"id": "n-done", "submission_id": "m-back", "step_id": "st-one", "kind": "email", "place": "1", "state": "done", "tries": "1",
 			"said": "zz-sent", "ended_at": "2027-03-03 03:05:05"},
 		{"id": "n-failed", "submission_id": "m-in", "step_id": "st-two", "kind": "slack", "place": "2", "state": "failed", "why": "tries",
-			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05"},
+			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05", "for_tag": "1"},
 		{"id": "n-held", "submission_id": "m-held", "step_id": "st-one", "kind": "email", "place": "1"},
 		{"id": "n-gift", "submission_id": "m-in", "step_id": "freebie", "kind": "freebie", "place": "10", "tries": "1", "claimed_until": "2027-03-15 03:35:00"},
 	}},
@@ -206,7 +206,7 @@ var comesBack = map[string]string{
 	"tags":             "submission_id form_id key name by_agent tagged_at",
 	"settings":         "name value", // the switch of the name before visitors is as in the copy (ACT-R19)
 	"connections":      "kind address api_key key_until since lost_at lost_why",
-	"runs":             "id submission_id step_id kind place tries",
+	"runs":             "id submission_id step_id kind place tries for_tag",
 	"runs_taken_off":   "run_id waitlist_id",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text sent_key",
 	"spam_signals":     "id submission_id rule field match_text weight",

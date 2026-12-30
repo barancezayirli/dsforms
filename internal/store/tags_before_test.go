@@ -48,7 +48,8 @@ var withoutTags = []string{`PRAGMA foreign_keys = OFF;
 	);
 	INSERT INTO zz SELECT form_id, id, link, name, size, file, subject, body, since FROM freebies ORDER BY rowid;
 	DROP TABLE freebies;
-	ALTER TABLE zz RENAME TO freebies`}
+	ALTER TABLE zz RENAME TO freebies;
+	ALTER TABLE runs DROP COLUMN for_tag`}
 
 // theVersionBefore is what the version before does with a file.
 type theVersionBefore struct {

@@ -740,7 +740,7 @@ var sinceOpened = map[string]struct {
 	"removed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) },
 		aSlack + ", email " + mineAt, aSlack},
 	"changed": {[]string{oneAt, aSlack, twoAt}, func(s *store.Store, _ string, ids []string) error {
-		return s.RetargetStep(ids[0], "theirs@people.example")
+		return goesTo(s, ids[0], "theirs@people.example")
 	}, "email " + mineAt + ", " + aSlack + ", " + twoAt, aSlack + ", " + twoAt},
 	"the only one, removed": {[]string{oneAt, aSlack}, func(s *store.Store, _ string, ids []string) error { return s.RemoveStep(ids[0]) },
 		"email " + mineAt + ", " + aSlack, aSlack},
@@ -846,7 +846,7 @@ func TestAfterTheWarningASecondPressSaves(t *testing.T) { // ACT-AC4, ACT-AC1, E
 		eachTab(t, []string{oneAt, aSlack}, func(t *testing.T, b *tabOfBasics) {
 			page, typed := b.page, typing{basicsName: "zz-new", basicsTo: mineAt}
 			for _, theirs := range []string{"theirs@people.example", "again@people.example"} {
-				b.changes(func(s *store.Store, _ string, ids []string) error { return s.RetargetStep(ids[0], theirs) })
+				b.changes(func(s *store.Store, _ string, ids []string) error { return goesTo(s, ids[0], theirs) })
 				page = b.saves(page, typed)
 				if name, steps := b.is(); name != "Quote request" || steps != "email "+theirs+", "+aSlack {
 					t.Fatalf("ACT-AC4 over %s the form is %q, and the steps are %q", theirs, name, steps)
@@ -957,13 +957,13 @@ func TestBasicsIsSavedWhileItsAddressIsChanged(t *testing.T) { // ACT-AC4, E68
 				if _, err := s.DB().Exec("UPDATE forms SET name = 'Quote request' WHERE id = 'f1'"); err != nil {
 					t.Fatal(err)
 				}
-				if err := s.RetargetStep(id, "one@people.example"); err != nil {
+				if err := goesTo(s, id, "one@people.example"); err != nil {
 					t.Fatal(err)
 				}
 			})
 			return v.press(page, "Save changes", typed)
 		}, func(int) {
-			if err := theirs.RetargetStep(id, "theirs@people.example"); err != nil {
+			if err := goesTo(theirs, id, "theirs@people.example"); err != nil {
 				t.Error(err)
 			}
 		}, func(where string, _ int, a answer) {

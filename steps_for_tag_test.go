@@ -43,6 +43,15 @@ func theStepOf(t *testing.T, s *store.Store, form, id string) store.Step {
 	return all[at]
 }
 
+// goesTo has a step that waits for nobody go somewhere else, as somebody who saves its page.
+func goesTo(s *store.Store, id, target string) error {
+	var tag string
+	if err := s.DB().QueryRow("SELECT only_tag FROM steps WHERE id = ?", id).Scan(&tag); err != nil {
+		return err
+	}
+	return s.ChangeStep(store.Step{ID: id, Target: target, OnlyTag: tag})
+}
+
 // forTag gives a form a step for a tag alone, as "slack https://…".
 func forTag(t *testing.T, s *store.Store, form, tag, one string) (id string) {
 	t.Helper()

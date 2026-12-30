@@ -388,7 +388,7 @@ func TestTwentyIsNotTurnedOnWithoutThePlan(t *testing.T) { // TAG-AC9, TAG-R6, A
 	h.twentyOf(h.acme, "f1", h.ada, tw, func(c *crm) {
 		c.connects(c.Key)
 		id := agentAdds(t, c.s, "f1", "", "twenty")
-		if err := c.s.RemapStep(id, store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}})); err != nil {
+		if err := c.s.SaveStep(store.Step{ID: id, Kind: store.StepTwenty, Fields: store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}})}); err != nil {
 			t.Fatal(err)
 		}
 		was := theStepOf(t, c.s, "f1", id)

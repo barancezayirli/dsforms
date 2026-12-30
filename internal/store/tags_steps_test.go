@@ -192,7 +192,7 @@ func TestAStepStaysForItsTagWhateverIsSaved(t *testing.T) { // TAG-R3, E7, E9
 		change func() error
 		steps  string
 	}{
-		{"another address", func() error { return b.RetargetStep(ids[0], "b@example.com") },
+		{"another address", func() error { return b.ChangeStep(Step{ID: ids[0], Target: "b@example.com", OnlyTag: forLead}) },
 			"email b@example.com for sales lead, twenty  for sales lead, slack https://hooks.example/a"},
 		{"switched off", func() error { return b.SwitchOffStep(ids[0]) },
 			"-email b@example.com for sales lead, twenty  for sales lead, slack https://hooks.example/a"},
@@ -202,7 +202,9 @@ func TestAStepStaysForItsTagWhateverIsSaved(t *testing.T) { // TAG-R3, E7, E9
 			"twenty  for sales lead, email b@example.com for sales lead, slack https://hooks.example/a"},
 		{"put on top", func() error { return b.MoveStep(ids[0], 1) },
 			"email b@example.com for sales lead, twenty  for sales lead, slack https://hooks.example/a"},
-		{"what goes where", func() error { return b.RemapStep(ids[1], MapTo([]Mapped{{From: "email", To: ToEmail}})) },
+		{"what goes where", func() error {
+			return b.ChangeStep(Step{ID: ids[1], Fields: MapTo([]Mapped{{From: "email", To: ToEmail}}), OnlyTag: forLead})
+		},
 			"email b@example.com for sales lead, twenty  for sales lead, slack https://hooks.example/a"},
 		{"saved whole, by whom says no tag", func() error { return b.SaveStep(Step{ID: ids[0], Kind: StepEmail, On: true, Target: "c@example.com"}) },
 			"email c@example.com for sales lead, twenty  for sales lead, slack https://hooks.example/a"},
@@ -269,9 +271,11 @@ func TestAStepThatWaitsDoesNothingUntilAPersonTurnsItOn(t *testing.T) { // TAG-R
 	quiet("at first")
 	for _, id := range ids {
 		for what, change := range map[string]func() error{
-			"switched on":     func() error { return b.SwitchOnStep(id) },
-			"switched off":    func() error { return b.SwitchOffStep(id) },
-			"another address": func() error { return b.RetargetStep(id, "https://zz.example/other") },
+			"switched on":  func() error { return b.SwitchOnStep(id) },
+			"switched off": func() error { return b.SwitchOffStep(id) },
+			"another address": func() error {
+				return b.SaveStep(Step{ID: id, Kind: StepWebhook, Target: "https://zz.example/other"})
+			},
 			"saved as on": func() error {
 				return b.SaveStep(Step{ID: id, Kind: StepWebhook, On: true, Target: "https://zz.example/saved"})
 			},
@@ -317,7 +321,9 @@ func TestAStepThatWaitsDoesNothingUntilAPersonTurnsItOn(t *testing.T) { // TAG-R
 func TestOnlyWhatWasShownIsTurnedOn(t *testing.T) { // TAG-R6, E9
 	t.Parallel()
 	for what, change := range map[string]func(b *box, id string) error{
-		"another address": func(b *box, id string) error { return b.RetargetStep(id, "https://zz.example/other") },
+		"another address": func(b *box, id string) error {
+			return b.SaveStep(Step{ID: id, Kind: StepWebhook, Target: "https://zz.example/other"})
+		},
 		"another kind": func(b *box, id string) error {
 			_, err := b.DB().Exec("UPDATE steps SET kind = 'slack' WHERE id = ?", id)
 			return err
@@ -327,7 +333,7 @@ func TestOnlyWhatWasShownIsTurnedOn(t *testing.T) { // TAG-R6, E9
 			return err
 		},
 		"more fields": func(b *box, id string) error {
-			return b.RemapStep(id, MapTo([]Mapped{{From: "phone", To: ToNote}}))
+			return b.SaveStep(Step{ID: id, Kind: StepWebhook, Target: strings.TrimPrefix(hookTo, "webhook "), Fields: MapTo([]Mapped{{From: "phone", To: ToNote}})})
 		},
 	} {
 		b := inMemoryBox(t)

@@ -94,7 +94,7 @@ func aWorld(t *testing.T) *world {
 		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05');
 		INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-gift', 's0', 'freebie', 'freebie', 10, 'failed', 'refused', 1)`)
 	must(err)
-	_, err = s.DB().Exec("UPDATE freebies SET link_waits = 'https://zz.example/list', link_by = 'An agent of ada'")
+	_, err = s.DB().Exec("UPDATE freebies SET link_waits = 'https://zz.example/list', link_name = 'The list', link_by = 'An agent of ada', link_at = '2027-01-03 03:04:05'")
 	must(err)
 	w.given, err = s.Freebie("f1")
 	must(err)
@@ -377,10 +377,11 @@ func methods() map[string]dbfail.Method[*world] {
 		"ChangeStep, of a tag": func(w *world) error {
 			return w.ChangeStep(Step{ID: "zz-tagged", Target: "https://hooks.example/t", OnlyTag: "other"})
 		},
-		"Tag":           func(w *world) error { return second(w.Tag("s2", "zz-tag", false, time.Now())) },
-		"Untag":         func(w *world) error { return second(w.Untag("s0", "zz-tag", time.Now())) },
-		"RetargetStep":  func(w *world) error { return w.RetargetStep("zz-one", "other@example.com") },
-		"RemapStep":     func(w *world) error { return w.RemapStep("zz-crm", MapTo([]Mapped{{From: "email", To: ToEmail}})) },
+		"Tag":   func(w *world) error { return second(w.Tag("s2", "zz-tag", false, time.Now())) },
+		"Untag": func(w *world) error { return second(w.Untag("s0", "zz-tag", time.Now())) },
+		"ChangeStep, of Twenty": func(w *world) error {
+			return w.ChangeStep(Step{ID: "zz-crm", Fields: MapTo([]Mapped{{From: "email", To: ToEmail}})})
+		},
 		"SwitchOnStep":  func(w *world) error { return w.SwitchOnStep("zz-one") },
 		"SwitchOffStep": func(w *world) error { return w.SwitchOffStep("zz-one") },
 		"ShiftStep":     func(w *world) error { return w.ShiftStep("zz-two", -1) },

@@ -277,6 +277,305 @@ func TestAnotherTagOnThePageLeavesOutWhatWaits(t *testing.T) { // TAG-R3, E9
 	b.want("TAG-R3 with the new tag once more", b.due(), "")
 }
 
+// owedSince are what a step and its message go through after the step was for every message, with a
+// run that was owed then.
+var owedSince = map[string]func(b *box, runsFor func(tag string)){
+	"its first tag": func(_ *box, runsFor func(string)) { runsFor(forLead) },
+	"the tag put on and taken off": func(b *box, runsFor func(string)) {
+		runsFor(forLead)
+		b.tags("old", forLead)
+		b.untags("old", forLead)
+	},
+	"the tag that it had, taken off": func(b *box, runsFor func(string)) {
+		b.tags("old", forLead)
+		runsFor(forLead)
+		b.untags("old", forLead)
+	},
+	"another tag": func(_ *box, runsFor func(string)) {
+		runsFor(forLead)
+		runsFor("big order")
+	},
+	"another tag, with the first on the message": func(b *box, runsFor func(string)) {
+		runsFor(forLead)
+		b.tags("old", forLead)
+		runsFor("big order")
+		b.untags("old", forLead)
+	},
+	"another tag, put on and taken off": func(b *box, runsFor func(string)) {
+		runsFor(forLead)
+		b.tags("old", forLead)
+		b.untags("old", forLead)
+		runsFor("big order")
+		b.tags("old", "big order")
+		b.untags("old", "big order")
+	},
+	"every message again, and a tag": func(b *box, runsFor func(string)) {
+		runsFor(forLead)
+		runsFor("")
+		runsFor("big order")
+		b.tags("old", "big order", forLead)
+		b.untags("old", "big order", forLead)
+	},
+}
+
+// eachOwedByAll has a step for every message with a run that is owed, and does since with it, by each way to save a step.
+func eachOwedByAll(t *testing.T, does func(t *testing.T, b *box, since func())) {
+	for way, saves := range anyWay {
+		for what, since := range owedSince {
+			t.Run(way+", "+what, func(t *testing.T) {
+				t.Parallel()
+				b := inMemoryBox(t)
+				b.aWhileAgo()
+				id := b.has("f1", mailTo)[0]
+				b.comes("old", 9)
+				b.now = time.Now().UTC().Truncate(time.Second) // by which a change says that somebody is at it
+				does(t, b, func() {
+					since(b, func(tag string) {
+						one := b.changeOf(id)
+						if one.OnlyTag = tag; tag == "" { // a save of the whole step keeps the tag there
+							b.must(b.ChangeStep(one))
+							return
+						}
+						b.must(saves(b, one))
+					})
+				})
+			})
+		}
+	}
+}
+
+// TestWhatWasOwedToEveryMessageGoesOutWhateverTagsComeAfter, once.
+func TestWhatWasOwedToEveryMessageGoesOutWhateverTagsComeAfter(t *testing.T) { // TAG-R3, E4, E9
+	t.Parallel()
+	fails := func(b *box) {
+		b.must(b.RunFailed(b.runOf("old", StepEmail).ID, "", "It did not answer", b.now, b.now))
+	}
+	for how, goes := range map[string]func(b *box, since func()){
+		"it waits":         func(_ *box, since func()) { since() },
+		"it failed before": func(b *box, since func()) { b.claims("old", StepEmail); fails(b); since() },
+		"it is under way, and fails": func(b *box, since func()) {
+			b.claims("old", StepEmail)
+			since()
+			fails(b)
+		},
+		"it is under way, and put off": func(b *box, since func()) {
+			run := b.claims("old", StepEmail)
+			since()
+			b.must(b.RunFailed(run.ID, WhyPutOff, "", b.now, b.now))
+		},
+		"it is under way, and given back": func(b *box, since func()) {
+			run := b.claims("old", StepEmail)
+			since()
+			b.must(b.RunPutBack(run.ID, time.Time{}))
+		},
+		"whoever is at it does not live": func(b *box, since func()) {
+			b.claims("old", StepEmail)
+			since()
+			b.now = b.now.Add(ClaimedFor + time.Minute)
+		},
+		"marked as spam after it": func(b *box, since func()) {
+			since()
+			b.marked("old")
+			b.release(9, "old")
+		},
+		"marked as spam while it is under way": func(b *box, since func()) {
+			b.claims("old", StepEmail)
+			since()
+			b.marked("old")
+			fails(b)
+			b.release(9, "old")
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			eachOwedByAll(t, func(t *testing.T, b *box, since func()) {
+				goes(b, since)
+				b.want("TAG-R3 what is owed still", b.due(), "old email")
+				b.must(b.RunDone(b.claims("old", StepEmail).ID, "Sent", b.now))
+				b.tags("old", forLead, "big order")
+				b.want("TAG-R3 nothing for a second time", b.due(), "")
+				if got := b.ran("old"); !strings.HasPrefix(got, "email done ") || strings.Contains(got, ",") {
+					t.Errorf("TAG-R3 the runs are %q, want the one that is done", got)
+				}
+			})
+		})
+	}
+}
+
+// TestOneOwedToEveryMessageThatFailedForGoodIsTriedAgain, whether it failed before the step got a tag or after.
+func TestOneOwedToEveryMessageThatFailedForGoodIsTriedAgain(t *testing.T) { // TAG-R3, ACT-AC13
+	t.Parallel()
+	fails := func(b *box) {
+		b.must(b.RunFailed(b.claims("old", StepEmail).ID, WhyRefused, "It is gone", b.now, time.Time{}))
+	}
+	for when, goes := range map[string]func(b *box, since func()){
+		"before": func(b *box, since func()) { fails(b); since() },
+		"after":  func(b *box, since func()) { since(); fails(b) },
+		"while somebody was at it": func(b *box, since func()) {
+			run := b.claims("old", StepEmail)
+			since()
+			b.must(b.RunFailed(run.ID, WhyRefused, "It is gone", b.now, time.Time{}))
+		},
+	} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			eachOwedByAll(t, func(_ *testing.T, b *box, since func()) {
+				goes(b, since)
+				b.want("TAG-R3 those that can be tried again", must2(b.Missed(StepEmail)), 1)
+				b.want("TAG-R3 it is tried again", must2(b.AgainRun(b.runOf("old", StepEmail).ID, b.now)), true)
+				b.want("TAG-R3 to be done", b.due(), "old email")
+				b.must(b.RunDone(b.claims("old", StepEmail).ID, "Sent", b.now))
+			})
+		})
+	}
+}
+
+// TestOneOwedByATagStaysOwedOnceTheStepIsForEveryMessage, also with another tag after that; and nothing has the run
+// of an old tag wait again.
+func TestOneOwedByATagStaysOwedOnceTheStepIsForEveryMessage(t *testing.T) { // TAG-R3, E9
+	t.Parallel()
+	for what, tc := range map[string]struct {
+		through []string // the tags that the step gets, "" for every message
+		want    string
+	}{
+		"every message first":         {[]string{"", "big order"}, "old email"},
+		"every message, and two tags": {[]string{"", "big order", "zz third"}, "old email"},
+		"every message, and its own":  {[]string{"", forLead}, "old email"},
+		"another tag":                 {[]string{"big order"}, ""},
+		"another tag, and its own":    {[]string{"big order", forLead}, ""},
+		"another tag, then for every": {[]string{"big order", "", "zz third"}, ""},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.aWhileAgo()
+			id := b.hasFor(forLead, "f1", mailTo)[0]
+			b.comes("old", 9)
+			b.tags("old", forLead)
+			for _, tag := range tc.through {
+				one := b.changeOf(id)
+				one.OnlyTag = tag
+				b.must(b.ChangeStep(one))
+			}
+			b.want("TAG-R3 what is owed", b.due(), tc.want)
+			b.untags("old", forLead)
+			b.want("TAG-R3 without its tag", b.due(), tc.want)
+			b.tags("old", forLead, "big order", "zz third")
+			b.marked("old")
+			b.release(9, "old")
+			b.want("TAG-R3 with every tag, and once it was spam", b.due(), tc.want)
+		})
+	}
+}
+
+// TestWhatLostItsTagIsNotOwedByAStepForEveryMessage, whatever comes on top while somebody is still at it.
+func TestWhatLostItsTagIsNotOwedByAStepForEveryMessage(t *testing.T) { // TAG-R3, TAG-AC5, E3
+	t.Parallel()
+	off := func(b *box, id string) { b.must(b.SwitchOffStep(id)) }
+	on := func(b *box, id string) { b.must(b.SwitchOnStep(id)) }
+	spam := func(b *box, _ string) { b.marked("old") }
+	fails := func(b *box, _ string) {
+		b.must(b.RunFailed(b.runOf("old", StepEmail).ID, "", "It did not answer", b.now, b.now))
+	}
+	dies := func(b *box, _ string) { b.now = b.now.Add(ClaimedFor + time.Minute) }
+	for what, since := range map[string][]func(b *box, id string){
+		"it fails":                             {fails},
+		"off, on, and it fails":                {off, on, fails},
+		"spam, and it fails":                   {spam, fails},
+		"off, spam, it fails, and on":          {off, spam, fails, on},
+		"whoever is at it dies":                {dies},
+		"whoever is at it dies, and spam":      {dies, spam},
+		"off, whoever is at it dies, spam, on": {off, dies, spam, on},
+		"off, whoever is at it dies, on, spam": {off, dies, on, spam},
+		"off, spam, whoever is at it dies, on": {off, spam, dies, on},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.aWhileAgo()
+			id := b.hasFor(forLead, "f1", mailTo)[0]
+			b.comes("old", 9)
+			b.tags("old", forLead)
+			b.now = time.Now().UTC().Truncate(time.Second) // by which a switch says that somebody is at it
+			b.claims("old", StepEmail)
+			b.untags("old", forLead)
+			one := b.changeOf(id)
+			one.OnlyTag = ""
+			b.must(b.ChangeStep(one))
+			for _, does := range since {
+				does(b, id)
+			}
+			if sub, err := b.GetSubmission("old"); err != nil || sub.IsHeld {
+				b.must(err)
+				b.release(9, "old")
+			}
+			if run, _, mine, err := b.ClaimRun(b.runOf("old", StepEmail).ID, b.now); mine || err != nil {
+				t.Errorf("TAG-R3 it goes out: %+v, %v", run, err)
+			}
+		})
+	}
+}
+
+// TestNotSpamRunsNoStepThatIsNewerThanTheMessage: one that was turned on or made for every message since, also
+// where it was switched off and on after that.
+func TestNotSpamRunsNoStepThatIsNewerThanTheMessage(t *testing.T) { // TAG-R3, TAG-R6, E4, E9
+	t.Parallel()
+	turnsOn := func(b *box, id string) {
+		if turned, err := b.TurnOn(b.changeOf(id)); !turned || err != nil {
+			b.t.Fatalf("TAG-R6 it is turned on: %v, %v", turned, err)
+		}
+	}
+	forEach := func(b *box, id string) {
+		one := b.changeOf(id)
+		one.OnlyTag = ""
+		b.must(b.ChangeStep(one))
+	}
+	made := map[string]func(b *box) (id string, does func(b *box, id string)){
+		"it waited for a person": func(b *box) (string, func(*box, string)) { return b.waitsFor("", "f1", mailTo)[0], turnsOn },
+		"it waited, and was for a tag": func(b *box) (string, func(*box, string)) {
+			return b.waitsFor(forLead, "f1", mailTo)[0], func(b *box, id string) { turnsOn(b, id); forEach(b, id) }
+		},
+		"it was for a tag": func(b *box) (string, func(*box, string)) { return b.hasFor(forLead, "f1", mailTo)[0], forEach },
+	}
+	since := map[string]func(b *box, id string){
+		"":             func(*box, string) {},
+		", then moved": func(b *box, id string) { b.must(b.ShiftStep(id, -1)) },
+		", another address": func(b *box, id string) {
+			one := b.changeOf(id)
+			one.Target = "bea@example.com"
+			b.must(b.ChangeStep(one))
+		},
+		", then off and on": func(b *box, id string) { b.must(b.SwitchOffStep(id)); b.must(b.SwitchOnStep(id)) },
+		", then saved off and on": func(b *box, id string) {
+			for _, on := range []bool{false, true} {
+				one := b.changeOf(id)
+				one.On = on
+				b.must(b.SaveStep(one))
+			}
+		},
+	}
+	for what, makes := range made {
+		for after, then := range since {
+			t.Run(what+after, func(t *testing.T) {
+				t.Parallel()
+				b := inMemoryBox(t)
+				b.aWhileAgo()
+				b.has("f1", chatTo) // for every message all the time
+				id, does := makes(b)
+				b.spam("held", 9)
+				does(b, id)
+				then(b, id)
+				b.now = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+				b.release(9, "held")
+				b.want("TAG-R3 what was held before", b.ran("held"), "slack waits 0")
+				b.spam("new", 9)
+				b.release(9, "new")
+				b.want("TAG-R3 what was held since", len(strings.Split(b.ran("new"), ", ")), 2)
+			})
+		}
+	}
+}
+
 // TestAMessageThatComesAsTheStepGetsATag is done once or waits for the tag, never both, and none
 // of the two waits for the other for long.
 func TestAMessageThatComesAsTheStepGetsATag(t *testing.T) { // TAG-R3
