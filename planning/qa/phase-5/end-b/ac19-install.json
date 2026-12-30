@@ -1,0 +1,77 @@
+{
+ "form": {
+  "answer": "302 -> http://localhost:8421/f/80d4377e-5249-4269-aedc-c6d733e126ca/thanks \"Thanks, that came through You can close this page.\" sent as application/x-www-form-urlencoded",
+  "email": {
+   "subject": "[Formward] New submission: Services",
+   "line": [
+    "in Services\r",
+    "services: Design, Hosting, Support\r",
+    "You get this because you asked for an email for each new message in Services.\r"
+   ],
+   "html": true,
+   "text": true
+  },
+  "messagePage": true,
+  "csvHeader": "id,submitted_at,ip,read,tags,email,message,name,services",
+  "csvRow": "94b58572-2820-47bf-b0e6-29e30acf7389,2026-12-30T08:47:25Z,127.0.0.1,true,,box-form-install@example.com,Three boxes,Box form install,\"Design, Hosting, Support\"",
+  "twentyPerson": "box-form-install@example.com",
+  "twentyNotes": [
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Could you tell me your hours?\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:05.000Z\",\"deletedAt\":null,\"id\":\"494aa136-7b04-5ab3-b418-810057078169\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:06.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"x\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:14.000Z\",\"deletedAt\":null,\"id\":\"65ccd4bf-7a68-5ed7-85f1-c3aaf69b9ea2\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:15.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"<a href=\\\\\\\"http://example.com/offer\\\\\\\">look</a>\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:23.000Z\",\"deletedAt\":null,\"id\":\"7f02e408-252d-5e5f-a6d8-2f623127d50f\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:24.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Could you tell me your opening hours, please?\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:32.000Z\",\"deletedAt\":null,\"id\":\"0c5f7664-4390-5c03-b076-397a678ae099\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:33.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Design, Hosting, Support\\\",\\\"styles\\\":{}}]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Three boxes\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:41.000Z\",\"deletedAt\":null,\"id\":\"c29871b0-998a-56a5-9570-69a59ce789ec\",\"title\":\"Services\",\"updatedAt\":\"2026-12-28T09:00:42.000Z\"}"
+  ]
+ },
+ "parts": {
+  "answer": "302 -> http://localhost:8421/f/80d4377e-5249-4269-aedc-c6d733e126ca/thanks \"Thanks, that came through You can close this page.\" sent as multipart/form-data",
+  "email": {
+   "subject": "[Formward] New submission: Services",
+   "line": [
+    "in Services\r",
+    "services: Design, Hosting, Support\r",
+    "You get this because you asked for an email for each new message in Services.\r"
+   ],
+   "html": true,
+   "text": true
+  },
+  "messagePage": true,
+  "csvHeader": "id,submitted_at,ip,read,tags,email,message,name,services",
+  "csvRow": "cac7af25-7ae6-47ad-b0f2-a97f33699bca,2026-12-30T08:47:26Z,127.0.0.1,true,,box-parts-install@example.com,Three boxes,Box parts install,\"Design, Hosting, Support\"",
+  "twentyPerson": "box-parts-install@example.com",
+  "twentyNotes": [
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Could you tell me your hours?\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:05.000Z\",\"deletedAt\":null,\"id\":\"494aa136-7b04-5ab3-b418-810057078169\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:06.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"x\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:14.000Z\",\"deletedAt\":null,\"id\":\"65ccd4bf-7a68-5ed7-85f1-c3aaf69b9ea2\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:15.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"<a href=\\\\\\\"http://example.com/offer\\\\\\\">look</a>\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:23.000Z\",\"deletedAt\":null,\"id\":\"7f02e408-252d-5e5f-a6d8-2f623127d50f\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:24.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Could you tell me your opening hours, please?\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:32.000Z\",\"deletedAt\":null,\"id\":\"0c5f7664-4390-5c03-b076-397a678ae099\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:33.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Design, Hosting, Support\\\",\\\"styles\\\":{}}]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Three boxes\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:41.000Z\",\"deletedAt\":null,\"id\":\"c29871b0-998a-56a5-9570-69a59ce789ec\",\"title\":\"Services\",\"updatedAt\":\"2026-12-28T09:00:42.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Design, Hosting, Support\\\",\\\"styles\\\":{}}]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Three boxes\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:50.000Z\",\"deletedAt\":null,\"id\":\"3c8aa19b-3555-55d0-8f1b-573b3c7f3938\",\"title\":\"Services\",\"updatedAt\":\"2026-12-28T09:00:51.000Z\"}"
+  ]
+ },
+ "json": {
+  "answer": "200 {\"success\":true}",
+  "email": {
+   "subject": "[Formward] New submission: Services",
+   "line": [
+    "in Services\r",
+    "services: Design, Hosting, Support\r",
+    "You get this because you asked for an email for each new message in Services.\r"
+   ],
+   "html": true,
+   "text": true
+  },
+  "messagePage": true,
+  "csvHeader": "id,submitted_at,ip,read,tags,email,message,name,services",
+  "csvRow": "99bd8d62-6724-4dae-858d-d74a15705b6b,2026-12-30T08:47:28Z,127.0.0.1,true,,box-json-install@example.com,Three boxes,Box json install,\"Design, Hosting, Support\"",
+  "twentyPerson": "box-json-install@example.com",
+  "twentyNotes": [
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Could you tell me your hours?\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:05.000Z\",\"deletedAt\":null,\"id\":\"494aa136-7b04-5ab3-b418-810057078169\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:06.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"x\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:14.000Z\",\"deletedAt\":null,\"id\":\"65ccd4bf-7a68-5ed7-85f1-c3aaf69b9ea2\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:15.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"<a href=\\\\\\\"http://example.com/offer\\\\\\\">look</a>\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:23.000Z\",\"deletedAt\":null,\"id\":\"7f02e408-252d-5e5f-a6d8-2f623127d50f\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:24.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Could you tell me your opening hours, please?\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:32.000Z\",\"deletedAt\":null,\"id\":\"0c5f7664-4390-5c03-b076-397a678ae099\",\"title\":\"Work quotes\",\"updatedAt\":\"2026-12-28T09:00:33.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Design, Hosting, Support\\\",\\\"styles\\\":{}}]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Three boxes\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:41.000Z\",\"deletedAt\":null,\"id\":\"c29871b0-998a-56a5-9570-69a59ce789ec\",\"title\":\"Services\",\"updatedAt\":\"2026-12-28T09:00:42.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Design, Hosting, Support\\\",\\\"styles\\\":{}}]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Three boxes\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:50.000Z\",\"deletedAt\":null,\"id\":\"3c8aa19b-3555-55d0-8f1b-573b3c7f3938\",\"title\":\"Services\",\"updatedAt\":\"2026-12-28T09:00:51.000Z\"}",
+   "{\"bodyV2\":{\"blocknote\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Design, Hosting, Support\\\",\\\"styles\\\":{}}]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[]},{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Three boxes\\\",\\\"styles\\\":{}}]}]\",\"markdown\":null},\"createdAt\":\"2026-12-28T09:00:59.000Z\",\"deletedAt\":null,\"id\":\"9efb7320-b686-50f1-8f1e-80f6866d4d93\",\"title\":\"Services\",\"updatedAt\":\"2026-12-28T09:01:00.000Z\"}"
+  ]
+ }
+}

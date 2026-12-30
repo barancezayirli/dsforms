@@ -1,0 +1,43 @@
+{
+ "form": {
+  "answer": "redirected to http://localhost:8422/f/0c6b474a-80df-4557-ae14-d8fe1931cdd9/thanks/<key>",
+  "thanksPage": "Thanks, that came through Here is your freebie. We also send it to wanda-form-hosted@example.com. Price list example.com/pricelist.pdf Open Made with Formward",
+  "thanksOpenLink": "https://example.com/pricelist.pdf",
+  "freebieEmail": {
+   "to": [
+    "wanda-form-hosted@example.com"
+   ],
+   "subject": "Your price list",
+   "hasLink": false,
+   "firstLines": "Acme Studio\r\n\r\nYour price list\r\n\r\nHi Wanda form hosted,\r\n\r\nhere is the price list.\r\n\r\nOpen Price list: http://localhost:"
+  },
+  "ownerEmail": {
+   "replyTo": [],
+   "subject": "[Formward] New submission: Work quotes"
+  },
+  "replyHref": "mailto:wanda-form-hosted@example.com",
+  "row": " Wanda form hosted wanda-form-hosted@example.com Price list please Dec 30, 08:47 ",
+  "inTwenty": true
+ },
+ "json": {
+  "answer": "200 {\"success\":true,\"thanks\":\"http://localhost:8422/f/0c6b474a-80df-4557-ae14-d8fe1931cdd9/thanks/<key>\"}",
+  "thanksPage": "Thanks, that came through Here is your freebie. We also send it to wanda-json-hosted@example.com. Price list example.com/pricelist.pdf Open Made with Formward",
+  "thanksOpenLink": "https://example.com/pricelist.pdf",
+  "freebieEmail": {
+   "to": [
+    "wanda-json-hosted@example.com"
+   ],
+   "subject": "Your price list",
+   "hasLink": false,
+   "firstLines": "Acme Studio\r\n\r\nYour price list\r\n\r\nHi Wanda json hosted,\r\n\r\nhere is the price list.\r\n\r\nOpen Price list: http://localhost:"
+  },
+  "ownerEmail": {
+   "replyTo": [],
+   "subject": "[Formward] New submission: Work quotes"
+  },
+  "replyHref": "mailto:wanda-json-hosted@example.com",
+  "row": " Wanda json hosted wanda-json-hosted@example.com Price list please Dec 30, 08:48 ",
+  "inTwenty": true
+ },
+ "recipients": "Who got it Price list Person When How Send again W Wanda json hosted wanda-json-hosted@example.com Dec 30, 08:48 page email W Wanda form hosted wanda-form-hosted@example.com Dec 30, 08:47 page email O Okman freebie okmanfreebie@example.com Dec 30, 08:46 page email C Caps caps@example.com Dec 30, 08:46 email P Pair W pair2@example.com Dec 30, 08:46 email P Pair W pair@example.com Dec 30, 08:46 page email "
+}

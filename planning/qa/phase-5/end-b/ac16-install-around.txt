@@ -1,0 +1,23 @@
+OPTIONS /f/1057a658-d1a7-4f6a-8114-073e2975cdf8: HTTP/1.1 204 No Content Access-Control-Allow-Headers: Content-Type Access-Control-Allow-Methods: POST Access-Control-Allow-Origin: * 
+OPTIONS /f/never-there: HTTP/1.1 204 No Content Access-Control-Allow-Headers: Content-Type Access-Control-Allow-Methods: POST Access-Control-Allow-Origin: * 
+OPTIONS /w/cd7df5ca-d5f4-4c55-9600-8f5341cf0297: HTTP/1.1 204 No Content Access-Control-Allow-Headers: Content-Type Access-Control-Allow-Methods: POST Access-Control-Allow-Origin: * 
+OPTIONS /w/never-there: HTTP/1.1 204 No Content Access-Control-Allow-Headers: Content-Type Access-Control-Allow-Methods: POST Access-Control-Allow-Origin: * 
+OPTIONS /admin/forms/new: HTTP/1.1 405 Method Not Allowed 
+OPTIONS /f/1057a658-d1a7-4f6a-8114-073e2975cdf8/thanks: HTTP/1.1 405 Method Not Allowed 
+OPTIONS /admin/login: HTTP/1.1 405 Method Not Allowed 
+OPTIONS /mcp: HTTP/1.1 404 Not Found 
+byte order mark: {"error":"send one JSON object with simple fields"}
+ [400]
+deeply nested 60000: {"error":"some fields are not right","fields":{"a":"Send text, a number, true or false, or a list of these."}}
+ [400]
+same name by escape: {"error":"some fields are not right","fields":{"a":"Send this name once. For several values, send a list."}}
+ [400]
+trap sent as false: {"success":true}
+ [200]
+trap sent as empty string: {"success":true}
+ [200]
+trap sent as null: {"success":true}
+ [200]
+redirect in JSON: {"success":true}
+ [200]
+urlencoded 70KB: 400
