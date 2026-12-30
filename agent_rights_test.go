@@ -182,6 +182,13 @@ func TestATokenHasThePermissionsThatWereTicked(t *testing.T) { // TAG-R4, settin
 			want = append(want, "list_tags", "tag_submissions")
 			slices.Sort(want)
 		}
+		if slices.Contains(scopes, "setup") {
+			want = append(want, setsForms...)
+			if !slices.Contains(scopes, "read") { // it answers with messages
+				want = slices.DeleteFunc(want, func(name string) bool { return name == "try_block_rule" })
+			}
+			slices.Sort(want)
+		}
 		if got := namesOf(toolsOf(t, r, raw)); !slices.Equal(got, want) {
 			t.Errorf("TAG-R4 a token that may %q has the tools\n%q\nwant\n%q", scopes, got, want)
 		}

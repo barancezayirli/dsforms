@@ -30,10 +30,14 @@ var theTools = map[string]struct {
 	"mark_read": {scope: "write"}, "mark_all_read": {scope: "write"}, "mark_spam": {scope: "write"}, "add_block_rule": {"write", true, true},
 	"delete_submission": {scope: "delete", leaders: true}, "delete_quarantined": {scope: "delete", leaders: true}, "empty_quarantine": {scope: "delete", leaders: true},
 	"list_tags": {scope: "tag"}, "tag_submissions": {scope: "tag"},
+	// What a token for some forms can't do: make one, and try a rule, which is for every form (T54, E13, E22). What a
+	// rule would have caught is told in messages, so that needs "read" as well.
+	"get_form": {scope: "setup", leaders: true}, "change_form": {scope: "setup", leaders: true}, "add_action": {scope: "setup", leaders: true},
+	"set_freebie": {scope: "setup", leaders: true}, "create_form": {"setup", true, true}, "try_block_rule": {"setup", true, true},
 }
 
 // thePermissions are all that a token may have, as they are kept and in the order in which they are
-// offered. "setup" opens no tool until there are some that set a form up.
+// offered.
 var thePermissions = []string{"read", "write", "delete", "tag", "setup"}
 
 // asked is the same endpoint for another token, with these permissions and extra.
@@ -99,7 +103,7 @@ func TestEachSetOfPermissionsOpensItsToolsAndNoOther(t *testing.T) { // TAG-R4, 
 					token := fmt.Sprintf("a token %s that may %q, for some forms: %v", whose, scopes, bound)
 					var want []string
 					for tool, is := range theTools {
-						if one.some && slices.Contains(scopes, is.scope) && (one.leads || !is.leaders) && !(bound && is.everyForm) {
+						if one.some && slices.Contains(scopes, is.scope) && (tool != "try_block_rule" || slices.Contains(scopes, "read")) && (one.leads || !is.leaders) && !(bound && is.everyForm) {
 							want = append(want, tool)
 						}
 					}

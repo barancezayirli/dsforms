@@ -138,6 +138,25 @@ func fieldOf(one *ast.CompositeLit) string {
 	return "?"
 }
 
+// TestNoToolForAFormJudgesByItself: an agent is refused by internal/setup, by the store and by nothing that stands
+// beside its tools.
+func TestNoToolForAFormJudgesByItself(t *testing.T) { // TAG-R5, TAG-R13
+	t.Parallel()
+	files := 0
+	for name, f := range everyFile(t) {
+		if path.Dir(name) != "internal/mcpserver" {
+			continue
+		}
+		files++
+		for _, place := range refusesAt(f) {
+			t.Errorf("TAG-R5 %s, %s: a rule that a tool has alone. Have it in internal/setup, which the pages ask too", name, place)
+		}
+	}
+	if files < 5 {
+		t.Errorf("TAG-R5 only %d files of the tools were read", files)
+	}
+}
+
 // TestNoRuleForAFormIsAPagesAlone reads each place off the source of the pages.
 func TestNoRuleForAFormIsAPagesAlone(t *testing.T) { // TAG-R5, TAG-R13
 	t.Parallel()

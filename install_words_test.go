@@ -328,14 +328,14 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	want := []string{
 		"connections.address", "connections.api_key", "connections.key_until", "connections.kind", "connections.lost_at", "connections.lost_why", "connections.since",
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
-		"forms.came_in", "forms.chosen_fields", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
+		"forms.came_in", "forms.chosen_fields", "forms.had_messages", "forms.made_at", "forms.made_by", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",
 		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.link_at", "freebies.link_by", "freebies.link_name", "freebies.link_waits", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
 		"gift_keys.key", "gift_keys.submission_id", "gift_keys.until", "gifts.email", "gifts.form_id", "gifts.freebie_id", "gifts.key", "gifts.name", "gifts.on_page", "gifts.person", "gifts.submission_id", "gifts.until",
 		"runs.claimed_until", "runs.ended_at", "runs.for_tag", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
 		"runs_taken_off.run_id", "runs_taken_off.waitlist_id", // design §2: whom the owner took off, so that no later try adds them
 		"settings.name", "settings.value", // whether visitors see the name of the service (ACT-AC40)
-		"steps.added_at", "steps.added_by", "steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.on_for_tag", "steps.only_tag", "steps.place", "steps.target", "steps.waits",
+		"steps.added_at", "steps.added_by", "steps.added_token", "steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.on_for_tag", "steps.only_tag", "steps.place", "steps.target", "steps.waits",
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
 		"submissions.send_tries", "submissions.sending_until", "submissions.sent_key", "submissions.unread_text", "submissions.waits_until",
 		"tags.by_agent", "tags.form_id", "tags.key", "tags.name", "tags.submission_id", "tags.tagged_at", // phase 5, design §2
@@ -366,6 +366,14 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		if one == "waitlist_entries.leave_key" {
 			continue // below
 		}
+		if one == "forms.had_messages" { // not by the upgrade: a start empties old quarantine, and notes that it did
+			left := value(t, now, "SELECT json_group_array(id) FROM submissions")
+			forms := value(t, openRead(t, before), "SELECT count(DISTINCT form_id) FROM submissions WHERE id NOT IN (SELECT value FROM json_each(?))", left)
+			if n := value(t, now, "SELECT count(*) FROM forms WHERE had_messages = 1"); n != forms {
+				t.Errorf("ORG-AC29 %s is filled in %s rows, and messages of %s forms were deleted since", one, n, forms)
+			}
+			continue
+		}
 		if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE coalesce("+column+", '') NOT IN ('', 0, '0')"); n != "0" {
 			t.Errorf("ORG-AC29 %s is filled in %s rows", one, n)
 		}
@@ -388,6 +396,7 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		"index idx_runs_step on runs",             // phase 4: the settings of a form ask which of its steps fail (TestWhichStepsFailIsAskedOfTheirRunsAlone)
 		"index idx_runs_waiting on runs",
 		"index idx_steps_form_id on steps",
+		"trigger forms_had_messages on submissions", // phase 5: a form of which a message was deleted had one
 		"index idx_submissions_waiting on submissions",
 		"index idx_tags_form on tags",                              // phase 5: how many messages of an inbox have a tag
 		"index idx_waitlist_entries_email on waitlist_entries",     // phase 1: one person, however the address is written

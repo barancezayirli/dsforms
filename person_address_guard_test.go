@@ -34,7 +34,7 @@ var mayLookForEmail = map[string]string{
 	"internal/fields/check.go peopleFill":                              "a trap can't have the name",
 	"internal/fields/fields.go judge":                                  "a field of that name has to hold an address, whatever its kind",
 	"internal/handler/ready.go readyFields":                            "what a browser offers to fill in for a visitor",
-	"internal/handler/twenty_step.go usualFields":                      "the names that a form that accepts any field is offered",
+	"internal/setup/offered.go usualFields":                            "the names that a form that accepts any field is offered",
 	"internal/handler/waitlist_submit.go WaitlistSubmitHandler.Handle": "a sign-up to a waitlist, which is no form",
 	"internal/screen/internal/addr/addr.go SenderAddress":              "two spellings of the name are nobody",
 	"internal/screen/internal/addr/addr.go DropEmptySender":            "an empty field of that name is as none",

@@ -111,6 +111,12 @@ func TestATokenOfOneFormFindsNoOther(t *testing.T) { // ORG-AC9, ORG-AC15
 	t.Parallel()
 	var token string
 	w := twoApart(t, false, ofTwoForms, func(w *twins) {
+		// What a tool takes beside a form is of the other form too: its own id and a step of it. The
+		// waitlist is that of the organization, which such a token is told nothing of.
+		other := w.ids["other's"]
+		other["form2"] = other["form"]
+		w.in(w.acme, func(s *store.Store) { other["step"] = ofSteps(w.t, s, other["form"], "email eve@people.example")[0] })
+		w.ids["never"]["step"] = neverLike(other["step"])
 		var scopes []string
 		for _, one := range mcpserver.AllScopes {
 			scopes = append(scopes, string(one))
@@ -121,12 +127,17 @@ func TestATokenOfOneFormFindsNoOther(t *testing.T) { // ORG-AC9, ORG-AC15
 		}
 	})
 	w.strange = append(w.strange, "zz-acme-f")
+	waitlists := 0
 	for _, name := range slices.Sorted(maps.Keys(callsOfTools)) {
 		for _, c := range callsOfTools[name] {
+			if slices.Contains(c.kinds(), "waitlist") {
+				c.idle = "a token for some forms adds nobody to a waitlist"
+				waitlists++
+			}
 			w.walksATool(name, c, token)
 		}
 	}
-	if w.asked < 100 {
-		t.Errorf("the tools were asked only %d times", w.asked)
+	if w.asked < 100 || waitlists == 0 {
+		t.Errorf("the tools were asked only %d times, %d calls of them for a waitlist", w.asked, waitlists)
 	}
 }

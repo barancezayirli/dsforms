@@ -76,6 +76,23 @@ type Store interface {
 	Tag(submissionID, name string, byAgent bool, now time.Time) (added bool, err error)
 	Untag(submissionID, name string, now time.Time) (gone bool, err error)
 
+	// Setting up a form (setup.go).
+	AddAgentStep(one store.Step, same func(has, asked store.Step) bool, judge func(one store.Step, every []store.Step, connected bool) store.Step) (store.Step, bool, error)
+	ChangeForm(id string, change store.Change) error
+	Connection(kind store.StepKind) (store.Connection, bool, error)
+	FieldRules(form string) (fields.Rules, error)
+	Freebie(form string) (store.Freebie, error)
+	GetForm(id string) (store.Form, error)
+	HasMessages(form string) (bool, error)
+	LastMessages(after store.Place, limit int) ([]store.Submission, error)
+	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
+	ListWaitlists() ([]store.WaitlistSummary, error)
+	SwitchOnAgentStep(form, step string, known func(every []store.Step, connected bool) bool) (bool, error)
+	MadeBy(token, name string, since time.Time) (string, error)
+	MakeForm(f store.Form, rules fields.Rules, by string, at time.Time) error
+	SetWaitingLink(f store.Freebie, keep func(was, asked store.Freebie) store.Freebie) (store.Freebie, error)
+	Steps(formID string) ([]store.Step, error)
+
 	// Destructive.
 	DeleteHeld(ids []string, forms access.FormScope) (int, error)
 	ClearHeld(f store.HeldFilter, expected int) (int, error)
@@ -130,6 +147,9 @@ type Options struct {
 	// Runner is told of the messages that a tool has tagged. nil leaves their steps to the next
 	// look for what is due.
 	Runner Runner
+
+	// Setup is what the tools that set up a form go by.
+	Setup Setup
 
 	// Marks says, on the hosted service, whose each mark is to whoever is userID, and a mark
 	// made there names its person by their id. nil on an install, where each is written and
@@ -197,6 +217,10 @@ type Server struct {
 	// is not the security boundary — each handler checks again — but a client
 	// that is shown a tool and then refused has been told two different things.
 	byScope map[string]func() *mcp.Server
+
+	// making is held while create_form looks for the form that it made before and makes one,
+	// so that of two at once one is made. trying is held while a rule is tried.
+	making, trying sync.Mutex
 }
 
 // New builds the server. version is reported to clients in the initialize

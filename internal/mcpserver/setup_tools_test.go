@@ -1,0 +1,106 @@
+package mcpserver
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// The tools that set up a form (T54 of phase 5), where the end of a call has to be seen from inside. What they do
+// is in agent_setup_test.go and the files beside it, in the root package.
+
+// setsUpWhole is a call of each tool that changes something, for the form "own", in as many parts as it takes.
+var setsUpWhole = map[string]map[string]any{
+	"create_form": {"name": "Orders", "title": "Ask us", "thanks": "Soon", "colours": "dark", "spam_threshold": 3, "only_these_fields": true, "fields": []map[string]any{{"name": "email", "kind": "email", "required": true}, {"name": "message", "kind": "long"}}},
+	"change_form": {"form_id": "own", "name": "Orders", "title": "Ask us", "thanks": "Soon", "colours": "dark", "spam_threshold": 3, "trap": "zz_trap", "only_these_fields": true, "fields": []map[string]any{{"name": "email", "kind": "email", "required": true}, {"name": "message", "kind": "long"}}},
+	"add_action":  {"form_id": "own", "kind": "webhook", "to": "https://hooks.example.com/orders", "tag": "Lead"},
+	"set_freebie": {"form_id": "own", "link": "https://boxworks.example/prices", "link_name": "Prices", "subject": "Your price list", "text": "Here it is."},
+}
+
+// setUp is what there is, but for the ids and the times that differ each time.
+func (h *harness) setUp(t *testing.T) (is string) {
+	t.Helper()
+	if err := h.store.DB().QueryRow(`SELECT (SELECT group_concat(one, char(10)) FROM (SELECT name || '|' || ready_title || '|' || ready_thanks || '|' || ready_colours || '|' || spam_threshold || '|' || trap || '|' || chosen_fields || '|' ||
+			(SELECT count(*) || coalesce(max(name || kind || required), '') FROM form_fields WHERE form_id = forms.id) AS one FROM forms ORDER BY one)) || char(10) ||
+		(SELECT count(*) || coalesce(max(target || waits || only_tag), '') FROM steps) || char(10) ||
+		(SELECT count(*) || coalesce(max(name || subject || body || link || link_waits || link_name || (link_at <> '')), '') FROM freebies)`).Scan(&is); err != nil {
+		t.Fatal(err)
+	}
+	return is
+}
+
+// TestAnAgentThatHangsUpWhileItSetsUpLeavesAllOrNothing, at whichever query it does.
+func TestAnAgentThatHangsUpWhileItSetsUpLeavesAllOrNothing(t *testing.T) { // TAG-R5, TAG-AC8
+	t.Parallel()
+	for tool, args := range setsUpWhole {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			own := func() *harness {
+				h := newHarness(t, "setup")
+				if err := h.store.CreateForm(store.Form{ID: "own", Name: "Mine"}); err != nil {
+					t.Fatal(err)
+				}
+				return h
+			}
+			h := own()
+			before := h.setUp(t)
+			if res := call(t, h.connect(t), tool, args); res.IsError {
+				t.Fatalf("TAG-AC8 %s is refused: %.300s", tool, resultText(res))
+			}
+			whole, left := h.setUp(t), 0
+			for n := 1; ; n++ {
+				h := own()
+				ctx, hangUp := context.WithCancel(context.Background())
+				var within context.Context
+				ended := make(chan struct{}, 1)
+				h.server.byScope[serverKey(ParseScopes([]string{"setup"}), false)]().AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+					return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+						if method != "tools/call" {
+							return next(ctx, method, req)
+						}
+						within = ctx
+						defer func() { ended <- struct{}{} }()
+						return next(ctx, method, req)
+					}
+				})
+				session, q := h.connect(t), dbfail.Watch(t, h.store.DB())
+				gone := false
+				asked := q.During(func(at int) bool {
+					if at == n {
+						gone = true
+						hangUp()
+						select {
+						case <-within.Done():
+						case <-time.After(support.Hangs):
+							t.Error("TAG-R5 the tool is not told that the agent hung up")
+						}
+					}
+					return false
+				}, func() {
+					_, _ = session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args}) // nobody reads it
+					select {
+					case <-ended:
+					case <-time.After(support.Hangs):
+						t.Errorf("TAG-R5 %v after the agent hung up at query %d the tool still works", support.Hangs, n)
+					}
+				})
+				hangUp()
+				if !gone || asked == 0 {
+					break
+				}
+				left++
+				if now := h.setUp(t); now != before && now != whole {
+					t.Errorf("TAG-R5 the agent hangs up at query %d, and there is\n%s\nwant\n%s\nor\n%s", n, now, whole, before)
+				}
+			}
+			if left < 2 {
+				t.Errorf("TAG-R5 %s has %d queries at which an agent can hang up: this tests little", tool, left)
+			}
+		})
+	}
+}

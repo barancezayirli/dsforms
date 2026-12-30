@@ -32,7 +32,7 @@ func TestNoPageShowsAnAddressAsItIsTyped(t *testing.T) { // TAG-AC9, E9, T58
 	p := astcheck.Whole(t, ".")
 	found := p.Filled(t,
 		[]string{"store.Step.Target", "store.Run.Target", "store.Form.EmailTo", "store.Freebie.LinkWaits", "handler.Consent.Address", "setup.Step", "setup.Address"},
-		[]string{"handler.readableAddress", "handler.readableEmail", "handler.otherLetters", "handler.shownAs", "handler.linkShownAs"})
+		[]string{"handler.readableAddress", "handler.readableEmail", "setup.ReadableAddress", "setup.ReadableEmail", "handler.otherLetters", "handler.shownAs", "handler.linkShownAs"})
 	for where := range found {
 		of, _, field := strings.Cut(where, ".")
 		if field = strings.Count(where, ".") == 2; of != "handler" && of != "hosted" || !field && where != "handler.tell" {

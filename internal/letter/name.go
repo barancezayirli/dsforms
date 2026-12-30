@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 const (
@@ -24,7 +26,7 @@ func Name(typed string) string {
 	if strings.ContainsAny(typed, lineBreaks) {
 		return ""
 	}
-	name := strings.Join(strings.Fields(visible(typed)), " ")
+	name := strings.Join(strings.Fields(sender.Visible(typed)), " ")
 	digits := 0
 	for _, r := range name {
 		if unicode.IsNumber(r) {
@@ -32,7 +34,7 @@ func Name(typed string) string {
 		}
 	}
 	if utf8.RuneCountInString(name) > longestName || digits > mostDigits ||
-		strings.ContainsAny(name, slashes) || holdsAddress(name) {
+		strings.ContainsAny(name, slashes) || sender.HoldsAddress(name) {
 		return ""
 	}
 	return apartAtDots(name)

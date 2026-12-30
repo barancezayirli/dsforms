@@ -32,6 +32,12 @@ var toolActions = map[string]roles.Action{
 	"add_block_rule":     roles.Rules,
 	"list_tags":          roles.Mark,
 	"tag_submissions":    roles.Mark,
+	"get_form":           roles.Forms,
+	"create_form":        roles.Forms,
+	"change_form":        roles.Forms,
+	"add_action":         roles.Forms,
+	"set_freebie":        roles.Forms,
+	"try_block_rule":     roles.Rules,
 }
 
 // notTheirRole is what an agent is told whose person may not use a tool: who could.

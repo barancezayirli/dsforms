@@ -88,6 +88,10 @@ var scopedToolArgs = map[string]map[string]any{
 	"empty_quarantine": {"expected_count": 999},
 	"list_tags":        {"form_id": "mine"},
 	"tag_submissions":  {"submission_ids": []any{"m1"}, "tag": "Lead"},
+	"get_form":         {"form_id": "mine"},
+	"change_form":      {"form_id": "mine", "title": "Ask us"},
+	"add_action":       {"form_id": "mine", "kind": "webhook", "to": "https://hooks.example.com/orders"},
+	"set_freebie":      {"form_id": "mine", "link": "https://boxworks.example/prices", "subject": "Yours", "text": "Here it is."},
 }
 
 // TestAScopedTokenNeverSeesAnotherForm is the property the whole feature is

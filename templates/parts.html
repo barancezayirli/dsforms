@@ -358,7 +358,7 @@
 {{define "step"}}
 <li class="step{{if .Start}} start{{end}}{{if .Off}} off{{end}}"{{if .Start}} data-sorted-fixed{{end}}>
   <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
-  {{if .Href}}<a class="step-t" href="{{.Href}}"><strong>{{.Title}}</strong>{{with .Says}}<small dir="auto">{{breakable .}}{{with $.Row}}{{with .OnlyTag}}, only with the tag <span class="tag">{{.}}</span>{{end}}{{end}}</small>{{end}}{{with .Row}}{{with .Letters}}<small>{{.}}</small>{{end}}{{if .Waits}}<span class="step-waits"><span class="tag tag-blue">waits for you</span></span>{{end}}{{end}}</a>
+  {{if .Href}}<a class="step-t" href="{{.Href}}"><strong>{{.Title}}</strong>{{with .Says}}<small dir="auto">{{breakable .}}{{with $.Row}}{{with .OnlyTag}}, only with the tag <span class="tag">{{.}}</span>{{end}}{{end}}</small>{{end}}{{with .Row}}{{with .Letters}}<small>{{.}}</small>{{end}}{{with .AddedBy}}<small dir="auto">Added by {{.}}</small>{{end}}{{if .Waits}}<span class="step-waits"><span class="tag tag-blue">waits for you</span></span>{{end}}{{end}}</a>
   {{- else}}<span class="step-t"><strong>{{.Title}}</strong>{{with .Says}}<small>{{.}}</small>{{end}}</span>{{end}}
   {{with .Row}}
   {{if .Waits}}

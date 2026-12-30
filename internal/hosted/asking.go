@@ -129,6 +129,23 @@ func (a AgentPages) Joined(userID string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%s is no member of organization %s", userID, a.ID)
 }
 
+// People are the email addresses of everybody who is in the organization now.
+func (a AgentPages) People() ([]string, error) {
+	members, err := a.Main.Members(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	all := make([]string, len(members))
+	for i, one := range members {
+		all[i] = one.Email
+	}
+	return all, nil
+}
+
+// Left are the addresses of those who are out of the organization and still to be taken off its
+// forms (SettleLeavers).
+func (a AgentPages) Left() ([]string, error) { return a.Main.Leavers(a.ID) }
+
 // Answering are the ids of the forms and waitlists of the organization that answer under
 // their public address.
 func (a AgentPages) Answering() (map[string]bool, error) {

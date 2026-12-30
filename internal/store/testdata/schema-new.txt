@@ -260,7 +260,12 @@ CREATE TABLE forms (
     ready_title    TEXT NOT NULL DEFAULT '',
     ready_button   TEXT NOT NULL DEFAULT '',
     ready_thanks   TEXT NOT NULL DEFAULT '',
-    ready_colours  TEXT NOT NULL DEFAULT ''
+    ready_colours  TEXT NOT NULL DEFAULT '',
+    -- 1 once a message of it was deleted (agent_setup.go): it had one, also when none is left.
+    had_messages   INTEGER NOT NULL DEFAULT 0,
+    -- The token of the agent that made it, and when: create_form gives it back for a while.
+    made_by        TEXT NOT NULL DEFAULT '',
+    made_at        TEXT NOT NULL DEFAULT ''
 )
 
 table oauth_auth_codes ON oauth_auth_codes
@@ -372,7 +377,9 @@ CREATE TABLE steps (
     -- 1 until a person has turned on what an agent set up, and by whom and when it was made.
     waits      INTEGER NOT NULL DEFAULT 0,
     added_by   TEXT NOT NULL DEFAULT '',
-    added_at   DATETIME NOT NULL DEFAULT ''
+    added_at   DATETIME NOT NULL DEFAULT '',
+    -- The token by which it did: an agent takes back only what that one set up.
+    added_token TEXT NOT NULL DEFAULT ''
 )
 
 table submissions ON submissions
@@ -502,6 +509,9 @@ CREATE TABLE waitlists (
     -- As forms.came_in.
     came_in TEXT NOT NULL DEFAULT ''
 )
+
+trigger forms_had_messages ON submissions
+CREATE TRIGGER forms_had_messages AFTER DELETE ON submissions BEGIN UPDATE forms SET had_messages = 1 WHERE id = old.form_id AND had_messages = 0; END
 
 trigger submissions_fts_ad ON submissions
 CREATE TRIGGER submissions_fts_ad AFTER DELETE ON submissions BEGIN

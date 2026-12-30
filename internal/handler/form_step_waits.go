@@ -11,6 +11,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -157,7 +158,7 @@ func (h *AdminHandler) leadsTo(data *stepWaitsData, step store.Step) string {
 	if step.Kind == store.StepEmail || step.Kind == store.StepPage {
 		return ""
 	}
-	return saysOf(step)
+	return setup.Says(step)
 }
 
 // waitingSays is what stands above the facts.
