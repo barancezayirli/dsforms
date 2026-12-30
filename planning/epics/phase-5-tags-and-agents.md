@@ -81,7 +81,7 @@ Builder: logic-builder
 - [x] TAG-AC17
 
 ### T51 · Tags where messages are read
-Status: todo
+Status: done
 Covers: TAG-R1, TAG-R2, TAG-AC1, TAG-AC2, TAG-AC3
 Depends on: T47
 Touches: internal/handler, templates, static, export, e2e
@@ -95,9 +95,9 @@ Builder: screen-builder
 - TAG-R1: without JavaScript → everything works
 
 #### Criteria
-- [ ] TAG-AC1
-- [ ] TAG-AC2
-- [ ] TAG-AC3
+- [x] TAG-AC1
+- [x] TAG-AC2
+- [x] TAG-AC3
 
 ### T52 · Only for a tag, and what waits for a person
 Status: todo
