@@ -8,7 +8,7 @@ def pg(n,l,b,**k): page(10,n,l,b,where='hosted',**{**dict(layout='bare'),**k})
 CLOSE=lambda t: big('check-circle',*t)
 # ---- the owner's agent asks to delete, a person decides
 ASKS='Your agent asks for this. Nothing is deleted until you say so.'
-NOTICE='<p class="muted">Our terms promise its owners at least 14 days\' notice, unless the law forbids it or others would be harmed. Write to them first.</p>'
+NOTICE='<div style="height:14px"></div><p class="muted">Our terms promise its owners at least 14 days\' notice, unless the law forbids it or others would be harmed. Write to them first.</p><div style="height:6px"></div>'
 def ask(what,rows,go,more='',p='',e=''):
     return bare((note(e) if e else '')+f'<h4>Delete {what}?</h4><p class="muted">{ASKS}</p><div style="height:14px"></div>',facts(*rows),more,field('Your password',inp(t='password'),err=p),acts(btn(go,'danger','trash'),btn('Keep it',href=P('service.delete.kept'))),w=520,foot='This can\'t be undone. The question is open until December 31, 11:20.')
 WHY=(('Reason','They asked for it by email.'),('Asked','December 30, 11:20'))
