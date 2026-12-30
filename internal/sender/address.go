@@ -152,12 +152,14 @@ func ReadsAsItself(address string) bool {
 const Dots = ".\u3002\uff0e\uff61\u2024\ufe52"
 
 // Fit is s as far as it has at most so many bytes, and as many UTF-16 units, which is how
-// the name of a file is measured.
+// the name of a file is measured. It ends where a reader sees a character end.
 func Fit(s string, bytes, units int) string {
+	var begins []int // where each rune does
 	n := 0
 	for i, r := range s {
+		begins = append(begins, i)
 		if n += utf16.RuneLen(r); n > units || i+utf8.RuneLen(r) > bytes {
-			return s[:i]
+			return s[:begins[WholeSigns([]rune(s), len(begins)-1)]]
 		}
 	}
 	return s

@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -104,10 +105,10 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, statu
 
 // shortName is the name of a field, or its label, as a refusal says it: as it is, up to the
 // longest a chosen field can have, and of a longer one, which a sender may have made up, the
-// start.
+// start, in whole signs.
 func shortName(name string) string {
 	if r := []rune(name); len(r) > fields.MostOfAName {
-		return string(r[:fields.MostOfAName]) + "…"
+		return string(r[:sender.WholeSigns(r, fields.MostOfAName)]) + "…"
 	}
 	return name
 }

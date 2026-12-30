@@ -357,13 +357,13 @@ func (h *WaitlistHandler) whyHere(kept string, tries int) string {
 
 const unreached = "The mail server could not be reached."
 
-// startOf is the start of a reason, cut between letters.
+// startOf is the start of a reason, cut where a reader sees a sign end.
 func startOf(reason string) string {
 	letters := []rune(reason)
 	if len(letters) <= reasonShown {
 		return reason
 	}
-	return string(letters[:reasonShown]) + "…"
+	return string(letters[:sender.WholeSigns(letters, reasonShown)]) + "…"
 }
 
 // BroadcastDetail renders a single broadcast's progress.
