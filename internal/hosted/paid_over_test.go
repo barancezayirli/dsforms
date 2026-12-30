@@ -559,3 +559,107 @@ func TestWhatWasFoundOfASuspendedOneIsToldOnceItIsOpenAgain(t *testing.T) { // L
 	}
 	s.isNamed("LCH-R15 once it is open again", 0, ofSmall)
 }
+
+// ---- an earlier subscription that the bank has not decided about ----
+
+// takesAnother ends the subscription by hand and buys another one on the same day, for Small.
+func (x *aShape) takesAnother() {
+	x.t.Helper()
+	x.endsByHand()
+	x.passes()
+	x.subscription = x.buysAgain(0, x.customer, "small")
+	x.heard()
+	x.isSo("the second one is the one that counts", x.standing(0).Subscription == x.subscription && x.standing(0).State == pay.Active)
+}
+
+// earlierOnes are ways in which the first of two came to its end. The second one comes after it.
+var earlierOnes = map[string]func(x *aShape){
+	"nothing is open of it": func(x *aShape) {
+		x.has("small")
+		x.goesTo(marchThe(22, 12, 0))
+		x.takesAnother()
+	},
+	"Stripe has it no more": func(x *aShape) {
+		x.has("small")
+		x.goesTo(marchThe(22, 12, 0))
+		first := x.subscription
+		x.takesAnother()
+		x.stripe.Forgets(first)
+	},
+	"the bank has not decided about it": func(x *aShape) {
+		x.isDisputedAtOnce()
+		x.takesAnother()
+	},
+	"the bank decided for it, after it had counted as lost": func(x *aShape) {
+		x.isDisputedAtOnce()
+		x.takesAnother()
+		x.goesTo(aprilThe(8, 12, 0))
+		x.decides(true)
+		x.heard()
+	},
+}
+
+// isDisputedAtOnce pays for Small with a card whose bank takes it back, and with a good one from then on.
+func (x *aShape) isDisputedAtOnce() {
+	x.t.Helper()
+	x.customer, x.subscription = x.stripe.Bought(x.ids[0], stripetest.Disputed, x.priced("small")...)
+	x.paysWith(x.customer, stripetest.Good)
+	x.heard()
+	x.isSo("it is disputed", x.standing(0).Disputed)
+	x.goesTo(marchThe(22, 12, 0))
+}
+
+// TestAnEarlierOneThatWaitsForTheBankHoldsNothingUp: what is gone of the second one is told the next night.
+func TestAnEarlierOneThatWaitsForTheBankHoldsNothingUp(t *testing.T) { // LCH-R15, LCH-AC14, design E19
+	t.Parallel()
+	for name, does := range earlierOnes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 1, march)
+			x := &aShape{shop: s, r: r}
+			does(x)
+			s.sleeps(r)
+			s.sleeps(r)
+			s.isNamed("LCH-R15 before anything is gone", 0)
+			x.passes()
+			x.undoes()
+			s.sleeps(r)
+			s.isNamed("LCH-AC14 the next night", 0, ofSmall)
+			for range 9 {
+				s.sleeps(r)
+			}
+			s.isNamed("LCH-R15 ten nights later", 0, ofSmall)
+		})
+	}
+}
+
+// TestWhatWasPaidForAnEarlierOneIsJudgedOnceTheBankHasDecided, though something newer was judged meanwhile.
+func TestWhatWasPaidForAnEarlierOneIsJudgedOnceTheBankHasDecided(t *testing.T) { // LCH-R15, design E19
+	t.Parallel()
+	for won, want := range map[bool][]string{true: {ofSmall, "paid Big and Email, has Small and Email"}, false: {ofSmall}} {
+		t.Run(fmt.Sprintf("the bank decides for it %v", won), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 1, march)
+			x := &aShape{shop: s, r: r}
+			x.has("small", "mail")
+			x.changes(stripetest.Disputed, "big", "mail")
+			x.isSo("it is disputed", x.standing(0).Disputed)
+			x.passes()
+			s.isMovedByHand(x.subscription, "small")
+			s.unheard()
+			x.takesAnother()
+			s.sleeps(r)
+			x.passes()
+			x.undoes()
+			s.sleeps(r)
+			s.isNamed("LCH-AC14 while the bank hasn't decided", 0, ofSmall)
+			x.passes()
+			s.decides(won)
+			x.heard()
+			for range 9 {
+				s.sleeps(r)
+			}
+			s.isNamed("LCH-R15 nine nights after the bank has decided", 0, want...)
+		})
+	}
+}
