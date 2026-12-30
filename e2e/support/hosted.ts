@@ -302,7 +302,7 @@ export const ofThePlan: OnlyThere = {
     'rules.html': { says: ['Submissions scoring at or above this are held. The default is', ', and each form can set its own in its settings.'] },
     'form_edit.html': { says: ['Email is not in your plan, so the freebie shows only on the thank-you page.'] },
     'branding.html': { says: ['Taking the name off is not in your plan'] },
-    'broadcast_new.html': { says: ['It goes on after you leave this page.', '· stopped'] },
+    'broadcast_new.html': { says: ['It goes on after you leave this page.', '· stopped', 'The law asks for it.'] },
     'broadcast_detail.html': { says: ['It goes on.'] },
   },
   sentences: (file) => /\/plan\.go$/.test(file),

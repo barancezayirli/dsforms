@@ -35,6 +35,10 @@ type Letter struct {
 	LongOwn      bool
 	Foot         string // below the card
 	FootLink     *Link  // after the foot
+	// Organization and Postal say who writes to a waitlist and where people can write to them, between
+	// the foot and the link to leave; "" is neither. A line of Postal ends with "\n".
+	Organization string
+	Postal       string
 	Leave        string // the whole address at which its reader leaves a waitlist, or ends these emails, after all else; "" in any other email
 
 	// MadeWith has our name stand at the very end, in an email to a visitor who may see it.

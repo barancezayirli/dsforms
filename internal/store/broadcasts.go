@@ -22,6 +22,12 @@ type Broadcast struct {
 	Body       string
 	Status     string // "sending" | "done"
 	CreatedAt  time.Time
+
+	// Postal is the postal address that was typed beside it, which is kept with it and used from then
+	// on: nil leaves the one that is kept, "" takes it away. NeedsPostal makes nothing where none is
+	// kept then (ErrNoPostal). Neither is of the broadcast, and neither is read back.
+	Postal      *string
+	NeedsPostal bool
 }
 
 // IsSending reports whether the broadcast is still being delivered.
@@ -73,6 +79,7 @@ const ReasonRestored = "Restored from a backup, so it may have been sent already
 var (
 	ErrNobody       = errors.New("nobody is on the waitlist")
 	ErrCountChanged = errors.New("the number of people has changed")
+	ErrNoPostal     = errors.New("no postal address is kept")
 )
 
 // BroadcastToWaitlist makes a broadcast for everyone who is on its waitlist as it
@@ -98,6 +105,9 @@ func (s *Store) BroadcastToWaitlist(b Broadcast, shown *int) (int, error) {
 		case shown != nil && *shown != len(emails):
 			people = len(emails)
 			return ErrCountChanged
+		}
+		if err := keepPostal(tx, b.Postal, b.NeedsPostal); err != nil {
+			return fmt.Errorf("broadcast to waitlist: %w", err)
 		}
 		if err := insertDeliveries(tx, b.ID, emails); err != nil {
 			return fmt.Errorf("broadcast to waitlist: %w", err)

@@ -117,7 +117,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
     words: ['/w/', '{{name}}', '{{email}}', '{{position}}', 'Put it on your site', '_honeypot', 'Delete this waitlist', 'Its 1 signup'],
     controls: ['Name', 'Page after joining', 'Subject', 'Text', 'Save changes', 'Cancel', 'Copy', 'Signups', 'Delete waitlist'],
   },
-  'new email to a waitlist': { words: ['Write to everyone', 'It goes on, also after a restart.', 'Sent before', 'News', '0 of 1 sent'], controls: ['Back', 'Subject', 'Text', 'Send to 1 person', 'Open'] },
+  'new email to a waitlist': { words: ['Write to everyone', 'It goes on, also after a restart.', 'Sent before', 'News', '0 of 1 sent'], controls: ['Back', 'Subject', 'Text', 'Postal address', 'Send to 1 person', 'Open'] },
   'email to a waitlist': { words: ['News', 'Sent 0 of 1', 'Waiting 1', 'Failed 0', 'What you wrote', 'We open soon.', 'You can leave this page.'], controls: ['Back'] },
   'Twenty, not connected': {
     words: ['Connect Twenty', 'Each person who writes becomes a contact, and is updated the next time.', 'Change it if you run Twenty yourself.'], // T36, connect.twenty.off

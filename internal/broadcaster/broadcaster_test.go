@@ -88,6 +88,8 @@ func (f *fakeStore) DeliveryRecipient(id string) (store.Recipient, error) {
 // LeaveKey has a link for everybody: nobody leaves here.
 func (f *fakeStore) LeaveKey(string, string) (string, error) { return "zz-key", nil }
 
+func (f *fakeStore) Postal() (string, error) { return "", nil }
+
 func (f *fakeStore) StartDelivery(string) (bool, error) { return true, nil }
 
 func (f *fakeStore) ReturnDelivery(string) error { return nil }

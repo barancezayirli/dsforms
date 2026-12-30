@@ -3,6 +3,7 @@ import { expect, ofSuspending, test as ofTheService, type Hosted } from './suppo
 import { expectNoSidewaysScroll, phone } from './support/expect.ts';
 import { wordsOn } from './support/program.ts';
 import { tabInto } from './support/read.ts';
+import { says } from './support/parts.ts';
 import { drawn, fillIn, press, setUp, stillTyped } from './support/ready.ts';
 import { notComeTo } from './support/seen.ts';
 import { first, form, list, people, second, world } from './support/service-pages.ts';
@@ -106,7 +107,7 @@ for (const javaScriptEnabled of [true, false]) {
     await tabInto(page, asked.getByRole('button', { name: /^Leave/ }));
     await page.keyboard.press('Enter');
     await expect(page, 'in the other one').toHaveURL(new RegExp(`${hosted.at(second)}$`));
-    await expect(page.getByText(`You left ${first}.`)).toBeVisible();
+    await says(page, `You left ${first}.`);
   });
 }
 
