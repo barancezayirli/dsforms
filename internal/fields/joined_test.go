@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -130,6 +131,40 @@ func TestManyValuesCostNoMoreThanTheirNumber(t *testing.T) { // TAG-R14, E23
 		}
 	}
 	t.Errorf("TAG-R14 %d values take %v and %d take %v, which is more than %d times as long", few, one, len(values), all, far)
+}
+
+// TestOnlyWhatMayBeAnAddressIsLookedAtApart, and each once: every rule is asked about each, and an address
+// has an "@". So many values without one, or one of them many times, cost no more than a few.
+func TestOnlyWhatMayBeAnAddressIsLookedAtApart(t *testing.T) { // TAG-R14, E24
+	t.Parallel()
+	const many = 32_000
+	const ada, eve = "ada@b.example", "Eve <eve@b.example>"
+	numbers := slices.Repeat([]string{"1"}, many)
+	different := make([]string, many)
+	for i := range different {
+		different[i] = fmt.Sprint("x", i)
+	}
+	for what, tt := range map[string]struct {
+		sent url.Values
+		want []string
+	}{
+		"the same number":                {url.Values{"a": numbers}, nil},
+		"different ones":                 {url.Values{"a": different}, nil},
+		"one address, many times":        {url.Values{"a": slices.Repeat([]string{ada}, many)}, []string{ada}},
+		"two, many times":                {url.Values{"a": slices.Repeat([]string{ada, eve, "1"}, many/3)}, []string{ada, eve}},
+		"one behind all the numbers":     {url.Values{"a": append(slices.Clone(numbers), eve)}, []string{eve}},
+		"in two fields, one in both":     {url.Values{"a": {ada, "x"}, "b": {"", eve, ada}}, []string{ada, eve}},
+		"one alone is looked at already": {url.Values{"a": {ada}, "b": {eve, "x"}}, []string{eve}},
+		"the later ones of an address":   {url.Values{"email": {ada, eve}, "a": {"x", "y"}}, nil},
+	} {
+		for of, rules := range map[string]Rules{"any field": {Any: true}, "chosen ones": only(Field{"A", Text, false}, Field{"b", Long, false}, Field{"email", Text, false})} {
+			got := rules.Apart(Posted{Values: tt.sent})
+			slices.Sort(got)
+			if want := slices.Sorted(slices.Values(tt.want)); !slices.Equal(got, want) {
+				t.Errorf("TAG-R14 %s, in a form of %s: %d are looked at, %.80q; want %q", what, of, len(got), got, want)
+			}
+		}
+	}
 }
 
 func TestOfAnAddressTheFirstThatIsFilledInIsKept(t *testing.T) { // TAG-R13, TAG-R14, E24

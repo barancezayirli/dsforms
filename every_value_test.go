@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty/twentytest"
 )
@@ -234,6 +235,92 @@ func TestATrapOfTheOwnersNameIsSprungByAnyValue(t *testing.T) { // TAG-R14, E24
 	}
 }
 
+// TestATrapInTheAddressOfThePageCountsWhereTheFormHasNone, as before: a link to a page may well end in
+// "?ref=x", and a form with a trap of that name takes its messages.
+func TestATrapInTheAddressOfThePageCountsWhereTheFormHasNone(t *testing.T) { // TAG-R13, TAG-R14, E24
+	t.Parallel()
+	r, s, _ := public(t, nil)
+	aForm(t, s, "f2", "Open")
+	choose(t, s, "f1", "ref", needed("name", fields.Text))
+	if err := s.SaveFields("f2", fields.Rules{Any: true}, "company"); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, w := range eachWay {
+		for form, trap := range map[string]string{"/f/f1": "ref", "/f/f2": "company"} {
+			for _, tt := range []struct {
+				address string
+				typed   []string
+				kept    bool
+			}{
+				{"x", []string{""}, true},
+				{"x", []string{"", ""}, true},
+				{"x", nil, false},
+				{"x", []string{"", "x"}, false},
+				{"", []string{"x"}, false},
+				{"", nil, true},
+			} {
+				n++
+				where := fmt.Sprintf("TAG-R13 %s?%s=%s with %q in the form, sent %s", form, trap, tt.address, tt.typed, w.how)
+				_, had := lastOf(t, s, form)
+				isTaken(t, where, w.sentBy(t, r, n, form+"?"+trap+"="+tt.address, append(boxes(trap, tt.typed...), text("name", "Ada"))...))
+				if left, has := lastOf(t, s, form); (has > had) != tt.kept {
+					t.Errorf("%s: %d more are stored, the last %q; want it kept: %v", where, has-had, left.fields, tt.kept)
+				}
+			}
+		}
+	}
+}
+
+// TestABlockedAddressInAnyBoxOfAChosenFieldHoldsAMessage, as in one of a form that takes any field.
+func TestABlockedAddressInAnyBoxOfAChosenFieldHoldsAMessage(t *testing.T) { // TAG-R14, E24
+	t.Parallel()
+	r, s, _ := public(t, nil)
+	choose(t, s, "f1", usualTrap, aField("Contact", fields.Text), aField("message", fields.Long))
+	if _, err := s.AddFilterRule(screen.KindBlock, screen.TypeEmail, "eve@blocked.example", ""); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, w := range eachWay {
+		for _, tt := range []struct {
+			contact []string
+			held    bool
+		}{
+			{[]string{"ada@example.org", "eve@blocked.example"}, true},
+			{[]string{"eve@blocked.example", "ada@example.org"}, true},
+			{[]string{"ada@example.org", "kenji@example.org"}, false},
+		} {
+			n++
+			where := fmt.Sprintf("TAG-R14 the boxes %q, sent %s", tt.contact, w.how)
+			// The visitor's spelling is not the owner's.
+			isTaken(t, where, w.sentBy(t, r, n, "/f/f1", append(boxes("contact", tt.contact...), text("message", "hello"))...))
+			if left, has := lastOf(t, s, "/f/f1"); has != n || left.held != tt.held || left.fields["Contact"] != strings.Join(tt.contact, ", ") {
+				t.Errorf("%s: %d are stored, want %d, the last %+v, want it held: %v", where, has, n, left, tt.held)
+			}
+		}
+	}
+}
+
+// TestAValueThatIsOneIsNotTooLongToKeep, as before: a sign that is no text is written as another that is
+// three times as long, and what fits into a post is taken.
+func TestAValueThatIsOneIsNotTooLongToKeep(t *testing.T) { // TAG-R13, TAG-R10
+	t.Parallel()
+	r, s, places := public(t, nil)
+	const letters = 25_000 // 75,000 bytes as they are kept
+	latin := strings.Repeat("\xe9", letters)
+	for n, p := range places {
+		for i, w := range append(slices.Clone(inPartsWays), way{"as JSON", func(sent ...entry) (string, string) {
+			return asJSON, `{"email":"` + sent[0].value + `","message":"` + sent[1].value + `"}`
+		}}) {
+			where := fmt.Sprintf("TAG-R13 %d letters that are no text to %s, sent %s", letters, p.what, w.how)
+			isTaken(t, where, w.sentBy(t, r, 10*n+i, p.path, text("email", fmt.Sprintf("p%d@example.org", i)), text("message", latin)))
+			if left, has := lastOf(t, s, p.path); has != i+1 || left.fields["message"] != strings.Repeat("\ufffd", letters) {
+				t.Errorf("%s: %d are stored, want %d, the last with %d bytes", where, has, i+1, len(left.fields["message"]))
+			}
+		}
+	}
+}
+
 // TestOneWrongValueRefusesAChosenField, and the visitor is told of the field once. Of an address only the
 // first that is filled in is judged.
 func TestOneWrongValueRefusesAChosenField(t *testing.T) { // TAG-R14, E24, ACT-AC25
@@ -339,6 +426,8 @@ func TestAFileBehindAnAddressIsNothing(t *testing.T) { // TAG-R13, TAG-R14, E24
 	r, s, _ := public(t, nil)
 	const work = "Work mail"
 	choose(t, s, "f1", usualTrap, aField("message", fields.Long), aField(work, fields.Email))
+	aForm(t, s, "f2", "Orders")
+	choose(t, s, "f2", usualTrap, aField("message", fields.Long), aField("email", fields.Email))
 	hello, file := text("message", "hello"), func(name string) entry { return chosen(name, "eve@evil.example", "x") }
 	for i, w := range inPartsWays {
 		for n, tt := range []struct {
@@ -356,6 +445,12 @@ func TestAFileBehindAnAddressIsNothing(t *testing.T) { // TAG-R13, TAG-R14, E24
 			if left, has := lastOf(t, s, "/f/f1"); has != had+1 || left.fields[work] != tt.kept {
 				t.Errorf("%s: %d more are stored, the last %q; want one with the address %q", where, has-had, left.fields, tt.kept)
 			}
+		}
+		// The field "email" that may be left empty, and was: the message is as one without it.
+		_, had := lastOf(t, s, "/f/f2")
+		isTaken(t, "TAG-R13 a file behind an empty email", w.sentBy(t, r, 10*i+4, "/f/f2", hello, text("email", ""), file("email")))
+		if left, has := lastOf(t, s, "/f/f2"); has != had+1 || !maps.Equal(left.fields, map[string]string{"message": "hello"}) {
+			t.Errorf("TAG-R13 a file behind an empty email, sent %s: %d more are stored, the last %q", w.how, has-had, left.fields)
 		}
 		email := fmt.Sprintf("p%d@example.org", i)
 		isTaken(t, "TAG-R13", w.sentBy(t, r, 10*i+5, "/w/w1", text("email", email), file("email")))

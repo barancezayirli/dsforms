@@ -31,6 +31,7 @@ var mayTakeOne = map[string]string{
 	`handler ExtractIP: parts[0]`:                      "the computers that a request came through",
 	`fields Joined: values[0]`:                         "the rule itself: one that stands alone",
 	`fields Rules.Judge: names[0]`:                     "the one spelling that a name was sent in",
+	`fields Rules.Apart: names[0]`:                     "the one spelling that a name was sent in",
 	`fields Rules.Files: names[0]`:                     "the one spelling that a name was sent in",
 }
 
