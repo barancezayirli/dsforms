@@ -42,3 +42,14 @@ func Tried(ruleType, value string) (screen.Rule, []Mistake) {
 	}
 	return screen.Rule{ID: "tried", Kind: screen.KindBlock, Type: ruleType, Value: normal}, nil
 }
+
+// Unread is what of an action's address and fields nothing would read.
+func Unread(kind store.StepKind, to string, hasFields bool) []Mistake {
+	switch {
+	case kind == store.StepTwenty && to != "":
+		return []Mistake{{"to", toNotRead}}
+	case kind != store.StepTwenty && hasFields:
+		return []Mistake{{"fields", fieldsNotRead}}
+	}
+	return nil
+}

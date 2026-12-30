@@ -48,7 +48,7 @@ type waitlistOut struct {
 type getFormOut struct {
 	FormID          string         `json:"form_id"`
 	Name            string         `json:"name"`
-	FormFields      []formFieldOut `json:"form_fields"`
+	FormFields      []formFieldOut `json:"form_fields" jsonschema:"the list; it counts where only_these_fields is true"`
 	OnlyTheseFields bool           `json:"only_these_fields" jsonschema:"true where no other field is accepted"`
 	Trap            string         `json:"trap" jsonschema:"the name of the field that people don't see"`
 	Title           string         `json:"title"`

@@ -225,6 +225,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"TagsOf":                  func(w *world) (any, error) { return w.TagsOf([]string{"s0", "s1"}) },
 		"CountFiltered":           func(w *world) (any, error) { return w.CountFiltered("f1", TagFilter{Key: "zz-tag"}) },
 		"TagCounts":               func(w *world) (any, error) { return tagCounts(w.Store, "f1") },
+		"HowManyTags":             func(w *world) (any, error) { return w.HowManyTags("f1") },
 		"SearchSubmissions":       func(w *world) (any, error) { return w.SearchSubmissions("price", all, 9) },
 		"ListSubmissions":         func(w *world) (any, error) { return w.ListSubmissions("f1") },
 		"ListSubmissionsFiltered": func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, AnyTag(), all, 9, 0) },

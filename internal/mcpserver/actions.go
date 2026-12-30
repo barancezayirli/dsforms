@@ -77,6 +77,9 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 	if kind == store.StepWaitlist && !tokenForms(req).All() {
 		return none, errors.New(noWaitlists + s.page(in.FormID, setup.InList))
 	}
+	if err := refused(setup.Unread(kind, in.To, len(in.Fields) > 0)); err != nil {
+		return none, err
+	}
 	what := "add_action: " + logline.ID(in.FormID)
 	lists, err := s.store.ListWaitlists()
 	if err != nil {
@@ -112,6 +115,12 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 	if step.AddedBy, err = s.agentName(req); err != nil {
 		return none, err
 	}
+	nobody := ""
+	if kind == store.StepWaitlist {
+		if nobody, err = s.nobodyReached(what, in.FormID); err != nil {
+			return none, err
+		}
+	}
 	made, there, err := s.addStep(step)
 	switch {
 	case setup.StepRefused(kind, err) != "":
@@ -132,7 +141,21 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 	case there:
 		out.Message = actionThere
 	}
+	out.Message += nobody
 	return out, nil
+}
+
+// nobodyReached is what is said of a waitlist or a freebie on a form that has no field for an
+// address, "" where it has one.
+func (s *Server) nobodyReached(what, form string) (string, error) {
+	rules, err := s.store.FieldRules(form)
+	if err != nil {
+		return "", broke(what, err)
+	}
+	if !setup.NoAddressField(rules) {
+		return "", nil
+	}
+	return " " + setup.NobodyReached, nil
 }
 
 // addStep stores a step of an agent. Whether it waits is judged by the steps inside the write

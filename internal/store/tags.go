@@ -254,23 +254,36 @@ func tagsOf(q dbconn.Querier, ids []string) (map[string][]Tagged, error) {
 	return out, nil
 }
 
+// HowManyTags is how many different tags are in the inbox of a form, however many TagCounts gives.
+func (s *Store) HowManyTags(formID string) (n int, err error) {
+	err = s.conn().QueryRow("SELECT COUNT(*) FROM ("+inboxTags+")", formID, formID, stateHeld).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("how many tags: %w", err)
+	}
+	return n, nil
+}
+
+// inboxTags is each tag in the inbox of a form with the number of messages that have it, as
+// (key, n). It takes the form twice and then the state of a held message.
+//
+// All are counted by their index, and those of held messages are taken off again: to ask each
+// tag for its message is too slow for a long inbox.
+const inboxTags = `SELECT a.key, a.n - COALESCE(h.n, 0) AS n
+	FROM (SELECT key, COUNT(*) AS n FROM tags WHERE form_id = ? GROUP BY key) a
+	LEFT JOIN (SELECT t.key, COUNT(*) AS n FROM submissions m JOIN tags t ON t.submission_id = m.id
+		WHERE m.form_id = ? AND m.is_held = ? GROUP BY t.key) h ON h.key = a.key
+	WHERE a.n > COALESCE(h.n, 0)`
+
 // mostCounted is how many tags TagCounts gives at most.
 const mostCounted = 200
 
 // TagCounts is the tags in the inbox of a form, the one on the most messages first, and then by key:
 // the most used alone, and more says that there are others.
-//
-// All are counted by their index, and those of held messages are taken off again: to ask each
-// tag for its message is too slow for a long inbox.
 func (s *Store) TagCounts(formID string) (counts []TagCount, more bool, err error) {
 	counts, err = dbconn.All(s.conn(), func(row dbconn.RowScanner) (c TagCount, err error) {
 		return c, row.Scan(&c.Key, &c.Name, &c.Count)
 	}, `SELECT g.key, (SELECT name FROM tags WHERE form_id = ? AND key = g.key LIMIT 1), g.n
-		FROM (SELECT a.key, a.n - COALESCE(h.n, 0) AS n
-			FROM (SELECT key, COUNT(*) AS n FROM tags WHERE form_id = ? GROUP BY key) a
-			LEFT JOIN (SELECT t.key, COUNT(*) AS n FROM submissions m JOIN tags t ON t.submission_id = m.id
-				WHERE m.form_id = ? AND m.is_held = ? GROUP BY t.key) h ON h.key = a.key
-			WHERE a.n > COALESCE(h.n, 0)
+		FROM (`+inboxTags+`
 			ORDER BY n DESC, a.key LIMIT ?) g
 		ORDER BY g.n DESC, g.key`, formID, formID, formID, stateHeld, mostCounted+1)
 	if err != nil {

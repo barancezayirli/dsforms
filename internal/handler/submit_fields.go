@@ -45,8 +45,11 @@ type (
 	}
 )
 
-// sentFiles are the fields of a post that stand for chosen files.
+// sentFiles are the fields of a post that stand for chosen files, and what else only the
+// reading of it can tell.
 type sentFiles struct {
+	// unticked has each name of a post in JSON whose values are false, beside null or nothing.
+	unticked map[string]bool
 	// named has each whose first filled value is a file, with the names of all its files.
 	named map[string]string
 	// typedToo are those of them that have a typed value as well.
@@ -96,7 +99,8 @@ func readPost(w http.ResponseWriter, r *http.Request) (files sentFiles, err erro
 		return read.files, read.err
 	}
 	if saysJSON(r) {
-		return files, readJSON(w, r)
+		files.unticked, err = readJSON(w, r)
+		return files, err
 	}
 	kind, params, kindErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kindErr != nil || kind != "multipart/form-data" {

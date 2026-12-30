@@ -223,7 +223,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// review. It stays a drop because the honeypot catches the highest-volume
 	// bot traffic and quarantining it would bury the queue it exists to keep
 	// reviewable.
-	if trapped(r, got.trap, "submit: dropped submission for form "+formID) {
+	if trapped(r, files, got.trap, "submit: dropped submission for form "+formID) {
 		taken("")
 		return
 	}
@@ -422,9 +422,9 @@ func (h *SubmitHandler) runner() *runs.Runner {
 // every check of a post, so that the field changes no answer, and before anything
 // is judged, counted or stored. It leaves a trace, under ctx: password managers
 // are known to fill such a field, and then somebody never hears back.
-func trapped(r *http.Request, trap, ctx string) bool {
-	// Any value of it springs it.
-	if !slices.ContainsFunc(sentAs(r, trap), func(value string) bool { return value != "" }) {
+func trapped(r *http.Request, files sentFiles, trap, ctx string) bool {
+	// Any value of it springs it, but for the false of a box in JSON that nobody ticked.
+	if files.unticked[trap] || !slices.ContainsFunc(sentAs(r, trap), func(value string) bool { return value != "" }) {
 		return false
 	}
 	log.Printf("%s from %s (honeypot)", ctx, logline.Address(ExtractIP(r)))
