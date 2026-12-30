@@ -132,12 +132,35 @@ func HoldsAnyAddress(s string) bool {
 				return true
 			}
 		case strings.ContainsRune(Dots+otherDots, r[i]):
-			if sign(r[i-1]) && sign(r[i+1]) && (!unicode.IsDigit(r[i-1]) || !unicode.IsDigit(r[i+1]) || fourNumbers(r, i)) {
+			if sign(r[i-1]) && sign(r[i+1]) && !endsASentence(r, i) && (!unicode.IsDigit(r[i-1]) || !unicode.IsDigit(r[i+1]) || fourNumbers(r, i)) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// longestEnding is how many letters of Japanese or Chinese an ending of an address has at most.
+const longestEnding = 10
+
+// endsASentence says that the dot at at is a full stop of Japanese or Chinese between two
+// sentences: it stands between letters of those, and more of them follow, up to a blank, a mark
+// or the end, than an ending of an address has. A "/" or a ":" behind them says an address.
+func endsASentence(r []rune, at int) bool {
+	eastAsian := func(c rune) bool {
+		return unicode.In(c, unicode.Han, unicode.Hiragana, unicode.Katakana) || strings.ContainsRune("\u30fc\uff70\uff9e\uff9f", c)
+	}
+	if r[at] != '\u3002' && r[at] != '\uff61' || !eastAsian(r[at-1]) {
+		return false
+	}
+	end := at + 1
+	for end < len(r) && eastAsian(r[end]) {
+		end++
+	}
+	if end-at-1 <= longestEnding {
+		return false
+	}
+	return end == len(r) || unicode.IsSpace(r[end]) || unicode.IsPunct(r[end]) && r[end] != '/' && r[end] != ':'
 }
 
 // endsAScheme says that text ends with a word that has a letter, as "sms" before its colon.

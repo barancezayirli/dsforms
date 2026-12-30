@@ -83,7 +83,8 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 	set(&is.Form.ReadyTitle, asked.Title)
 	set(&is.Form.ReadyButton, asked.Button)
 	set(&is.Form.ReadyThanks, asked.Thanks)
-	if asked.Name != nil {
+	// A name that stays is not asked again. A new form has none, so it is always asked then.
+	if asked.Name != nil && (is.Form.Name != was.Form.Name || was.Form.Name == "") {
 		_, found, _ := r.Basics(store.Form{Name: is.Form.Name}, nil) // nothing is read, so no error
 		wrong = append(wrong, found...)
 	}
