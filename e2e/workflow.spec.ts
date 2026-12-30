@@ -175,22 +175,36 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in sixty-eight parts beside each other, and every test is in exactly one', async ({ scratch }) => {
-  test.setTimeout(150_000); // It asks a Go program of thousands of tests once for each part: 35 s on GitHub.
+test('T2-AC2, F5: the Go tests run in ninety-one parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+  test.setTimeout(150_000); // It asks a Go program of thousands of tests once for each part: 35 s on GitHub as they were sixty-eight.
   const parts = [ordinary, long].flatMap((name) => {
     const job = file.jobs[name];
     const steps = job.steps.filter((s) => goTests.test(s.run ?? ''));
     expect(steps.map((s) => linesOf(s.run!)), name).toEqual([['scripts/go-part.sh ${{ matrix.tests }}']]);
     const { tests, ...others } = job.strategy!.matrix;
     expect(others, 'nothing else makes parts').toEqual({});
-    expect(tests, name).toHaveLength(name === long ? 25 : 43);
+    expect(tests, name).toHaveLength(name === long ? 34 : 57);
     expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
     return tests.map((part) => ({ part, job: name, command: steps[0].run!, env: { ...file.env, ...job.env, ...steps[0].env } }));
   });
 
-  // Each part's command, run by the shell as GitHub does. This `go` only writes down what it was asked for.
+  // Each part's command, run by the shell as GitHub does. This `go` lists the packages, and only writes down which tests it was asked for.
   mkdirSync(join(scratch, 'bin'));
-  writeFileSync(join(scratch, 'bin/go'), '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/asked"\n', { mode: 0o755 });
+  const list = (...what: string[]) => execFileSync('go', ['list', ...what], { cwd: root, encoding: 'utf8' }).trim();
+  const [module, packages] = [list('-m'), list('./...')];
+  writeFileSync(join(scratch, 'packages'), `${packages}\n`);
+  writeFileSync(join(scratch, 'bin/go'), `#!/bin/sh
+case "$*" in
+'list -m') echo '${module}' ;;
+'list ./...') cat "$RUNNER_TEMP/packages" ;;
+*) printf '%s\\n' "$@" > "$RUNNER_TEMP/asked" ;;
+esac
+`, { mode: 0o755 });
+  // A line counts whichever package's test runs it (T58), so each part counts in every package but what never ships.
+  const tooling = new RegExp(/^tooling=(.*)$/m.exec(readFileSync(join(root, '.claude/workflow.conf'), 'utf8'))![1]);
+  const judged = packages.split('\n').filter((one) => !tooling.test(`${one.slice(module.length + 1)}/`));
+  expect(judged).toEqual(expect.arrayContaining([module, `${module}/internal/handler`, `${module}/internal/twenty`]));
+  expect(judged.filter((one) => /\/(stripetest|twentytest|astcheck|support\/\w+)$/.test(one))).toEqual([]);
   const patterns = [...new Set([file.env, file.jobs[ordinary].env, file.jobs[long].env].flatMap((env) => Object.values(env ?? {})))];
   expect(startsOf('^Test([B-K]|A[a-m]|No)'), 'it finds where a pattern cuts').toEqual(['Test', 'TestA', 'TestNo']);
   expect(realNames().length, 'the search finds the tests').toBeGreaterThan(4000);
@@ -205,8 +219,8 @@ test('T2-AC2, F5: the Go tests run in sixty-eight parts beside each other, and e
     const asked = await run('bash', ['-e', '-u', '-c', command.replace('${{ matrix.tests }}', () => part)], { cwd: root, env }).ended;
     expect(asked.code, asked.output).toBe(0);
     const args = readFileSync(join(scratch, 'asked'), 'utf8').trim().split('\n');
-    const chosen = args.splice(7, args.indexOf('./...') - 7);
-    expect(args).toEqual(['test', '-race', '-cover', '-count=1', '-timeout', '15m', '-json', './...', '-args', `-test.gocoverdir=${scratch}/counts`]);
+    const chosen = args.splice(8, args.indexOf('./...') - 8);
+    expect(args).toEqual(['test', '-race', '-cover', `-coverpkg=${judged.join(',')}`, '-count=1', '-timeout', '15m', '-json', './...', '-args', `-test.gocoverdir=${scratch}/counts`]);
     for (const arg of chosen) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
 
     // Go itself says which of the names that is.
@@ -270,7 +284,7 @@ test('T15-AC1, T32: GitHub holds every package to its minimum by what all parts 
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = (of: Job, name: string) => of.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/${name}-${part}`);
   const [here, there] = [folders(parts, 'counts'), folders(slow, 'counts-slow')];
-  expect([here.length, there.length]).toEqual([43, 25]);
+  expect([here.length, there.length]).toEqual([57, 34]);
   const judge = job.steps.filter((s) => s.run);
   // One of the two runs, whatever became of the long tests: a part that GitHub stops at its limit of time is cancelled, which
   // is no failure here, and with neither step this job would be green. Where they were left out, and nowhere else, the

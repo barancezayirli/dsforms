@@ -65,12 +65,34 @@ func TestAPartSaysWhatTookLong(t *testing.T) { // T2-AC2, F5
 			t.Errorf("F5 it says %q:\n%s", words, said)
 		}
 	}
-	if counts, _ := filepath.Glob(filepath.Join(dir, "work/runner/counts/covcounters.*")); len(counts) == 0 {
-		t.Error("T15-AC1 what ran is not counted")
-	}
 	said, ok = script(t, dir, "scripts/go-part.sh", "-run=^Test(Dark|Quick)$")
 	if ok || !strings.Contains(said, "it stays dark") || strings.Contains(said, "TestLit") {
 		t.Errorf("T2-AC2 with a test that fails it passes %v, or does not say why\n%s", ok, said)
+	}
+}
+
+// TestWhatThePartsCountIsOfEveryPackage: two parts have each a test that runs half of a vault, whose own runs none. What
+// GitHub makes of their counts has all of it, and nothing of what never ships.
+func TestWhatThePartsCountIsOfEveryPackage(t *testing.T) { // T58, T15-AC1
+	t.Parallel()
+	dir := aWholeProject(t)
+	for _, part := range []string{"-run=^TestDesk$", "-skip=^TestDesk$"} {
+		if said, ok := script(t, dir, "scripts/go-part.sh", part); !ok {
+			t.Fatalf("T58 with nothing wrong it fails\n%s", said)
+		}
+	}
+	percent := exec.Command("go", "tool", "covdata", "percent", "-i=work/runner/counts")
+	percent.Dir = dir
+	out, err := percent.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), measured("/internal/vault", "100.0")) || strings.Contains(string(out), "ruler") {
+		t.Errorf("T58 of the counts covdata says:\n%s", out)
+	}
+	change(t, dir, "percent.txt", string(out))
+	if said, ok := cover(t, dir, "percent.txt"); !ok {
+		t.Errorf("T58 every line ran and it fails\n%s", said)
 	}
 }
 
