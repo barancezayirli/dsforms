@@ -40,15 +40,16 @@ and we won't hold that against you.
 	rule for the reader
 We don't read along.
 	promise nobody at the service does
-The spam filter judges what comes in by itself, with rules that you can see and change.
+The spam filter judges what comes in by itself, and says of each message it held why.
 	test TestARealSpamMessageWithUnseenSignsIsHeldAsBefore
-	untrue what an owner can see and change are the rules that block and allow; how the filter counts signs of spam is in the program, and each held message says why it was held
-For the service as a whole we look at numbers, such as how much of a form's mail is held
+	test TestAHiddenOneShowsWhyItWasHeldAndNothingElse
+You can add rules that block or allow.
+	test TestEachRoleMayDoWhatTheTableSays
+For the service as a whole we look at numbers, such as how much of a form's mail is held.
 	waits T66 the numbers of who misuses it
-or how many emails come back.
-	untrue nothing in the program counts the emails that come back
-**A person decides,** not a program, before we suspend anybody.
-	untrue the design lets the owner's agent suspend at once, without a person's yes (E9, and "Deleting for the owner's agent" in its decisions)
+**Formward never suspends anybody by itself:** we do, after looking at what happened.
+	waits T66 suspending is something that is done on purpose, with a reason
+	promise somebody looks first, also when an agent does it for us
 **Write to {{.Contact}}** with the address of the form or the page and what is wrong with it.
 	setting CONTACT_EMAIL
 You don't need an account. If you leave us an address, we tell you that we got it, and later what we decided and why.

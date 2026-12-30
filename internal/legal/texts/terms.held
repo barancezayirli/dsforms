@@ -43,9 +43,9 @@ An app or agent that you connect acts for you, with the permissions you gave it.
 	test TestAnAgentMayDoWhatItsPersonMayDoNow
 An organization belongs to its owners.
 	rule whose it is
-They decide who is in it, what each person may do,
-	untrue admins decide it too: they invite and remove people and give them a role, but for owners (TestEachRoleMayDoWhatTheTableSays)
-and when it ends.
+Owners and admins decide who is in it and what each person may do.
+	test TestEachRoleMayDoWhatTheTableSays
+Only an owner can end it.
 	test TestOnlyAnOwnerDeletesAnOrganization
 - A paid plan runs by the month and **goes on every month until you cancel it.**
 	test TestTheNextPaymentIsOnThe1stForEverybody
@@ -82,8 +82,8 @@ If it isn't paid after {{.UnpaidEndsDays}} days, the paid plan ends and you go o
 	test TestAnotherPriceIsForWhoeverComes
 **You can cancel at any time, before or after a month has begun, free of charge and without giving a reason.**
 	test TestCancelAlwaysWorks
-An owner does it on the page "Plan",
-	untrue the button "Cancel the plan" is on the page "Payment and invoices", which the page "Plan" leads to
+An owner does it on the page "Payment and invoices",
+	test TestCancelAlwaysWorks
 or writes to us.
 	promise it is done for whoever writes
 You keep the paid plan until the end of the month you paid for, and pay nothing after that.
@@ -101,8 +101,9 @@ A payment that is paid back in full ends what it paid for.
 If the law where you live gives you a right to withdraw from a purchase, for example within 14 days, you have it here too. Tell us or Link that you withdraw.
 	rule what a law says
 	promise a withdrawal is paid back by hand
-We email the owners before a limit is reached and when it is.
-	untrue only about messages with sign-ups, and about emails: when four fifths of the month's number are used and when all are; not about forms, people or what is held (TestTheOwnersHearOfALimitTwice, TestTheOwnersHearThatEmailsAreNearlyUsedAndThatTheyAre)
+For messages and for emails, we email the owners when most of a month's number is used and when all of it is.
+	test TestTheOwnersHearOfALimitTwice
+	test TestTheOwnersHearThatEmailsAreNearlyUsedAndThatTheyAre
 - **Messages and sign-ups:** what comes in over the limit is still taken in and kept, unread, for one month.
 	test TestAVisitorCanNotTellThatTheMonthIsFull
 	test TestAWaitingOneIsKeptAMonthAndNotADayLess
@@ -123,12 +124,16 @@ What has waited for a month is deleted.
 	guide no email is sent about them, also not later
 What comes in through your forms belongs to you, not to us. We use it only to do what Formward does for you, never for advertising, and we don't sell it or train anything on it.
 	promise whoever runs the service does nothing else with it
-An owner can export everything at any time,
-	untrue an export has not all: of what waits over the limit, and of held messages over the plan, it has the numbers alone, and webhook addresses, tokens and connected apps are not in it (docs/hosted.md, "Everything of an organization as one file")
+An owner can export what the organization has in Formward, as files that a spreadsheet opens,
+	test TestTheFileHasEverythingOfAnOrganization
+	guide a zip of files that a spreadsheet opens
 also after cancelling
 	test TestTheFileIsForOwnersAlone
 and also when we have suspended the organization.
 	waits T62 the export of a suspended organization
+What waits over a limit is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
+	test TestNothingInTheFileOpensAnything
+	guide it has the numbers alone
 For the people who write to you, you are the one who decides about their data. What that means for both of us stands on the page [Who is responsible for the data](/data), which is part of these terms.
 	rule who decides
 	test TestThereAreFourPagesEachWithItsVersionAndItsDay
@@ -141,7 +146,7 @@ While an organization is suspended, its forms are closed, nothing is sent, **and
 	waits T62 all three
 The owners are told by email what happened and why.
 	waits T62 the email with the reason
-An owner can still export everything.
+An owner can still export the organization, or delete it.
 	waits T62 the export of a suspended organization
 **If you think we are wrong, answer that email.** We will look at it again and tell you what we decided and why. You can also go to a court or an authority.
 	promise the answer is read, and answered
@@ -152,9 +157,12 @@ If we ever stop Formward as a whole, we tell you by email at least 90 days befor
 	promise both
 You can delete your organization and your account in Formward at any time.
 	test TestOnlyAnOwnerDeletesAnOrganization
-	untrue whoever is the only owner of an organization can't delete their account before somebody else is one, or the organization is deleted (TestTheOnlyOwnerIsToldWhatToDoFirst)
+If you are the only owner of an organization, first make somebody else an owner or delete it.
+	test TestTheOnlyOwnerIsToldWhatToDoFirst
 A paid plan has to be cancelled first, so that nothing is charged by mistake.
 	test TestAPaidPlanIsCancelledFirst
+If we have suspended the organization, deleting it ends the plan too.
+	waits T62 deleting a suspended organization
 Deleted is deleted: take what you need along before.
 	test TestNothingOfItIsLeft
 	test TestADeletedOneIsAsOneThatNeverWas

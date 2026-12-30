@@ -13,8 +13,10 @@ If you don't know who they are, or they don't answer, write to us and we will he
 More about that: [Who is responsible for the data](/data).
 	test TestThereAreFourPagesEachWithItsVersionAndItsDay
 **When you have an account:**
-	untrue the list after it leaves out your former email addresses, which are kept while you are in an organization (table former_emails)
-- your email address and your password. The password is kept in a form that nobody can read back
+	rule what the list is about
+- your email address, former ones while you are in an organization, and your password.
+	test TestEveryColumnThatNamesAPersonIsDecided
+The password is kept in a form that nobody can read back
 	test TestCreateUserBcryptsPassword
 	test TestAThiefOfTheMainDatabaseGetsOnlyHashes
 - which organizations you are in, your role, and who was invited
@@ -41,9 +43,7 @@ We need this for the contract with you, and the law asks for some of it.
 	rule why it is kept
 **When you write to us:** your email and our answer, so that we can help you.
 	promise nothing else is done with it
-**To keep the service safe:** lines in our logs when something is refused, with the internet address it came from.
-	untrue the lines are about whoever fills in a form or joins a waitlist, not about you with an account, and there is one also when a message is held as spam or dropped by the trap field (TestTheLogNamesAVisitorByAnAddress)
-For limits on wrong passwords, addresses are only counted for a short time in memory.
+**To keep the service safe:** internet addresses, counted for a short time in memory, for limits on wrong passwords.
 	test TestWhatIsKeptOfATypedAddress
 	test TestALockThatHasEndedBeginsAnew
 This is in our interest and yours: without it anybody could try passwords without end.
@@ -67,6 +67,8 @@ Everything that comes in through your forms and waitlists: what people typed, wh
 With it go your notes, tags, rules and files, and what happened after each message.
 	test TestAnOwnerTakesEverythingAlong
 	test TestAnOpenMessageSaysWhatEachStepDid
+When something sent through a form is refused, held or dropped, a line in our logs has the internet address it came from, so that misuse can be stopped.
+	test TestTheLogNamesAVisitorByAnAddress
 Each organization has a database of its own.
 	test TestEachOrganizationHasADatabaseOfItsOwn
 We do with it only what Formward does for you.
@@ -87,12 +89,13 @@ one that you opened an invite, for {{.InviteDays}} days,
 and one where you were when an app asked to be let in, for a day
 	test TestAnAppsQuestionComesBackAfterTheSignIn
 	test TestThePrivacyPageNamesEveryCookie
+- one remembers, for ten minutes, that you used a link from an email
+	test TestThePrivacyPageNamesEveryCookie
 - one remembers a browser that signed in before, for {{.KnownBrowserDays}} days, so that somebody else's wrong passwords don't lock you out
 	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
 	test TestABrowserThatWaitsIsKnownAfterARestart
 - one says "don't count my visits", if you asked for that
 	waits T69 the cookie
-	untrue a cookie is missing: formward_done remembers for ten minutes that a link from an email was used
 Your browser also remembers whether you folded the menu.
 	test TestTheMenu
 We don't sell data, and we give it to nobody for advertising.
@@ -120,7 +123,8 @@ We also give data to an authority or a court when the law makes us. If we may, w
 	promise there is a contract with each
 - **Your account:** until you delete it.
 	test TestAnAccountGoesWithAllThatIsItsAlone
-	untrue an account whose email was never confirmed goes by itself, once its link has ended after a day (TestAnAccountThatIsNeverVerifiedIsGone)
+One whose email address was never confirmed goes by itself after its link has ended.
+	test TestAnAccountThatIsNeverVerifiedIsGone
 - **Messages and sign-ups:** until your organization deletes them. We don't delete them by age.
 	test TestHeldOnesGoAfterTheDaysOfThePlan
 	test TestDeletedMessagesAreGoneAndCounted
@@ -143,10 +147,11 @@ We keep a number that says it was deleted.
 - **Our copies for emergencies:** {{.BackupDays}} days.
 	setting KEEP_BACKUPS_DAYS
 	test TestCopiesThatAreTooOldGoOnceANewOneIsWhole
-	untrue what an organization had before `org restore` replaced it (before-restore-…db) stays in BACKUP_LOCAL_DIR until somebody removes it by hand
 What you delete is still in them for that long, and we use them only to put the service back.
 	guide Putting the whole service back from such a copy brings it back.
 	promise they are used for nothing else, are made every day, and a copy that is kept elsewhere goes as soon
+If we put one back for an organization, what it had just before is kept aside for no longer than that, too.
+	promise whoever puts it back removes the file before-restore-… in time
 - **Lines in our logs:** {{.LogDays}} days.
 	setting KEEP_LOGS_DAYS
 	promise the server throws them away then; the program doesn't
@@ -164,15 +169,17 @@ For the rest write to {{.Contact}}. It costs nothing. We answer within 30 days, 
 	promise it is answered in time
 No computer makes decisions about you here that have legal weight.
 	promise nothing of that kind is built
-The spam filter does sort messages by itself, and people can look at each one it held.
+The spam filter does sort messages by itself, and people can look at what it held, as far as their plan goes.
 	test TestAHeldMessageShowsTheSameAsAfterNotSpam
-	untrue over the plan's number they see that one was held and why, not what it says (TestAHiddenOneShowsWhyItWasHeldAndNothingElse); and one in which the trap field was filled in is dropped, which nobody sees
+	test TestAHiddenOneShowsWhyItWasHeldAndNothingElse
+What fills in the hidden trap field of a form is dropped.
+	test TestTheTrapAnswersAsASignUpDoes
 **If you aren't happy with us,** tell us, and we will say within 30 days what we did about it. You can also go to the authority for privacy where you live or where we are, at any time and without asking us first.
 	promise it is answered in time
 	rule what a law says
 Everything travels encrypted between your browser and us.
 	guide The address people reach the service at, with `https://`
-	untrue the service starts with a BASE_URL of http:// too, and nothing sends a browser from there to https://
+	test TestTheServiceIsReachedEncrypted
 Passwords, sign-ins and access tokens are kept so that they can't be read back.
 	test TestAThiefOfTheMainDatabaseGetsOnlyHashes
 	test TestCreateAPITokenStoresOnlyTheHash

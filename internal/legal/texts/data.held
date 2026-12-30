@@ -29,8 +29,9 @@ Formward isn't made for data that needs special care, such as details about heal
 	promise there is a contract with each
 - **Safety.** We protect it as the page [Privacy](/privacy) describes, and don't lower that.
 	promise it is not lowered
-- **Help.** When somebody asks you for their data, or wants it changed or deleted, you can do that in Formward.
-	untrue what a message says can't be changed in Formward: it can be found, exported and deleted
+- **Help.** When somebody asks you for their data, wants to see it or have it deleted, you can do that in Formward.
+	test TestAnOwnerTakesEverythingAlong
+	test TestDeletedMessagesAreGoneAndCounted
 If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
 	promise both
 - **Proof.** We give you what you need to see that we keep to this, and let you or somebody you send check it. Tell us in good time, and don't look at what belongs to others.
@@ -63,8 +64,9 @@ When you delete a message, a form or the organization, it goes from our database
 Our copies for emergencies still have it for {{.BackupDays}} days, and then it is gone there too.
 	setting KEEP_BACKUPS_DAYS
 	test TestCopiesThatAreTooOldGoOnceANewOneIsWhole
-We keep nothing back, unless a law makes us.
-	untrue a number and the day stay of an organization that was deleted, as the page "Privacy" says (table deleted_organizations)
+We keep only a number that says it was deleted, and what a law makes us keep.
+	test TestNothingIsRememberedOfADeletedOrganization
+	rule what a law says
 We are in {{.Law}}.
 	setting SERVICE_LAW
 If a law where you are asks for more before data may leave, such as standard clauses for a contract, write to us and we will agree on them.

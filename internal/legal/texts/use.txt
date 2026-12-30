@@ -27,7 +27,7 @@ A waitlist is for people who asked to hear from you.
 - Don't sell the use of our server on as your own. Running the program on your own server is fine: that's what its licence is for.
 
 ## How we check
-We don't read along. The spam filter judges what comes in by itself, with rules that you can see and change. For the service as a whole we look at numbers, such as how much of a form's mail is held or how many emails come back. **A person decides,** not a program, before we suspend anybody.
+We don't read along. The spam filter judges what comes in by itself, and says of each message it held why. You can add rules that block or allow. For the service as a whole we look at numbers, such as how much of a form's mail is held. **Formward never suspends anybody by itself:** we do, after looking at what happened.
 
 ## Reporting a form
 **Write to {{.Contact}}** with the address of the form or the page and what is wrong with it. You don't need an account. If you leave us an address, we tell you that we got it, and later what we decided and why. If somebody is in danger, call the police first.
