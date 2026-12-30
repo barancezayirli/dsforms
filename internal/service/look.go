@@ -51,8 +51,8 @@ const foundFrom = " FROM organizations o JOIN plans p ON p.id = o.plan "
 // of somebody in it, in any capitals. What was typed is no pattern.
 const (
 	byName          = "lower(trim(o.name)), o.id"
-	ofOrganizations = "o.leaving_at IS NULL AND (? = '' OR instr(lower(o.name), lower(?)) > 0 OR EXISTS " +
-		"(SELECT 1 FROM members f JOIN users u ON u.id = f.user_id WHERE f.organization_id = o.id AND instr(lower(u.username), lower(?)) > 0))"
+	ofOrganizations = "o.leaving_at IS NULL AND (? = '' OR instr(folded(o.name), folded(?)) > 0 OR EXISTS " +
+		"(SELECT 1 FROM members f JOIN users u ON u.id = f.user_id WHERE f.organization_id = o.id AND instr(folded(u.username), folded(?)) > 0))"
 )
 
 func (m *Main) scanFound(sc dbconn.RowScanner) (o FoundOrganization, err error) {
@@ -123,7 +123,7 @@ func (m *Main) FindAccounts(find, after string) (page []Account, total int, next
 		return nil, 0, "", nil
 	}
 	of := []any{text, text}
-	where := "(? = '' OR instr(lower(username), lower(?)) > 0)"
+	where := "(? = '' OR instr(folded(username), folded(?)) > 0)"
 	args := of
 	if after != "" {
 		if err := m.beginsAfter("SELECT 1 FROM users WHERE id = ?", after); err != nil {

@@ -109,6 +109,21 @@
   .list:not(.list-rows, .list-held) td[data-label] select { flex: 1; min-width: 0; }
 }
 
+/* The card of the agents that run the service can be too narrow for a table in a window that is not:
+   there its rows are the cards of a phone. */
+.list-narrow { container: narrow / inline-size; }
+@container narrow (width <= 560px) {
+  .list, .list :is(tbody, td) { display: block; }
+  .list thead { display: none; }
+  .list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; padding: 10px 0; }
+  .list td { grid-column: 1 / -1; padding: 3px 0; overflow-wrap: anywhere; }
+  .list td:first-child { grid-column: 1; grid-row: 1; }
+  .list td.list-end { grid-column: 2; grid-row: 1; align-self: start; padding: 0; }
+  .list .nowrap { white-space: normal; }
+  .list td[data-label] { padding-left: 92px; text-align: right; }
+  .list td[data-label]::before { content: attr(data-label); float: left; width: 92px; margin-left: -92px; font-size: 13px; color: var(--quiet); text-align: left; }
+}
+
 /* — person — */
 .person { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .person-face { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--wash); color: var(--ink-2); font-size: 12px; font-weight: 650; }

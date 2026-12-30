@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
+	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/ownermcp"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -84,7 +85,10 @@ func (h *hosting) mountOwner(r chi.Router, never http.HandlerFunc) {
 		// Signed with a key of its own: a page of approving of one side is worth nothing at the other.
 		Consent: oauth.NewConsentSigner(h.cfg.SecretKey+ownersPath, time.Now),
 		Keep:    keepApps(h.main.Agents),
-		Apart:   &handler.Apart{NotFound: never, Rights: ownersRights},
+		Apart: &handler.Apart{NotFound: never, Rights: ownersRights, Looks: ofservice.Looks{Apps: h.main.Agents},
+			Proves: h.accounts.Proves, LetIn: func(owner access.User, client access.OAuthClient, may []string) {
+				h.accounts.TellOfAgent(owner, client.ID, client.Name, may)
+			}},
 	}
 	limit := func(burst, perMinute int) func(http.Handler) http.Handler {
 		return rateLimitMiddleware(ratelimit.Running(burst, perMinute, time.Now, h.work))

@@ -122,10 +122,10 @@ func alone(query string) bool {
 // transaction, unless the context has its place there already (see DB), and gives
 // SQLite what is left of the limit. leave ends the write.
 func (g *Guarded) enter(ctx context.Context) (leave func(), err error) {
-	from, done := time.Now(), g.pool.turns.leave
+	from, done := time.Now(), g.pool.queue().leave
 	if p, ok := claim(ctx, g.pool); ok {
 		from, done = p.from, p.done
-	} else if err := g.pool.turns.join(ctx, g.limit); err != nil {
+	} else if err := g.pool.queue().join(ctx, g.limit); err != nil {
 		return nil, err
 	}
 	waited := time.Since(from)

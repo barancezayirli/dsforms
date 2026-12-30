@@ -39,14 +39,27 @@ func (a AgentPages) Agents() (bool, handler.More, error) {
 	return false, more, err
 }
 
+// Looks keeps note of who has the question of an app open, in the list of apps that it is of.
+type Looks struct{ Apps *access.Accounts }
+
 // LookedAt keeps an app whose question userID has open.
-func (a AgentPages) LookedAt(clientID, userID string, until time.Time) error {
-	return access.LookedAt(a.Main.Accounts, clientID, userID, until)
+func (l Looks) LookedAt(clientID, userID string, until time.Time) error {
+	return access.LookedAt(l.Apps, clientID, userID, until)
 }
 
 // LetGo says that userID has it open no more.
+func (l Looks) LetGo(clientID, userID string) error {
+	return access.LetGo(l.Apps, clientID, userID)
+}
+
+// LookedAt is Looks.LookedAt of the customers' apps.
+func (a AgentPages) LookedAt(clientID, userID string, until time.Time) error {
+	return Looks{a.Main.Accounts}.LookedAt(clientID, userID, until)
+}
+
+// LetGo is Looks.LetGo of the customers' apps.
 func (a AgentPages) LetGo(clientID, userID string) error {
-	return access.LetGo(a.Main.Accounts, clientID, userID)
+	return Looks{a.Main.Accounts}.LetGo(clientID, userID)
 }
 
 // Tokens are those of the organization that userID may end.

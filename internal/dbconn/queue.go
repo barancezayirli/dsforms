@@ -27,6 +27,14 @@ type turns struct {
 	line  []chan struct{}
 }
 
+// queue is the one that the writes of this pool stand in.
+func (c *Connector) queue() *turns {
+	if c.of != nil {
+		return c.of
+	}
+	return &c.turns
+}
+
 // join returns when the caller is first. It gives up, and leaves the line, after
 // limit or when ctx is done.
 func (t *turns) join(ctx context.Context, limit time.Duration) error {

@@ -24,7 +24,7 @@ type Doing struct {
 	Today, ThisMonth Numbers
 }
 
-// numbersFrom are those of the days that begin with what, which is a day or a month.
+// numbersFrom are those of the days from first to last, both counted.
 func (m *Main) numbersFrom(first, last string) (n Numbers, err error) {
 	err = m.db.QueryRow("SELECT "+
 		"COALESCE(SUM(CASE what WHEN ? THEN n END), 0), "+

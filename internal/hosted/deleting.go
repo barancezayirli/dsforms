@@ -162,19 +162,13 @@ func (a *Accounts) Delete(show ShowQuestion) http.HandlerFunc {
 			q.Wrong = handler.Mistakes{{Field: "password", Text: handler.NotCurrentPassword}}
 			again(http.StatusOK)
 		}
-		// Counted with those of signing in.
-		back, ok := a.Try(r, me.Username)
-		if !ok {
+		who, back, err := a.proves(r, me, password)
+		switch {
+		case errors.Is(err, handler.ErrTooOften):
 			q.Error = handler.TooManyTries
 			again(http.StatusTooManyRequests)
 			return
-		}
-		who, err := a.Store.CheckPassword(me.Username, password)
-		// The session names the person, and the name alone may be another's by now.
-		if err == nil && who.ID != me.ID {
-			err = access.ErrWrongPassword
-		}
-		if errors.Is(err, access.ErrWrongPassword) {
+		case errors.Is(err, access.ErrWrongPassword):
 			// An account that went a moment ago, by the same button, has no password any more.
 			_, gone := a.Store.GetUserByID(me.ID)
 			switch {
@@ -185,16 +179,10 @@ func (a *Accounts) Delete(show ShowQuestion) http.HandlerFunc {
 				back()
 				a.broke(w, gone)
 			default:
-				// Nothing typed is nothing tried.
-				if password == "" {
-					back()
-				}
 				notCurrent()
 			}
 			return
-		}
-		back()
-		if err != nil {
+		case err != nil:
 			a.broke(w, err)
 			return
 		}

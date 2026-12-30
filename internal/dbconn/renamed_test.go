@@ -22,7 +22,7 @@ func TestARenamedPoolHasTablesOfItsOwn(t *testing.T) {
 	must(err)
 	defer plain.Close()
 	names := strings.NewReplacer("api_", "owner_")
-	owners, err := OpenFileRenamed(path, names)
+	owners, err := OpenFileRenamed(path, names, plain)
 	must(err)
 	defer owners.Close()
 

@@ -7,16 +7,23 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"strings"
 )
 
-// OpenFileRenamed is OpenFile for a pool whose statements are put by names before SQLite reads them. Only the
-// text of a statement is: what is sent beside it stays.
-func OpenFileRenamed(path string, names *strings.Replacer) (*sql.DB, error) {
+// OpenFileRenamed is OpenFile for a second pool of a file, whose statements are put by names before SQLite
+// reads them. Only the text of a statement is: what is sent beside it stays. Its writes stand in the queue of
+// beside, the pool that OpenFile made of the same file.
+func OpenFileRenamed(path string, names *strings.Replacer, beside *sql.DB) (*sql.DB, error) {
+	first := Queued(beside).pool
+	if first == nil {
+		return nil, errors.New("open database: the pool it stands beside has no queue")
+	}
 	db, pool, err := OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
+	pool.of = first.queue()
 	pool.names.Store(names)
 	return db, nil
 }

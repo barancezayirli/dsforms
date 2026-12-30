@@ -669,7 +669,7 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 		h.ended(w, r, h.Of.EndApp, id, user.ID, appDisconnected, appNotDisconnected)
 		return
 	}
-	h.disconnect(w, r, h.Store.RevokeOAuthGrant, user, id, h.Root+"/admin/tokens")
+	h.disconnect(w, r, h.Store.RevokeOAuthGrant, user, id, h.Root+"/admin/tokens", appDisconnected)
 }
 
 const (
@@ -678,7 +678,7 @@ const (
 )
 
 // disconnect ends an app that this person let in, says how it went, and leads to the page at back.
-func (b *Base) disconnect(w http.ResponseWriter, r *http.Request, remove func(userID, id string) (bool, error), user access.User, id, back string) {
+func (b *Base) disconnect(w http.ResponseWriter, r *http.Request, remove func(userID, id string) (bool, error), user access.User, id, back, done string) {
 	removed, err := remove(user.ID, id)
 	switch {
 	case err != nil:
@@ -688,7 +688,7 @@ func (b *Base) disconnect(w http.ResponseWriter, r *http.Request, remove func(us
 		b.tell(w, "success", "That app is already disconnected.")
 	default:
 		log.Printf("tokens: disconnected grant %s for user %s", id, b.loggedUser(user))
-		b.tell(w, "success", appDisconnected)
+		b.tell(w, "success", done)
 	}
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }

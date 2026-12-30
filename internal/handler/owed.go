@@ -201,6 +201,10 @@ type Halts interface{ Halted() bool }
 // CountsFailures is a Limits that counts the steps that are given up (runs.Runner.Failed).
 type CountsFailures interface{ StepFailed(refused string) }
 
+// CountsSends is a Limits that is told of each email to a sign-up that could not be handed over, where the
+// email is no step of a message.
+type CountsSends interface{ SendFailed(to string, err error) }
+
 // NotesTries is a Limits that keeps note that a step of a message is due (runs.NotesTries).
 type NotesTries = runs.NotesTries
 

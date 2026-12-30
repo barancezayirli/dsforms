@@ -5,7 +5,7 @@
 {{define "access-fields"}}
   <div class="field-picks" role="group" aria-label="What it may do">
     <span>What it may do</span>
-    <span class="field-hint">Give a client only what it needs. <strong>Read</strong> is not the harmless option — it is your whole inbox, and it is the one an attack wants.</span>
+    <span class="field-hint">Give a client only what it needs. <strong>Read</strong> is not the harmless option — it is your whole inbox, and it is the one an attack wants.</span>{{with .ScopesError}}<span class="field-error" id="scopes-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
     {{range $i, $scope := .Scopes}}
     <label class="field-pick">
       <input type="checkbox" name="scopes" value="{{.Value}}" {{if index $.Ticked .Value}}checked{{end}}
@@ -17,7 +17,7 @@
       </span>
     </label>
     {{end}}
-    {{with .ScopesError}}<span class="field-error" id="scopes-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+    
   </div>
 
   <!-- The bound. Scopes say what a client may do; this says how much there is
@@ -98,7 +98,7 @@
      (handler.AgentRows), and Title is written where it is used: an install shows none of this. */}}
 {{define "service-agents"}}{{if .Grants}}
 <div class="stack narrow">
-  <div class="card">
+  <div class="card list-narrow">
     <h2 class="card-title">{{.Title}}</h2>
     {{template "connected-apps" (dict "Grants" .Grants "May" false "Forms" false "Plain" true)}}
   </div>
