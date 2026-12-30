@@ -189,8 +189,9 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[Change](): Change{Shape: func(now FormNow) (Form, fields.Rules, bool, error) {
 			return Form{ID: "f1", Name: "Renamed"}, chosenAnew, true, nil
 		}},
-		reflect.TypeFor[func(Step, []Step, bool) Step](): func(one Step, _ []Step, _ bool) Step { return one },
-		reflect.TypeFor[func(bool, Freebie) error]():     func(bool, Freebie) error { return nil },
+		reflect.TypeFor[func(Step, []Step, bool) Step]():  func(one Step, _ []Step, _ bool) Step { return one },
+		reflect.TypeFor[func(Freebie, Freebie) Freebie](): func(_, asked Freebie) Freebie { return asked },
+		reflect.TypeFor[func(Step, Step) bool]():          func(Step, Step) bool { return false },
 	}
 	text, number := reflect.TypeFor[string](), reflect.TypeFor[int]()
 	people, store := reflect.TypeFor[*access.Accounts](), reflect.ValueOf(w.Store)

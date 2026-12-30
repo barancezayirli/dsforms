@@ -73,6 +73,7 @@ var states = map[string][]int{
 	"forms.chosen_fields":           {0, 1},
 	"form_fields.required":          {0, 1},
 	"forms.steps_made":              {0, 1},
+	"forms.had_messages":            {0, 1},
 	"steps.is_on":                   {0, 1},
 	"steps.on_for_tag":              {0, 1},
 	"steps.waits":                   {0, 1},

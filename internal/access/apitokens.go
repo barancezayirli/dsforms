@@ -29,6 +29,9 @@ type APIToken struct {
 	ID     string
 	UserID string
 	Name   string
+	// GrantID is the consent of the app that the token is of, "" for one that a person made. An
+	// app gets a new token within the hour, so it is known by this.
+	GrantID string
 
 	// Scopes is what this token may do. Stored as one comma-separated column and
 	// returned already split. The store does not validate the values — it does
@@ -64,7 +67,7 @@ func (t APIToken) Scope() FormScope {
 }
 
 // apiTokenColumns is the shared select list, in the order scanAPIToken reads it.
-const apiTokenColumns = `id, user_id, name, scopes, form_ids, created_at, last_used_at, expires_at`
+const apiTokenColumns = `id, user_id, name, scopes, form_ids, created_at, last_used_at, expires_at, grant_id`
 
 // scanAPIToken reads one row of apiTokenColumns.
 //
@@ -88,7 +91,7 @@ func scanAPIToken(sc dbconn.RowScanner) (APIToken, error) {
 	var t APIToken
 	var scopes, formIDs string
 	var lastUsed, expires any
-	if err := sc.Scan(&t.ID, &t.UserID, &t.Name, &scopes, &formIDs, &t.CreatedAt, &lastUsed, &expires); err != nil {
+	if err := sc.Scan(&t.ID, &t.UserID, &t.Name, &scopes, &formIDs, &t.CreatedAt, &lastUsed, &expires, &t.GrantID); err != nil {
 		return APIToken{}, err
 	}
 	t.Scopes = splitScopes(scopes)

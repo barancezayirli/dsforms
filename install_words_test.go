@@ -328,14 +328,14 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	want := []string{
 		"connections.address", "connections.api_key", "connections.key_until", "connections.kind", "connections.lost_at", "connections.lost_why", "connections.since",
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
-		"forms.came_in", "forms.chosen_fields", "forms.had_messages", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
+		"forms.came_in", "forms.chosen_fields", "forms.had_messages", "forms.made_at", "forms.made_by", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",
 		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.link_at", "freebies.link_by", "freebies.link_name", "freebies.link_waits", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
 		"gift_keys.key", "gift_keys.submission_id", "gift_keys.until", "gifts.email", "gifts.form_id", "gifts.freebie_id", "gifts.key", "gifts.name", "gifts.on_page", "gifts.person", "gifts.submission_id", "gifts.until",
 		"runs.claimed_until", "runs.ended_at", "runs.for_tag", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
 		"runs_taken_off.run_id", "runs_taken_off.waitlist_id", // design §2: whom the owner took off, so that no later try adds them
 		"settings.name", "settings.value", // whether visitors see the name of the service (ACT-AC40)
-		"steps.added_at", "steps.added_by", "steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.on_for_tag", "steps.only_tag", "steps.place", "steps.target", "steps.waits",
+		"steps.added_at", "steps.added_by", "steps.added_token", "steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.on_for_tag", "steps.only_tag", "steps.place", "steps.target", "steps.waits",
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
 		"submissions.send_tries", "submissions.sending_until", "submissions.sent_key", "submissions.unread_text", "submissions.waits_until",
 		"tags.by_agent", "tags.form_id", "tags.key", "tags.name", "tags.submission_id", "tags.tagged_at", // phase 5, design §2

@@ -38,6 +38,8 @@ const (
 	notDone = "This could not be done, and nothing was changed. Call again."
 	// forAllForms is why a token for some forms makes none.
 	forAllForms = "this token is limited to particular forms, so it can't make a form or try a rule"
+	// noWaitlists is all that a token for some forms is told of a waitlist: they are of no form.
+	noWaitlists = "this token is limited to particular forms, so it can't add to a waitlist. A person can do it here: "
 )
 
 // broke logs what went wrong of ours, and gives what the agent is told of it. what names a tool
@@ -78,6 +80,15 @@ func (s *Server) turnOnAt(step store.Step) string {
 	return s.page(step.FormID, setup.InList+"/"+step.ID+"/turn-on")
 }
 
+// tokenID is what the calling token is known by: an app keeps it while its tokens change.
+func tokenID(req *mcp.CallToolRequest) string {
+	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
+		return ""
+	}
+	id, _ := req.Extra.TokenInfo.Extra[TokenIDKey].(string)
+	return id
+}
+
 // agentName is who is named beside what the calling token sets up: the token, and whose agent it
 // is. Without that person nothing is set up: it could not be told whose it was.
 func (s *Server) agentName(req *mcp.CallToolRequest) (string, error) {
@@ -99,14 +110,17 @@ func (s *Server) agentName(req *mcp.CallToolRequest) (string, error) {
 // maxAgentName bounds that, as maxActorLen does what is noted of a mark.
 const maxAgentName = 200
 
-func (s *Server) registerSetupTools(srv *mcp.Server, formBound bool) {
+// read says that the token reads messages too: without that, nothing of one is answered.
+func (s *Server) registerSetupTools(srv *mcp.Server, formBound, read bool) {
 	s.registerGetForm(srv)
 	s.registerChangeForm(srv)
 	s.registerAddAction(srv)
 	s.registerSetFreebie(srv)
 	if !formBound {
 		s.registerCreateForm(srv)
-		s.registerTryBlockRule(srv)
+		if read {
+			s.registerTryBlockRule(srv)
+		}
 	}
 }
 

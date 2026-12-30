@@ -1,0 +1,176 @@
+package sender
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// What in a text an email program or a browser makes a link of, and what of it nobody sees.
+// HoldsAddress is asked of a name that a stranger typed, and HoldsAnyAddress of a text that no
+// person has read before others do.
+
+const (
+	nonJoiner = '\u200c'
+	joiner    = '\u200d'
+	selector  = '\ufe0f' // makes a picture of a sign
+	blackFlag = '\U0001F3F4'
+)
+
+// flagLetter says that r is one of the letters of a flag, such as England's.
+func flagLetter(r rune) bool { return r >= 0xE0020 && r <= 0xE007F }
+
+// Visible is a text without what nobody sees. What is part of a word or of a
+// picture that is seen stays: the joiners between letters or emoji, the selector
+// behind a sign, and the letters of a flag.
+func Visible(text string) string {
+	in := []rune(text)
+	// next[i] is the first character from i on that is seen by itself.
+	next := make([]rune, len(in)+1)
+	for i := len(in) - 1; i >= 0; i-- {
+		if next[i] = next[i+1]; !Unseen(in[i]) {
+			next[i] = in[i]
+		}
+	}
+	joins := func(r rune) bool { return unicode.In(r, unicode.L, unicode.M, unicode.S) }
+	var out strings.Builder
+	var last rune // the last character that is seen by itself
+	flag := false // in the letters of a flag
+	for i, r := range in {
+		flag = flagLetter(r) && (flag || i > 0 && in[i-1] == blackFlag)
+		switch {
+		case !Unseen(r):
+			last = r
+		case r == joiner || r == nonJoiner:
+			if !joins(last) || !joins(next[i]) {
+				continue
+			}
+		case r == selector:
+			keycap := strings.ContainsRune("0123456789#*", last) && next[i] == '\u20e3'
+			if !keycap && !unicode.IsSymbol(last) && !strings.ContainsRune("‼⁉〰〽", last) {
+				continue
+			}
+		case !flag:
+			continue
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
+var www = regexp.MustCompile(`(?i)www[` + Dots + `]`)
+
+// HoldsAddress says whether a text holds something that leads somewhere: an
+// address with a scheme or an "@", one with "www.", or a dot with a lower-case
+// letter or a digit behind it and a word before it.
+func HoldsAddress(s string) bool {
+	r := slices.DeleteFunc([]rune(s), Hidden)
+	seen := string(r)
+	if strings.Contains(seen, "://") || strings.Contains(seen, "@") || www.MatchString(seen) {
+		return true
+	}
+	inWord := func(c rune) bool { return unicode.In(c, unicode.L, unicode.M, unicode.Nd) || c == '-' || c == '_' }
+	for i := 1; i+1 < len(r); i++ {
+		if strings.ContainsRune(Dots, r[i]) && inWord(r[i-1]) && (unicode.IsLower(r[i+1]) || unicode.IsDigit(r[i+1])) {
+			return true
+		}
+	}
+	return false
+}
+
+// otherDots are full stops of other writings, which some readers take for a dot of an address.
+const otherDots = "\u0589\u06d4\u0701\u0702\u2e3c\ua4f8\ua60e"
+
+// closingMarks end a word or a sentence, and are no part of an address that stands before them
+// or behind.
+const closingMarks = ",.!?:;)"
+
+// Closes says that r is such a mark, or a quote.
+func Closes(r rune) bool {
+	return strings.ContainsRune(closingMarks+Dots+otherDots+`"'`, r) || unicode.In(r, unicode.Pi, unicode.Pf) || r == '\u201a' || r == '\u201e'
+}
+
+// plain is a text as it is looked through: without what nobody sees, and with the wide and other
+// shapes of the signs of an address as those of a computer.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case Hidden(r) && !unicode.IsSpace(r):
+			return -1
+		case r >= '\uff01' && r <= '\uff5e':
+			return r - 0xfee0
+		case strings.ContainsRune("\u2044\u2215\\", r):
+			return '/'
+		case r == '\ufe55' || r == '\ufe13' || r == '\u2236':
+			return ':'
+		case r == '\ufe6b':
+			return '@'
+		}
+		return r
+	}, s)
+}
+
+// HoldsAnyAddress says whether anything in a text could be taken for an address or a link,
+// whatever its script or its ending. It refuses more than HoldsAddress, and honest texts with it:
+// no list of endings or schemes would hold.
+func HoldsAnyAddress(s string) bool {
+	text := plain(s)
+	if low := strings.ToLower(text); strings.Contains(low, "//") || strings.Contains(low, "www") {
+		return true
+	}
+	r := []rune(text)
+	sign := func(c rune) bool { return !unicode.IsSpace(c) && !Closes(c) }
+	for i := 1; i+1 < len(r); i++ {
+		switch {
+		case r[i] == '@':
+			if !unicode.IsSpace(r[i-1]) && !unicode.IsSpace(r[i+1]) {
+				return true
+			}
+		case r[i] == ':':
+			if !unicode.IsSpace(r[i+1]) && endsAScheme(r[:i]) {
+				return true
+			}
+		case strings.ContainsRune(Dots+otherDots, r[i]):
+			if sign(r[i-1]) && sign(r[i+1]) && (!unicode.IsDigit(r[i-1]) || !unicode.IsDigit(r[i+1]) || fourNumbers(r, i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// endsAScheme says that text ends with a word that has a letter, as "sms" before its colon.
+func endsAScheme(text []rune) bool {
+	for i := len(text) - 1; i >= 0; i-- {
+		switch c := text[i]; {
+		case unicode.IsLetter(c):
+			return true
+		case !unicode.IsDigit(c) && !unicode.IsMark(c) && !strings.ContainsRune("+-.", c):
+			return false
+		}
+	}
+	return false
+}
+
+// fourNumbers says that the dot at at stands among four groups of digits or more, as in the
+// address of a server: 3.5 and 1.000.000 have fewer.
+func fourNumbers(r []rune, at int) bool {
+	dot := func(i int) bool { return strings.ContainsRune(Dots+otherDots, r[i]) }
+	digit := func(i int) bool { return i >= 0 && i < len(r) && unicode.IsDigit(r[i]) }
+	groups := 2
+	for _, step := range []int{-1, 1} {
+		i := at + step
+		for groups < 4 {
+			for digit(i) {
+				i += step
+			}
+			if i < 0 || i >= len(r) || !dot(i) || !digit(i+step) {
+				break
+			}
+			i += step
+			groups++
+		}
+	}
+	return groups >= 4
+}

@@ -32,7 +32,10 @@ CREATE TABLE IF NOT EXISTS forms (
     ready_thanks   TEXT NOT NULL DEFAULT '',
     ready_colours  TEXT NOT NULL DEFAULT '',
     -- 1 once a message of it was deleted (agent_setup.go): it had one, also when none is left.
-    had_messages   INTEGER NOT NULL DEFAULT 0
+    had_messages   INTEGER NOT NULL DEFAULT 0,
+    -- The token of the agent that made it, and when: create_form gives it back for a while.
+    made_by        TEXT NOT NULL DEFAULT '',
+    made_at        TEXT NOT NULL DEFAULT ''
 );
 
 -- The fields chosen for a form, in the owner's order. Kept also while any field is accepted:
@@ -64,7 +67,9 @@ CREATE TABLE IF NOT EXISTS steps (
     -- 1 until a person has turned on what an agent set up, and by whom and when it was made.
     waits      INTEGER NOT NULL DEFAULT 0,
     added_by   TEXT NOT NULL DEFAULT '',
-    added_at   DATETIME NOT NULL DEFAULT ''
+    added_at   DATETIME NOT NULL DEFAULT '',
+    -- The token by which it did: an agent takes back only what that one set up.
+    added_token TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_steps_form_id ON steps(form_id, place);
 
@@ -391,12 +396,15 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE forms ADD COLUMN ready_thanks TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN ready_colours TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN had_messages INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE forms ADD COLUMN made_by TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN made_at TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE submissions ADD COLUMN sent_key TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE steps ADD COLUMN only_tag TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE steps ADD COLUMN on_for_tag INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE steps ADD COLUMN waits INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE steps ADD COLUMN added_by TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE steps ADD COLUMN added_at DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE steps ADD COLUMN added_token TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_waits TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_name TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_by TEXT NOT NULL DEFAULT ''",

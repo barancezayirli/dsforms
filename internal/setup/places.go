@@ -73,11 +73,11 @@ func (p Places) spelled(target string) (string, bool) {
 		known, ok := mailbox(other)
 		return ok && known == to
 	}
-	if at := slices.IndexFunc(p.People, is); at >= 0 {
-		return p.People[at], true
-	}
 	if slices.ContainsFunc(p.Left, is) {
 		return "", false
+	}
+	if at := slices.IndexFunc(p.People, is); at >= 0 {
+		return p.People[at], true
 	}
 	for _, s := range p.Steps {
 		if s.On && s.Kind == store.StepEmail && is(s.Target) {
@@ -85,6 +85,43 @@ func (p Places) spelled(target string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// Gone says whether an email address that was known as that of a member, when before was read,
+// is that of nobody in it now.
+func Gone(target string, before, after Places) bool {
+	to, ok := mailbox(target)
+	is := func(other string) bool {
+		known, ok := mailbox(other)
+		return ok && known == to
+	}
+	return ok && (slices.ContainsFunc(after.Left, is) || slices.ContainsFunc(before.People, is) && !slices.ContainsFunc(after.People, is))
+}
+
+// SameAction says whether two steps of a form do the same for the same messages, however the
+// place is written.
+func SameAction(a, b store.Step) bool {
+	if a.Kind != b.Kind || a.OnlyTag != b.OnlyTag {
+		return false
+	}
+	if a.Kind == store.StepEmail {
+		if one, ok := mailbox(a.Target); ok {
+			other, ok := mailbox(b.Target)
+			return ok && one == other
+		}
+		return a.Target == b.Target
+	}
+	return sameWebAddress(a.Target, b.Target)
+}
+
+// sameWebAddress says whether two web addresses, or two ids, are one place.
+func sameWebAddress(a, b string) bool {
+	server, rest, ok := apart(a)
+	if !ok {
+		return a == b
+	}
+	otherServer, otherRest, ok := apart(b)
+	return ok && server == otherServer && rest == otherRest
 }
 
 // mailbox is the one address that an email with this text goes to, in the spelling by which
@@ -99,13 +136,12 @@ func mailbox(typed string) (string, bool) {
 
 // calls says whether messages already go to this address, as a chat or as a webhook.
 func (p Places) calls(target string) bool {
-	server, rest, ok := apart(target)
+	_, _, ok := apart(target)
 	return ok && p.on(func(s store.Step) bool {
 		if s.Kind != store.StepSlack && s.Kind != store.StepDiscord && s.Kind != store.StepWebhook {
 			return false
 		}
-		knownServer, knownRest, ok := apart(s.Target)
-		return ok && knownServer == server && knownRest == rest
+		return sameWebAddress(s.Target, target)
 	})
 }
 
@@ -115,7 +151,7 @@ func (p Places) shows(target string) bool {
 	if target == "" {
 		return true
 	}
-	server, rest, full := apart(target)
+	_, _, full := apart(target)
 	return (full || urlsafe.RelativePath(target)) && p.on(func(s store.Step) bool {
 		if s.Kind != store.StepPage {
 			return false
@@ -123,8 +159,7 @@ func (p Places) shows(target string) bool {
 		if !full {
 			return s.Target == target
 		}
-		knownServer, knownRest, ok := apart(s.Target)
-		return ok && knownServer == server && knownRest == rest
+		return sameWebAddress(s.Target, target)
 	})
 }
 
@@ -154,5 +189,12 @@ func apart(typed string) (server, rest string, ok bool) {
 	if u.Scheme == "http" {
 		port = ":80"
 	}
-	return u.Scheme + "://" + strings.TrimSuffix(sender.ASCIILower(host), port), after[end:], true
+	name := strings.TrimSuffix(sender.ASCIILower(host), port)
+	// A dot at the end of the name of a server makes no other one of it.
+	if at := strings.LastIndex(name, ":"); at >= 0 && !strings.Contains(name[at:], "]") {
+		name = strings.TrimSuffix(name[:at], ".") + name[at:]
+	} else {
+		name = strings.TrimSuffix(name, ".")
+	}
+	return u.Scheme + "://" + name, after[end:], true
 }

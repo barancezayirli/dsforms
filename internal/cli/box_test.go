@@ -23,7 +23,7 @@ var boxHas = []struct {
 	{"forms", []record{
 		{"id": "f-stays", "name": "zz-stays", "email_to": "eve@people.example", "redirect": "https://zz.example/thanks", "webhook_url": "https://hook.example/zz",
 			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`, "chosen_fields": "1", "trap": "zz_trap",
-			"had_messages": "1", "ready_title": "zz-title", "ready_button": "zz-button", "ready_thanks": "zz-thanks", "ready_colours": "dark"},
+			"had_messages": "1", "made_by": "zz-token", "made_at": "2027-01-02 03:04:05", "ready_title": "zz-title", "ready_button": "zz-button", "ready_thanks": "zz-thanks", "ready_colours": "dark"},
 		{"id": "f-back", "name": "zz-back", "email_to": "ada@people.example", "created_at": "2027-01-03 03:04:05"},
 		{"id": "f-lost", "name": "zz-lost", "email_to": "shop@elsewhere.example", "created_at": "2027-01-04 03:04:05"},
 		{"id": "f-half", "name": "zz-half", "created_at": "2027-01-05 03:04:05"},
@@ -52,7 +52,7 @@ var boxHas = []struct {
 		{"id": "st-tag", "form_id": "f-stays", "place": "10", "kind": "webhook", "is_on": "0", "target": "https://hook.example/zz-tag",
 			"only_tag": "zz lead", "on_for_tag": "1", "added_at": "2027-02-04 03:04:05"},
 		{"id": "st-waits", "form_id": "f-stays", "place": "11", "kind": "webhook", "is_on": "0", "target": "https://hook.example/zz-waits",
-			"waits": "1", "added_by": "zz-agent", "added_at": "2027-02-05 03:04:05"}}},
+			"waits": "1", "added_by": "zz-agent", "added_at": "2027-02-05 03:04:05", "added_token": "zz-token"}}},
 	{"submissions", []record{
 		{"id": "m-in", "form_id": "f-stays", "data": `{"message":"zz-lamp"}`, "ip": "203.0.113.9", "read": "1", "created_at": "2027-03-02 03:04:05", "sent_key": "zz-key-of-a-form"},
 		{"id": "m-back", "form_id": "f-back", "data": `{"message":"zz-chair"}`, "created_at": "2027-03-03 03:04:05", "chat_notice": "2"},
@@ -196,13 +196,13 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 // or its table is ofNow. A new column that is in none fails TestEveryColumnOfACopyIsKnown:
 // may something go out because of it, or does it name somebody? Then it is settled.
 var comesBack = map[string]string{
-	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours had_messages",
+	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours had_messages made_by made_at",
 	"form_fields":      "form_id place name kind required",
 	"freebies":         "form_id id link name size file subject body since link_waits link_name link_by link_at",
 	"freebie_files":    "freebie_id file piece bytes",
-	"gifts":            "submission_id form_id freebie_id name email person key on_page until",                  // keys from before still work (ACT-AC39)
-	"gift_keys":        "key submission_id until",                                                               // as those do
-	"steps":            "id form_id place kind is_on target fields only_tag on_for_tag waits added_by added_at", // what waits still waits (TAG-AC3)
+	"gifts":            "submission_id form_id freebie_id name email person key on_page until",                              // keys from before still work (ACT-AC39)
+	"gift_keys":        "key submission_id until",                                                                           // as those do
+	"steps":            "id form_id place kind is_on target fields only_tag on_for_tag waits added_by added_at added_token", // what waits still waits (TAG-AC3)
 	"tags":             "submission_id form_id key name by_agent tagged_at",
 	"settings":         "name value", // the switch of the name before visitors is as in the copy (ACT-R19)
 	"connections":      "kind address api_key key_until since lost_at lost_why",

@@ -58,6 +58,8 @@ type Step struct {
 	Waits   bool      // an agent set it up, and no person has turned it on: it is not On
 	AddedBy string    // the agent that did, "" for a person
 	AddedAt time.Time // it runs for no message from before; zero for one from before there were tags
+	// AddedToken is the token of the agent that did, by which it is told to be its own.
+	AddedToken string
 }
 
 // stepOrder is the order of the steps of a form, which its index gives.
@@ -75,12 +77,12 @@ const (
 	stepOn = "CASE WHEN waits = 1 THEN 0 WHEN only_tag <> '' THEN on_for_tag ELSE is_on END"
 )
 
-const stepColumns = "id, form_id, place, kind, " + stepOn + ", target, fields, only_tag, waits, added_by, added_at"
+const stepColumns = "id, form_id, place, kind, " + stepOn + ", target, fields, only_tag, waits, added_by, added_at, added_token"
 
 func scanStep(row dbconn.RowScanner) (one Step, err error) {
 	var fields text
 	if err := row.Scan(&one.ID, &one.FormID, &one.Place, (*text)(&one.Kind), &one.On, (*text)(&one.Target), &fields,
-		(*text)(&one.OnlyTag), &one.Waits, (*text)(&one.AddedBy), (*when)(&one.AddedAt)); err != nil {
+		(*text)(&one.OnlyTag), &one.Waits, (*text)(&one.AddedBy), (*when)(&one.AddedAt), (*text)(&one.AddedToken)); err != nil {
 		return one, err
 	}
 	one.Fields = readMapping(string(fields))
@@ -157,10 +159,10 @@ func appendStep(tx *sql.Tx, one Step) (Step, error) {
 		return one, err
 	}
 	one.ID, one.Target = uuid.NewString(), kept(one.Kind, one.Target)
-	err = tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, on_for_tag, target, fields, only_tag, waits, added_by, added_at) "+
-		"VALUES (?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM steps WHERE form_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING place",
+	err = tx.QueryRow("INSERT INTO steps (id, form_id, place, kind, is_on, on_for_tag, target, fields, only_tag, waits, added_by, added_at, added_token) "+
+		"VALUES (?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM steps WHERE form_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING place",
 		one.ID, one.FormID, one.FormID, one.Kind, one.On && one.OnlyTag == "", one.On && one.OnlyTag != "", one.Target, one.Fields.column(),
-		one.OnlyTag, one.Waits, one.AddedBy, stamp(one.AddedAt)).Scan(&one.Place)
+		one.OnlyTag, one.Waits, one.AddedBy, stamp(one.AddedAt), one.AddedToken).Scan(&one.Place)
 	return one, err
 }
 
