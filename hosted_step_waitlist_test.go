@@ -126,6 +126,7 @@ func TestAPersonJoinsWithoutAConfirmationWhereThePlanHasNone(t *testing.T) { // 
 func TestAnAddressGetsItsConfirmationsOfTheDayAndNoMore(t *testing.T) { // ACT-AC21, ORG design E16
 	t.Parallel()
 	f := newJoinsAcme(t, 100)
+	f.staysInMonth(2 * 24 * time.Hour)
 	for n := range welcomesOfOne {
 		list := fmt.Sprint("more", n)
 		f.addsWaitlist(f.acme, store.Waitlist{ID: list, Name: "Autumn", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})

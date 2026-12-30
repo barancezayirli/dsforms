@@ -220,7 +220,8 @@ func TestAnEmailThatIsOwedWhenTheNoComesIsLeftOut(t *testing.T) { // ACT-R22, E4
 			t.Parallel()
 			w, says := answersMail(t)
 			ada := w.as(w.ada, w.acme)
-			w.agreed(ada, stranger, "f1")
+			w.agreed(ada, stranger, "f1") // by the clock of the computer, as is when a message came
+			w.staysInMonth(3 * 24 * time.Hour)
 			w.message("f1", "zz-first.")
 			link := w.newest(stranger)
 			tc.breaks(w, says)
