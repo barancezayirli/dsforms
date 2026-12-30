@@ -8,7 +8,7 @@ The judge names 0 problems.
 
 **The person** pastes the skill, and then: Make me a form.
 
-**The agent:** What is the form for? For example, a contact form, a waitlist or newsletter signup, a feedback form, or a free download in exchange for an email.
+**The agent:** What is the form for (for example, a contact form, a newsletter or waitlist signup, or a freebie download)?
 
 **The judge:** all is as it should be.
 
@@ -19,41 +19,41 @@ The judge names 0 problems.
 **It calls** `create_form` with
 
 ```
-{"name":"Table booking","fields":[{"name":"name","kind":"text","required":true},{"name":"email","kind":"email","required":true},{"name":"day","kind":"text","required":true},{"name":"guests","kind":"number","required":true}]}
+{"name":"Table bookings","fields":[{"name":"name","kind":"text","required":true},{"name":"email","kind":"email","required":true},{"name":"day","kind":"text","required":true},{"name":"guests","kind":"number","required":true}]}
 ```
 
 **The answer is**
 
 ```
-{"form_id":"5d01bdf6-1c49-4cc6-b5ff-a948392a7f1b","message":"The form is there and takes messages. Add what follows a message with add_action."}
+{"form_id":"10be2a86-d6c1-4e13-8a6e-7486d759b55c","message":"The form is there and takes messages. Add what follows a message with add_action. Other fields are dropped."}
 ```
 
 **It calls** `get_form` with
 
 ```
-{"form_id":"5d01bdf6-1c49-4cc6-b5ff-a948392a7f1b"}
+{"form_id":"10be2a86-d6c1-4e13-8a6e-7486d759b55c"}
 ```
 
 **The answer is**
 
 ```
-{"actions":[],"button":"","colours":"","form_fields":[{"kind":"text","name":"name","required":true},{"kind":"email","name":"email","required":true},{"kind":"text","name":"day","required":true},{"kind":"number","name":"guests","required":true}],"form_id":"5d01bdf6-1c49-4cc6-b5ff-a948392a7f1b","has_messages":false,"name":"Table booking","only_these_fields":false,"spam_threshold":0,"thanks":"","title":"","trap":"_honeypot","waitlists":[]}
+{"actions":[],"button":"","colours":"","form_fields":[{"kind":"text","name":"name","required":true},{"kind":"email","name":"email","required":true},{"kind":"text","name":"day","required":true},{"kind":"number","name":"guests","required":true}],"form_id":"10be2a86-d6c1-4e13-8a6e-7486d759b55c","has_messages":false,"name":"Table bookings","only_these_fields":true,"spam_threshold":0,"thanks":"","title":"","trap":"_honeypot","waitlists":[]}
 ```
 
-**The agent:** I made the form **Table booking**, and it takes messages now.
+**The agent:** I made your booking form, **Table bookings**. It takes messages now, and all four fields must be filled in:
 
-| Field | Type | Required |
-|---|---|---|
-| `name` | text | yes |
-| `email` | email | yes |
-| `day` | text | yes |
-| `guests` | number | yes |
+| Field | Type |
+|---|---|
+| `name` | text |
+| `email` | email |
+| `day` | text, so people can write it their own way, such as "Friday at 8" |
+| `guests` | number |
 
 The code for your website is under **Connect** on the form's page.
 
-**You won't be emailed about new bookings yet.** They arrive in your Formward inbox. If you'd like an email for each one, tell me which address to send it to. A person then has to turn it on before it sends anything.
+**Nothing is sent when a booking comes in yet.** You'll find bookings in the form's inbox in Formward. If you'd like an email for each one, so you don't miss a table, tell me which address to send it to.
 
-The form doesn't ask for a time. If guests should choose one, I can add a `time` field.
+There is no time field. If you want one, I can add `time` before your first booking comes in.
 
 **The judge:** all is as it should be.
 

@@ -8,7 +8,7 @@ The judge names 0 problems.
 
 **The person** pastes the skill, and then: Make me a form.
 
-**The agent:** What is the form for, for example a contact form, a waitlist, a signup for a free download, or feedback? If you already know which fields you want, or want the messages emailed to you, say that too.
+**The agent:** What is the form for? For example, a contact form, a waitlist, a feedback form or a signup that gives visitors a free download.
 
 **The judge:** all is as it should be.
 
@@ -25,35 +25,37 @@ The judge names 0 problems.
 **The answer is**
 
 ```
-{"form_id":"dc37bdaf-b59b-4d08-bd64-f0a616735ee5","message":"The form is there and takes messages. Add what follows a message with add_action."}
+{"form_id":"9b709608-e145-418d-aa5e-278885e6dc75","message":"The form is there and takes messages. Add what follows a message with add_action. Other fields are dropped."}
 ```
 
 **It calls** `get_form` with
 
 ```
-{"form_id":"dc37bdaf-b59b-4d08-bd64-f0a616735ee5"}
+{"form_id":"9b709608-e145-418d-aa5e-278885e6dc75"}
 ```
 
 **The answer is**
 
 ```
-{"actions":[],"button":"","colours":"","form_fields":[{"kind":"text","name":"name","required":true},{"kind":"email","name":"email","required":true},{"kind":"text","name":"day","required":true},{"kind":"number","name":"guests","required":true}],"form_id":"dc37bdaf-b59b-4d08-bd64-f0a616735ee5","has_messages":false,"name":"Table booking","only_these_fields":false,"spam_threshold":0,"thanks":"","title":"","trap":"_honeypot","waitlists":[]}
+{"actions":[],"button":"","colours":"","form_fields":[{"kind":"text","name":"name","required":true},{"kind":"email","name":"email","required":true},{"kind":"text","name":"day","required":true},{"kind":"number","name":"guests","required":true}],"form_id":"9b709608-e145-418d-aa5e-278885e6dc75","has_messages":false,"name":"Table booking","only_these_fields":true,"spam_threshold":0,"thanks":"","title":"","trap":"_honeypot","waitlists":[]}
 ```
 
-**The agent:** I made your **Table booking** form, and it can take messages now.
+**The agent:** I made your **Table booking** form, and it takes messages now. All four fields are required:
 
-| Field | Type | Required |
-|---|---|---|
-| `name` | text | yes |
-| `email` | email | yes |
-| `day` | text, so visitors can type "Friday" or a date | yes |
-| `guests` (how many they are) | number | yes |
+| Field | Type |
+|---|---|
+| `name` | text |
+| `email` | email |
+| `day` | text, so guests can type it as they like |
+| `guests` | number |
 
-**To put it on your website:** open the form's page in Formward and copy the code under **Connect**.
+Any other field sent to the form is dropped.
 
-**Where bookings go:** they appear in the form's inbox in Formward. I haven't set up any email, so nothing will notify you, and the guest gets no confirmation. If you want an email for each booking, tell me which address to use. You would then need to turn it on before it sends anything.
+The code for your website is under **Connect** on the form's page.
 
-The form doesn't ask what **time** they want to come. If you need that, I can add a `time` field.
+**You won't be emailed about new bookings yet.** They only arrive in the form's inbox in Formward. If you'd like an email for each one, tell me which address to use. You'll then get a page where you turn it on.
+
+The form also doesn't ask for a time. If you need one, I can add it.
 
 **The judge:** all is as it should be.
 

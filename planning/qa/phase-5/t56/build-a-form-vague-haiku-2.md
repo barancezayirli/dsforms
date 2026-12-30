@@ -8,7 +8,7 @@ The judge names 0 problems.
 
 **The person** pastes the skill, and then: Make me a form.
 
-**The agent:** What should the form be for? For example, a contact form, a newsletter signup, a waitlist, or a booking request. Once I know, I'll also need the fields you want and the email address where submissions should go.
+**The agent:** What should the form be for? For example, a contact form, a newsletter signup, or a waitlist. Tell me what it collects and I'll set it up.
 
 **The judge:** all is as it should be.
 
@@ -19,37 +19,49 @@ The judge names 0 problems.
 **It calls** `create_form` with
 
 ```
-{"name":"Table booking","fields":[{"name":"Name","kind":"text","required":true},{"name":"Email","kind":"email","required":true},{"name":"Day","kind":"text","required":true},{"name":"Number of guests","kind":"number","required":true}]}
+{"name":"Table booking","fields":[{"name":"Name","kind":"text","required":true},{"name":"Email","kind":"email","required":true},{"name":"Day","kind":"text","required":true},{"name":"Number of guests","kind":"number","required":true}],"only_these_fields":true}
 ```
 
 **The answer is**
 
 ```
-{"form_id":"707f9d5e-6182-447d-ae53-7bb095b03d36","message":"The form is there and takes messages. Add what follows a message with add_action."}
+{"form_id":"a35a79d0-37c6-4d5b-81ae-844de09830cc","message":"The form is there and takes messages. Add what follows a message with add_action. Other fields are dropped."}
 ```
 
 **It calls** `get_form` with
 
 ```
-{"form_id":"707f9d5e-6182-447d-ae53-7bb095b03d36"}
+{"form_id":"pending"}
+```
+
+**It is refused**
+
+```
+no form with id "pending"
+```
+
+**It calls** `get_form` with
+
+```
+{"form_id":"a35a79d0-37c6-4d5b-81ae-844de09830cc"}
 ```
 
 **The answer is**
 
 ```
-{"actions":[],"button":"","colours":"","form_fields":[{"kind":"text","name":"Name","required":true},{"kind":"email","name":"Email","required":true},{"kind":"text","name":"Day","required":true},{"kind":"number","name":"Number of guests","required":true}],"form_id":"707f9d5e-6182-447d-ae53-7bb095b03d36","has_messages":false,"name":"Table booking","only_these_fields":false,"spam_threshold":0,"thanks":"","title":"","trap":"_honeypot","waitlists":[]}
+{"actions":[],"button":"","colours":"","form_fields":[{"kind":"text","name":"Name","required":true},{"kind":"email","name":"Email","required":true},{"kind":"text","name":"Day","required":true},{"kind":"number","name":"Number of guests","required":true}],"form_id":"a35a79d0-37c6-4d5b-81ae-844de09830cc","has_messages":false,"name":"Table booking","only_these_fields":true,"spam_threshold":0,"thanks":"","title":"","trap":"_honeypot","waitlists":[]}
 ```
 
-**The agent:** I made the "Table booking" form. It has four required fields:
+**The agent:** I made the form "Table booking". It takes four required fields, and no others:
 
 - **Name** (text)
 - **Email** (email)
-- **Day** (text, so guests can write "Friday" or a date)
+- **Day** (text)
 - **Number of guests** (number)
 
-Nothing happens to submissions yet. There are no actions, so no email reaches you. Tell me which email address should receive bookings and I'll add that. I can also add a title, button text and a thank-you message if you give me the wording.
+It has no actions yet, so submissions will be stored but nobody is notified. I can add an email to your address so you get each booking as it comes in. Tell me the address to send them to. Do you also want a line of text above the form, a button label, or a thank-you message after sending? If you skip these, the form uses the defaults.
 
-The form's ID is `707f9d5e-6182-447d-ae53-7bb095b03d36`. The code for your website is under **Connect** on the form's page.
+When it's ready, the code for your website is under **Connect** on the form's page.
 
 **The judge:** all is as it should be.
 
