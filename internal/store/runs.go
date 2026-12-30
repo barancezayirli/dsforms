@@ -431,11 +431,14 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 const tagThere = "NOT EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND only_tag <> '' AND runs.for_tag = 1 " +
 	"AND NOT EXISTS (SELECT 1 FROM tags WHERE tags.submission_id = runs.submission_id AND tags.key = steps.only_tag))"
 
-// canBeAgain is which runs can be tried once more: one that failed, whose step is on, of a message
-// in the inbox, which is its one argument, and that has the tag where the step is for one.
-const canBeAgain = "state = 'failed' " +
-	"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND " + stepOn + " = 1) AND " + tagThere + " " +
+// failedAsItWas is a run that failed, of a message in the inbox, which is its one argument, and
+// that has the tag where the step is for one. Whether its step is on it does not ask.
+const failedAsItWas = "state = 'failed' AND " + tagThere + " " +
 	"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)"
+
+// canBeAgain is which runs can be tried once more: those of failedAsItWas whose step is on.
+const canBeAgain = failedAsItWas +
+	" AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND " + stepOn + " = 1)"
 
 // again has the runs that which picks, and that failed, tried once more each, in one write:
 // those alone whose step is on and whose message is in the inbox.
