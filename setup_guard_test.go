@@ -169,7 +169,7 @@ import other "github.com/barancezayirli/formward/internal/freebie"
 			"whether there is a guard":   here + `func save() { if h.Judge != nil { return } }`,
 		},
 	}.Verify(t)
-	found, known := 0, 0
+	found, known := 0, map[string]bool{}
 	for name, f := range everyFile(t) {
 		if path.Dir(name) != "internal/handler" {
 			continue
@@ -177,13 +177,18 @@ import other "github.com/barancezayirli/formward/internal/freebie"
 		for _, place := range refusesAt(f) {
 			found++
 			if ofThePagesAlone[place] != "" {
-				known++
+				known[place] = true
 				continue
 			}
 			t.Errorf("TAG-R5 %s, %s: a rule that a page has alone. Have it in internal/setup, where an agent is held to it too", name, place)
 		}
 	}
-	if known < 10 {
-		t.Errorf("%d of %d places are known, so this looks for the wrong thing", known, found)
+	for place, why := range ofThePagesAlone {
+		if !known[place] {
+			t.Errorf("TAG-R5 there is no %q any more: take it off ofThePagesAlone (%s)", place, why)
+		}
+	}
+	if len(known) < 10 {
+		t.Errorf("%d of %d places are known, so this looks for the wrong thing", len(known), found)
 	}
 }

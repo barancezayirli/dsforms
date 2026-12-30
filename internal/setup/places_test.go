@@ -28,7 +28,7 @@ const (
 	waitsAt   = "https://waits.example/hook"
 )
 
-// acme is an organization in which "f1" is set up, whose visitors land on a page of their own. What
+// acme is an organization whose form "f1" has its visitors land on a page of their own. What
 // waits for a person is off, as what somebody switched off is.
 func acme() setup.Places {
 	on := func(form string, kind store.StepKind, target string) store.Step {
@@ -41,13 +41,13 @@ func acme() setup.Places {
 	}
 	return setup.Places{
 		People: []string{ada, bob, kim},
-		Form:   "f1",
 		Twenty: true,
 		Steps: []store.Step{
 			on("f1", store.StepPage, pageAt),
 			on("f2", store.StepEmail, outsider),
 			on("f2", store.StepSlack, chatAt), on("f2", store.StepDiscord, discordAt), on("f2", store.StepWebhook, hookAt),
 			on("f2", store.StepPage, "https://other.example/done"),
+			on("f2", store.StepWebhook, "http://plain.example/in"), on("f2", store.StepPage, "http://plain.example/done"),
 			on("f3", store.StepPage, "/our-own"),
 			off("f2", store.StepWebhook, offAt), off("f3", store.StepSlack, waitsAt), off("f1", store.StepEmail, "off@people.example"),
 			off("f3", store.StepPage, "https://off-page.example/done"),
@@ -92,7 +92,7 @@ func TestWhatEachKindOfAStepLeadsTo(t *testing.T) { // TAG-R5, E8
 		{"our own page of thanks", store.StepPage, "", true},
 		{"the page that is there", store.StepPage, pageAt, true},
 		{"a page that another form leads to", store.StepPage, "https://other.example/done", true},
-		{"another page of a site that only another form leads to", store.StepPage, "https://other.example/more", false},
+		{"another page of a site that a form leads to", store.StepPage, "https://other.example/more", false},
 		{"a page that is off in another form", store.StepPage, "https://off-page.example/done", false},
 		{"a page of somebody else", store.StepPage, "https://evil.example/thanks", false},
 		{"a waitlist", store.StepWaitlist, "3f2a", true},
@@ -215,20 +215,28 @@ func TestAnAddressToCallIsTheSameServerAndTheSameWords(t *testing.T) { // TAG-R5
 	judged(t, acme(), []aPlace{
 		{"one that has a port, without it", store.StepWebhook, "http://crm.example/In?key=K", false},
 		{"its server in capitals", store.StepWebhook, "http://CRM.Example:8080/In?key=K", true},
+		{"without a lock, with the port that it has anyway", store.StepWebhook, "http://plain.example:80/in", true},
+		{"without a lock, at the port of the lock", store.StepWebhook, "http://plain.example:443/in", false},
 	})
 }
 
-// TestAPageOfTheSameSiteIsKnown: the site of the page that this form leads to, by its scheme, name and
-// port, whatever the page on it is called.
-func TestAPageOfTheSameSiteIsKnown(t *testing.T) { // TAG-R5, E8
+// TestAPageIsKnownAloneAndNotItsSite: on one site can be the pages of many people, so only the very
+// page that is on in some form is known, however its scheme, name and port are written.
+func TestAPageIsKnownAloneAndNotItsSite(t *testing.T) { // TAG-R5, E8
 	t.Parallel()
 	page := func(what, target string, known bool) aPlace { return aPlace{what, store.StepPage, target, known} }
 	judged(t, acme(), []aPlace{
-		page("another path", "https://shop.example/welcome/back?a=1#top", true),
-		page("no path", "https://shop.example", true),
-		page("in capitals", "https://SHOP.Example/Thanks", true),
-		page("the port that it has anyway", "https://shop.example:443/welcome", true),
+		page("in capitals up to its path", "HTTPS://SHOP.Example/thanks", true),
+		page("the port that it has anyway", "https://shop.example:443/thanks", true),
+		page("without a lock, the port that it has anyway", "http://plain.example:80/done", true),
 
+		page("without a lock, at the port of the lock", "http://plain.example:443/done", false),
+		page("another path", "https://shop.example/welcome", false),
+		page("its path in capitals", "https://shop.example/Thanks", false),
+		page("a page below it", "https://shop.example/thanks/mallory", false),
+		page("with a slash at its end", "https://shop.example/thanks/", false),
+		page("with something behind a ?", "https://shop.example/thanks?to=mallory", false),
+		page("no path", "https://shop.example", false),
 		page("without the lock", "http://shop.example/thanks", false),
 		page("another port", "https://shop.example:8443/thanks", false),
 		page("the port without a lock", "https://shop.example:80/thanks", false),
@@ -254,25 +262,18 @@ func TestAPageOfTheSameSiteIsKnown(t *testing.T) { // TAG-R5, E8
 		page("another page of ours", "/f/somebody-else/form", false),
 		page("a path that a browser reads as another site", `/\evil.example`, false),
 	})
-	ours := acme()
-	ours.Form = "f3"
-	judged(t, ours, []aPlace{
-		page("another page of ours, of a form that leads to one", "/f/somebody-else/form", false),
-		page("the site that only another form leads to", "https://shop.example/welcome", false),
-		page("the page that only another form leads to", pageAt, true),
-	})
-	// A form that is not made yet leads nowhere, and a page that is off is nowhere either.
-	unmade := acme()
-	unmade.Form = ""
-	judged(t, unmade, []aPlace{page("another page, of a form that is not made yet", "https://shop.example/welcome", false)})
-	unmade.Steps = append(unmade.Steps, store.Step{Kind: store.StepPage, On: true, Target: "https://nowhere.example/a"})
-	judged(t, unmade, []aPlace{page("the site of a step of no form", "https://nowhere.example/b", false)})
+	// A page that is off is nowhere.
 	off := acme()
 	off.Steps[0].On = false
 	judged(t, off, []aPlace{
-		page("another page of a site that this form led to", "https://shop.example/welcome", false),
-		page("the page that this form led to", pageAt, false),
+		page("the page that a form led to", pageAt, false),
 	})
+	// Two known steps are no way to a third: a form is led to the page of another, and then on.
+	const sites = "https://sites.example/view/"
+	shared := setup.Places{Steps: []store.Step{{FormID: "f2", Kind: store.StepPage, On: true, Target: sites + "acme"}}}
+	judged(t, shared, []aPlace{page("the page of another form", sites+"acme", true)})
+	shared.Steps = append(shared.Steps, store.Step{FormID: "f1", Kind: store.StepPage, On: true, Target: sites + "acme"})
+	judged(t, shared, []aPlace{page("somebody else's on that site, once two forms lead there", sites+"mallory", false)})
 }
 
 // TestNoOrderOfStepsReachesSomebodyNew: an agent adds one step after another, each on at once where it
@@ -283,7 +284,7 @@ func TestNoOrderOfStepsReachesSomebodyNew(t *testing.T) { // TAG-R5, TAG-AC10, E
 	type spelled struct {
 		kind    store.StepKind
 		target  string
-		reaches string // the one who gets it, written by hand; a page is known by its site
+		reaches string // the one who gets it, written by hand
 	}
 	capital := func(s string) string { return strings.ToUpper(s) }
 	people := map[string][]string{
@@ -297,8 +298,9 @@ func TestNoOrderOfStepsReachesSomebodyNew(t *testing.T) { // TAG-R5, TAG-AC10, E
 		"the other one": {offAt, waitsAt, "https://hooks.chat.example/services/T0/abc?k=1", "https://hooks.chat.example@evil.example/services/T0/AbC?k=1", "http://hooks.chat.example/services/T0/AbC?k=1"},
 	}
 	sites := map[string][]string{
-		"the shop":       {pageAt, "https://shop.example/a", "https://SHOP.example:443/b"},
-		"the other shop": {"https://other.example/done", "https://other.example/more"},
+		"the shop":       {pageAt, "https://SHOP.example:443/thanks"},
+		"the other shop": {"https://other.example/done", "HTTPS://other.example/done"},
+		"another page":   {"https://other.example/more", "https://shop.example/a", "https://shop.example/thanks/"},
 		"another site":   {"http://shop.example/thanks", "https://evil.example/", "https://shop.example@evil.example/", "https://off-page.example/done", "/f/x/form", "//evil.example"},
 	}
 	before := []string{"ada", "dana", "the chat", "the shop", "the other shop"}
@@ -325,9 +327,8 @@ func TestNoOrderOfStepsReachesSomebodyNew(t *testing.T) { // TAG-R5, TAG-AC10, E
 		p := acme()
 		var play []string
 		for n := range 30 {
-			p.Form = fmt.Sprint("f", 1+random.IntN(3))
+			at := fmt.Sprint("f", 1+random.IntN(3))
 			one := all[random.IntN(len(all))]
-			at := p.Form
 			isNew := p.New(one.kind, one.target)
 			play = append(play, fmt.Sprintf("%s: %s %s (new: %v)", at, one.kind, one.target, isNew))
 			p.Steps = append(p.Steps, store.Step{ID: fmt.Sprint("by an agent ", n), FormID: at, Kind: one.kind, On: !isNew, Target: one.target})
