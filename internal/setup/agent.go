@@ -84,7 +84,8 @@ func NewShape() Shape {
 // as it is, hasMessages whether it has or ever had one.
 //
 // A list that an agent gives counts: of a form that never had messages it is all that is taken,
-// unless the agent says otherwise, and then the list would do nothing and is refused.
+// unless the agent says otherwise, and then the list would do nothing and is refused. An empty
+// list asks for nothing.
 func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake) {
 	listed := len(asked.Fields) > 0
 	if listed && asked.OnlyChosen != nil && !*asked.OnlyChosen {
@@ -137,7 +138,7 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 	} else if listed && !hasMessages {
 		is.Rules.Any = false
 	}
-	if asked.Fields != nil {
+	if listed {
 		is.Rules.List = slices.Clone(asked.Fields)
 		for i := range is.Rules.List {
 			is.Rules.List[i].Name = sender.TrimBlank(is.Rules.List[i].Name)
@@ -161,7 +162,7 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 
 	// The fields and the trap are judged whether or not only the chosen ones are accepted: what is
 	// wrong would else be dropped without a word.
-	if asked.Fields != nil || asked.OnlyChosen != nil || asked.Trap != nil {
+	if listed || asked.OnlyChosen != nil || asked.Trap != nil {
 		judged := is.Rules
 		judged.Any = false
 		m := fields.Check(judged, is.Form.Trap, false)

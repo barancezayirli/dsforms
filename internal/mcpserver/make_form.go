@@ -97,7 +97,8 @@ const (
 	formThere   = "This form was made a moment ago by the same call. It is as it is."
 	formChanged = "Saved."
 	othersGo    = " Other fields are dropped."
-	formDiffers = "This form was made a moment ago under this name. What differs in this call was not taken: use change_form."
+	formDiffers = "This form was made a moment ago under this name, and it is not as in this call. " +
+		"Somebody may have changed it since. Read it with get_form before you change anything."
 )
 
 func (s *Server) registerCreateForm(srv *mcp.Server) {

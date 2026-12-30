@@ -337,7 +337,7 @@ An email address of somebody who has an account here is not new.
 **The list of fields that a client gives is what the form takes.** On a new form,
 or one that never had messages, any other field is dropped, so
 `only_these_fields: false` beside a list is refused. Without a list the form
-takes any field. A form that has, or had, messages and takes any field gets no
+takes any field; an empty list is the same as none. A form that has, or had, messages and takes any field gets no
 list: a new field can be sent to it at once, and a person chooses the fields of
 the ready-made form.
 
@@ -353,11 +353,14 @@ address and no link. A person can add one on the page.
 `get_form` says how one form is set up. It never gives the whole address of a
 chat or a webhook. `add_action` with the same kind, target and tag gives back the
 action that is there, and one that a person switched off stays off. The same
-`create_form` again within ten minutes gives back the same form; what differs
-in the second call is not taken, and the answer says so.
+`create_form` again within ten minutes gives back the same form as it is now.
+Where that is not as in the call, the answer says so, and to read the form with
+`get_form` first: somebody may have changed it.
 
-A waitlist or a freebie on a form with no field for an email address is taken,
-and the answer says that nobody can be reached until the form has one.
+A waitlist or a freebie on a form with no field for an email address is taken.
+The answer says that nobody can be put on the waitlist, or that the freebie only
+shows on the thank-you page. A client adds the field itself on a form that never
+had messages; on any other a person does, on the page that the answer names.
 
 `try_block_rule` needs **Set up forms** and **Read**, and a token for all forms.
 It takes an email address, a domain or a keyword, and counts what such a rule

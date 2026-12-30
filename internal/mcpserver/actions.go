@@ -117,7 +117,7 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 	}
 	nobody := ""
 	if kind == store.StepWaitlist {
-		if nobody, err = s.nobodyReached(what, in.FormID); err != nil {
+		if nobody, err = s.nobodyReached(what, in.FormID, setup.NoneOnWaitlist); err != nil {
 			return none, err
 		}
 	}
@@ -146,8 +146,9 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 }
 
 // nobodyReached is what is said of a waitlist or a freebie on a form that has no field for an
-// address, "" where it has one.
-func (s *Server) nobodyReached(what, form string) (string, error) {
+// address, "" where it has one: so, and who can add the field. To a form that has or had messages
+// an agent can't.
+func (s *Server) nobodyReached(what, form, so string) (string, error) {
 	rules, err := s.store.FieldRules(form)
 	if err != nil {
 		return "", broke(what, err)
@@ -155,7 +156,14 @@ func (s *Server) nobodyReached(what, form string) (string, error) {
 	if !setup.NoAddressField(rules) {
 		return "", nil
 	}
-	return " " + setup.NobodyReached, nil
+	has, err := s.store.HasMessages(form)
+	if err != nil {
+		return "", broke(what, err)
+	}
+	if has {
+		return " " + so + " " + setup.PersonAddsAddress + s.page(form, setup.InFields), nil
+	}
+	return " " + so + " " + setup.AddAddress, nil
 }
 
 // addStep stores a step of an agent. Whether it waits is judged by the steps inside the write

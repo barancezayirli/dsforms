@@ -73,7 +73,7 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 	if err != nil {
 		return none, err
 	}
-	nobody, err := s.nobodyReached(what, in.FormID)
+	nobody, err := s.nobodyReached(what, in.FormID, setup.NoneSentFreebie)
 	if err != nil {
 		return none, err
 	}

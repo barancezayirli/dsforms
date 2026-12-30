@@ -30,10 +30,13 @@ const (
 	noTagTyped = `Type a tag, or choose "Every message".`
 
 	// What an agent is told alone.
-	listInert       = "With only_these_fields false the fields would do nothing. Leave out one of the two."                                                      // not drawn
-	takesAny        = "This form has messages and takes any field, so a new one can be sent to it at once. For the ready-made form a person chooses the fields." // not drawn
-	fieldsNotRead   = "Only a Twenty action takes fields. Leave out fields."                                                                                     // not drawn
-	toNotRead       = "A Twenty action saves in the connected Twenty and takes no address. Leave out to."                                                        // not drawn
-	NothingToChange = "There is nothing to change in this call."                                                                                                 // not drawn
-	NobodyReached   = "The form has no field for an email address, so nobody can be reached until it has one. Add a field of the kind email."                    // not drawn
+	listInert         = "With only_these_fields false the fields would do nothing. Leave out one of the two."                                                      // not drawn
+	takesAny          = "This form has messages and takes any field, so a new one can be sent to it at once. For the ready-made form a person chooses the fields." // not drawn
+	fieldsNotRead     = "Only a Twenty action takes fields. Leave out fields."                                                                                     // not drawn
+	toNotRead         = "A Twenty action saves in the connected Twenty and takes no address. Leave out to."                                                        // not drawn
+	NothingToChange   = "There is nothing to change in this call."                                                                                                 // not drawn
+	NoneOnWaitlist    = "The form has no field for an email address, so nobody can be put on the waitlist until it has one."                                       // not drawn
+	NoneSentFreebie   = "The form has no field for an email address, so the freebie shows on the thank-you page and nobody is sent the email."                     // not drawn
+	AddAddress        = "Add a field of the kind email."                                                                                                           // not drawn
+	PersonAddsAddress = "A person can add one here: "                                                                                                              // not drawn; the Fields page follows
 )
