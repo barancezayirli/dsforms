@@ -142,12 +142,13 @@
         Never held, whatever the score, and scoring is skipped entirely. Use it
         after a false positive.
       </p>
-      <!-- Allow rules match only the sender's own email field. Matching any
+      <!-- Allow rules match only the sender's own address. Matching any
            field would let anyone past the filter by mentioning an allowed
            address in a junk field. -->
       <p class="rule-field">
-        Matched against the submission's <code>email</code> field only — not any
-        field that happens to contain the address. A form sending two different
+        Matched against the address of whoever wrote only: the field <code>email</code>,
+        or where a form has none, its first field of the kind Email. Not any field
+        that happens to contain the address. A form sending two different
         <code>email</code> fields is rejected outright.
       </p>
 

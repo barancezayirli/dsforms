@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -26,6 +27,7 @@ type DigestMailer interface {
 // belong to the operator acting on the screen, not to the mail that tells them
 // to look.
 type DigestStore interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	HeldCount() (int, error)
 	HeldSubmissions(forms access.FormScope, limit, offset int) ([]store.Submission, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
@@ -100,6 +102,12 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 	if total > len(held) {
 		l.MoreItems = "And " + sender.Count(total-len(held)) + " more"
 	}
+	of := make([]string, len(held))
+	for i, sub := range held {
+		of[i] = sub.FormID
+	}
+	rules, err := d.Store.AddressRules(of)
+	unread := logged("digest: the fields of the forms", err)
 	forms := map[string]string{}
 	for _, sub := range held {
 		form, known := forms[sub.FormID]
@@ -122,6 +130,9 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 		if reasons != "" {
 			note += ": " + reasons
 		}
+		if _, read := rules[sub.FormID]; !read && unread {
+			note += " (form " + sub.FormID + ": who wrote can't be read)"
+		}
 		// Who wrote is asked without the text, so that it never names them.
 		fields, _ := sender.Split(sub.Data)
 		others := make(map[string]string, len(fields))
@@ -129,7 +140,7 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 			others[f.Key] = f.Value
 		}
 		l.Items = append(l.Items, letter.Item{
-			Title: sender.Label(others),
+			Title: sender.Writer{Data: others, At: rules[sub.FormID].Writer(sub.Data).At}.Label(),
 			Note:  note,
 			Value: fmt.Sprintf("score %d", sub.SpamScore),
 		})

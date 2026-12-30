@@ -156,12 +156,13 @@ func NewRule(kind, ruleType, value string) (string, error) {
 // holdsOnly is why there is no allow rule for a keyword.
 const holdsOnly = "A keyword can only hold a message, never let one through"
 
-// SenderAddress is the address that a rule about the sender of a message with
-// these fields is made from: the one field "email", in any capitals. There is
-// none when no field or several are called so, or when it holds no address, and
-// none for which a rule would be named as dead.
-func SenderAddress(fields map[string]string) (string, bool) {
-	raw, state := addr.SenderAddress(fields)
+// SenderAddressAt is the address that a rule about the sender of a message with these fields
+// is made from: the one field "email", in any capitals, or where there is no such field the
+// field at, which fields.Rules.Address found. "" is no such field. There is none when several
+// fields are called "email", or when it holds no address, and none for which a rule would be
+// named as dead.
+func SenderAddressAt(fields map[string]string, at string) (string, bool) {
+	raw, state := addr.SenderAt(fields, at)
 	if state != addr.SenderOne {
 		return "", false
 	}
@@ -233,7 +234,10 @@ type Input struct {
 	// file's name. The name is judged in place of the value, whose other words
 	// are not the sender's, as typed text is but for the letters that are no
 	// word: a camera's names are none.
-	Files     map[string]string
+	Files map[string]string
+	// Sender is the field of Fields that has the address of whoever wrote, for an allow rule,
+	// where the message has no field "email": fields.Rules.Address finds it.
+	Sender    string
 	IP        string
 	Rules     []Rule
 	Threshold int
@@ -380,7 +384,7 @@ func decide(in Input, repeated bool) Verdict {
 			fields[field] = name
 		}
 	}
-	matched, ruleHit := rules.Match(in.Rules, fields, in.IP)
+	matched, ruleHit := rules.MatchFrom(in.Rules, fields, in.Sender, in.IP)
 
 	switch {
 	case ruleHit && matched.Kind == rules.KindAllow:

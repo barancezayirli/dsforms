@@ -53,6 +53,17 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"steps.target":  {"steps.csv", "address", "", "set"}, // that there is one, and never which
 	"steps.fields":  {"steps.csv", "fields", `{"rows":[{"from":"zz sum","to":"budget","type":"TEXT","label":"zz Budget"}]}`, "zz sum to zz Budget"},
 
+	"steps.only_tag": {"steps.csv", "tag", "", "zz step tag"},
+	"steps.waits":    {"steps.csv", "waits", "", "true"}, // one that doesn't is in TestTheFileHasTagsAndTheStepsForThem
+	"steps.added_by": {"steps.csv", "added_by", "", "zz agent"},
+	"steps.added_at": {"steps.csv", "added_at", "", "2031-01-13T03:04:05Z"},
+
+	"tags.submission_id": {"tags.csv", "message_id", "", "zz-message"},
+	"tags.form_id":       {"tags.csv", "form_id", "", "zz-form"},
+	"tags.name":          {"tags.csv", "tag", "zz Tag", "zz Tag"},
+	"tags.by_agent":      {"tags.csv", "by_agent", "1", "true"},
+	"tags.tagged_at":     {"tags.csv", "at", "2031-01-14 03:04:05", "2031-01-14T03:04:05Z"},
+
 	"runs.submission_id": {"happened.csv", "message_id", "", "zz-message"},
 	"runs.place":         {"happened.csv", "place", "72", "72"},
 	"runs.kind":          {"happened.csv", "kind", "", "discord"},
@@ -69,6 +80,9 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"freebies.subject": {"freebies.csv", "subject", "zz yours", "zz yours"},
 	"freebies.body":    {"freebies.csv", "body", "zz here it is", "zz here it is"},
 	"freebies.since":   {"freebies.csv", "since", "2031-01-02 03:04:06", "2031-01-02T03:04:06Z"},
+
+	"freebies.link_waits": {"freebies.csv", "link_waits", "https://zz-waits.example/a", "https://zz-waits.example/a"},
+	"freebies.link_by":    {"freebies.csv", "link_by", "zz agent of ada", "zz agent of ada"},
 
 	"gifts.submission_id": {"gifts.csv", "message_id", "", "zz-message"},
 	"gifts.form_id":       {"gifts.csv", "form_id", "", "zz-form"},
@@ -133,7 +147,10 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 
 // ofKind is the kind of step whose row says where a column stands, where a sheet has one for each. For a column
 // that is not here it is the chat.
-var ofKind = map[string]store.StepKind{"steps.fields": store.StepTwenty}
+var ofKind = map[string]store.StepKind{
+	"steps.fields":   store.StepTwenty,
+	"steps.only_tag": store.StepSlack, "steps.waits": store.StepSlack, "steps.added_by": store.StepSlack, "steps.added_at": store.StepSlack,
+}
 
 // notInTheFile are the other columns, and why each is left out.
 const (
@@ -147,6 +164,7 @@ const (
 )
 
 var notInTheFile = map[string]string{
+	"steps.on_for_tag": "whether a step for a tag is on, which stands in the column on", "tags.key": "the name in small letters, to compare by",
 	"forms.came_in": onItsWay, "waitlists.came_in": onItsWay,
 	"connections.key_until": ofTheKey, "connections.lost_at": ofTheKey, "connections.lost_why": ofTheKey,
 	"forms.steps_made": "whether the program made steps of the settings",
@@ -250,8 +268,12 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	o.must(savedform.After(o.own, store.Form{ID: "zz-form", Redirect: "https://zz.example", WebhookURL: "https://zz-left-out.example", WebhookFormat: "discord"}))
 	_, err := o.own.AddStep(store.Step{FormID: "zz-form", Kind: store.StepTwenty, On: true, Fields: store.MapTo([]store.Mapped{{From: "x", To: store.ToNote}})})
 	o.must(err)
+	_, err = o.own.AddStep(store.Step{FormID: "zz-form", Kind: store.StepSlack, Target: "https://zz-left-out.example/slack", OnlyTag: "zz step tag", Waits: true, AddedBy: "zz agent", AddedAt: time.Date(2031, 1, 13, 3, 4, 5, 0, time.UTC)})
+	o.must(err)
 	o.must(o.own.SaveFreebie(store.Freebie{FormID: "zz-form", Name: "x.pdf", Since: noon}, strings.NewReader("a list")))
 	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
+	_, err = o.own.Tag("zz-message", "zz tag", false, noon)
+	o.must(err)
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err = o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")
 	o.must(err)

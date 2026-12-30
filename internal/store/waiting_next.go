@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/logline"
 )
 
 // Which of those that wait go in next. It asks first which months have room, and then reads
@@ -33,20 +35,29 @@ type waiter struct {
 // most. A time says no more than the second: within one, messages go before sign-ups, and
 // of each the one stored first. Nobody where there is no room.
 func (a Allowance) next(q reader) ([]waiter, error) {
+	unread, err := a.unreadLists(q)
+	if err != nil {
+		return nil, err
+	}
 	var all []waiter
 	room := map[string]int{} // of the months that wait, by the month in which one counts
-	for _, list := range []struct{ month, oldest string }{
+	for _, list := range []struct {
+		month, oldest string
+		but           []any // of the oldest, between the month and how many
+	}{
 		{
 			"SELECT substr(waits_until, 1, 7) FROM submissions INDEXED BY idx_submissions_waiting WHERE is_held = 2 AND substr(waits_until, 1, 7) > ? " +
 				"ORDER BY substr(waits_until, 1, 7) LIMIT 1",
 			"SELECT id, '', created_at, rowid FROM submissions INDEXED BY idx_submissions_waiting WHERE is_held = 2 AND substr(waits_until, 1, 7) = ? " +
-				"ORDER BY created_at, rowid LIMIT ?",
+				"AND NOT form_id" + dbconn.InList + " ORDER BY created_at, rowid LIMIT ?",
+			[]any{dbconn.List(unread)},
 		},
 		{
 			"SELECT substr(waits_until, 1, 7) FROM waitlist_entries INDEXED BY idx_waitlist_entries_waiting WHERE waits_until <> '' AND substr(waits_until, 1, 7) > ? " +
 				"ORDER BY substr(waits_until, 1, 7) LIMIT 1",
 			"SELECT id, waitlist_id, created_at, rowid FROM waitlist_entries INDEXED BY idx_waitlist_entries_waiting WHERE waits_until <> '' AND substr(waits_until, 1, 7) = ? " +
 				"ORDER BY created_at, rowid LIMIT ?",
+			nil,
 		},
 	} {
 		for last := ""; ; {
@@ -76,7 +87,7 @@ func (a Allowance) next(q reader) ([]waiter, error) {
 			some, err := dbconn.All(q, func(row dbconn.RowScanner) (w waiter, err error) {
 				w.month = month
 				return w, row.Scan(&w.id, &w.waitlist, &w.came, &w.stored)
-			}, list.oldest, last, places)
+			}, list.oldest, append(append([]any{last}, list.but...), places)...)
 			if err != nil {
 				return nil, fmt.Errorf("the oldest that wait: %w", err)
 			}
@@ -95,6 +106,32 @@ func (a Allowance) next(q reader) ([]waiter, error) {
 		}
 	}
 	return next, nil
+}
+
+// unreadLists are the forms whose messages stay waiting: they give something to whoever
+// writes, and the list that says where their address is can't be read. Those of all other
+// forms go in.
+func (a Allowance) unreadLists(q reader) ([]string, error) {
+	if a.noFreebie {
+		return nil, nil // nothing asks for an address
+	}
+	gives, err := dbconn.All(q, func(row dbconn.RowScanner) (id string, err error) {
+		return id, row.Scan(&id)
+	}, "SELECT f.id FROM freebies g JOIN forms f ON f.id = g.form_id WHERE f.chosen_fields")
+	if err != nil {
+		return nil, fmt.Errorf("which forms give something: %w", err)
+	}
+	var unread []string
+	for _, id := range gives {
+		switch _, _, err := accepting(q, id); {
+		case errors.Is(err, errDamagedList): // its owner's to mend, and no reason to hold up the others
+			log.Printf("release waiting: form %s keeps its messages waiting: %v", logline.ID(id), err)
+			unread = append(unread, id)
+		case err != nil:
+			return nil, fmt.Errorf("which lists can be read: %w", err)
+		}
+	}
+	return unread, nil
 }
 
 // places is how many of a month can be let in by one piece.

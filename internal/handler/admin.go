@@ -50,7 +50,7 @@ type AdminStore interface {
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
 	MarkAllRead(formID string) error
 	MarkRead(submissionID string) error
-	Neighbours(formID, subID string) (newerID, olderID string, position, total int, err error)
+	Neighbours(formID, subID string, tag store.TagFilter) (newerID, olderID string, position, total int, err error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)

@@ -64,7 +64,7 @@ func FuzzARuleAboutTheSenderIsForThatSenderAlone(f *testing.F) { // GRD-D8, T11'
 		f.Add(one, "ada@example.com")
 	}
 	f.Fuzz(func(t *testing.T, sender, other string) {
-		address, ok := SenderAddress(map[string]string{"email": sender})
+		address, ok := SenderAddressAt(map[string]string{"email": sender}, "email")
 		if !ok {
 			return // no button
 		}
@@ -109,7 +109,7 @@ func TestARuleForAnAddressWithABlankOrAControlCharacterIsRefused(t *testing.T) {
 			if got, err := ValidateRule(TypeEmail, address); err == nil {
 				made = append(made, address+" as "+got)
 			}
-			if got, ok := SenderAddress(map[string]string{"email": address}); ok {
+			if got, ok := SenderAddressAt(map[string]string{"email": address}, "email"); ok {
 				read = append(read, address+" as "+got)
 			}
 		}
@@ -349,7 +349,7 @@ func TestADotAtTheEndMakesNoDifferenceToARule(t *testing.T) {
 		}
 	}
 	for _, email := range []string{"ada@example.com.", "Ada <Ada@example.com.>"} {
-		if got, ok := SenderAddress(map[string]string{"email": email}); !ok || got != "ada@example.com" {
+		if got, ok := SenderAddressAt(map[string]string{"email": email}, "email"); !ok || got != "ada@example.com" {
 			t.Errorf("F4-3 the sender %q is read as %q (%v), want ada@example.com", email, got, ok)
 		}
 	}

@@ -25,10 +25,17 @@ func (s *Store) changeStep(what, id string, change func(tx *sql.Tx, form string)
 	})
 }
 
-// SwitchOnStep switches a step on.
+// SwitchOnStep switches a step on. One that waits for a person it does not (ErrStepWaits).
 func (s *Store) SwitchOnStep(id string) error {
 	return s.changeStep("switch step on", id, func(tx *sql.Tx, _ string) error {
-		_, err := tx.Exec("UPDATE steps SET is_on = 1 WHERE id = ?", id)
+		var waits bool
+		if err := tx.QueryRow("SELECT waits FROM steps WHERE id = ?", id).Scan(&waits); err != nil {
+			return err
+		}
+		if waits {
+			return ErrStepWaits
+		}
+		_, err := tx.Exec("UPDATE steps SET is_on = (only_tag = ''), on_for_tag = (only_tag <> '') WHERE id = ?", id)
 		return err
 	})
 }
@@ -36,10 +43,10 @@ func (s *Store) SwitchOnStep(id string) error {
 // SwitchOffStep switches a step off. What waited of it is left out for good.
 func (s *Store) SwitchOffStep(id string) error {
 	return s.changeStep("switch step off", id, func(tx *sql.Tx, _ string) error {
-		if _, err := tx.Exec("UPDATE steps SET is_on = 0 WHERE id = ?", id); err != nil {
+		if _, err := tx.Exec("UPDATE steps SET is_on = 0, on_for_tag = 0 WHERE id = ?", id); err != nil {
 			return err
 		}
-		return leaveOutOfStep(tx, id, time.Now())
+		return leaveOutOfStep(tx, id, WhyOff, time.Now())
 	})
 }
 
@@ -79,21 +86,28 @@ func (s *Store) ShiftStep(id string, by int) error {
 	})
 }
 
-// leaveOutOfStep has what waits of a step left out. A run that somebody is at says what came of
-// it, and is marked so that it is not tried once more.
-func leaveOutOfStep(tx *sql.Tx, step string, now time.Time) error {
+// leaveOutOfStep has what waits of a step left out, for why: it is switched off, or it is another
+// rule now (WhyOtherTag). A run that somebody is at says what came of it, and is marked so that it
+// is not tried once more. The mark of another tag stays, whatever becomes of the step after it.
+func leaveOutOfStep(tx *sql.Tx, step string, why Why, now time.Time) error {
 	at, far := moment(now)
 	ids, err := dbconn.All(tx, func(row dbconn.RowScanner) (id string, err error) { return id, row.Scan(&id) },
-		"SELECT id FROM runs WHERE step_id = ? AND state = 'waits' AND "+unclaimed, step, at, far)
+		"SELECT id FROM runs WHERE step_id = ? AND state = 'waits' AND why <> ? AND "+unclaimed, step, WhyOtherTag, at, far)
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		if err := endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now); err != nil {
+		if err := endOut(tx, id, why, now); err != nil {
 			return err
 		}
 	}
-	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits'", WhyOff, step)
+	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits' AND why <> ?", why, step, WhyOtherTag)
+	if err != nil || why != WhyOtherTag {
+		return err
+	}
+	// Nor does "Not spam" have one wait again that was left out or not sent before.
+	_, err = tx.Exec("UPDATE runs SET why = ?, said = ? WHERE step_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)",
+		why, stepSaid[why], step, WhySpam, WhyOld)
 	return err
 }
 

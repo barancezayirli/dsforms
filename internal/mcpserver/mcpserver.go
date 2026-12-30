@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -44,6 +45,7 @@ import (
 // is not a handler and main.go's assertion block is read by a test that requires
 // every handler field to be wired.
 type Store interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	// Reads. Every one that can span forms takes a access.FormScope, so that
 	// bounding a token to a form is a property of the statement rather than of
 	// whoever remembered to filter the rows afterwards.
@@ -54,7 +56,7 @@ type Store interface {
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
-	ListSubmissionsFiltered(formID string, read store.ReadFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	ListSubmissionsFiltered(formID string, read store.ReadFilter, tag store.TagFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
 	NavCounts(forms access.FormScope) (store.NavCounts, error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)

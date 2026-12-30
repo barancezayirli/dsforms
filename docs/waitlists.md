@@ -103,7 +103,9 @@ page that asks to check the address.
 
 A form can add whoever writes to it: under [After a submit](after-a-submit.md),
 add **Add to a waitlist** and choose the list. The person gets a position, and
-the list's confirmation email. The message needs an email address. Someone who
+the list's confirmation email. The message needs an email address: the field
+named `email`, or where a form that takes only chosen fields has none, its first
+field of the kind Email. Someone who
 is on the list already keeps their place and gets no second email.
 
 ## Leaving a list

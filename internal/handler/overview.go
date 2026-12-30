@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -17,6 +18,7 @@ import (
 // Read-only by construction: every method is a query, so the dashboard cannot
 // mutate anything even by mistake.
 type OverviewStore interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListWaitlists() ([]store.WaitlistSummary, error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
@@ -270,13 +272,20 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 	recent, err := h.Store.RecentSubmissions(5)
 	if data.RecentRead = !failed("recent", err); data.RecentRead {
+		forms := make([]string, len(recent))
+		for i, rs := range recent {
+			forms[i] = rs.FormID
+		}
+		rules, err := h.Store.AddressRules(forms)
+		data.Degraded = logged("overview: the fields of the forms", err) || data.Degraded
 		for _, rs := range recent {
-			name := sender.Label(rs.Data)
+			who := rules[rs.FormID].Writer(rs.Data)
+			name := who.Label()
 			data.Recent = append(data.Recent, recentRow{
 				RecentSubmission: rs,
 				Name:             name,
 				Initial:          Initial(name),
-				Preview:          sender.Preview(rs.Data),
+				Preview:          who.Preview(),
 				Age:              Age(rs.CreatedAt),
 			})
 		}

@@ -36,7 +36,8 @@ var boxHas = []struct {
 	// A file, whose bytes are no text, and a link.
 	{"freebies", []record{
 		{"form_id": "f-stays", "id": "g-file", "name": "zz-list.pdf", "size": "8", "file": "g-file-2", "subject": "zz-yours", "body": "zz-here", "since": "2027-02-02 03:04:05"},
-		{"form_id": "f-back", "id": "g-link", "link": "https://zz.example/guide", "name": "zz-guide", "since": "2027-02-03 03:04:05"},
+		{"form_id": "f-back", "id": "g-link", "link": "https://zz.example/guide", "name": "zz-guide", "since": "2027-02-03 03:04:05",
+			"link_waits": "https://zz.example/new-guide", "link_by": "zz-agent"},
 	}},
 	{"freebie_files", []record{
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "1", "bytes": "%PDF\x00\xff"},
@@ -45,9 +46,13 @@ var boxHas = []struct {
 	{"settings", []record{{"name": "zz-setting", "value": "zz-set"}}},
 	{"connections", []record{{"kind": "twenty", "address": "https://zz-crm.example", "api_key": "zz-key", "key_until": "2028-01-02 03:04:05",
 		"since": "2027-01-02 03:04:05", "lost_at": "2027-03-01 03:04:05", "lost_why": "zz-ended"}}},
-	// Beside those that the forms were given, one that is off.
+	// Beside those that the forms were given, one that is off, one for a tag and one that waits.
 	{"steps", []record{{"id": "st-off", "form_id": "f-stays", "place": "9", "kind": "webhook", "is_on": "0",
-		"target": "https://hook.example/zz-off", "fields": `{"zz":1}`}}},
+		"target": "https://hook.example/zz-off", "fields": `{"zz":1}`},
+		{"id": "st-tag", "form_id": "f-stays", "place": "10", "kind": "webhook", "is_on": "0", "target": "https://hook.example/zz-tag",
+			"only_tag": "zz lead", "on_for_tag": "1", "added_at": "2027-02-04 03:04:05"},
+		{"id": "st-waits", "form_id": "f-stays", "place": "11", "kind": "webhook", "is_on": "0", "target": "https://hook.example/zz-waits",
+			"waits": "1", "added_by": "zz-agent", "added_at": "2027-02-05 03:04:05"}}},
 	{"submissions", []record{
 		{"id": "m-in", "form_id": "f-stays", "data": `{"message":"zz-lamp"}`, "ip": "203.0.113.9", "read": "1", "created_at": "2027-03-02 03:04:05", "sent_key": "zz-key-of-a-form"},
 		{"id": "m-back", "form_id": "f-back", "data": `{"message":"zz-chair"}`, "created_at": "2027-03-03 03:04:05", "chat_notice": "2"},
@@ -58,6 +63,11 @@ var boxHas = []struct {
 		// Owed both ways, tried once each, and with a sender when the copy was made.
 		{"id": "m-owed", "form_id": "f-stays", "data": `{"message":"zz-desk"}`, "created_at": "2027-03-11 03:04:05", "notified": "0", "chat_notice": "1",
 			"send_tries": "1", "sending_until": "2027-03-15 03:35:00", "chat_tries": "2", "chat_until": "2027-03-15 03:36:00"},
+	}},
+	{"tags", []record{
+		{"submission_id": "m-in", "form_id": "f-stays", "key": "zz lead", "name": "zz Lead", "tagged_at": "2027-03-02 04:04:05"},
+		{"submission_id": "m-in", "form_id": "f-stays", "key": "zz-other", "name": "zz-Other", "by_agent": "1", "tagged_at": "2027-03-02 04:04:06"},
+		{"submission_id": "m-held", "form_id": "f-stays", "key": "zz lead", "name": "zz Lead", "tagged_at": "2027-03-04 04:04:05"},
 	}},
 	// Of one the key still works, and the freebie of the other was removed.
 	{"gifts", []record{
@@ -188,11 +198,12 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 var comesBack = map[string]string{
 	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours",
 	"form_fields":      "form_id place name kind required",
-	"freebies":         "form_id id link name size file subject body since",
+	"freebies":         "form_id id link name size file subject body since link_waits link_by",
 	"freebie_files":    "freebie_id file piece bytes",
-	"gifts":            "submission_id form_id freebie_id name email person key on_page until", // keys from before still work (ACT-AC39)
-	"gift_keys":        "key submission_id until",                                              // as those do
-	"steps":            "id form_id place kind is_on target fields",
+	"gifts":            "submission_id form_id freebie_id name email person key on_page until",                  // keys from before still work (ACT-AC39)
+	"gift_keys":        "key submission_id until",                                                               // as those do
+	"steps":            "id form_id place kind is_on target fields only_tag on_for_tag waits added_by added_at", // what waits still waits (TAG-AC3)
+	"tags":             "submission_id form_id key name by_agent tagged_at",
 	"settings":         "name value", // the switch of the name before visitors is as in the copy (ACT-R19)
 	"connections":      "kind address api_key key_until since lost_at lost_why",
 	"runs":             "id submission_id step_id kind place tries",

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -102,6 +103,7 @@ func TimeUp(ctx context.Context, err error) error {
 // Data is what a Runner needs of the data.
 type Data interface {
 	GetForm(id string) (store.Form, error)
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	Runs(submissionID string) ([]store.Run, error)
 	DueRuns(now time.Time, after int) ([]store.Run, int, error)
 	ClaimRun(id string, now time.Time) (store.Run, store.Submission, bool, error)
@@ -683,6 +685,13 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	if err != nil {
 		return Outcome{Is: NotYet, Said: "The form could not be read", Err: err}
 	}
+	if hasAddressAsked(run.Kind) {
+		rules, err := r.Data.AddressRules([]string{sub.FormID})
+		if err != nil {
+			return Outcome{Is: NotYet, Said: "The form could not be read", Err: err}
+		}
+		sub.AddressField, _ = rules[sub.FormID].Address(sub.Data)
+	}
 	var out Outcome
 	// The context is made in here too: it asks Until, which is somebody else's code.
 	err = safe.Error(func() error {
@@ -811,4 +820,11 @@ func (r *Runner) trouble(err error) {
 		return
 	}
 	log.Print(err)
+}
+
+// hasAddressAsked says which steps go by the address of whoever wrote: an email names it
+// after the sender, and a waitlist takes it. Twenty goes by the fields that its step names,
+// and a freebie by what was written down when the message was let in.
+func hasAddressAsked(kind store.StepKind) bool {
+	return kind == store.StepEmail || kind == store.StepWaitlist
 }

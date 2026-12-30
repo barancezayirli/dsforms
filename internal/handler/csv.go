@@ -8,11 +8,11 @@ import (
 )
 
 // sendCSV sends records as a download: the fixed columns of each, then one for
-// every field that any of them has, as sheet.Columns says. line says what one record has in the fixed columns, and its fields. Each
-// row is made as it is written, so that what is held does not grow with the columns
+// every field that any of them has, as sheet.Columns says, theirs as its Theirs. line says what one
+// record has in the fixed columns, and its fields. Each row is made as it is written, so that what is held does not grow with the columns
 // times the records. A download that is cut short is said as sheet.Write says it.
-func sendCSV[T any](w http.ResponseWriter, file string, fixed []string, records []T, line func(T) ([]string, map[string]string)) error {
-	var columns sheet.Columns
+func sendCSV[T any](w http.ResponseWriter, file string, fixed []string, records []T, theirs func(string) bool, line func(T) ([]string, map[string]string)) error {
+	columns := sheet.Columns{Theirs: theirs}
 	for _, record := range records {
 		_, data := line(record)
 		columns.Add(data)

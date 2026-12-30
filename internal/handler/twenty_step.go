@@ -158,21 +158,21 @@ func (h *AdminHandler) loseTwenty(a *asked) {
 }
 
 // formFields are the fields of a form that can be chosen: those that it has chosen, or else the
-// usual ones and those of its latest messages that were let in. chosen says which of the two.
-func (h *AdminHandler) formFields(form string) (all []string, chosen, more bool, err error) {
-	rules, err := h.Store.FieldRules(form)
+// usual ones and those of its latest messages that were let in. rules say which of the two.
+func (h *AdminHandler) formFields(form string) (all []string, rules fields.Rules, more bool, err error) {
+	rules, err = h.Store.FieldRules(form)
 	if err != nil {
-		return nil, false, false, err
+		return nil, fields.Rules{}, false, err
 	}
 	if !rules.Any {
 		for _, f := range rules.List {
 			all = append(all, f.Name)
 		}
-		return all, true, false, nil
+		return all, rules, false, nil
 	}
 	latest, err := h.Store.ListSubmissionsPaged(form, messagesRead, 0)
 	if err != nil {
-		return nil, false, false, err
+		return nil, fields.Rules{}, false, err
 	}
 	all = slices.Clone(usualFields)
 	size := 0
@@ -196,7 +196,7 @@ func (h *AdminHandler) formFields(form string) (all []string, chosen, more bool,
 			}
 		}
 	}
-	return all, false, more, nil
+	return all, rules, more, nil
 }
 
 // short says whether a text is no longer than the name of a field can be.
@@ -216,12 +216,13 @@ func choiceBytes(value, label string) int {
 	return n
 }
 
-// placeOfField is where a field goes on a new page: by its name, or "" for nowhere.
-func placeOfField(name string) string {
-	one := map[string]string{name: "x"}
-	if _, ok := sender.EmailField(one); ok {
+// placeOfField is where a field goes on a new page: by its name, or "" for nowhere. rules are
+// the form's, for which of its fields has the address.
+func placeOfField(rules fields.Rules, name string) string {
+	if rules.Theirs(name) {
 		return store.ToEmail
 	}
+	one := map[string]string{name: "x"}
 	if _, ok := sender.NameField(one); ok {
 		return store.ToName
 	}
@@ -285,7 +286,7 @@ type picked struct{ from, to string }
 // rowsOf are the rows of a new step, or those of one that is there: each field of the form, with
 // the places that it goes to, and after them the mapped ones that the form has no more. froms are
 // the fields that can be chosen.
-func rowsOf(offered []string, stored []store.Mapped, newStep bool) (rows []picked, froms []string) {
+func rowsOf(rules fields.Rules, offered []string, stored []store.Mapped, newStep bool) (rows []picked, froms []string) {
 	froms = slices.Clone(offered)
 	for _, row := range stored {
 		if !slices.Contains(froms, row.From) {
@@ -294,7 +295,7 @@ func rowsOf(offered []string, stored []store.Mapped, newStep bool) (rows []picke
 	}
 	for _, from := range froms {
 		if newStep {
-			rows = append(rows, picked{from, placeOfField(from)})
+			rows = append(rows, picked{from, placeOfField(rules, from)})
 			continue
 		}
 		before := len(rows)
@@ -411,7 +412,7 @@ func (h *AdminHandler) twentyStepPage(w http.ResponseWriter, r *http.Request, fo
 }
 
 // stepView is what a page of the step has whether it is opened or sent.
-func (h *AdminHandler) stepView(w http.ResponseWriter, r *http.Request, form store.Form, step store.Step, fresh bool) (data twentyStepData, a asked, offered []string, chosen, ok bool) {
+func (h *AdminHandler) stepView(w http.ResponseWriter, r *http.Request, form store.Form, step store.Step, fresh bool) (data twentyStepData, a asked, offered []string, rules fields.Rules, ok bool) {
 	data = twentyStepData{Form: form, StepID: step.ID, Fresh: fresh && step.ID == ""}
 	data.PageData = h.Shell(w, r, stepLooks[store.StepTwenty].row, "forms")
 	data.Bar = form.Name
@@ -419,11 +420,11 @@ func (h *AdminHandler) stepView(w http.ResponseWriter, r *http.Request, form sto
 	data.Box, data.Closed = h.twentyBox(r)
 	a, err := h.askTwenty(r.Context(), data.Closed)
 	if err == nil {
-		offered, chosen, data.formHasMore, err = h.formFields(form.ID)
+		offered, rules, data.formHasMore, err = h.formFields(form.ID)
 	}
 	if err != nil {
 		h.Broke(w, fmt.Errorf("twenty step of form %s: %w", logline.ID(form.ID), err))
-		return data, a, nil, false, false
+		return data, a, nil, fields.Rules{}, false
 	}
 	switch {
 	case !a.there:
@@ -436,18 +437,18 @@ func (h *AdminHandler) stepView(w http.ResponseWriter, r *http.Request, form sto
 	if a.away != "" {
 		data.Notice = map[string]any{"Kind": "warning", "Icon": "warning", "Text": a.away}
 	}
-	return data, a, offered, chosen, true
+	return data, a, offered, rules, true
 }
 
 // twentyStepShown is the page as it is opened.
 func (h *AdminHandler) twentyStepShown(w http.ResponseWriter, r *http.Request, form store.Form, step store.Step, fresh bool) {
-	data, a, offered, chosen, ok := h.stepView(w, r, form, step, fresh)
+	data, a, offered, rules, ok := h.stepView(w, r, form, step, fresh)
 	if !ok {
 		return
 	}
 	stored := step.Fields.Rows()
-	rows, froms := rowsOf(offered, stored, step.ID == "")
-	data.Gone = goneOf(stored, offered, chosen, a)
+	rows, froms := rowsOf(rules, offered, stored, step.ID == "")
+	data.Gone = goneOf(stored, offered, !rules.Any, a)
 	data.shows(rows, froms, places(a, stored), a, "")
 	h.Render(w, "form_step_twenty.html", data)
 }
@@ -502,12 +503,12 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 			return
 		}
 	}
-	data, a, offered, chosen, ok := h.stepView(w, r, form, stored, r.PostFormValue("fresh") != "")
+	data, a, offered, rules, ok := h.stepView(w, r, form, stored, r.PostFormValue("fresh") != "")
 	if !ok {
 		return
 	}
 	before := stored.Fields.Rows()
-	shown, froms := rowsOf(offered, before, stored.ID == "")
+	shown, froms := rowsOf(rules, offered, before, stored.ID == "")
 	to := places(a, before)
 	// A page has no more rows than it was shown with: more are refused before any is drawn.
 	rows, tooMany := sentRows(r), false
@@ -518,7 +519,7 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 	if tooMany {
 		all, says, twice = nil, fieldsChanged, ""
 	}
-	data.Gone = goneOf(before, offered, chosen, a)
+	data.Gone = goneOf(before, offered, !rules.Any, a)
 	data.shows(rows, froms, to, a, twice)
 	data.Differs = says != "" || store.MapTo(all) != stored.Fields
 	show := func() { h.Render(w, "form_step_twenty.html", data) }

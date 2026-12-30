@@ -16,21 +16,25 @@ func TestARuleMadeFromASenderIsNeverNamedAsDead(t *testing.T) { // T11's M1
 		"@example.com":            "",
 		"ada@.com":                "",
 	} {
-		fields := map[string]string{"email": sent}
-		address, ok := SenderAddress(fields)
-		if address != want || ok != (want != "") {
-			t.Errorf("SenderAddress(%q) = %q, %v, want %q", sent, address, ok, want)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		rule := Rule{ID: "r1", Kind: KindBlock, Type: TypeEmail, Value: address}
-		if problems := CheckRules([]Rule{rule}); len(problems) != 0 {
-			t.Errorf("the rule made from %q is named as dead: %q", sent, problems[0].Reason)
-		}
-		if v := New(8).Decide(Input{FormID: "f", Fields: fields, Rules: []Rule{rule}, Threshold: DefaultThreshold}); !v.Matched {
-			t.Errorf("the rule made from %q does not match it", sent)
+		for _, at := range []string{"email", "Work email"} { // the second as fields.Rules.Address finds it
+			fields := map[string]string{at: sent}
+			address, ok := SenderAddressAt(fields, at)
+			if address != want || ok != (want != "") {
+				t.Errorf("SenderAddressAt(%q, %q) = %q, %v, want %q", sent, at, address, ok, want)
+				continue
+			}
+			if !ok {
+				continue
+			}
+			for _, kind := range []string{KindBlock, KindAllow} {
+				rule := Rule{ID: "r1", Kind: kind, Type: TypeEmail, Value: address}
+				if problems := CheckRules([]Rule{rule}); len(problems) != 0 {
+					t.Errorf("the %s rule made from %q is named as dead: %q", kind, sent, problems[0].Reason)
+				}
+				if v := New(8).Decide(Input{FormID: "f", Fields: fields, Sender: at, Rules: []Rule{rule}, Threshold: DefaultThreshold}); !v.Matched {
+					t.Errorf("the %s rule made from %q in %q does not match it", kind, sent, at)
+				}
+			}
 		}
 	}
 }

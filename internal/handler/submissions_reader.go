@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -75,6 +76,9 @@ func hiddenBlocks(data map[string]string) []HiddenBlock {
 	return out
 }
 
+// Writer is who wrote the message.
+func (d submissionDetailData) Writer() sender.Writer { return d.Rules.Writer(d.Submission.Data) }
+
 // submissionDetailData holds the data passed to submission_detail.html.
 type submissionDetailData struct {
 	PageData
@@ -90,6 +94,10 @@ type submissionDetailData struct {
 	// field order on every refresh.
 	Fields  []sender.Field
 	Message string
+	// Rules are the form's, for whose address the message has. AddressUnread says that they
+	// could not be read, so that the page does not say that there is no address.
+	Rules         fields.Rules
+	AddressUnread bool
 
 	Signals []store.SpamSignal
 
@@ -173,7 +181,9 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	fields, message := sender.Split(sub.Data)
+	facts, message := sender.Split(sub.Data)
+	rules, rulesErr := h.addressRules(form)
+	writer := rules.Writer(sub.Data)
 
 	// A restored submission keeps its spam score, so an unreadable breakdown
 	// renders "score 11" with nothing beside it — the inverse of the bug the
@@ -184,7 +194,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	}
 	// A failed Neighbours renders the drawer counter as "0 of 0" — a hard
 	// numeric claim manufactured from a query that did not run.
-	newer, older, position, total, neighboursErr := h.Store.Neighbours(formID, subID)
+	newer, older, position, total, neighboursErr := h.Store.Neighbours(formID, subID, store.AnyTag())
 	if neighboursErr != nil {
 		log.Printf("submission detail: neighbours for %s: %v", subID, neighboursErr)
 	}
@@ -192,20 +202,22 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	links, linksErr := h.Store.LinksAtWork([]string{subID}, h.Limits.Now())
 
 	data := submissionDetailData{
-		Links:      links,
-		PageData:   h.Shell(w, r, form.Name, "forms"),
-		Form:       form,
-		Submission: sub,
-		From:       sender.Name(sub.Data),
-		Email:      sender.EmailBeside(sub.Data),
-		Fields:     fields,
-		Message:    message,
-		Hidden:     hiddenBlocks(sub.Data),
-		Signals:    signals,
-		NewerID:    newer,
-		OlderID:    older,
-		Position:   position,
-		Total:      total,
+		Links:         links,
+		PageData:      h.Shell(w, r, form.Name, "forms"),
+		Form:          form,
+		Submission:    sub,
+		From:          writer.Name(),
+		Email:         writer.EmailBeside(),
+		Fields:        facts,
+		Rules:         rules,
+		AddressUnread: rulesErr != nil,
+		Message:       message,
+		Hidden:        hiddenBlocks(sub.Data),
+		Signals:       signals,
+		NewerID:       newer,
+		OlderID:       older,
+		Position:      position,
+		Total:         total,
 
 		// Distinguishes "no signals recorded" from "the breakdown could not be
 		// read", which look identical otherwise — the same distinction heldRow
@@ -220,6 +232,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	data.Happened = h.happened(r, subID)
 	data.Degraded = data.Degraded || signalsErr != nil || neighboursErr != nil || markReadFailed || data.Happened.Unread
 	data.Degraded = logged("submission detail: the link of "+subID, linksErr) || data.Degraded
+	data.Degraded = logged("submission detail: the fields of form "+formID, rulesErr) || data.Degraded
 
 	// app.js asks for the same URL with X-Fragment when it opens the drawer over
 	// the list. Without JS — or when the link is opened directly, or shared —

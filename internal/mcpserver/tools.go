@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -126,15 +127,17 @@ func destructive() *mcp.ToolAnnotations {
 
 // submissionOut is one submission as a client sees it.
 type submissionOut struct {
-	ID        string            `json:"id"`
-	FormID    string            `json:"form_id"`
-	FormName  string            `json:"form_name,omitempty"`
-	Fields    map[string]string `json:"fields"`
-	Read      bool              `json:"read"`
-	Held      bool              `json:"held" jsonschema:"true when the submission is in spam quarantine rather than the inbox"`
-	SpamScore int               `json:"spam_score"`
-	Threshold int               `json:"spam_threshold" jsonschema:"the score at or above which this submission would have been held"`
-	IP        string            `json:"ip,omitempty" jsonschema:"the submitter's IP address; omitted unless addresses are shared here, and see ip_withheld"`
+	ID       string            `json:"id"`
+	FormID   string            `json:"form_id"`
+	FormName string            `json:"form_name,omitempty"`
+	Fields   map[string]string `json:"fields"`
+	// AddressField is absent where nobody gave an address, and where its field is not shown.
+	AddressField string `json:"address_field,omitempty" jsonschema:"the name of the field in fields that holds the address of whoever wrote; absent where there is none"`
+	Read         bool   `json:"read"`
+	Held         bool   `json:"held" jsonschema:"true when the submission is in spam quarantine rather than the inbox"`
+	SpamScore    int    `json:"spam_score"`
+	Threshold    int    `json:"spam_threshold" jsonschema:"the score at or above which this submission would have been held"`
+	IP           string `json:"ip,omitempty" jsonschema:"the submitter's IP address; omitted unless addresses are shared here, and see ip_withheld"`
 
 	// IPWithheld says an address was recorded and is not being passed on,
 	// either because this instance does not share them or because what was
@@ -262,6 +265,20 @@ type signalOut struct {
 	Weight        int  `json:"weight"`
 }
 
+// addressRules are those of the forms of these messages, for toSubmission. Where they can't be
+// read a read fails: a message without address_field has no address.
+func (s *Server) addressRules(subs ...store.Submission) (map[string]fields.Rules, error) {
+	forms := make([]string, len(subs))
+	for i, sub := range subs {
+		forms[i] = sub.FormID
+	}
+	rules, err := s.store.AddressRules(forms)
+	if err != nil {
+		return rules, fmt.Errorf("reading the fields of the forms: %w", err)
+	}
+	return rules, nil
+}
+
 // toSubmission is a method rather than a function so it can honour
 // Options.IncludeIPs. Every wire shape goes through it, which is what keeps the
 // withholding from being "everywhere except the one place someone forgot".
@@ -275,8 +292,12 @@ type signalOut struct {
 // the admin renders the original in full. This is the only place the two
 // diverge, and it diverges in one direction: a client is never shown more than
 // the operator, only less.
-func (s *Server) toSubmission(sub store.Submission, formName string) submissionOut {
-	fields, hits := redact.Fields(sub.Data)
+func (s *Server) toSubmission(sub store.Submission, formName string, rules fields.Rules) submissionOut {
+	shown, hits := redact.Fields(sub.Data)
+	address, _ := rules.Address(sub.Data)
+	if _, is := shown[address]; !is {
+		address = ""
+	}
 
 	// The address is validated, not redacted. Redacting it was the first fix and
 	// was the wrong frame: this field is documented as an IP address, and
@@ -298,18 +319,19 @@ func (s *Server) toSubmission(sub store.Submission, formName string) submissionO
 	}
 
 	return submissionOut{
-		ID:         sub.ID,
-		FormID:     sub.FormID,
-		FormName:   formName,
-		Fields:     fields,
-		Read:       sub.Read,
-		Held:       sub.IsHeld,
-		SpamScore:  sub.SpamScore,
-		Threshold:  sub.HeldThreshold,
-		IP:         ip,
-		IPWithheld: ipWithheld,
-		CreatedAt:  rfc3339(sub.CreatedAt),
-		Redacted:   toHits(hits),
+		ID:           sub.ID,
+		FormID:       sub.FormID,
+		FormName:     formName,
+		Fields:       shown,
+		AddressField: address,
+		Read:         sub.Read,
+		Held:         sub.IsHeld,
+		SpamScore:    sub.SpamScore,
+		Threshold:    sub.HeldThreshold,
+		IP:           ip,
+		IPWithheld:   ipWithheld,
+		CreatedAt:    rfc3339(sub.CreatedAt),
+		Redacted:     toHits(hits),
 	}
 }
 
@@ -697,7 +719,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		}
 
 		limit, offset := clampLimit(in.Limit), clampOffset(in.Offset)
-		subs, err := s.store.ListSubmissionsFiltered(in.FormID, filter, tokenForms(req), limit, offset)
+		subs, err := s.store.ListSubmissionsFiltered(in.FormID, filter, store.AnyTag(), tokenForms(req), limit, offset)
 		if err != nil {
 			return nil, listSubmissionsOut{}, fmt.Errorf("listing submissions: %w", err)
 		}
@@ -706,9 +728,14 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 			return nil, listSubmissionsOut{}, err
 		}
 
+		rules, err := s.addressRules(subs...)
+		if err != nil {
+			return nil, listSubmissionsOut{}, err
+		}
+
 		out := listSubmissionsOut{Status: status, Submissions: make([]submissionOut, 0, len(subs))}
 		for _, sub := range subs {
-			out.Submissions = append(out.Submissions, s.toSubmission(sub, names[sub.FormID]))
+			out.Submissions = append(out.Submissions, s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]))
 		}
 		out.Count = len(out.Submissions)
 		return guarded(out)
@@ -740,8 +767,12 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, getSubmissionOut{}, fmt.Errorf("reading what happened next: %w", err)
 		}
+		rules, err := s.addressRules(sub)
+		if err != nil {
+			return nil, getSubmissionOut{}, err
+		}
 		return guarded(getSubmissionOut{
-			Submission: s.toSubmission(sub, names[sub.FormID]),
+			Submission: s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]),
 			Signals:    s.toSignals(signals),
 			Steps:      steps,
 		})
@@ -764,9 +795,17 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, listSubmissionsOut{}, fmt.Errorf("searching: %w", err)
 		}
+		found := make([]store.Submission, len(results))
+		for i, r := range results {
+			found[i] = r.Submission
+		}
+		rules, err := s.addressRules(found...)
+		if err != nil {
+			return nil, listSubmissionsOut{}, err
+		}
 		out := listSubmissionsOut{Status: "all", Submissions: make([]submissionOut, 0, len(results))}
 		for _, r := range results {
-			out.Submissions = append(out.Submissions, s.toSubmission(r.Submission, r.FormName))
+			out.Submissions = append(out.Submissions, s.toSubmission(r.Submission, r.FormName, rules[r.FormID]))
 		}
 		out.Count = len(out.Submissions)
 		return guarded(out)
@@ -973,7 +1012,13 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		}
 		// Read first, so an id in another form is refused before anything moves
 		// and with the same answer a missing one gets.
-		if _, err := s.inScope(req, in.SubmissionID); err != nil {
+		was, err := s.inScope(req, in.SubmissionID)
+		if err != nil {
+			return nil, markSpamOut{}, err
+		}
+		// Also read first: the answer says where its address is.
+		rules, err := s.addressRules(was)
+		if err != nil {
 			return nil, markSpamOut{}, err
 		}
 		sub, err := s.store.HoldByHand(in.SubmissionID, s.actor(req), s.opts.Limits.Allowance())
@@ -997,7 +1042,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		return guarded(markSpamOut{
 			OK:         true,
 			Message:    "Moved to quarantine. Restore it from the Formward admin if this was wrong.",
-			Submission: s.toSubmission(sub, names[sub.FormID]),
+			Submission: s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]),
 		})
 	})
 
@@ -1278,6 +1323,10 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 			return nil, quarantineOut[T]{}, err
 		}
 
+		rules, err := s.addressRules(subs...)
+		if err != nil {
+			return nil, quarantineOut[T]{}, err
+		}
 		reasons, said := s.reasonsOf(req), saying(req)
 		out := quarantineOut[T]{Total: total, Submissions: make([]T, 0, len(subs))}
 		for _, sub := range subs {
@@ -1290,7 +1339,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 				return nil, quarantineOut[T]{}, fmt.Errorf("reading the breakdown for %s: %w", sub.ID, err)
 			}
 			out.Submissions = append(out.Submissions, said(sub, heldOut{
-				submissionOut: s.toSubmission(sub, names[sub.FormID]),
+				submissionOut: s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]),
 				HeldAt:        rfc3339(sub.QuarantinedSince()),
 				Signals:       s.toSignals(signals),
 			}))

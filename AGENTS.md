@@ -189,6 +189,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── auth                        sessions, on top of access
         ├── backup                      copies and restores a database; on dbconn and sqlfile
         ├── store                       forms, messages, waitlists: their SQL; a data file whole
+        │     ├── tags                  what a tag on a message may be
         │     ├── access                people, sessions, tokens, connected apps: their SQL
         │     └── dbconn                opening a database, its queue of writers
         ├── screen                      the hold/accept decision, sealed
@@ -231,15 +232,15 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
-- `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
-- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
+- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, plan, redact, roles, screen, steps, store
-- `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
+- `mcpserver` → access, fields, plan, redact, roles, screen, steps, store
+- `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → fields, letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
@@ -251,7 +252,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
-- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
 - `pay` → plan (for the number of days a held message may be kept, which both judge)
 
 `backup` used to import `store`, for the one parameter of a restore, which called
@@ -278,7 +279,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   cut a person's name as a list does, and nothing else of ours. A colour of the look stands
   in `internal/letter/letter.html` too, because an email can't use `app.css`.
   Which field names the sender, which is the text and how a list cuts it are
-  `sender`'s, for pages and emails alike. So is reading an email address: who takes
+  `sender`'s, for pages and emails alike. Which field has their address is
+  `fields.Rules.Address`'s, and every place asks it (`person_address_guard_test.go`). So is reading an email address: who takes
   one and who sends to it ask `sender.ReadAddress`.
 
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at
@@ -638,11 +640,14 @@ their address in the field we check.
 **And "canonical" has to be canonical.** The first fix restricted allow rules to
 fields *named* `email`, case-insensitively, which left the hole open: HTTP field
 names are case-sensitive, so `email` and `Email` are two fields one submission
-can carry at once. The sender has a single definition, sealed inside
+can carry at once. What a field `email` says has a single definition, sealed inside
 `internal/screen`, reached by the submit handler through `screen.SenderOK`, and it
 returns three states — none, one, ambiguous. Ambiguous stays unresolved: every tie-break has a side the attacker
 can land on, so two claimants means we do not know who sent this, and a
-permissive rule never fires on a guess.
+permissive rule never fires on a guess. Where a message has no such field, an
+allow rule goes by the field that `fields.Rules.Address` finds, which the handler
+hands to `screen`: the first of the kind Email in the form's chosen list, and
+nobody where that is empty or there twice.
 
 The general form, which is the part worth carrying to the next fix: **closing a
 hole means closing the mechanism, not the reported instance.** The report said
@@ -841,6 +846,7 @@ internal/
   letter/                the layout of every email, styled and as plain text
   sender/                who wrote a submission, its text, and the cut for a list
   fields/                what a form accepts of a message, a pure rule
+  tags/                  what a tag on a message may be, a pure rule
   safe/                  run a func without letting a panic escape
   underway/              what goes on in the background, counted for a stop
   astcheck/ oldname/     tooling, used by tests only: the harness for the

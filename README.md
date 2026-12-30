@@ -88,6 +88,10 @@ Create a form in the admin, then paste the snippet it gives you:
 
 That is the whole integration.
 
+Name the address `email`, as here: that is where a reply goes. If a form takes
+only the fields you chose under **Fields** and none has that name, the first
+field of the kind Email is the person's address.
+
 **Ready-made form.** Do not want to write HTML? Open a form, click
 **Ready-made form**, and paste the line it gives you where the form should be.
 The fields come from **Fields**.

@@ -43,6 +43,11 @@ type Submission struct {
 	// own: what the form gives is then for its email alone. No read fills it in.
 	LandsElsewhere bool
 
+	// AddressField is the field of Data that has the address of whoever wrote, as
+	// fields.Rules.Address found it, "" where that was not asked or nobody gave one. No read
+	// fills it in: the runner of the steps does, for who sends about the message.
+	AddressField string
+
 	// Quarantine state. Always populated *on a read*: every read path selects
 	// heldColumns and scans through scanHeld, so these mean the same thing
 	// whichever function returned the value. Guarded by
@@ -192,7 +197,7 @@ func (f ReadFilter) clause() (string, bool) {
 }
 
 // ListSubmissionsFiltered returns a page of accepted submissions, optionally
-// narrowed to one form and to a read state.
+// narrowed to one form, to a read state and to a tag.
 //
 // It exists because neither existing listing answers "what have I not read?"
 // across forms: ListSubmissions and ListSubmissionsPaged are both scoped to a
@@ -210,7 +215,7 @@ func (f ReadFilter) clause() (string, bool) {
 // The query is built by appending fixed clause strings and binding every value,
 // never by interpolating one: the only input that reaches the SQL text is a
 // constant chosen by the switch above.
-func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
+func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, tag TagFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
 	readClause, ok := read.clause()
 	if !ok {
 		return nil, fmt.Errorf("list submissions filtered: unknown read filter %q", read)
@@ -230,6 +235,12 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms ac
 	query += scopeClause
 	args = append(args, scopeArgs...)
 	query += readClause
+	tagClause, tagArgs, err := tag.clause(formID)
+	if err != nil {
+		return nil, fmt.Errorf("list submissions filtered: %w", err)
+	}
+	query += tagClause
+	args = append(args, tagArgs...)
 	// Tie-broken by id: created_at alone is not stable, and submissions arriving
 	// in the same second would let a LIMIT/OFFSET page repeat or skip a row.
 	query += " ORDER BY created_at DESC, id LIMIT ? OFFSET ?"

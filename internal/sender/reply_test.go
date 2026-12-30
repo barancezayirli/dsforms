@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -31,7 +32,7 @@ func TestAReplyGoesToTheOneWhoWroteAndNobodyElse(t *testing.T) { // T15-AC2
 		{"an address in another field", map[string]string{"message": "ada@example.com"}, ""},
 		{"no field", nil, ""},
 	} {
-		link := sender.ReplyTo(tt.data)
+		link := fields.Rules{Any: true}.Writer(tt.data).ReplyTo()
 		if link != tt.link {
 			t.Errorf("T15-AC2 %s: the reply is %q, want %q", tt.name, link, tt.link)
 		}
@@ -65,13 +66,14 @@ func TestTheAddressStandsUnderTheNameUnlessItIsTheName(t *testing.T) { // T15-AC
 		{"a long address, cut in a list alone", map[string]string{"name": "Ada", "email": long}, long, long, long[:100] + "…", "name", "email"},
 		{"none", map[string]string{"city": "London"}, "", "", "", "", ""},
 	} {
-		if got := sender.Email(tt.data); got != tt.email {
+		who := fields.Rules{Any: true}.Writer(tt.data)
+		if got := who.Email(); got != tt.email {
 			t.Errorf("T15-AC2 %s: the address is %q, want %q", tt.name, got, tt.email)
 		}
-		if got := sender.EmailBeside(tt.data); got != tt.beside {
+		if got := who.EmailBeside(); got != tt.beside {
 			t.Errorf("T15-AC2 %s: under the name of the open message stands %q, want %q", tt.name, got, tt.beside)
 		}
-		if got := sender.EmailUnder(tt.data); got != tt.under {
+		if got := who.EmailUnder(); got != tt.under {
 			t.Errorf("T15-AC2 %s: under the name in a list stands %q, want %q", tt.name, got, tt.under)
 		}
 		if got, ok := sender.NameField(tt.data); got != tt.nameField || ok != (tt.nameField != "") {

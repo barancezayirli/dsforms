@@ -603,8 +603,9 @@ func TestANameHasAtMost200Characters(t *testing.T) { // ACT-AC23
 	}
 }
 
-// notTheirs is said at a field that holds an address, of a form without one named "email" (not drawn).
-const notTheirs = `Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.`
+// notTheirs is said at a field that holds an address and is not the one of whoever writes, of a form
+// without one named "email" (not drawn).
+const notTheirs = `Name it "email" if it is the address to reply to. Otherwise that is the first field of the kind Email.`
 
 // saidAt are the fields of the page at which something is said, from 1. What waits hidden for a script is
 // not said yet.
@@ -638,55 +639,45 @@ func saidAt(t *testing.T, a answer, words string) (at []int) {
 	return at
 }
 
-// TestAnAddressThatIsNotTheirsIsSaidAtItsField: only a field named "email", in any letters, is the address
-// of whoever wrote. Where fields are chosen, one of them holds an address and none has that name, its
-// row says so: once it is saved, and before that on each page that shows what was typed.
-func TestAnAddressThatIsNotTheirsIsSaidAtItsField(t *testing.T) { // ACT-AC23, ACT-AC32, ACT-R11, Q1 of the QA round
+// TestAnAddressThatIsNotTheirsIsSaidAtItsField: the address of whoever wrote is the field named "email", in
+// any letters, and without one the first of the kind Email. Each other one of the kind says so, where none has
+// the name: once it is saved, and before that on each page that shows what was typed.
+func TestAnAddressThatIsNotTheirsIsSaidAtItsField(t *testing.T) { // ACT-AC23, ACT-AC32, ACT-R11, TAG-AC17, TAG-R11, E20
 	t.Parallel()
 	r, s := testRouter(t)
 	aForm(t, s, "f1", "Contact")
 	v := admin(t, r)
 	email, text := string(fields.Email), string(fields.Text)
 	for _, tc := range []struct {
-		name  string // of the first field
-		kind  string
-		named string // the name of another one of the kind Email, or ""
-		said  bool
+		rows []aRow
+		said []int // at which of them, from 1
 	}{
-		{"work", email, "", true},
-		{"e-mail", email, "", true},
-		{"email address", email, "", true},
-		{"emails", email, "", true},
-		{`<b>email</b>`, email, "", true},
-		{"email", email, "", false},
-		{"EMAIL", email, "", false},
-		{" eMail ", email, "", false},
-		{"work", text, "", false},
-		{"e-mail", text, "", false},
-		{"work", email, "Email", false},
-		{"work", email, "home", true},
+		{[]aRow{{"work", email, true}}, nil},
+		{[]aRow{{`<b>email</b>`, email, true}}, nil},
+		{[]aRow{{"work", email, true}, {"home", email, false}}, []int{2}},
+		{[]aRow{{"work", email, true}, {"e-mail", email, false}, {"emails", email, false}}, []int{2, 3}},
+		{[]aRow{{"work", text, true}, {"home", email, false}}, nil},
+		{[]aRow{{"work", text, true}, {"home", email, false}, {"size", text, false}, {"email address", email, false}}, []int{4}},
+		{[]aRow{{"work", email, true}, {"home", email, false}, {"email", email, false}}, nil},
+		{[]aRow{{"work", email, true}, {"home", email, false}, {" eMail ", text, false}}, nil},
+		{[]aRow{{"EMAIL", email, true}, {"home", email, false}}, nil},
 	} {
-		where := fmt.Sprintf("Q1 of %q of the kind %s beside %q", tc.name, tc.kind, tc.named)
-		if _, theirs := senders.EmailField(map[string]string{strings.TrimSpace(tc.name): "ada@b.example", tc.named: "ada@b.example"}); tc.kind == email && theirs == tc.said {
-			t.Fatalf("%s the address of whoever wrote is found: %v, so this asks for the wrong thing", where, theirs)
-		}
-		rows := []aRow{{tc.name, tc.kind, true}, {"message", string(fields.Long), false}}
-		if tc.named != "" {
-			rows = append(rows, aRow{tc.named, email, false})
-		}
+		where := fmt.Sprintf("TAG-AC17 of the fields %+v", tc.rows)
 		says := func(when string, a answer) {
 			t.Helper()
-			at := saidAt(t, must(t, a, http.StatusOK), notTheirs)
-			// Of two that hold an address the first is enough.
-			if tc.said != slices.Contains(at, 1) || !tc.said && len(at) > 0 || slices.Contains(at, 2) {
-				t.Errorf("%s %s it is said at the fields %v, want at the first: %v", where, when, at, tc.said)
+			if at := saidAt(t, must(t, a, http.StatusOK), notTheirs); !slices.Equal(at, tc.said) {
+				t.Errorf("%s %s it is said at the fields %v, want %v", where, when, at, tc.said)
 			}
 		}
-		typed := typedFields(acceptsList, "website", rows...)
+		typed := typedFields(acceptsList, "website", tc.rows...)
 		says("before it is saved, once another is added,", v.post(theFields, merged(typed, url.Values{"do": {"add"}})))
-		wrong := typedFields(acceptsList, "website", append(slices.Clone(rows), aRow{"size", text, false}, aRow{"size", text, false})...)
+		wrong := typedFields(acceptsList, "website", append(slices.Clone(tc.rows), aRow{"size 2", text, false}, aRow{"size 2", text, false})...)
 		says("before it is saved, as another field is wrong,", v.post(theFields, wrong))
 		must(t, v.post(theFields, typed), http.StatusFound)
-		says("once it is saved", v.get(theFields))
+		page := v.get(theFields)
+		says("once it is saved", page)
+		if strings.Contains(page.body, "Only then can they get a freebie") {
+			t.Errorf("%s the page still says that only a field named \"email\" counts", where)
+		}
 	}
 }

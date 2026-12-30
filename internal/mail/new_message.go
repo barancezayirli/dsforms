@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -33,43 +34,48 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission, saidYesTo str
 		FootLink: &letter.Link{Text: "Change it", URL: at + "/edit"},
 	}
 
-	fields, text := sender.Split(sub.Data)
+	// The runner of the steps says where the address is. Who sends without it, as a test does,
+	// has a message of a form that nothing is known of.
+	emailKey := sub.AddressField
+	if emailKey == "" {
+		emailKey, _ = fields.Rules{Any: true}.Address(sub.Data)
+	}
+	facts, text := sender.Split(sub.Data)
 	nameKey, named := sender.NameField(sub.Data)
 	if named && text != "" {
 		// The name as every list has it. One that was cut stays whole among the
 		// fields.
-		who := sender.Label(sub.Data)
+		who := sender.Writer{Data: sub.Data, At: emailKey}.Label()
 		l.By, l.Title, l.Intro = who, "wrote to you", "in "+form.Name
 		if who == strings.Join(strings.Fields(sub.Data[nameKey]), " ") {
-			fields = slices.DeleteFunc(fields, func(f sender.Field) bool { return f.Key == nameKey })
+			facts = slices.DeleteFunc(facts, func(f sender.Field) bool { return f.Key == nameKey })
 		}
 	}
 
 	// Name, email, then A to Z.
-	emailKey, mailed := sender.EmailField(sub.Data)
 	rank := func(f sender.Field) int {
 		switch {
 		case named && f.Key == nameKey:
 			return 0
-		case mailed && f.Key == emailKey:
+		case emailKey != "" && f.Key == emailKey:
 			return 1
 		default:
 			return 2
 		}
 	}
-	slices.SortStableFunc(fields, func(a, b sender.Field) int {
+	slices.SortStableFunc(facts, func(a, b sender.Field) int {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.ToLower(a.Key), strings.ToLower(b.Key)))
 	})
 
-	if more := len(fields) - fieldsShown; more > 0 {
+	if more := len(facts) - fieldsShown; more > 0 {
 		rest := " Open the message to see all of them."
 		if saidYesTo != "" {
 			rest = " " + restInFormward
 		}
 		l.MoreFacts = sender.MoreFields(more) + rest
-		fields = fields[:fieldsShown]
+		facts = facts[:fieldsShown]
 	}
-	for _, f := range fields {
+	for _, f := range facts {
 		l.Facts = append(l.Facts, letter.Fact{Name: f.Key, Value: f.Value})
 	}
 	if start, cut := sender.Excerpt(text, textShown); cut {
