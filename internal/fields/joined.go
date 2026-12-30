@@ -42,7 +42,8 @@ func filled(value string) bool { return !sender.Blank(value) }
 func (f Field) holdsAddress() bool { return f.Kind == Email || sender.NamedAddress(f.Name) }
 
 // keeps is what a chosen field keeps of the values that were sent under its name, or why one of
-// them can't stand in it. file says that one of them stands for a file, which counts.
+// them can't stand in it. file says that one of them stands for a file, which only an address
+// asks: the value of a file is no number, by what stands behind its name.
 func (f Field) keeps(sent []string, file bool) (value string, why Why) {
 	if f.holdsAddress() {
 		value = First(sent)
@@ -55,11 +56,11 @@ func (f Field) keeps(sent []string, file bool) (value string, why Why) {
 	}
 	value = Joined(sent)
 	if !filled(value) {
-		return value, judge(f, value, file)
+		return value, judge(f, value, false)
 	}
 	for _, one := range sent {
 		if filled(one) {
-			if why = judge(f, one, file); why != "" {
+			if why = judge(f, one, false); why != "" {
 				return "", why
 			}
 		}
@@ -74,12 +75,19 @@ func Every(sent url.Values) map[string]string {
 	return kept
 }
 
-// Apart are the values of the fields that are kept joined from several, each by itself, for who
-// looks for an address in each.
+// Apart are the values with an "@" of the fields that are kept joined from several, each once,
+// for who looks for an address in each.
 func (r Rules) Apart(posted Posted) (out []string) {
+	seen := map[string]bool{}
 	add := func(f Field, name string) {
-		if values := posted.Values[name]; len(values) > 1 && !f.holdsAddress() {
-			out = append(out, values...)
+		values := posted.Values[name]
+		if len(values) < 2 || f.holdsAddress() {
+			return
+		}
+		for _, v := range values {
+			if strings.Contains(v, "@") && !seen[v] {
+				out, seen[v] = append(out, v), true
+			}
 		}
 	}
 	if r.Any {
@@ -91,9 +99,7 @@ func (r Rules) Apart(posted Posted) (out []string) {
 	sent := spellings(posted.Values)
 	for _, f := range r.List {
 		if names := sent[folded(f.Name)]; len(names) == 1 {
-			for _, name := range names {
-				add(f, name)
-			}
+			add(f, names[0])
 		}
 	}
 	return out

@@ -60,7 +60,7 @@ func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form stor
 		h.Pages.refuseFields(w, r, fieldsWrong.status, wrong)
 		return accepted{}, false
 	}
-	if tooLongToKeep(data) {
+	if tooLongToKeep(data, r.PostForm) {
 		log.Printf("submit: refused submission for form %s from %s (a field is too long)", formID, logline.Address(ExtractIP(r)))
 		h.Pages.unread(w, r, aMessage, &http.MaxBytesError{Limit: maxText})
 		return accepted{}, false

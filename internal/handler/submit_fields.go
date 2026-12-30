@@ -7,7 +7,9 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/fields"
@@ -58,15 +60,31 @@ func ReadAhead(w http.ResponseWriter, r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), readAhead{}, posted{files, err}))
 }
 
-// tooLongToKeep says that what is kept of a field is longer than a field may be, which values
-// that are joined can be.
-func tooLongToKeep(data map[string]string) bool {
+// tooLongToKeep says that values that are joined made a field longer than a field may be. A
+// value that is kept as it was sent is judged by the limit of the post alone.
+func tooLongToKeep(data map[string]string, sent url.Values) bool {
 	for _, value := range data {
-		if len(value) > maxText {
+		if len(value) <= maxText {
+			continue
+		}
+		asSent := false
+		for _, values := range sent {
+			asSent = asSent || slices.Contains(values, value)
+		}
+		if !asSent {
 			return true
 		}
 	}
 	return false
+}
+
+// sentAs are the values of a name: those of the body where it has the name, else those of the
+// page's address.
+func sentAs(r *http.Request, name string) []string {
+	if values, inBody := r.PostForm[name]; inBody {
+		return values
+	}
+	return r.Form[name]
 }
 
 // readPost reads the fields of a visitor's post, sent as always, as

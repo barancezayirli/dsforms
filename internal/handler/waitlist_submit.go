@@ -81,8 +81,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// submit.go: both ways out of this handler send the browser somewhere.
 	redirectURL := redirectTarget(r, "waitlist submit: "+waitlistID, wl.Redirect, h.BaseURL, ExtractIP(r))
 
-	// The first that is filled in, of the form's before the address's.
-	email := strings.TrimSpace(fields.First(r.Form["email"]))
+	email := strings.TrimSpace(fields.First(sentAs(r, "email")))
 	// Extra fields → JSON data (exclude email + internal fields).
 	extra := url.Values{}
 	for key, values := range r.PostForm {
@@ -108,7 +107,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if tooLongToKeep(data) {
+	if tooLongToKeep(data, r.PostForm) {
 		log.Printf("waitlist submit: %s: a field is too long", waitlistID)
 		h.Pages.unread(w, r, aSignup, &http.MaxBytesError{Limit: maxText})
 		return

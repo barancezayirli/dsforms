@@ -424,7 +424,7 @@ func (h *SubmitHandler) runner() *runs.Runner {
 // are known to fill such a field, and then somebody never hears back.
 func trapped(r *http.Request, trap, ctx string) bool {
 	// Any value of it springs it.
-	if !slices.ContainsFunc(r.Form[trap], func(value string) bool { return value != "" }) {
+	if !slices.ContainsFunc(sentAs(r, trap), func(value string) bool { return value != "" }) {
 		return false
 	}
 	log.Printf("%s from %s (honeypot)", ctx, logline.Address(ExtractIP(r)))
