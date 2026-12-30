@@ -302,7 +302,7 @@ func (s *Store) TurnOn(shown Step) (turned bool, err error) {
 		if now.Kind != shown.Kind || now.Target != shown.Target || now.OnlyTag != shown.OnlyTag || now.Fields.column() != shown.Fields.column() {
 			return ErrStepChanged
 		}
-		if _, err := tx.Exec("UPDATE steps SET waits = 0, is_on = (only_tag = ''), on_for_tag = 1, added_at = ? WHERE id = ?",
+		if _, err := tx.Exec("UPDATE steps SET "+switchedOn+", added_at = ? WHERE id = ?",
 			dbconn.Timestamp(time.Now()), now.ID); err != nil {
 			return err
 		}

@@ -227,6 +227,16 @@ type Place struct {
 	ID string
 }
 
+// clause is what a query of messages, ordered by "created_at DESC, id", adds to start behind
+// the place. The zero Place is the start and adds nothing.
+func (p Place) clause() (string, []any) {
+	if p == (Place{}) {
+		return "", nil
+	}
+	at := dbconn.Timestamp(p.At)
+	return " AND created_at <= ? AND (created_at < ? OR id > ?)", []any{at, at, p.ID}
+}
+
 // ListSubmissionsAfter is ListSubmissionsFiltered from behind a place on.
 func (s *Store) ListSubmissionsAfter(formID string, read ReadFilter, tag TagFilter, forms access.FormScope, after Place, limit, offset int) ([]Submission, error) {
 	readClause, ok := read.clause()
@@ -254,11 +264,9 @@ func (s *Store) ListSubmissionsAfter(formID string, read ReadFilter, tag TagFilt
 	}
 	query += tagClause
 	args = append(args, tagArgs...)
-	if after != (Place{}) {
-		at := dbconn.Timestamp(after.At)
-		query += " AND created_at <= ? AND (created_at < ? OR id > ?)"
-		args = append(args, at, at, after.ID)
-	}
+	afterClause, afterArgs := after.clause()
+	query += afterClause
+	args = append(args, afterArgs...)
 	// Tie-broken by id: created_at alone is not stable, and submissions arriving
 	// in the same second would let a LIMIT/OFFSET page repeat or skip a row.
 	query += " ORDER BY created_at DESC, id LIMIT ? OFFSET ?"

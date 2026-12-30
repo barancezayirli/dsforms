@@ -75,6 +75,9 @@ const (
 	forEvery = "is_on = 1 AND " + ofEvery
 	// stepOn is whether a step is on, of whatever kind. One that waits is not.
 	stepOn = "CASE WHEN waits = 1 THEN 0 WHEN only_tag <> '' THEN on_for_tag ELSE is_on END"
+	// switchedOn is what turning on writes of a step that waits: a step for a tag is on by
+	// on_for_tag alone, and added_at holds of one for every message.
+	switchedOn = "waits = 0, is_on = (only_tag = ''), on_for_tag = 1"
 )
 
 const stepColumns = "id, form_id, place, kind, " + stepOn + ", target, fields, only_tag, waits, added_by, added_at, added_token"
