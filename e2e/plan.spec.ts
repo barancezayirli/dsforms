@@ -61,7 +61,7 @@ test('ORG-R16, plan.usage.far: what is used and what the plan has, from the menu
   expect((await bars(page)).map(({ full }) => full)).toEqual([0, 40, 33]);
   await expect(main(page).getByRole('listitem').filter({ hasText: '0 emails a month' })).toContainText('not included');
   await expect(main(page).getByRole('link', { name: 'Ask us for more' })).toHaveAttribute('href', 'mailto:hello@forms.example?subject=Acme');
-  await expect(page.locator('body')).not.toContainText(/See plans|Agent skills|upgrade/i);
+  await expect(page.locator('body')).not.toContainText(/See plans|upgrade/i);
 });
 
 test('ORG-AC20, plan.usage.near: a few are left, and a full row of forms is no alarm', async ({ open, hosted }) => {

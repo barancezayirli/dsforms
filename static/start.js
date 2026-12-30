@@ -39,7 +39,7 @@
     // following the link can undo.
     if (closest(e.target, '[data-menu-close]') && menuOpen()) { e.preventDefault(); setMenu(false); return; }
 
-    if ((el = closest(e.target, '[data-copy], [data-copy-text]'))) { e.preventDefault(); copyFrom(el); return; }
+    if ((el = closest(e.target, '[data-copy], [data-copy-text], [data-copy-file]'))) { e.preventDefault(); copyFrom(el); return; }
 
     if ((el = closest(e.target, '[data-drawer]'))) {
       // Let modified clicks (new tab, download) behave normally.

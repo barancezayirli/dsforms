@@ -60,9 +60,9 @@
 {{else if and (not .Grants) (not .GrantsUnread) (not .Box)}}
 <div class="card">
   {{if .OAuthEnabled}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled (not .Closed) (print $.Root "/admin/tokens/new")) "") "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled (not .Closed) (print $.Root "/admin/tokens/new")) "") "LinkText" "New token" "Also" (print $.Root "/admin/skills") "AlsoIcon" "robot" "AlsoText" "See the skills")}}
   {{else}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled (not .Closed) (print $.Root "/admin/tokens/new")) "") "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled (not .Closed) (print $.Root "/admin/tokens/new")) "") "LinkText" "New token" "Also" (print $.Root "/admin/skills") "AlsoIcon" "robot" "AlsoText" "See the skills")}}
   {{end}}
 </div>
 {{end}}

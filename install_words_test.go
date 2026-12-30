@@ -488,7 +488,7 @@ func areAllPages(t *testing.T, r http.Handler, paths []string) {
 	t.Helper()
 	apart := []string{
 		"/admin/login",
-		"/admin/forms/{id}/export", "/admin/waitlists/{id}/export", "/admin/backups/export", // files
+		"/admin/forms/{id}/export", "/admin/waitlists/{id}/export", "/admin/backups/export", "/admin/skills/{file}", // files
 		"/admin/waitlists/{id}/broadcasts/{bid}", // the letters have their own test
 	}
 	any := regexp.MustCompile(`\\\{\w+\\\}`)

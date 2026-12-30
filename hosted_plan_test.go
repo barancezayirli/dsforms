@@ -71,7 +71,6 @@ func TestThePlanIsForOwnersAndAdmins(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-
 		if in := slices.ContainsFunc(places, isThePlan); in != (role != roles.Member) {
 			t.Errorf("ORG-AC17 the menu of %s has the plan: %v (%q)", role, in, places)
 		}
-		home.saysNone(t, "ORG-D11", "Agent skills")
 		a := v.get(path)
 		if role == roles.Member {
 			if is := isRefusal(v, "GET", a); is != "" {

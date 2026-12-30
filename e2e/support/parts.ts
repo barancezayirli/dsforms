@@ -1,5 +1,5 @@
 // The parts of the app's own pages that the tests ask for by where they stand, by their labels and their words.
-import type { Locator, Page } from '@playwright/test';
+import type { Download, Locator, Page } from '@playwright/test';
 import { withoutMarks } from './naming.ts';
 import { expect } from './test.ts';
 
@@ -32,6 +32,19 @@ export const heldPanel = (page: Page) => page.locator('#held-panel');
 
 export const button = (page: Page, name: string | RegExp) => main(page).getByRole('button', { name, exact: typeof name === 'string' });
 export const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
+
+/** Presses a link that downloads a file, and gives its name and what is in it. */
+export async function fileOf(link: Locator): Promise<{ name: string; content: Buffer }> {
+  const [file] = await Promise.all([link.page().waitForEvent('download'), link.click()]);
+  return { name: file.suggestedFilename(), content: await contentOf(file) };
+}
+
+/** All that is in a file that was downloaded. */
+export async function contentOf(file: Download): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const part of await file.createReadStream()) parts.push(part as Buffer);
+  return Buffer.concat(parts);
+}
 
 /** Types into fields by their labels, one after another. */
 export async function fills(page: Page, values: Record<string, string>) {

@@ -192,6 +192,7 @@ func limitPlaces() []aPlace {
 
 		{"the tokens", notInPlan, onPage("/tokens"), nil, -1, []string{"internal/handler/limits_agents.go agentsBox"}},
 		{"a new token", notInPlan, onPage("/tokens/new"), nil, -1, nil},
+		{"the skills for an agent", notInPlan, onPage("/skills"), nil, -1, nil},
 		{"an app that asks to be let in", notInPlan, func(h *hosted, v *visitor) answer {
 			if v.root != rootOf(h.acme) {
 				h.t.Fatal("she is somewhere else")
