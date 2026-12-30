@@ -13,6 +13,7 @@ import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
 import { aTwenty, connects, savesPeople } from './twenty.ts';
+import { agentAdds, linkWaits } from './waits.ts';
 
 /** What an action has to work with: an app of its own, filled by `seed`, and a signed in browser. */
 export interface Doing {
@@ -171,6 +172,17 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Nothing else yet. The message waits in the inbox.');
       await expect(steps(page)).toHaveCount(0);
     } },
+    { name: 'turn on what an agent added', post: '/admin/forms/{id}/after/{step}/turn-on', run: async ({ page, app, d }) => {
+      agentAdds(join(app.folder, 'app.db'), d.form.id, 'webhook', 'https://hooks.example.net/orders');
+      await page.goto(`${inbox(d)}/after`);
+      await expect(steps(page)).toContainText('waits for you');
+      await steps(page).getByRole('link', { name: /^Look at it/ }).click();
+      await says(page, 'https://hooks.example.net/orders');
+      await button(page, 'Turn it on').click();
+      await says(page, 'It is on. New messages go to hooks.example.net from now on.');
+      await expect(steps(page).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+      await expect(steps(page)).not.toContainText('waits for you');
+    } },
     { name: 'connect Twenty, and have a form save who writes there', post: '/admin/twenty', run: async ({ page, d }) => aTwenty(async (twenty) => {
       await connects(page, twenty);
       await savesPeople(page, d.form.id);
@@ -256,6 +268,25 @@ export const actions: Record<string, Action[]> = {
       await sure(button(page, 'Remove'));
       await says(page, 'Give something back');
       await expect(main(page).getByRole('link', { name: 'Add a freebie' })).toBeVisible();
+    } },
+    { name: 'turn on a link that an agent set', post: '/admin/forms/{id}/freebie/turn-on', run: async ({ page, app, d }) => {
+      linkWaits(join(app.folder, 'app.db'), d.form.id, 'https://files.example.net/new-guide');
+      await page.goto(`${inbox(d)}/freebie`);
+      await says(page, 'https://files.example.net/new-guide');
+      await button(page, 'Turn it on').click();
+      await says(page, 'It is on.');
+      await expect(field(page, 'Link')).toHaveValue('https://files.example.net/new-guide');
+      await page.goto(await getsOne(page, d.form.id));
+      await expect(page.getByRole('link', { name: 'Open' })).toHaveAttribute('href', 'https://files.example.net/new-guide');
+    } },
+    { name: 'say no to a link that an agent set', post: '/admin/forms/{id}/freebie/turn-down', run: async ({ page, app, d, sure }) => {
+      await gives(page, d.form.id, { link: 'https://boxworks.example/guide', called: 'The box guide' });
+      linkWaits(join(app.folder, 'app.db'), d.form.id, 'https://files.example.net/new-guide');
+      await page.goto(`${inbox(d)}/freebie`);
+      await sure(button(page, 'Remove this link'));
+      await expect(button(page, 'Turn it on')).toHaveCount(0);
+      await expect(field(page, 'Link')).toHaveValue('https://boxworks.example/guide');
+      await expect(main(page)).not.toContainText('files.example.net');
     } },
     // Without a mail server it says why nothing goes out. That the email comes is in freebie.spec.ts, both ways too.
     { name: 'send a freebie again', post: '/admin/forms/{id}/freebie/recipients/{message}/again', run: async ({ page, app, d }) => {

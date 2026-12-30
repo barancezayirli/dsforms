@@ -2,6 +2,8 @@ package store
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -48,6 +50,21 @@ func (s *Store) SwitchOffStep(id string) error {
 		}
 		return leaveOutOfStep(tx, id, WhyOff, time.Now())
 	})
+}
+
+// errNotBuilt is what a stub of T52 answers.
+var errNotBuilt = errors.New("not built yet")
+
+// ChangeStep is a person who saves the page of a step: where it goes, what goes where, and for
+// which messages it runs, in one write. An OnlyTag of "" is every message. Its kind, its place,
+// whether it is on and who added it stay. ErrStepWaits is said of one that waits, ErrPageForTag of
+// a page for a tag, a tags.Refusal of what is no tag, and ErrNotFound where there is no such step.
+//
+// Another tag is a new rule: what waits by the one before is left out, and it runs for no message
+// from before now. What waits of a step for every message still goes out, whatever tag the step
+// gets, and so does what waits as a step for a tag becomes one for every message.
+func (s *Store) ChangeStep(one Step) error {
+	return fmt.Errorf("change step %s: %w", one.ID, errNotBuilt)
 }
 
 // RetargetStep changes where a step goes, and nothing else of it.

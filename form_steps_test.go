@@ -122,7 +122,9 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, ACT-AC3, f
 
 		page := v.adds("f1", kind)
 		page.saysAll(t, "form.action", kind.pick, "All actions", saveAction)
-		notSaid(t, "form.action", "the page of "+kind.pick, page.words, "Run it for", "Every message", "Only messages with a tag")
+		if asks := strings.Contains(page.words, runItFor); asks != (kind.kind != store.StepPage) {
+			t.Errorf("TAG-R3 the page of %q asks which messages it runs for: %v", kind.pick, asks)
+		}
 		if has := page.buttonOf(sendATest) != nil; has != kind.tried {
 			t.Errorf("ACT-R3 the page of %q has a test: %v, want %v", kind.pick, has, kind.tried)
 		}

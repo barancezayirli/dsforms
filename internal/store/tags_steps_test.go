@@ -471,9 +471,15 @@ func TestAStepWithAnotherTagIsANewRule(t *testing.T) { // TAG-R3, E4, E9
 			}
 
 			saved("with a new tag", Step{On: true, OnlyTag: "Sales  Lead"}, forLead, true)
-			b.want("TAG-R3 what the old rule had left", b.due(), "")
-			b.want("TAG-R3 its run", b.ran("before"), "email left_out other_tag 0")
-			b.want("TAG-R3 it says", b.runOf("before", StepEmail).Said, "The step is for another tag now")
+			if had == "" { // what waits of a step for every message is still sent
+				b.want("TAG-R3 its run", b.ran("before"), "email waits 0")
+				b.want("TAG-R3 it goes to", b.claims("before", StepEmail).Target, "ada@example.com")
+				b.must(b.RunDone(b.runOf("before", StepEmail).ID, "Sent", b.now))
+			} else {
+				b.want("TAG-R3 what the old rule had left", b.due(), "")
+				b.want("TAG-R3 its run", b.ran("before"), "email left_out other_tag 0")
+				b.want("TAG-R3 it says", b.runOf("before", StepEmail).Said, "The step is for another tag now")
+			}
 			b.now = time.Now().UTC().Truncate(time.Second).Add(time.Minute)
 			b.tags("before", forLead)
 			b.want("TAG-R3 one from before that gets the new tag", b.due(), "")
@@ -502,7 +508,7 @@ func TestNoRunOfAnOldRuleGoesByTheNewOne(t *testing.T) { // TAG-R3, TAG-AC5, E5,
 			return err
 		},
 	}
-	for was, had := range map[string]string{"for every message": "", "for another tag": "big order"} {
+	for was, had := range map[string]string{"for another tag": "big order"} {
 		begins := func(t *testing.T) (b *box, run string, changes func()) {
 			t.Parallel()
 			b = inMemoryBox(t)
@@ -510,9 +516,7 @@ func TestNoRunOfAnOldRuleGoesByTheNewOne(t *testing.T) { // TAG-R3, TAG-AC5, E5,
 			id := b.hasFor(had, "f1", mailTo)[0]
 			b.must(second(b.TakeSubmission(b.typed("m1", "f1"), NoLimit())))
 			for _, tag := range []string{forLead, had} {
-				if tag != "" {
-					b.must(second(b.Tag("m1", tag, false, b.now)))
-				}
+				b.must(second(b.Tag("m1", tag, false, b.now)))
 			}
 			return b, b.runOf("m1", StepEmail).ID, func() {
 				b.must(b.SaveStep(Step{ID: id, Kind: StepEmail, On: true, Target: "new@example.com", OnlyTag: forLead}))

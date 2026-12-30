@@ -513,3 +513,20 @@ func noteFreebieRun(tx *sql.Tx, formID, submissionID string, state RunState, why
 	}
 	return nil
 }
+
+// ErrLinkChanged says that the link that waits is another by now than the one that was shown.
+var ErrLinkChanged = errors.New("the link was changed in the meantime")
+
+// TurnOnLink is a person who has a form give the link that waits, as it was shown to them, in place
+// of what it gives: ErrLinkChanged where another one waits by now. turned is false where none
+// waits any more, and nothing changes. The words of its email stay, and a file that was given
+// before is gone. ErrNotFound says that the form gives nothing and has none that waits.
+func (s *Store) TurnOnLink(shown Freebie) (turned bool, err error) {
+	return false, fmt.Errorf("turn on the link of %s: %w", shown.FormID, errNotBuilt)
+}
+
+// DropLink is a person who says no to the link that waits. What the form gives stays; where it
+// gives nothing yet, nothing is left. ErrNotFound says that none waits.
+func (s *Store) DropLink(form string) error {
+	return fmt.Errorf("drop the link of %s: %w", form, errNotBuilt)
+}

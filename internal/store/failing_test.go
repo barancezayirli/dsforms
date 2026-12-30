@@ -94,6 +94,8 @@ func aWorld(t *testing.T) *world {
 		INSERT INTO gifts (submission_id, form_id, freebie_id, name, email, key, on_page, until) VALUES ('s0', 'f1', 'zz-given', 'Ada', 'ada@example.com', 'zz-key', 1, '2999-01-02 03:04:05');
 		INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-gift', 's0', 'freebie', 'freebie', 10, 'failed', 'refused', 1)`)
 	must(err)
+	_, err = s.DB().Exec("UPDATE freebies SET link_waits = 'https://zz.example/list', link_by = 'An agent of ada'")
+	must(err)
 	w.given, err = s.Freebie("f1")
 	must(err)
 	_, err = s.TakeEntry(WaitlistEntry{ID: "dana", WaitlistID: "w1", Email: "dana@example.com"}, NoLimit())
@@ -363,7 +365,13 @@ func methods() map[string]dbfail.Method[*world] {
 		"AddStep, for a tag": func(w *world) error {
 			return second(w.AddStep(Step{FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com", OnlyTag: "zz-tag"}))
 		},
-		"TurnOn":        func(w *world) error { return second(w.TurnOn(w.asks())) },
+		"TurnOn": func(w *world) error { return second(w.TurnOn(w.asks())) },
+		"ChangeStep": func(w *world) error {
+			return w.ChangeStep(Step{ID: "zz-one", Target: "other@example.com", OnlyTag: "zz-tag"})
+		},
+		"ChangeStep, of a tag": func(w *world) error {
+			return w.ChangeStep(Step{ID: "zz-tagged", Target: "https://hooks.example/t", OnlyTag: "other"})
+		},
 		"Tag":           func(w *world) error { return second(w.Tag("s2", "zz-tag", false, time.Now())) },
 		"Untag":         func(w *world) error { return second(w.Untag("s0", "zz-tag", time.Now())) },
 		"RetargetStep":  func(w *world) error { return w.RetargetStep("zz-one", "other@example.com") },
@@ -391,6 +399,8 @@ func methods() map[string]dbfail.Method[*world] {
 			return w.SaveFreebie(Freebie{FormID: "f1", Subject: "New", Since: time.Now()}, nil)
 		},
 		"RemoveFreebie": func(w *world) error { return w.RemoveFreebie("f1") },
+		"TurnOnLink":    func(w *world) error { return second(w.TurnOnLink(w.given)) },
+		"DropLink":      func(w *world) error { return w.DropLink("f1") },
 		"ChooseName":    func(w *world) error { return w.ChooseName(true) },
 		"EmailKey":      func(w *world) error { return second(w.EmailKey("s0")) },
 		"SendFreebieAgain": func(w *world) error {

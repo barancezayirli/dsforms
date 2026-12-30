@@ -37,6 +37,7 @@ func stepWays(root, form, step string) map[string]func(v *visitor) answer {
 		"saved":        sends("", nil),
 		"tested":       sends("", url.Values{"do": {"test"}}),
 		"switched off": sends("/on", url.Values{"on": {"false"}}),
+		"turned on":    sends("/turn-on", nil),
 		"moved down":   sends("/move", url.Values{"do": {"down"}}),
 		"moved up":     sends("/move", url.Values{"do": {"up"}}),
 		"removed":      sends("/remove", nil),

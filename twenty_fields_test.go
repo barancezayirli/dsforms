@@ -17,7 +17,7 @@ import (
 
 // What goes where: the page of a step that saves people in Twenty (T36 of phase 4; after-a-submit.md
 // R9, AC2 and AC3, design E63, E64, E66 and E67; drawn as connect.twenty.fields and
-// form.action.twenty). "Run it for" is of phase 5 and not there yet.
+// form.action.twenty). "Run it for" is in steps_for_tag_test.go.
 
 const allKnown = "name to Name, email to Email, company to Company, message to Note"
 
@@ -61,7 +61,7 @@ func TestTwentyIsPickedConnectedAndSaysWhatGoesWhere(t *testing.T) { // ACT-AC2,
 
 	step := c.opensPeople("f1")
 	step.saysAll(t, "form.action.twenty", "Quote request", savePerson, "Connected", "In your form", "In Twenty", saveAction, sendATest, "Remove")
-	step.saysNone(t, "form.action.twenty", "Run it for", "Every message", "Only messages with a tag")
+	step.saysAll(t, "form.action.twenty", runItFor, everyOne, onlyTagged)
 	if to := hrefs(step, "Change"); !slices.ContainsFunc(to, func(one string) bool { return strings.HasPrefix(one, "/admin/twenty") }) {
 		t.Errorf("form.action.twenty \"Change\" leads to %q, want the page of Twenty", to)
 	}
