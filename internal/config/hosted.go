@@ -47,26 +47,32 @@ type Helper struct {
 // missing or wrong.
 func BackupDays() (int, error) {
 	var why error
-	days := daysSetting("KEEP_BACKUPS_DAYS", func(format string, args ...any) { why = fmt.Errorf(format, args...) })
+	days := daysSetting("KEEP_BACKUPS_DAYS", fewestBackupDays, func(format string, args ...any) { why = fmt.Errorf(format, args...) })
 	return days, why
 }
 
 // The fewest and the most days that something is kept. The pages say "days", so one is not enough.
-const fewestDays, mostDays = 2, 3650
+// A copy stays a week at least: whoever finds that something is wrong needs one from before it.
+const fewestDays, fewestBackupDays, mostDays = 2, 7, 3650
 
 // daysSetting reads a number of days. A refusal names the setting and never says its value.
-func daysSetting(name string, refuse func(format string, args ...any)) int {
+func daysSetting(name string, fewest int, refuse func(format string, args ...any)) int {
 	typed := os.Getenv(name)
-	if strings.TrimSpace(typed) == "" {
+	if blank(typed) {
 		refuse("%s is not set: how many days it is kept", name)
 		return 0
 	}
 	days, err := strconv.Atoi(typed)
-	if err != nil || days < fewestDays || days > mostDays {
-		refuse("%s has to be a whole number of days from %d to %d", name, fewestDays, mostDays)
+	if err != nil || days < fewest || days > mostDays {
+		refuse("%s has to be a whole number of days from %d to %d", name, fewest, mostDays)
 		return 0
 	}
 	return days
+}
+
+// blank says that nothing of a text is left without its blanks and the signs that can't be seen.
+func blank(text string) bool {
+	return strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || sender.Hidden(r) }) == ""
 }
 
 // lineSetting reads a setting that the legal pages show: one line, with nothing that turns the
@@ -74,7 +80,7 @@ func daysSetting(name string, refuse func(format string, args ...any)) int {
 func lineSetting(name, what string, refuse func(format string, args ...any)) string {
 	typed := os.Getenv(name)
 	switch {
-	case strings.TrimSpace(typed) == "":
+	case blank(typed):
 		refuse("%s is not set: %s", name, what)
 	case strings.ContainsFunc(typed, sender.BreaksOrTurns):
 		refuse("%s has a new line or a sign that can't be seen in it", name)
@@ -91,7 +97,7 @@ func helper(text string) (Helper, bool) {
 		return Helper{}, false
 	}
 	for i := range parts {
-		if parts[i] = strings.TrimSpace(parts[i]); parts[i] == "" {
+		if parts[i] = strings.TrimSpace(parts[i]); blank(parts[i]) {
 			return Helper{}, false
 		}
 	}
@@ -118,7 +124,7 @@ func helpers(refuse func(format string, args ...any)) (all []Helper) {
 		}
 		all = append(all, h)
 	}
-	if strings.TrimSpace(os.Getenv("HELPER_OTHERS")) == "" {
+	if blank(os.Getenv("HELPER_OTHERS")) {
 		return all
 	}
 	others := lineSetting("HELPER_OTHERS", "", refuse)
@@ -126,7 +132,7 @@ func helpers(refuse func(format string, args ...any)) (all []Helper) {
 		return all
 	}
 	for _, typed := range strings.Split(others, ";") {
-		if strings.TrimSpace(typed) == "" {
+		if blank(typed) {
 			continue
 		}
 		h, ok := helper(typed)
@@ -141,11 +147,14 @@ func helpers(refuse func(format string, args ...any)) (all []Helper) {
 
 var aCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
 
-// theAddress is BASE_URL of the service, its scheme in small letters. Whoever signs in there types
-// a password, so it is https, but on the computer the service runs on.
+// theAddress is BASE_URL of the service, its scheme in small letters and without one "/" at its
+// end. It is a host and no more, since every address of the service is made by adding a path to
+// it. Whoever signs in there types a password, so it is https, but on the computer the service
+// runs on.
 func theAddress(typed string) (string, bool) {
 	at, err := url.Parse(typed)
-	if err != nil || at.User != nil || at.Opaque != "" || at.Hostname() == "" {
+	if err != nil || at.User != nil || at.Opaque != "" || at.Hostname() == "" ||
+		at.RawQuery != "" || at.ForceQuery || strings.Contains(typed, "#") || at.Path != "" && at.Path != "/" {
 		return "", false
 	}
 	own := slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, at.Hostname())
@@ -153,15 +162,16 @@ func theAddress(typed string) (string, bool) {
 		return "", false
 	}
 	_, rest, is := strings.Cut(typed, "://")
-	return at.Scheme + "://" + rest, is
+	return at.Scheme + "://" + strings.TrimSuffix(rest, "/"), is
 }
 
 // unused are the settings that the pages of our own took the place of.
 var unused = []string{"TERMS_URL", "PRIVACY_URL", "TERMS_VERSION"}
 
 // loadHosted reads what the hosted service needs besides the settings of an install, and BASE_URL
-// as the service takes it; without HOSTED_DIR it reads nothing. It panics with everything that is missing or wrong at once, so that
-// nobody has to start it again and again to learn what it asks for.
+// as the service takes it; without HOSTED_DIR it reads nothing. It panics with everything that is
+// missing or wrong at once, so that nobody has to start it again and again to learn what it asks
+// for.
 func loadHosted() (Hosted, string) {
 	dir := os.Getenv("HOSTED_DIR")
 	if dir == "" {
@@ -188,7 +198,7 @@ func loadHosted() (Hosted, string) {
 	if address, ok := theAddress(base); ok {
 		base = address
 	} else if base != "" {
-		refuse("BASE_URL has to start with https://, with no name or password in it: only localhost, 127.0.0.1 and [::1] are reached without")
+		refuse("BASE_URL has to be https:// and a host, with nothing after it and no name or password in it: only localhost, 127.0.0.1 and [::1] are reached with http://")
 	}
 	h.Name = lineSetting("SERVICE_NAME", "who runs the service, as the legal pages name them", refuse)
 	if h.Kind = lineSetting("SERVICE_KIND", "person or company", refuse); h.Kind != "" && h.Kind != "person" && h.Kind != "company" {
@@ -200,9 +210,9 @@ func loadHosted() (Hosted, string) {
 		refuse("SERVICE_CURRENCY has to be three capital letters, as USD")
 	}
 	h.Helpers = helpers(refuse)
-	h.KeepBackups = daysSetting("KEEP_BACKUPS_DAYS", refuse)
-	h.KeepLogs = daysSetting("KEEP_LOGS_DAYS", refuse)
-	h.KeepVisits = daysSetting("KEEP_VISITS_DAYS", refuse)
+	h.KeepBackups = daysSetting("KEEP_BACKUPS_DAYS", fewestBackupDays, refuse)
+	h.KeepLogs = daysSetting("KEEP_LOGS_DAYS", fewestDays, refuse)
+	h.KeepVisits = daysSetting("KEEP_VISITS_DAYS", fewestDays, refuse)
 	if typed := os.Getenv("CONTACT_EMAIL"); typed == "" {
 		refuse("CONTACT_EMAIL is not set: the address an owner writes to for more than their plan has")
 	} else if address, ok := oneAddress(typed); ok {

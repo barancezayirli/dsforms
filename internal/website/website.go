@@ -89,8 +89,8 @@ func (s Site) legal(path string) http.HandlerFunc {
 	}
 }
 
-// show sends a page, with more of name and value in turn. The address of the home page is the app's once somebody signs in, so
-// no browser keeps a page without asking again.
+// show sends a page, with more of name and value in turn. The address of the home page is the
+// app's once somebody signs in, so no browser keeps a page without asking again.
 func (s Site) show(w http.ResponseWriter, file string, more ...any) {
 	w.Header().Set("Cache-Control", "no-cache")
 	data := map[string]any{"AssetVer": s.AssetVer, "Site": s.whole()}

@@ -376,7 +376,7 @@ func legalPages(cfg config.Config) ([]legal.Page, error) {
 		Helpers: helpers, NoticeDays: legal.NoticeDays, BackupDays: of.KeepBackups, LogDays: of.KeepLogs, VisitDays: of.KeepVisits,
 		TriesAgainDays: int(pay.TriesAgain(since).Sub(since) / day), UnpaidEndsDays: int(pay.EndsUnpaid(since).Sub(since) / day),
 		SessionDays: int(auth.SessionLife / day), KnownBrowserDays: ofservice.KnownBrowserDays, InviteDays: ofservice.InviteDays,
-		ExportDays: ofservice.ExportDays, VerifyHours: ofservice.VerifyHours,
+		ExportDays: ofservice.ExportDays, VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes,
 	})
 }
 

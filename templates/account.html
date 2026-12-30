@@ -39,10 +39,9 @@
 {{- if .Hosted}}{{template "delete-card" .}}
 
 <nav class="cluster narrow legal-links" aria-label="Legal pages">
-  <a class="link" href="/terms">Terms</a>
-  <a class="link" href="/privacy">Privacy</a>
-  <a class="link" href="/acceptable-use">Acceptable use</a>
-  <a class="link" href="/data">Who is responsible for the data</a>
+  {{- range legalPages}}
+  <a class="link" href="{{.Href}}">{{.Text}}</a>
+  {{- end}}
 </nav>
 {{- end}}
 {{- end}}

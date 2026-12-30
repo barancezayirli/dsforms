@@ -13,7 +13,7 @@ start until all of these are set, and it names everything that is missing at onc
 |---|---|
 | `HOSTED_DIR` | The folder for the main database and one for each organization. Make it first (`mkdir -m 700`): a path that is not there is refused, so that a disk that isn't mounted never starts an empty service |
 | `SECRET_KEY` | Signs what a browser is given back: `openssl rand -hex 32` |
-| `BASE_URL` | The address people reach the service at, with `https://`. Only `http://localhost`, `http://127.0.0.1` and `http://[::1]` are taken without |
+| `BASE_URL` | The address people reach the service at, with `https://`. Only `http://localhost`, `http://127.0.0.1` and `http://[::1]` are taken without. Nothing stands after the host but a port and one `/` |
 | `SMTP_HOST`, `SMTP_FROM` | The mail server and the sender: nobody can sign up without email. `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` as for an install |
 | `SERVICE_NAME` | Who runs the service, as the [legal pages](#legal-pages) name them, such as `Ada Example` |
 | `SERVICE_KIND` | `person` or `company` |
@@ -23,7 +23,7 @@ start until all of these are set, and it names everything that is missing at onc
 | `HELPER_SERVER` | The company whose server it runs on: `name \| place \| what for \| messages`, such as `Sample Servers \| Farland \| the computer it all runs on \| messages` |
 | `HELPER_EMAIL` | The company that sends the emails, written the same way |
 | `HELPER_OTHERS` | The other companies that help, written the same way with `;` between, each ending in `messages` or, where it comes near nothing that is sent through a form, `no messages`. Left out where there is none |
-| `KEEP_BACKUPS_DAYS` | How many days a copy of the service is kept, from 2 to 3650. See [copying the service](#organizations-copying-the-service-and-putting-one-back) |
+| `KEEP_BACKUPS_DAYS` | How many days a copy of the service is kept, from 7 to 3650. See [copying the service](#organizations-copying-the-service-and-putting-one-back) |
 | `KEEP_LOGS_DAYS`, `KEEP_VISITS_DAYS` | How many days the lines of the log and the visits are kept, from 2 to 3650, as the page about privacy says. The program removes neither: keeping to it is yours to do |
 | `CONTACT_EMAIL` | Where an owner writes who needs more than their plan has. The email to an old address, after an account got a new one, names it too |
 | `OWN_ADDRESSES` | The service's own public addresses and ranges, separated by commas. No webhook or chat notice goes there, nor to any private or local network |
@@ -503,11 +503,25 @@ An organization made while the copy ran may be missing, and the command names it
 
 After a whole new copy, and never while a restore is at work, the command removes the
 copies, whole or not, that are older than `KEEP_BACKUPS_DAYS` by the date and time in the
-folder's name. It removes only folders that hold what it put there. One that holds
-something else stays, and the command names it. Where `KEEP_BACKUPS_DAYS` is missing or
-wrong, the copy is made, nothing is removed, and the command ends with an error. The page
-about privacy says that copies are gone after that many days, so run the command each day,
-and remove any copy you keep elsewhere in time.
+folder's name. Some stay, however old:
+
+- At least two whole copies: the new one and the newest whole one before it, of those with
+  an organization of the new one where there is such a copy. Copies that are not whole
+  don't count.
+- One that has no organization in common with the new one, by the files in `orgs/`. It may
+  be of another service, or be the last from before this service lost what it had. One
+  without any organization goes.
+- One that holds something the command did not put there.
+
+The command names each that stays for one of the last two reasons, with the reason, and
+ends with an error until you have looked at it and removed it or moved it away. Give each
+service a `BACKUP_LOCAL_DIR` of its own.
+
+Where `KEEP_BACKUPS_DAYS` is missing or wrong, the copy is made, nothing is removed, and
+the command ends with an error. The page about privacy says that copies are gone after
+about that many days, so run the command each day, and remove any copy you keep elsewhere
+in time.
+
 Only the account that ran the command can read the copy. No session, token,
 connected app, invite or link from an email is in it, and nothing of the news
 Stripe sent. It does hold who each organization is at Stripe and what it has paid,

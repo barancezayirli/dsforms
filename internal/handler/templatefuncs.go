@@ -69,10 +69,18 @@ func TemplateFuncs() template.FuncMap {
 		"passwordHint": func() string {
 			return fmt.Sprintf("At least %d characters.", access.MinPasswordLength)
 		},
+		"legalPages":     func() []Piece { return legalPages },
 		"tooManyTries":   func() string { return TooManyTries },
 		"signInTries":    func() int { return SignInTries },
 		"lockoutMinutes": func() int { return int(SignInLockout.Minutes()) },
 	}
+}
+
+// legalPages are the legal pages of the hosted service, for a page of the app that leads to
+// them. They stand below no organization, so their addresses have no root before them.
+var legalPages = []Piece{
+	{Text: "Terms", Href: "/terms"}, {Text: "Privacy", Href: "/privacy"},
+	{Text: "Acceptable use", Href: "/acceptable-use"}, {Text: "Who is responsible for the data", Href: "/data"},
 }
 
 // dict makes the values a shared part is given: names and values in turn.

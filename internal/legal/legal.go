@@ -44,7 +44,7 @@ type Values struct {
 	NoticeDays, BackupDays, LogDays, VisitDays            int
 	TriesAgainDays, UnpaidEndsDays                        int
 	SessionDays, KnownBrowserDays, InviteDays, ExportDays int
-	VerifyHours                                           int
+	VerifyHours, QuestionHours, UsedLinkMinutes           int
 }
 
 // Helper is a company that helps to run the service.
@@ -289,16 +289,24 @@ func (r *reading) block(tag, words string) error {
 	}
 	r.html, r.text = append(r.html, "<"+tag+">"+page+"</"+tag+">"), append(r.text, text)
 	if tag == "p" && r.summary == "" {
-		first, _, more := strings.Cut(text, ". ")
-		if r.summary = first; more {
-			r.summary += "."
+		// Cut before the values are in: a full stop in a name ends no sentence. A search shows
+		// it, so a link is its words alone.
+		said := linkIn.ReplaceAllString(strings.ReplaceAll(words, "**", ""), "$1")
+		first, _, more := strings.Cut(said, ". ")
+		if more {
+			first += "."
 		}
+		r.summary = r.values.Replace(first)
 	}
 	return nil
 }
 
+// aLinkAs is a link as a text writes it: its words, then where it leads.
+const aLinkAs = `\[([^\[\]]+)\]\(([^()\s\\]*)\)`
+
 var (
-	aLink  = regexp.MustCompile(`^\[([^\[\]]+)\]\(([^()\s\\]*)\)`)
+	linkIn = regexp.MustCompile(aLinkAs)
+	aLink  = regexp.MustCompile("^" + aLinkAs)
 	markup = regexp.MustCompile(`<[A-Za-z/!?]`)
 )
 
