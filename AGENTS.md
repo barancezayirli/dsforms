@@ -864,6 +864,9 @@ internal/
                          servers and connections of one test
   leadsto/               tooling, used by tests only: where a browser goes that is sent on
   handler/               HTTP
+e2e/                     the browser tests. support/agentruns/ tries the ready-made skills
+                         with a real agent on a throwaway install, by hand and never by
+                         CI: `go run ./e2e/support/agentruns/run -keep <folder>`
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded

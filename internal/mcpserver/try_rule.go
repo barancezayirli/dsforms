@@ -33,7 +33,7 @@ type tryRuleIn struct {
 type tryRuleOut struct {
 	LookedAt    int             `json:"looked_at" jsonschema:"how many of the newest accepted and held messages were tried"`
 	Accepted    int             `json:"accepted" jsonschema:"how many in the inbox the rule would have held"`
-	Held        int             `json:"held" jsonschema:"how many held ones it matches"`
+	Held        int             `json:"held" jsonschema:"how many held ones it would have held too"`
 	Submissions []submissionOut `json:"submissions" jsonschema:"the newest accepted ones that it would have held, ten at most"`
 	Message     string          `json:"message"`
 }
@@ -71,7 +71,7 @@ func (s *Server) registerTryBlockRule(srv *mcp.Server) {
 // tryRule reads the messages in pieces, so that few are held at once, and stops when the caller
 // is gone, or with what it has after the time that tagging has.
 func (s *Server) tryRule(ctx context.Context, req *mcp.CallToolRequest, rule screen.Rule) (out tryRuleOut, err error) {
-	allow, err := s.store.ListFilterRules()
+	there, err := s.store.ListFilterRules()
 	if err != nil {
 		return out, err
 	}
@@ -101,7 +101,7 @@ func (s *Server) tryRule(ctx context.Context, req *mcp.CallToolRequest, rule scr
 				rules[sub.FormID] = of
 			}
 			sender, _ := of.Address(sub.Data)
-			if !screen.Caught(rule, allow, sub.Data, sender, sub.IP, sub.SpamScore, sub.HeldThreshold) {
+			if !screen.Caught(rule, there, sub.Data, sender, sub.IP, sub.SpamScore, sub.HeldThreshold) {
 				continue
 			}
 			if sub.IsHeld {
@@ -129,5 +129,14 @@ func (s *Server) tryRule(ctx context.Context, req *mcp.CallToolRequest, rule scr
 	}
 	out.Message = fmt.Sprintf("Tried on the last %d accepted and held messages. No rule was added. "+
 		"A field that holds several values is tried whole and piece by piece, so the numbers may be slightly too high.", out.LookedAt)
+	does, is := screen.ThereAlready(rule, there)
+	switch {
+	case screen.CountsAlready(rule):
+		out.Message += " The filter counts this word by itself already, so a rule for it would change nothing."
+	case is && does.Type == screen.TypeDomain && does.Value != rule.Value:
+		out.Message += " The rule for the domain " + does.Value + " covers this already, so another one would change nothing."
+	case is:
+		out.Message += " There is a rule for this already, so another one would change nothing."
+	}
 	return out, nil
 }

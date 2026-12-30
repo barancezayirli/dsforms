@@ -77,18 +77,20 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest"}
+var forTests = []string{"e2e/support/agentruns", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest"}
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name. The Stripe and the Twenty of the browser tests are
-// programs of their own, and since each is a main no other one can import it. Those packages may use each other:
-// none of them can be linked in without a file that is named here.
+// programs of their own, and so is what tries the skills with a real agent. Since each is a main no
+// other one can import it. Those packages may use each other: none of them can be linked in without
+// a file that is named here.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
 	return slices.DeleteFunc(whoImports(t, base, forTests), func(one string) bool {
 		file, _, _ := strings.Cut(one, " ")
 		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" ||
-			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" || slices.Contains(forTests, path.Dir(file))
+			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" ||
+			one == "e2e/support/agentruns/run/main.go imports e2e/support/agentruns" || slices.Contains(forTests, path.Dir(file))
 	})
 }
 
@@ -229,7 +231,10 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t" + old + "\n)\n",
 		"e2e/support/twenty/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/twenty/twentytest\"\n\t" + old + "\n)\n",
 	}
-	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
+	const runs = "\"example.com/x/e2e/support/agentruns\""
+	files["e2e/support/agentruns/run/main.go"] = "package main\n\nimport (\n\t" + runs + "\n\t" + old + "\n)\n"
+	files["internal/c/runs.go"] = "package c\n\nimport " + runs + "\n"
+	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
 	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest", "twenty/twentytest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"

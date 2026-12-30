@@ -226,13 +226,16 @@ func confirmsWith(id, name string) store.Waitlist {
 // wholeWay is an install with such a world, whose form f1, "Quote request", does everything. Nobody looks
 // for what is due by itself: each step is tried once, as its message is let in. Without a mail server the
 // steps are the same.
-func wholeWay(t *testing.T, mails bool, file []byte) (*beyond, *crm) {
+func wholeWay(t *testing.T, mails bool, file []byte, more ...func(*serverDeps)) (*beyond, *crm) {
 	t.Helper()
 	o, d := newBeyond(t), serverDeps{}
 	d.cfg.RateBurst, d.cfg.RatePerMinute = 10000, 10000
 	if mails {
 		m := &mail.Mailer{Host: o.box.Host, Port: o.box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
 		d.mailer, d.sendMailer = m, m
+	}
+	for _, change := range more {
+		change(&d)
 	}
 	c := startCRM(t, o.Twenty, routerWith, d)
 	c.address, c.box = o.at["twenty"], o.box

@@ -134,14 +134,11 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 	if len(extraKeywords) > 0 {
 		// Deduplicate against the built-in list and against itself, or a
 		// keyword supplied twice would score twice for one hit.
-		seen := make(map[string]bool, len(spamKeywords)+len(extraKeywords))
-		for _, kw := range spamKeywords {
-			seen[kw] = true
-		}
+		seen := make(map[string]bool, len(extraKeywords))
 		keywords = append([]string(nil), spamKeywords...)
 		for _, kw := range extraKeywords {
-			kw = strings.ToLower(strings.TrimSpace(kw))
-			if kw == "" || seen[kw] {
+			kw = asCounted(kw)
+			if kw == "" || seen[kw] || CountsAlready(kw) {
 				continue
 			}
 			seen[kw] = true

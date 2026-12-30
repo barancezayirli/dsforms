@@ -37,6 +37,9 @@ var errRefused = errors.New(Word + ": the database can't be read")
 type Queries struct {
 	t testing.TB
 
+	// asks is had by the query that is counted now, while fail is asked about it, and by whoever sets
+	// another fail. mu is of all below, and nothing is called with it held.
+	asks Turn
 	mu   sync.Mutex
 	n    int
 	fail func(n int) bool
@@ -85,27 +88,40 @@ func init() {
 // comes counts a query as it is given its connection, or refuses it.
 func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
 	q.reads()
+	who, beside, round := whoAsks()
+	counts := func() bool { return !q.away && !(q.alone && beside) && (!round || q.left) }
 	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.away {
+	is := counts()
+	q.mu.Unlock()
+	if !is { // it waits for nobody, as fail may be what asks it
 		return nil
 	}
-	who, beside, round := whoAsks()
-	if q.alone && beside || round && !q.left {
+	defer q.asks.Take()()
+	q.mu.Lock()
+	if !counts() { // any more
+		q.mu.Unlock()
 		return nil
 	}
 	q.n++
 	q.who = append(q.who, who)
-	if q.fail != nil && q.fail(q.n) {
-		if q.with != nil {
-			return q.with
+	n, fail := q.n, q.fail
+	q.mu.Unlock()
+	refused := fail != nil && fail(n)
+	q.mu.Lock()
+	with, turn := q.with, q.wait
+	q.mu.Unlock()
+	if refused {
+		if with != nil {
+			return with
 		}
 		return errRefused
 	}
 	wait, err := waitOf(conn)
+	q.mu.Lock()
 	q.waited = append(q.waited, wait)
-	if err == nil && q.wait != 0 {
-		_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
+	q.mu.Unlock()
+	if err == nil && turn != 0 {
+		_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", turn), nil)
 	}
 	return err
 }
@@ -297,6 +313,7 @@ func (q *Queries) During(fail func(n int) bool, do func()) int {
 		}
 	}
 	set := func(fail func(n int) bool) int {
+		defer q.asks.Take()() // so none is still asked that is not to be any more
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		had := q.n
