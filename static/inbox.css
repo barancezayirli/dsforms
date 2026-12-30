@@ -134,9 +134,10 @@
   .field-grid { display: flex; flex-wrap: wrap; row-gap: 8px; }
   .field-grid > .field-key { flex: 0 0 130px; }
   .field-grid > .field-val { flex: 1 0 auto; min-width: calc(100% - 148px); max-width: 100%; }
-  /* Short words for short keys stay beside them, and go on under themselves. */
+  /* Short words for short keys stay beside them, and go on under themselves. Lines are
+     kept, and no blank hangs over the edge at the end of one, as it does with pre-wrap. */
   .field-grid.field-beside { display: grid; grid-template-columns: max-content minmax(0, 1fr); row-gap: 10px; }
-  .field-grid.field-beside > .field-val { min-width: 0; white-space: normal; }
+  .field-grid.field-beside > .field-val { min-width: 0; white-space: pre-line; }
 }
 .locked { overflow: hidden; }
 @media (max-width: 640px) {

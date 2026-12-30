@@ -3,13 +3,14 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Dialog, Page } from '@playwright/test';
 import { comes } from './support/comes.ts';
-import { expectAccessible, expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
+import { expectAccessible, expectNoSidewaysScroll, phone, stickOut, wide } from './support/expect.ts';
 import { emailsEnded } from './support/happened.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { getsOne, gives, newForm } from './support/made.ts';
 import { button, contentOf, field, fileOf, main, says, tabsTo } from './support/parts.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
+import { linkWaits } from './support/waits.ts';
 
 // What a form gives (T41 of phase 4): what only a browser shows. What is saved and refused is in freebie_page_test.go, who
 // gets it in freebie_thanks_test.go, every state of the pages in support/pages.ts, and that all of it is done without a
@@ -188,6 +189,21 @@ for (const javaScriptEnabled of [true, false]) {
 
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
+
+  test('TAG-R6, GRD-AC31: the email of a link that waits keeps its lines on a phone, and stays in its place at every width', async ({ page, ownApp }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await gives(page, id, { link: 'https://boxworks.example/guide', called: 'The box guide' });
+    linkWaits(join(ownApp.folder, 'app.db'), id, 'https://files.example.net/new-guide');
+    await page.goto(`/admin/forms/${id}/freebie`);
+    const wrong: string[] = [];
+    for (let width = 300; width <= 360; width++) { // where a line ends in a blank is a matter of the font
+      await page.setViewportSize({ width, height: 640 });
+      wrong.push(...(await stickOut(main(page))).map((one) => `${width} px: ${one}`));
+    }
+    expect(wrong).toEqual([]);
+    expect(await main(page).innerText()).toContain('Hi {{name}},\n\nhere is the price list you asked for.');
+  });
 
   test('ACT-AC32: a link is given with the keyboard alone, and a file can be chosen with it', async ({ page }) => {
     await signIn(page);
