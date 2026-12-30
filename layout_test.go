@@ -301,7 +301,7 @@ func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
 // install runs imports it. The commands do, which say nothing of it on an install.
 func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
-	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout", "internal/website"}
+	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout", "internal/website", "internal/legal"}
 	may := func(file string) bool {
 		// The helper of the browser tests makes the folder they run on, and is in no program.
 		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
@@ -343,6 +343,10 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 		if !slices.Contains(known, dep) {
 			t.Errorf("LCH-R1 internal/website imports %s, and may import only %q", dep, known)
 		}
+	}
+	// The legal texts are given who runs the service and each number, and know nobody who has them (T63).
+	if uses := ourImports(t, ".", "internal/legal"); len(uses) != 0 {
+		t.Errorf("LCH-R3 internal/legal imports %q, and may import none of ours", uses)
 	}
 }
 

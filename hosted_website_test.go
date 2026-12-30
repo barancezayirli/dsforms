@@ -32,10 +32,13 @@ const selfHosting = "/self-hosting"
 
 // notThereYet are the addresses that the website links to and nobody serves yet, each with the task that does. It only
 // gets shorter: a page that is there and still stands here fails.
-var notThereYet = map[string]string{"/pricing": "T64", "/terms": "T63", "/privacy": "T63", "/acceptable-use": "T63", "/data": "T63"}
+var notThereYet = map[string]string{"/pricing": "T64", "/privacy/dont-count": "T69"}
 
 // ourSource is where the source code is.
 const ourSource = "https://github.com/barancezayirli/formward"
+
+// ofTheSeller are the pages of Stripe and its company Link that the legal texts lead to.
+var ofTheSeller = []string{"https://link.com/terms", "https://stripe.com/privacy"}
 
 // isTheWebsite fails unless an answer is the home page of the website.
 func isTheWebsite(t *testing.T, item, who string, a answer) {
@@ -300,8 +303,8 @@ func TestEveryLinkOfTheWebsiteLeadsSomewhere(t *testing.T) { // LCH-R1
 				t.Errorf("LCH-R1 on %s the link %q leads to %q", page.Path, link.words, link.attr("href"))
 				continue
 			case to.IsAbs() || to.Host != "":
-				if to.String() != ourSource {
-					t.Errorf("LCH-R1 on %s the link %q leads to %q, which is neither ours nor the source code", page.Path, link.words, to)
+				if to.String() != ourSource && !slices.Contains(ofTheSeller, to.String()) {
+					t.Errorf("LCH-R1 on %s the link %q leads to %q, which is neither ours nor the source code nor the seller's", page.Path, link.words, to)
 				}
 				continue
 			}

@@ -1,0 +1,272 @@
+package cli
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dirstate"
+)
+
+// "formward backup create" on the hosted service removes its own copies that are older than KEEP_BACKUPS_DAYS (T63 of
+// phase 6), which is how long the page about privacy says that they are there. What is expected comes from LCH-R3, whose
+// case says: only after the new one is whole, and nothing else in that folder. The driver is in offices_test.go, which sets 30 days.
+
+const aDay = 24 * time.Hour
+
+// madeOn is a whole copy made at that moment, by its name.
+func (o *offices) madeOn(moment time.Time) string {
+	o.t.Helper()
+	o.at(moment)
+	return filepath.Base(o.copies())
+}
+
+// isLeft fails unless the folder of the copies has these and nothing else.
+func (o *offices) isLeft(when string, want ...string) {
+	o.t.Helper()
+	got := o.inBackups()
+	slices.Sort(got)
+	want = slices.Sorted(slices.Values(want))
+	if !slices.Equal(got, want) {
+		o.t.Errorf("LCH-R3 %s the folder has\n%q, want\n%q", when, got, want)
+	}
+}
+
+func TestCopiesThatAreTooOldGoOnceANewOneIsWhole(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	// When a copy was made stands in its name: one that was moved to another disk has a new date there.
+	first, second := o.madeOn(then), o.madeOn(then.Add(11*aDay))
+	// One that is not whole has everybody's messages in it too.
+	partly := "not-whole-" + wholeName + then.Add(aDay).Format(stamp)
+	o.must(os.CopyFS(filepath.Join(o.backups, partly), os.DirFS(filepath.Join(o.backups, first))))
+	o.must(os.Remove(filepath.Join(o.backups, partly, "orgs", o.box+".db")))
+
+	third := o.madeOn(then.Add(30*aDay - 2*time.Hour))
+	o.isLeft("two hours before the first is 30 days old", first, partly, second, third)
+
+	o.at(then.Add(30*aDay + 2*time.Hour))
+	said := works(t, "backup", "create")
+	fourth := wholeName + then.Add(30*aDay+2*time.Hour).Format(stamp)
+	o.isLeft("two hours after it", partly, second, third, fourth)
+	if !strings.Contains(said, first) || strings.Contains(said, second) || strings.Contains(said, partly) {
+		t.Errorf("LCH-R3 it says %q, want which copy it removed", said)
+	}
+
+	last := o.madeOn(then.Add(200 * aDay))
+	o.isLeft("months later", last)
+	o.isWhole(filepath.Join(o.backups, last), []string{o.box, o.acme, o.pub})
+
+	// The setting is what counts, and it is read each time.
+	t.Setenv("KEEP_BACKUPS_DAYS", "2")
+	next := o.madeOn(then.Add(203 * aDay))
+	o.isLeft("with another number of days", next)
+}
+
+// TestNothingElseInTheFolderGoes: whatever is not a copy exactly as the command makes it stays as it is, however old.
+func TestNothingElseInTheFolderGoes(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	old := o.madeOn(then)
+	made := filepath.Join(o.backups, old)
+	of := func(day string) string { return wholeName + "2027-02-" + day + "-033000" }
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	o.must(os.CopyFS(elsewhere, os.DirFS(made)))
+	like := func(name string, change func(folder string) error) string {
+		t.Helper()
+		folder := filepath.Join(o.backups, name)
+		o.must(os.CopyFS(folder, os.DirFS(made)))
+		o.must(change(folder))
+		return name
+	}
+	writes := func(path string) error { return os.WriteFile(path, []byte("mine"), 0o600) }
+	nothing := func(string) error { return nil }
+
+	// These have the name of a copy, and what is in them is not that of one: somebody uses the folder. They are told so.
+	odd := []string{
+		like(of("01"), func(f string) error { return writes(filepath.Join(f, "notes.txt")) }),
+		like(of("02"), func(f string) error { return writes(filepath.Join(f, "orgs", "notes.txt")) }),
+		like(of("03"), func(f string) error { return os.Mkdir(filepath.Join(f, "exports"), 0o700) }),
+		like(of("04"), func(f string) error { return os.Mkdir(filepath.Join(f, "orgs", "zz.db"), 0o700) }),
+		like(of("05"), func(f string) error { return os.Symlink(elsewhere, filepath.Join(f, "orgs", "zz.db")) }),
+		like(of("06"), func(f string) error { return os.Remove(filepath.Join(f, "service.db")) }),
+		like(of("07"), func(f string) error {
+			return errors.Join(os.Rename(filepath.Join(f, "orgs"), filepath.Join(f, "more")), os.Symlink(elsewhere, filepath.Join(f, "orgs")))
+		}),
+		like("not-whole-"+of("08"), func(f string) error { return writes(filepath.Join(f, "why.txt")) }),
+	}
+	// These are something else by their name or their kind, and nobody has to hear of them.
+	stays := []string{
+		like(of("10")+"-mine", nothing), like("my-"+of("11"), nothing), like(wholeName+"2027-02-31-033000", nothing), like(wholeName+"2027-02-12", nothing),
+		like("copies-of-2026", nothing), like(strings.ToUpper(of("13")), nothing),
+		of("14"), of("15"), "before-restore-" + o.box + "-2027-02-01-033000.db", "formward-2027-02-01.db", "notes.txt",
+	}
+	o.must(writes(filepath.Join(o.backups, of("14")))) // a file
+	o.must(os.Symlink(elsewhere, filepath.Join(o.backups, of("15"))))
+	for _, name := range stays[len(stays)-3:] {
+		o.must(writes(filepath.Join(o.backups, name)))
+	}
+	when := then.Add(-400 * aDay)
+	for _, name := range append(slices.Clone(odd), stays...) {
+		if name != of("15") {
+			o.must(os.Chtimes(filepath.Join(o.backups, name), when, when))
+		}
+	}
+	was := map[string]string{}
+	state := func(name string) string {
+		if info, err := os.Lstat(filepath.Join(o.backups, name)); err != nil {
+			return "gone"
+		} else if !info.IsDir() {
+			return info.Mode().String()
+		}
+		return dirstate.Of(t, filepath.Join(o.backups, name))
+	}
+	for _, name := range append(slices.Clone(odd), stays...) {
+		was[name] = state(name)
+	}
+	outside := dirstate.Of(t, elsewhere)
+
+	o.at(then.Add(100 * aDay))
+	out, errOut, code := run("backup", "create")
+	if code != 0 || !strings.Contains(out, "Backup created: ") {
+		t.Errorf("LCH-R3 it ends with %d, %q and %q", code, out, errOut)
+	}
+	if _, err := os.Stat(made); err == nil {
+		t.Error("LCH-R3 the old copy is still there, so this tests nothing")
+	}
+	for name, before := range was {
+		if now := state(name); now != before {
+			t.Errorf("LCH-R3 %s is not as it was:\n%s\nwas\n%s", name, now, before)
+		}
+	}
+	if dirstate.Of(t, elsewhere) != outside {
+		t.Error("LCH-R3 a link in the folder led it to remove what is somewhere else")
+	}
+	for _, name := range odd {
+		if !strings.Contains(errOut, name) {
+			t.Errorf("LCH-R3 it does not say that %s stays, which is too old and has something else in it: %q", name, errOut)
+		}
+	}
+	for _, name := range stays {
+		if strings.Contains(errOut, name+" ") || strings.Contains(errOut, name+":") || strings.Contains(out, name+"\n") {
+			t.Errorf("LCH-R3 it speaks of %s, which is none of its own: %q %q", name, out, errOut)
+		}
+	}
+}
+
+// TestNoCopyGoesWhereTheNewOneIsNotWhole: the old one may be the last that has everything.
+func TestNoCopyGoesWhereTheNewOneIsNotWhole(t *testing.T) { // LCH-R3
+	for name, breaks := range map[string]func(t *testing.T, o *offices){
+		"an organization can't be read": func(t *testing.T, o *offices) {
+			o.must(os.WriteFile(o.file(o.box), []byte(strings.Repeat("no database ", 900)), 0o600))
+		},
+		"nothing can be written": func(t *testing.T, o *offices) { t.Cleanup(mayNotWrite(t, o.backups)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := newOffices(t)
+			old := o.madeOn(then)
+			before := dirstate.Of(t, filepath.Join(o.backups, old))
+			o.at(then.Add(100 * aDay))
+			breaks(t, o)
+			if out, errOut, code := run("backup", "create"); code != 1 || strings.Contains(out, "created") {
+				t.Errorf("it ends with %d, %q and %q, so this tests nothing", code, out, errOut)
+			}
+			if !slices.Contains(o.inBackups(), old) || dirstate.Of(t, filepath.Join(o.backups, old)) != before {
+				t.Errorf("LCH-R3 the old copy is not as it was, and there is no whole new one: %q", o.inBackups())
+			}
+		})
+	}
+}
+
+// TestWithoutTheNumberOfDaysACopyIsMadeAndNoneGoes: a copy too many is better than none, and whoever runs it hears why.
+func TestWithoutTheNumberOfDaysACopyIsMadeAndNoneGoes(t *testing.T) { // LCH-R3
+	for _, value := range []string{"", "0", "-30", "thirty"} {
+		t.Run("KEEP_BACKUPS_DAYS="+value, func(t *testing.T) {
+			o := newOffices(t)
+			old := o.madeOn(then)
+			o.at(then.Add(100 * aDay))
+			t.Setenv("KEEP_BACKUPS_DAYS", value)
+			out, errOut, code := run("backup", "create")
+			if code != 1 || !strings.Contains(out, "Backup created: ") || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, "KEEP_BACKUPS_DAYS") {
+				t.Errorf("LCH-R3 it ends with %d, %q and %q; want 1, the new copy, and which setting is wrong", code, out, errOut)
+			}
+			if all := o.whole(); len(all) != 2 || !slices.Contains(all, old) {
+				t.Errorf("LCH-R3 there are the copies %q, want the old and the new one", all)
+			}
+		})
+	}
+}
+
+// TestAnOldCopyThatCanNotBeRemovedIsNamed: the page about privacy is not true until it is gone. What is left of one that
+// was removed halfway never has the name of a whole copy, or somebody puts it back.
+func TestAnOldCopyThatCanNotBeRemovedIsNamed(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	old := o.madeOn(then)
+	databases := filepath.Join(o.backups, old, "orgs")
+	o.must(os.Chmod(databases, 0o500))
+	t.Cleanup(func() { // wherever it is by then
+		found, _ := filepath.Glob(filepath.Join(o.backups, "*", "orgs"))
+		hidden, _ := filepath.Glob(filepath.Join(o.backups, ".*", "orgs"))
+		for _, one := range append(found, hidden...) {
+			_ = os.Chmod(one, 0o700)
+		}
+	})
+	o.at(then.Add(100 * aDay))
+	out, errOut, code := run("backup", "create")
+	if code != 1 || !strings.Contains(out, "Backup created: ") || !strings.Contains(errOut, old) {
+		t.Errorf("LCH-R3 it ends with %d, %q and %q; want 1, the new copy, and which one could not be removed", code, out, errOut)
+	}
+	for _, name := range o.whole() {
+		o.isWhole(filepath.Join(o.backups, name), []string{o.box, o.acme, o.pub})
+	}
+}
+
+// TestACopyThatARestoreReadsStays until a copy is made after it.
+func TestACopyThatARestoreReadsStays(t *testing.T) { // LCH-R3, ORG-AC31
+	s := newStory(t)
+	restore := atWork(t, s)
+	s.at(then.Add(100 * aDay))
+	works(t, "backup", "create")
+	if _, err := os.Stat(s.given); err != nil {
+		t.Errorf("LCH-R3 the copy that a restore reads is gone: %v", err)
+	}
+	restore.goesOn()
+	if out, errOut, code := restore.ends(); code != 0 {
+		t.Errorf("ORG-AC31 the restore beside it ends with %d, %q and %q", code, out, errOut)
+	}
+	s.at(then.Add(100*aDay + time.Hour))
+	works(t, "backup", "create")
+	if _, err := os.Stat(s.given); err == nil {
+		t.Error("LCH-R3 it is still there after the next copy")
+	}
+}
+
+// TestTwoCopiesAtOnceRemoveTheOldOnesTogether: neither fails for what the other took away.
+func TestTwoCopiesAtOnceRemoveTheOldOnesTogether(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	for n := range 4 {
+		o.madeOn(then.Add(time.Duration(n) * time.Hour))
+	}
+	o.at(then.Add(100 * aDay))
+	one := begins(t, "backup", "create")
+	o.at(then.Add(100*aDay + time.Minute))
+	two := begins(t, "backup", "create")
+	for _, p := range []*process{one, two} {
+		if out, errOut, code := p.ends(); code != 0 || errOut != "" {
+			t.Errorf("LCH-R3 beside the other it ends with %d, %q and %q", code, out, errOut)
+		}
+	}
+	if all := o.inBackups(); len(all) != 2 || len(o.whole()) != 2 {
+		t.Errorf("LCH-R3 there is %q, want the two new copies", all)
+	}
+}
+
+// TestAClockThatWasSetBackRemovesNothing: a copy with a later day than now is not old.
+func TestAClockThatWasSetBackRemovesNothing(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	ahead := o.madeOn(then.Add(300 * aDay))
+	now := o.madeOn(then)
+	o.isLeft("with the clock set back", ahead, now)
+}

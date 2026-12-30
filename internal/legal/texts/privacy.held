@@ -1,0 +1,189 @@
+This page says what we know about you, why, who else gets it and when it goes. **You don't have to agree to it: it is here so that you know.**
+	waits T65 a tick for the terms alone: until then it says "I accept the terms and the privacy policy" (E20)
+{{.Name}}, {{.Kind}}, runs Formward at {{.Site}} and is in charge of your data. For anything about it write to {{.Contact}}, or by post to {{.Address}}.
+	setting SERVICE_NAME
+	setting SERVICE_KIND
+	setting BASE_URL
+	setting CONTACT_EMAIL
+	setting SERVICE_ADDRESS
+Did you write to somebody through a form on their website? Then **that website** decides about your message, and we only keep it for them. Ask them first.
+	rule who decides
+If you don't know who they are, or they don't answer, write to us and we will help.
+	promise whoever asks is helped
+More about that: [Who is responsible for the data](/data).
+	test TestThereAreFourPagesEachWithItsVersionAndItsDay
+**When you have an account:**
+	untrue the list after it leaves out your former email addresses, which are kept while you are in an organization (table former_emails)
+- your email address and your password. The password is kept in a form that nobody can read back
+	test TestCreateUserBcryptsPassword
+	test TestAThiefOfTheMainDatabaseGetsOnlyHashes
+- which organizations you are in, your role, and who was invited
+	test TestEveryColumnThatNamesAPersonIsDecided
+- when you signed in and until when that holds,
+	test TestCreateSessionStoresQueryableExpiry
+and the access tokens and apps you connected, with when they were last used
+	test TestTouchAPITokenRecordsLastUse
+	test TestTouchAPITokenRecordsGrantUse
+and the internet address an app registered from
+	test TestAPlaceKeepsSoManyAppsThatNobodyLetIn
+- which version of the terms you agreed to, and when
+	test TestAnAccountKeepsTheTermsItAccepted
+We need this to give you what you signed up for.
+	rule why it is kept
+Without an email address and a password there is no account.
+	test TestWhatNoAccountIsMadeOfAtSignUp
+**When you pay:** what you chose and what was paid, and the kind of card with its last four digits.
+	test TestTheCustomersCardIsNamedAndPays
+	guide with the card's kind, brand and last four digits
+The full card number goes to Stripe alone; we never see it.
+	guide No card is typed into Formward.
+We need this for the contract with you, and the law asks for some of it.
+	rule why it is kept
+**When you write to us:** your email and our answer, so that we can help you.
+	promise nothing else is done with it
+**To keep the service safe:** lines in our logs when something is refused, with the internet address it came from.
+	untrue the lines are about whoever fills in a form or joins a waitlist, not about you with an account, and there is one also when a message is held as spam or dropped by the trap field (TestTheLogNamesAVisitorByAnAddress)
+For limits on wrong passwords, addresses are only counted for a short time in memory.
+	test TestWhatIsKeptOfATypedAddress
+	test TestALockThatHasEndedBeginsAnew
+This is in our interest and yours: without it anybody could try passwords without end.
+	rule why it is done
+We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country, and what kind of browser and device you have.
+	waits T69 the visits
+To tell two visitors of one day apart, we make a number out of your internet address, **with its last part cut off,** and the kind of browser. The next day it is another number.
+	waits T69 the number of a visitor
+We set no cookie for it, load no script for it, and follow nobody to other websites. What happens inside a form, a message or the pages of your organization isn't counted.
+	test TestTheWebsiteLoadsNothingFromElsewhereAndNeedsNoScript
+	waits T69 what is counted
+When you sign up, we also note that an account began, made its first form, got its first message, or started, changed or ended a plan. An account is only a number there, without a name or an email address.
+	waits T69 the steps of use
+The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest.
+	waits T69 where it is sent
+	promise the server is ours
+**You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either.
+	waits T69 both ways to say no
+Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from.
+	test TestOnlyTheLogAsksForAnAddress
+With it go your notes, tags, rules and files, and what happened after each message.
+	test TestAnOwnerTakesEverythingAlong
+	test TestAnOpenMessageSaysWhatEachStepDid
+Each organization has a database of its own.
+	test TestEachOrganizationHasADatabaseOfItsOwn
+We do with it only what Formward does for you.
+	promise nothing else is done with it
+People at our side look into it only when you ask for help with it, when we have to look at a report of misuse, or when the law makes us.
+	promise nobody looks for another reason
+We set only cookies that a page needs to work, and none for advertising:
+	test TestThePrivacyPageNamesEveryCookie
+- one keeps you signed in, for {{.SessionDays}} days
+	constant internal/auth.SessionLife
+	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
+- one shows a short note on the next page, such as "Saved."
+	test TestTheFlashCookieHasTheNewName
+- one remembers that you wait for the email with your link, for {{.VerifyHours}} hours,
+	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
+one that you opened an invite, for {{.InviteDays}} days,
+	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
+and one where you were when an app asked to be let in, for a day
+	test TestAnAppsQuestionComesBackAfterTheSignIn
+	test TestThePrivacyPageNamesEveryCookie
+- one remembers a browser that signed in before, for {{.KnownBrowserDays}} days, so that somebody else's wrong passwords don't lock you out
+	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
+	test TestABrowserThatWaitsIsKnownAfterARestart
+- one says "don't count my visits", if you asked for that
+	waits T69 the cookie
+	untrue a cookie is missing: formward_done remembers for ten minutes that a link from an email was used
+Your browser also remembers whether you folded the menu.
+	test TestTheMenu
+We don't sell data, and we give it to nobody for advertising.
+	promise it is given to nobody else
+These companies help us run Formward and get only what they need for it:
+	setting HELPER_SERVER
+	setting HELPER_EMAIL
+	setting HELPER_OTHERS
+	promise each company that helps is in the settings, and gets no more
+{{range .Helpers}}- **{{.Name}}** ({{.Place}}): {{.For}}
+	test TestThePagesNameWhoHelps
+{{end}}
+	test TestThePagesNameWhoHelps
+Stripe and its company Link also decide about payment data on their own, since they are the seller: [their privacy page](https://stripe.com/privacy).
+	outside https://stripe.com/privacy
+If you or your organization connect something, such as Twenty, Slack, Discord, your own webhook or an agent, we send there what you chose.
+	test TestAnOpenMessageSaysWhatEachStepDid
+	test TestSubmitterIPsAreWithheldByDefault
+What happens with it there is between you and them.
+	rule who answers for it
+We also give data to an authority or a court when the law makes us. If we may, we tell you before.
+	promise both
+**Your data can be kept and worked on in another country than yours,** where other laws apply and authorities may ask for it. We choose companies that promise in writing to protect it as we do.
+	setting HELPER_SERVER
+	promise there is a contract with each
+- **Your account:** until you delete it.
+	test TestAnAccountGoesWithAllThatIsItsAlone
+	untrue an account whose email was never confirmed goes by itself, once its link has ended after a day (TestAnAccountThatIsNeverVerifiedIsGone)
+- **Messages and sign-ups:** until your organization deletes them. We don't delete them by age.
+	test TestHeldOnesGoAfterTheDaysOfThePlan
+	test TestDeletedMessagesAreGoneAndCounted
+- **Held as spam:** as many days as your plan says.
+	test TestAHeldOneIsKeptForTheDaysOfThePlan
+**Over a limit:** one month.
+	test TestAWaitingOneIsKeptAMonthAndNotADayLess
+- **A finished export:** {{.ExportDays}} days.
+	test TestAFileIsThereForSevenDays
+	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
+- **An organization that is deleted:** at once out of reach, and gone from our databases as soon as its payments are closed, usually the same day.
+	test TestFromTheFirstStepOnNobodyFindsIt
+	test TestNothingOfItIsLeft
+	guide A step that fails, or a stop, is taken up again at the next start or night
+We keep a number that says it was deleted.
+	test TestNothingIsRememberedOfADeletedOrganization
+- **What was paid:** as long as tax law asks for it. Most of that is at Stripe.
+	guide Stripe keeps its invoices, as the law asks.
+	promise what is kept elsewhere for the tax office goes in time
+- **Our copies for emergencies:** {{.BackupDays}} days.
+	setting KEEP_BACKUPS_DAYS
+	test TestCopiesThatAreTooOldGoOnceANewOneIsWhole
+	untrue what an organization had before `org restore` replaced it (before-restore-…db) stays in BACKUP_LOCAL_DIR until somebody removes it by hand
+What you delete is still in them for that long, and we use them only to put the service back.
+	guide Putting the whole service back from such a copy brings it back.
+	promise they are used for nothing else, are made every day, and a copy that is kept elsewhere goes as soon
+- **Lines in our logs:** {{.LogDays}} days.
+	setting KEEP_LOGS_DAYS
+	promise the server throws them away then; the program doesn't
+- **Visits:** {{.VisitDays}} days.
+	setting KEEP_VISITS_DAYS
+	promise OpenPanel is set to it
+You can ask us what we have about you and get a copy, have something wrong put right, have it deleted, take it along, ask us to stop using it for a while, and say no to what we do in our own interest. If you once said yes to something, you can take that back.
+	promise whoever asks gets it
+Much of it you can do in Formward yourself: change your address, export, delete.
+	test TestANewEmailCountsAfterItsLink
+	test TestAnOwnerTakesEverythingAlong
+	test TestNothingOfTheAccountWorksAnyMore
+For the rest write to {{.Contact}}. It costs nothing. We answer within 30 days, and may first ask for something that shows it is you.
+	setting CONTACT_EMAIL
+	promise it is answered in time
+No computer makes decisions about you here that have legal weight.
+	promise nothing of that kind is built
+The spam filter does sort messages by itself, and people can look at each one it held.
+	test TestAHeldMessageShowsTheSameAsAfterNotSpam
+	untrue over the plan's number they see that one was held and why, not what it says (TestAHiddenOneShowsWhyItWasHeldAndNothingElse); and one in which the trap field was filled in is dropped, which nobody sees
+**If you aren't happy with us,** tell us, and we will say within 30 days what we did about it. You can also go to the authority for privacy where you live or where we are, at any time and without asking us first.
+	promise it is answered in time
+	rule what a law says
+Everything travels encrypted between your browser and us.
+	guide The address people reach the service at, with `https://`
+	untrue the service starts with a BASE_URL of http:// too, and nothing sends a browser from there to https://
+Passwords, sign-ins and access tokens are kept so that they can't be read back.
+	test TestAThiefOfTheMainDatabaseGetsOnlyHashes
+	test TestCreateAPITokenStoresOnlyTheHash
+Each organization's messages are in a database apart from all others.
+	test TestOnePlaceOpensTheDatabaseOfAnOrganization
+Too many wrong tries are stopped.
+	test TestWrongPasswordsAreCountedForTheWholeService
+Nothing is ever perfectly safe. If data gets into the wrong hands and that could harm you, we tell you and the authorities as soon as we can, with what happened and what you can do.
+	promise they are told
+Formward is made for people who run a website, not for children. If you think that a child has an account, write to us and we will delete it.
+	promise it is deleted
+If this page changes in a way that matters, we email everybody with an account, at least {{.NoticeDays}} days before.
+	waits T65 the email
+	constant internal/legal.NoticeDays

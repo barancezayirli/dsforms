@@ -23,9 +23,30 @@ type Hosted struct {
 	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
 	Contact    string         // CONTACT_EMAIL, where an owner asks for more
 
+	Name        string   // SERVICE_NAME, who runs the service
+	Kind        string   // SERVICE_KIND, "person" or "company"
+	Address     string   // SERVICE_ADDRESS, where they get post
+	Law         string   // SERVICE_LAW, the place whose law holds
+	Currency    string   // SERVICE_CURRENCY, as USD
+	Helpers     []Helper // HELPER_SERVER, HELPER_EMAIL and HELPER_OTHERS, in this order
+	KeepBackups int      // KEEP_BACKUPS_DAYS
+	KeepLogs    int      // KEEP_LOGS_DAYS
+	KeepVisits  int      // KEEP_VISITS_DAYS
+
 	StripeKey           string // STRIPE_KEY, empty where nobody can pay
 	StripeWebhookSecret string // STRIPE_WEBHOOK_SECRET, what Stripe signs its news with
 }
+
+// Helper is a company that helps to run the service. A setting has it as "name | place | what for |
+// messages", or "no messages" at the end where it never comes near what is sent through a form.
+type Helper struct {
+	Name, Place, For string
+	Messages         bool
+}
+
+// BackupDays is KEEP_BACKUPS_DAYS as a command reads it, and an error that names it where it is
+// missing or wrong.
+func BackupDays() (int, error) { panic("todo") }
 
 // loadHosted reads what the hosted service needs besides the settings of an install; without
 // HOSTED_DIR it reads nothing more. It panics with everything that is missing or wrong at once, so that

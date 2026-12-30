@@ -1,0 +1,71 @@
+This page is the contract about the messages and sign-ups that we keep for you. Laws on privacy ask for one. It is part of the [terms](/terms), so you agree to it with them and don't have to sign anything more.
+	rule what this page is
+	test TestThereAreFourPagesEachWithItsVersionAndItsDay
+If you need a signed copy, write to {{.Contact}}.
+	setting CONTACT_EMAIL
+	promise whoever asks gets one
+**You** choose which form asks for what, why, who sees the answers and when they are deleted. In the words of the law you are the controller. So you also tell the people who fill in your forms what you do with their data, and make sure that you may.
+	rule who decides
+**We,** {{.Name}}, keep and pass on the data for you, as your processor.
+	setting SERVICE_NAME
+	rule who decides
+For your own account, for payments and for visits to our website we decide ourselves, and the page [Privacy](/privacy) says how.
+	rule who decides
+- **What for:** taking in, checking for spam, keeping, showing, sending on and deleting what comes in through your forms and waitlists.
+	test TestAVisitorIsAnsweredAsOnAnInstall
+	test TestAnOpenMessageSaysWhatEachStepDid
+	test TestDeletedMessagesAreGoneAndCounted
+- **Whose data:** the people who fill in your forms or join your waitlists.
+	rule whose data
+- **Which data:** what your forms ask for, the time, and the internet address it came from.
+	test TestOnlyTheLogAsksForAnAddress
+Formward isn't made for data that needs special care, such as details about health.
+	rule for the reader
+- **How long:** as long as you use Formward, and until it is deleted as described below.
+	test TestNothingOfItIsLeft
+- **Only on your word.** We use the data only as you tell us, by what you set in Formward, by your agent or in writing, also when it goes to another country. If we think that something you ask for breaks the law, we say so. If a law makes us do something else, we tell you before, if we may.
+	promise all of it
+- **Secrecy.** Whoever works with the data for us has promised to keep it to themselves.
+	promise there is a contract with each
+- **Safety.** We protect it as the page [Privacy](/privacy) describes, and don't lower that.
+	promise it is not lowered
+- **Help.** When somebody asks you for their data, or wants it changed or deleted, you can do that in Formward.
+	untrue what a message says can't be changed in Formward: it can be found, exported and deleted
+If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
+	promise both
+- **Proof.** We give you what you need to see that we keep to this, and let you or somebody you send check it. Tell us in good time, and don't look at what belongs to others.
+	promise whoever asks may check
+You allow us to have help. These companies may come near your messages:
+	setting HELPER_SERVER
+	promise each company that comes near them is said to in the settings
+{{range .Helpers}}{{if .Messages}}- **{{.Name}}** ({{.Place}}): {{.For}}
+	test TestThePagesNameWhoHelps
+{{end}}{{end}}
+	test TestThePagesNameWhoHelps
+Each has promised in writing to protect the data as we do here, and we answer for them as for ourselves.
+	promise there is a contract with each
+**Before a new one begins, we email the owners of every organization, at least {{.NoticeDays}} days ahead.**
+	waits T65 the email about a new helper
+	constant internal/legal.NoticeDays
+If you have a good reason against it, tell us. If we find no way that suits both, you can leave before it begins, and we pay back what you paid for the time after.
+	promise it is looked at, and paid back by hand
+The places you connect yourself, such as Twenty, Slack or your own webhook, are your choice and work for you, not for us.
+	rule who answers for them
+If data that we keep for you gets lost, changed or seen by somebody who shouldn't, we email the owners **without delay once we know,** even while we are still finding out more. We say what happened, whose data it is as far as we know, what it can lead to and what we do about it. Then you can tell the people concerned and your authority in time.
+	waits T65 a text of the operator's to the owners of all organizations
+	promise it is sent
+Export everything first: you get it in formats that other programs can read.
+	guide a zip of files that a spreadsheet opens
+When you delete a message, a form or the organization, it goes from our databases.
+	test TestDeletedMessagesAreGoneAndCounted
+	test TestDeleteFormCascades
+	test TestNothingOfItIsLeft
+Our copies for emergencies still have it for {{.BackupDays}} days, and then it is gone there too.
+	setting KEEP_BACKUPS_DAYS
+	test TestCopiesThatAreTooOldGoOnceANewOneIsWhole
+We keep nothing back, unless a law makes us.
+	untrue a number and the day stay of an organization that was deleted, as the page "Privacy" says (table deleted_organizations)
+We are in {{.Law}}.
+	setting SERVICE_LAW
+If a law where you are asks for more before data may leave, such as standard clauses for a contract, write to us and we will agree on them.
+	promise it is agreed on

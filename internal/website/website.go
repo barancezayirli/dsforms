@@ -9,6 +9,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/barancezayirli/formward/internal/legal"
 )
 
 // Page is one page of the website.
@@ -16,7 +18,8 @@ type Page struct {
 	// Path is its address, written out once more where Routes registers it: the browser tests
 	// read the addresses there.
 	Path string
-	// File is its template, which is in handler.Pages too. It is given AssetVer and Site.
+	// File is its template, which is in handler.Pages too. It is given AssetVer and Site, and
+	// web_legal.html also Page, the text that is read, and Pages, all four.
 	File string
 }
 
@@ -25,12 +28,17 @@ type Page struct {
 var Pages = []Page{
 	{Path: "/", File: "web_home.html"},
 	{Path: "/self-hosting", File: "web_selfhost.html"},
+	{Path: "/terms", File: "web_legal.html"},
+	{Path: "/privacy", File: "web_legal.html"},
+	{Path: "/acceptable-use", File: "web_legal.html"},
+	{Path: "/data", File: "web_legal.html"},
 }
 
 // Site answers for the website.
 type Site struct {
 	Templates map[string]*template.Template
 	AssetVer  string
+	Legal     []legal.Page
 	BaseURL   string // BASE_URL, which every whole address is made of, and never a request
 }
 
