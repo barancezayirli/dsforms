@@ -31,6 +31,7 @@ func namesALimit(text string) bool { return aLimit.MatchString(ofWhoLeft.Replace
 // with the test that does.
 var inTheirPlace = map[string]string{
 	"internal/handler/limits_features.go notInPlan":     "TestEachLimitLeadsAnOwnerToThePlans",
+	"internal/setup/plan.go lacking":                    "TestWhatIsNotInThePlanIsSaidInBothWays",
 	"internal/hosted/organizations.go freeOne":          "TestASecondFreeOrganizationLeadsToThePlansOfTheFirst",
 	"internal/hosted/limit_mail.go nearEmail":           "TestTheEmailsOfALimitLeadToThePlans",
 	"internal/hosted/limit_mail.go nearEmailsEmail":     "TestTheEmailsOfALimitLeadToThePlans",
