@@ -21,7 +21,12 @@ var callsOfTools = map[string][]call{
 	"get_stats":         {{args: `{"days": 7}`, no: noID}},
 	"list_filter_rules": {{args: `{}`, no: noID}},
 	"list_submissions": {{args: `{"form_id": "<form>", "status": "all", "limit": 100}`},
-		{args: `{"status": "all", "offset": 0}`, no: "it lists what every form has"}},
+		{args: `{"status": "all", "offset": 0}`, no: "it lists what every form has"},
+		{args: `{"form_id": "<form>", "status": "all", "untagged": true}`},
+		{args: `{"status": "all", "tag": "zz-nobody", "limit": 1}`, no: "a tag is no id, and says nothing of whose it is"},
+		{args: `{"status": "all", "after": ""}`, no: "it is where a page ended, and no id: TestWhereAPageEndsIsNoSecretAndNoKey"}},
+	"list_tags":          {{args: `{"form_id": "<form>"}`}},
+	"tag_submissions":    {{args: `{"submission_ids": ["<message>"], "tag": "Lead", "remove": false}`}, {args: `{"submission_ids": ["<held>"], "tag": "Lead"}`, still: "one that is held takes no tag"}},
 	"get_submission":     {{args: `{"submission_id": "<message>"}`}, {args: `{"submission_id": "<held>"}`}},
 	"search_submissions": {{args: `{"query": "About <word>", "limit": 100}`}},
 	"list_quarantine": {{args: `{"form_id": "<form>", "limit": 100}`},
@@ -42,7 +47,7 @@ func TestEveryToolIsCalledInTheProof(t *testing.T) { // ORG-AC9
 	t.Parallel()
 	h := theService(t, withAgents)
 	tools := toolsOf(t, h, h.token(h.ada, h.acme))
-	if len(tools) < 14 {
+	if len(tools) < 16 {
 		t.Errorf("an owner's agent is told of %q, so this tests little", namesOf(tools))
 	}
 	for name := range callsOfTools {

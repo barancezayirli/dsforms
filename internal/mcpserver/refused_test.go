@@ -13,15 +13,24 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// toolCalls is one good call of every tool, with the scope that it needs.
-var toolCalls = []struct {
+// toolCall is a good call of a tool, with the scope that it needs.
+type toolCall struct {
 	tool, scope string
 	args        map[string]any
 	everyForm   bool // refused to a token that is for some forms alone
-}{
+}
+
+// changes says whether the tool does more than ask.
+func (c toolCall) changes() bool { return c.scope != "read" && c.tool != "list_tags" }
+
+// toolCalls is one of every tool, or some.
+var toolCalls = []toolCall{
 	{"list_forms", "read", nil, false},
 	{"list_submissions", "read", map[string]any{"status": "all"}, false},
+	{"list_submissions", "read", map[string]any{"status": "all", "tag": "Hot", "limit": 1}, false},
+	{"list_submissions", "read", map[string]any{"status": "all", "untagged": true}, false},
 	{"get_submission", "read", map[string]any{"submission_id": "spam1"}, false},
+	{"get_submission", "read", map[string]any{"submission_id": "s2"}, false},
 	{"search_submissions", "read", map[string]any{"query": "pricing"}, false},
 	{"list_quarantine", "read", map[string]any{"form_id": "contact"}, false},
 	{"get_stats", "read", nil, false},
@@ -34,6 +43,9 @@ var toolCalls = []struct {
 	{"delete_submission", "delete", map[string]any{"submission_id": "s1"}, false},
 	{"delete_quarantined", "delete", map[string]any{"submission_ids": []string{"spam1"}}, false},
 	{"empty_quarantine", "delete", map[string]any{"form_id": "contact", "expected_count": 1}, false},
+	{"list_tags", "tag", map[string]any{"form_id": "contact"}, false},
+	{"tag_submissions", "tag", map[string]any{"submission_ids": []string{"s2"}, "tag": "Lead"}, false},
+	{"tag_submissions", "tag", map[string]any{"submission_ids": []string{"s1"}, "tag": "Hot", "remove": true}, false},
 }
 
 // kept is what the tools can change, as the database has it.
@@ -43,7 +55,7 @@ func (h *harness) kept(t *testing.T) string {
 	for _, id := range []string{"s1", "s2", "spam1"} {
 		sub, err := h.store.GetSubmission(id)
 		_, held := h.store.GetHeldSubmission(id)
-		fmt.Fprintf(&b, "%s there:%v read:%v held:%v\n", id, err == nil, sub.Read, held == nil)
+		fmt.Fprintf(&b, "%s there:%v read:%v held:%v tags:%q\n", id, err == nil, sub.Read, held == nil, h.tagsOn(t, id))
 	}
 	rules, err := h.store.ListFilterRules()
 	if err != nil {
@@ -71,6 +83,7 @@ func (h *harness) again(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.seed(t)
+	h.tags(t, "Hot", "s1", "s2")
 	if _, err := h.store.AddFilterRule(screen.KindBlock, screen.TypeDomain, "example.ru", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +94,7 @@ func (h *harness) again(t *testing.T) {
 // something was done which was not.
 func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T15-AC2
 	t.Parallel()
-	all := newHarness(t, "read", "write", "delete")
+	all := newHarness(t, thePermissions...)
 	tools, err := all.connect(t).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +111,7 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 	for i, c := range toolCalls {
 		t.Run(fmt.Sprint(i+1, " ", c.tool), func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, "read", "write", "delete")
+			h := newHarness(t, thePermissions...)
 			h.seed(t)
 			h.again(t)
 			first := dbfail.Keep(t, h.store.DB())
@@ -109,7 +122,7 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 				t.Fatalf("T15-AC2 %s fails with every query answered: %s", c.tool, resultText(good))
 			}
 			after, whole := h.kept(t), resultText(good)
-			if changes := c.scope != "read"; (after != before) != changes {
+			if changes := c.changes(); (after != before) != changes {
 				t.Fatalf("T15-AC2 %s changes something: %v, want %v\nbefore:\n%s\nafter:\n%s", c.tool, after != before, changes, before, after)
 			}
 
@@ -118,7 +131,7 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 			var said string
 			failures := 0
 			q.Each(t, func() {
-				if c.scope != "read" {
+				if c.changes() {
 					q.Unwatched(first.Back)
 				}
 				res := call(t, session, c.tool, c.args)
@@ -143,7 +156,7 @@ func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T
 				if now != after {
 					t.Errorf("T15-AC2 %s, %s: the agent is told that it was done, and it was not:\n%s", c.tool, refused, now)
 				}
-				if c.scope == "read" && said != whole {
+				if !c.changes() && said != whole {
 					t.Errorf("T15-AC2 %s, %s: the agent is told %.300q as if that were all, want a failure", c.tool, refused, said)
 				}
 			})
@@ -167,9 +180,9 @@ func TestEachToolRefusesATokenThatMayNotUseIt(t *testing.T) { // T15-AC2
 			h.server.byScope[key] = every
 		}
 	}
-	for _, scope := range []string{"read", "write", "delete"} {
+	for _, scope := range []string{"read", "write", "delete", "tag"} {
 		var others []string
-		for _, s := range []string{"read", "write", "delete"} {
+		for _, s := range thePermissions {
 			if s != scope {
 				others = append(others, s)
 			}
@@ -196,7 +209,7 @@ func TestEachToolRefusesATokenThatMayNotUseIt(t *testing.T) { // T15-AC2
 	}
 	t.Run("a token for one form", func(t *testing.T) {
 		t.Parallel()
-		h := newHarnessScoped(t, []string{"contact"}, "read", "write", "delete")
+		h := newHarnessScoped(t, []string{"contact"}, thePermissions...)
 		h.seed(t)
 		shown(h)
 		session, before := h.connect(t), h.kept(t)

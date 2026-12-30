@@ -137,7 +137,7 @@ func TestNoEmailOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R
 // asked rightly and not.
 func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
-	r, s, token := mcpRouter(t, "read", "write", "delete")
+	r, s, token := mcpRouter(t, "read", "write", "delete", "tag", "setup")
 	if err := s.CreateForm(store.Form{ID: "zz-acme-f", Name: "Contact"}); err != nil {
 		t.Fatal(err)
 	}

@@ -70,6 +70,10 @@ func namesOf(all []tool) (names []string) {
 func (o tool) args() map[string]any {
 	have := map[string]any{"form_id": "zz-acme-f", "submission_id": "zz-acme-1", "submission_ids": []string{"zz-acme-h1", "zz-acme-h2"}, "expected_count": 3,
 		"query": "zz-acme", "status": "all", "type": "keyword", "value": "zz-new", "note": "zz-new"}
+	// Those that go together, and no filter that finds nothing or that another one rules out.
+	if o.Name == "tag_submissions" {
+		have["submission_ids"], have["tag"] = []string{"zz-acme-1", "zz-acme-2"}, "Lead"
+	}
 	args := map[string]any{}
 	for name := range o.Input.Properties {
 		if v, ok := have[name]; ok {
@@ -93,7 +97,7 @@ func TestEachRoleWithEveryTool(t *testing.T) { // ORG-AC12, ORG-R9
 	token := h.token(h.mia, h.acme)
 	h.becomes(h.mia, h.acme, roles.Owner)
 	tools := toolsOf(t, h, token)
-	if len(tools) < 14 {
+	if len(tools) < 16 {
 		t.Fatalf("an owner's agent is told of %q, so this tests little", namesOf(tools))
 	}
 	for name := range theirTools {
@@ -120,7 +124,7 @@ func TestEachRoleWithEveryTool(t *testing.T) { // ORG-AC12, ORG-R9
 				if !strings.HasPrefix(said, "200") || strings.Contains(said, `"refused"`) {
 					t.Errorf("ORG-AC12 the agent of %s may %s, and %s says %.300s", role, action, one.Name, said)
 				}
-				if (action != roles.Read && action != roles.Rules || one.Name == "add_block_rule") && changed == "" {
+				if (action != roles.Read && action != roles.Rules && one.Name != "list_tags" || one.Name == "add_block_rule") && changed == "" {
 					t.Errorf("ORG-AC12 with %s the agent of %s changed nothing: %.300s", one.Name, role, said)
 				}
 			} else {

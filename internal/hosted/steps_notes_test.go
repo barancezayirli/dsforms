@@ -76,6 +76,7 @@ var waysIn = map[string][]wayIn{
 	"internal/handler AdminHandler.again":        {}, // which lets nothing in: TestTryAgainIsNotedWheneverTheProgramIsKilled
 	"internal/handler AdminHandler.TryAllAgain":  {}, // which lets nothing in: TestTryingAllAgainIsNotedWheneverTheProgramIsKilled
 	"internal/handler AdminHandler.FreebieAgain": {}, // which lets nothing in: TestSendingAFreebieAgainIsNotedWheneverTheProgramIsKilled
+	"internal/mcpserver Server.tag":              {}, // which lets nothing in: TestATagOfAnAgentIsNotedBeforeItIsKept, beside main.go
 }
 
 type wayIn struct {
@@ -117,7 +118,7 @@ func TestEveryWayInIsHere(t *testing.T) { // T32, ACT-AC14, E58
 					continue
 				}
 				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					if sel, is := n.(*ast.SelectorExpr); is && asks[sel.Sel.Name] {
+					if asksIn(n, asks) {
 						found[in+" "+astcheck.FuncName(fn)] = true
 					}
 					return true
@@ -138,6 +139,27 @@ func TestEveryWayInIsHere(t *testing.T) { // T32, ACT-AC14, E58
 			t.Errorf("%s has no steps wait any more", name)
 		}
 	}
+}
+
+// asksIn says whether a piece of code calls one of these methods, or takes it off a store to have it
+// called. The Tag of what somebody sent is a word, and no method.
+func asksIn(n ast.Node, asks map[string]bool) bool {
+	if call, is := n.(*ast.CallExpr); is {
+		sel, is := call.Fun.(*ast.SelectorExpr)
+		return is && asks[sel.Sel.Name]
+	}
+	sel, is := n.(*ast.SelectorExpr)
+	if !is || !asks[sel.Sel.Name] {
+		return false
+	}
+	of := ""
+	switch x := sel.X.(type) {
+	case *ast.Ident:
+		of = x.Name
+	case *ast.SelectorExpr:
+		of = x.Sel.Name
+	}
+	return sel.Sel.Name != "Tag" || strings.EqualFold(of, "store")
 }
 
 // waitsInEachWay is organization 0 with what each of waysIn lets in.

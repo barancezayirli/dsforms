@@ -397,8 +397,13 @@ type keys struct {
 // renew has an app ask for new keys with its renewal key, as it does by itself.
 func renew(t *testing.T, do func(*http.Request) (*http.Response, error), client, refresh string) (int, keys) {
 	t.Helper()
-	req, err := http.NewRequest("POST", oldAddress+"/oauth/token", strings.NewReader(url.Values{
-		"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}}.Encode()))
+	return getsKeys(t, do, url.Values{"grant_type": {"refresh_token"}, "client_id": {client}, "refresh_token": {refresh}})
+}
+
+// getsKeys sends an app's question for new keys, and gives the answer.
+func getsKeys(t *testing.T, do func(*http.Request) (*http.Response, error), form url.Values) (int, keys) {
+	t.Helper()
+	req, err := http.NewRequest("POST", oldAddress+"/oauth/token", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatal(err)
 	}
