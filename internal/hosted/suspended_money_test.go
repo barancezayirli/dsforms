@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -53,6 +56,24 @@ func (r *running) turn() { r.t.Helper(); r.minute(); r.dues() }
 func (s *shop) isPausedThere(subscription string) bool {
 	s.t.Helper()
 	return s.stripe.Does("GET", "subscriptions/"+subscription)["pause_collection"] != nil
+}
+
+// copies takes a copy of the main database. putBack ends the program, puts the copy in its place and starts anew.
+func (s *shop) copies() (putBack func(r *running) *running) {
+	s.t.Helper()
+	before := filepath.Join(s.t.TempDir(), "before.db")
+	s.sql(-1, "VACUUM INTO '"+before+"'")
+	return func(r *running) *running {
+		s.t.Helper()
+		r.stops()
+		for _, one := range []string{"-wal", "-shm"} {
+			if err := os.Remove(s.file(-1) + one); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				s.t.Fatal(err)
+			}
+		}
+		s.must(os.Rename(before, s.file(-1)))
+		return s.opens()
+	}
 }
 
 // pausedIs fails unless these are paused at Stripe, or none of them.

@@ -3,9 +3,6 @@ package hosted_test
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -507,18 +504,11 @@ func TestAPauseThatACopyDoesNotKnowIsTold(t *testing.T) { // LCH-R15, design E8c
 	t.Parallel()
 	const told = "paid Small and Email, has Small and Email, paused at Stripe"
 	s, r, _, subscriptions := bothPay(t)
-	before := filepath.Join(t.TempDir(), "before.db")
-	s.sql(-1, "VACUUM INTO '"+before+"'")
+	putBack := s.copies()
 	s.suspends(0)
 	r.turn()
 	s.pausedIs("suspended", true, subscriptions[0]) // or this tests nothing
-	r.stops()
-	for _, one := range []string{"-wal", "-shm"} {
-		if err := os.Remove(s.file(-1) + one); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-	}
-	s.must(os.Rename(before, s.file(-1)))
+	r = putBack(r)
 	s.by(func(m *service.Main) error {
 		is, err := m.Suspended(s.ids[0])
 		if err == nil && !is.At.IsZero() {
@@ -526,7 +516,6 @@ func TestAPauseThatACopyDoesNotKnowIsTold(t *testing.T) { // LCH-R15, design E8c
 		}
 		return err
 	})
-	r = s.opens()
 	s.unheard()
 	s.sleeps(r)
 	s.isNamed("LCH-R15 put back, and", 0, told)
