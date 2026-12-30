@@ -132,7 +132,7 @@ func TestARuleThatIsThereAlreadyIsSaidToBeThere(t *testing.T) { // TAG-R5, E22, 
 	t.Parallel()
 	const (
 		there    = "There is a rule for this already, so another one would change nothing."
-		byDomain = "The rule for the domain spam.example holds this already, so another one would change nothing."
+		byDomain = "The rule for the domain spam.example covers this already, so another one would change nothing."
 	)
 	b := buildsAtHome(t)
 	b.form("f1")
@@ -146,7 +146,7 @@ func TestARuleThatIsThereAlreadyIsSaidToBeThere(t *testing.T) { // TAG-R5, E22, 
 		held(t, s, "f1", "sam", time.Hour, map[string]string{"email": "sam@spam.example", "message": "Hello"})
 		for _, one := range [][3]string{
 			{screen.KindBlock, screen.TypeKeyword, "cheap tea"}, {screen.KindBlock, screen.TypeEmail, "eve@evil.example"},
-			{screen.KindBlock, screen.TypeDomain, "spam.example"}, {screen.KindAllow, screen.TypeEmail, "bob@bond.example"},
+			{screen.KindBlock, screen.TypeDomain, "spam.example"}, {screen.KindAllow, screen.TypeEmail, "bob@bond.example"}, {screen.KindAllow, screen.TypeEmail, "eve@spam.example"},
 		} {
 			if _, err := s.AddFilterRule(one[0], one[1], one[2], ""); err != nil {
 				t.Fatal(err)
@@ -161,6 +161,7 @@ func TestARuleThatIsThereAlreadyIsSaidToBeThere(t *testing.T) { // TAG-R5, E22, 
 		{screen.TypeEmail, "EVE@evil.example", "0 accepted, 1 held; ", there},
 		{screen.TypeDomain, "spam.example", "0 accepted, 1 held; ", there},
 		{screen.TypeEmail, "sam@spam.example", "0 accepted, 1 held; ", byDomain},
+		{screen.TypeEmail, "eve@spam.example", "0 accepted, 0 held; ", byDomain}, // she is let in, and the rule holds nothing of hers
 		{screen.TypeDomain, "evil.example", "0 accepted, 1 held; ", ""},
 		{screen.TypeEmail, "bob@bond.example", "0 accepted, 0 held; ", ""}, // they are let in, and a block rule is none of that
 	} {

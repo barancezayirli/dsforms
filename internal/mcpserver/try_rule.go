@@ -134,7 +134,7 @@ func (s *Server) tryRule(ctx context.Context, req *mcp.CallToolRequest, rule scr
 	case screen.CountsAlready(rule):
 		out.Message += " The filter counts this word by itself already, so a rule for it would change nothing."
 	case is && does.Type == screen.TypeDomain && does.Value != rule.Value:
-		out.Message += " The rule for the domain " + does.Value + " holds this already, so another one would change nothing."
+		out.Message += " The rule for the domain " + does.Value + " covers this already, so another one would change nothing."
 	case is:
 		out.Message += " There is a rule for this already, so another one would change nothing."
 	}
