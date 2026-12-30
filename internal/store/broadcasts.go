@@ -106,6 +106,9 @@ func (s *Store) BroadcastToWaitlist(b Broadcast, shown *int) (int, error) {
 			people = len(emails)
 			return ErrCountChanged
 		}
+		if err := keepPostal(tx, b.Postal, b.NeedsPostal); err != nil {
+			return fmt.Errorf("broadcast to waitlist: %w", err)
+		}
 		if err := insertDeliveries(tx, b.ID, emails); err != nil {
 			return fmt.Errorf("broadcast to waitlist: %w", err)
 		}

@@ -156,7 +156,7 @@ func (w *Worker) RunOnce() (int, error) {
 // stop has begun: then none is begun, and one that was cut off before it could
 // have arrived stays as it was, with no try counted. The error is of a record
 // that could not be written.
-func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (bool, error) {
+func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_ bool, err error) {
 	// Waited for before anything of this email is begun: a stop ends the wait, and
 	// the email stays to be sent.
 	turn := w.Turns
@@ -217,6 +217,16 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 		return false, kerr
 	}
 	mail.Leave = letter.LeaveAt(w.Site, b.WaitlistID, key)
+
+	// Who writes and where people can write to them, as each is now. An email waits for both.
+	if w.Organization != nil {
+		if mail.Organization, err = w.Organization(); err != nil {
+			return false, fmt.Errorf("the name of the organization: %w", err)
+		}
+	}
+	if mail.Postal, err = w.Store.Postal(); err != nil {
+		return false, err
+	}
 
 	// Asked last of all, right before it would go.
 	if w.May != nil {

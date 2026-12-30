@@ -241,6 +241,7 @@ Builder: screen-builder · strict review
 - LCH-R17: a list under way when the update comes, one tried again, a confirmation of a sign-up → goes on; has it once there is one; needs none
 - LCH-R17: an address of one line, of six, with a link, a line break in the wrong place, 500 letters → as typed; refused with a sentence
 - LCH-R16: an install without one → sends as before
+- LCH-R17: an agent has no tool that writes to a waitlist → whoever comes later is refused by the store without an address (NeedsPostal, `postal_guard_test.go`)
 
 #### Criteria
 - [ ] LCH-AC16

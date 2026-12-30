@@ -8,8 +8,8 @@ import (
 )
 
 // What in a text an email program or a browser makes a link of, and what of it nobody sees.
-// HoldsAddress is asked of a name that a stranger typed, and HoldsAnyAddress of a text that no
-// person has read before others do.
+// HoldsAddress is asked of a name that a stranger typed, HoldsAnyAddress of a text that no
+// person has read before others do, and HoldsLink of a postal address that stands in an email.
 
 const (
 	nonJoiner = '\u200c'
@@ -138,6 +138,41 @@ func HoldsAnyAddress(s string) bool {
 		}
 	}
 	return false
+}
+
+// HoldsLink is HoldsAnyAddress for a text in which dots cut words short, such as a postal
+// address: "P.O. Box", "S.p.A." and "Musterstr.5" are no address there. A dot is let pass where
+// what follows it can't be the ending of one: a single letter, or a number after a word. "P.O.Box"
+// stays refused, since ".box" is an ending.
+func HoldsLink(s string) bool {
+	r := []rune(plain(s))
+	var apart strings.Builder
+	for i, c := range r {
+		apart.WriteRune(c)
+		if i > 0 && strings.ContainsRune(Dots+otherDots, c) && cutsShort(r, i) {
+			apart.WriteByte(' ')
+		}
+	}
+	return HoldsAnyAddress(apart.String())
+}
+
+// cutsShort says that no ending of an address follows the dot at at, which is not the first of r.
+func cutsShort(r []rune, at int) bool {
+	next := at + 1
+	if next == len(r) {
+		return false
+	}
+	if unicode.IsDigit(r[next]) {
+		// Between two numbers it may be one of the address of a server.
+		return !unicode.IsDigit(r[at-1])
+	}
+	if !unicode.IsLetter(r[next]) {
+		return false
+	}
+	for next++; next < len(r) && unicode.IsMark(r[next]); {
+		next++
+	}
+	return next == len(r) || !unicode.IsLetter(r[next]) && !unicode.IsDigit(r[next]) && r[next] != '-'
 }
 
 // longestEnding is how many letters of Japanese or Chinese an ending of an address has at most.

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -29,6 +30,11 @@ type broadcastNewData struct {
 	BroadcastsUnread bool
 	Subject          string
 	Body             string
+	// Postal is the postal address in its field: the one that is kept, or what was typed.
+	// PostalUnread says that it can't be read, and there is no field then, which would write
+	// over it.
+	Postal       string
+	PostalUnread bool
 	// Error is why nothing was sent, when no field is the reason.
 	Error string
 
@@ -87,6 +93,17 @@ func (d broadcastNewData) WhoGetsNothing() string {
 	return Counted(int(d.Unsubscribed), "person", "people") + gets
 }
 
+// PostalHint is what stands under the field of the address. A reason takes its place.
+func (d broadcastNewData) PostalHint() string {
+	switch {
+	case d.At("postal") != "":
+		return ""
+	case d.Hosted:
+		return "A PO box is fine. We keep it for the next time."
+	}
+	return "A PO box is fine. You can leave it empty."
+}
+
 // SubjectFocus says whether the focus belongs on the subject.
 func (d broadcastNewData) SubjectFocus() bool { return d.FirstOrNone("subject") }
 
@@ -106,6 +123,13 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		log.Printf("broadcast page: list broadcasts %s: %v", wl.ID, err)
 	}
 	data.Broadcasts, data.BroadcastsUnread = past, err != nil
+	var unread error
+	if typed, has := r.PostForm["postal"]; has {
+		data.Postal = typed[0]
+	} else if data.Postal, unread = h.Store.Postal(); unread != nil {
+		log.Printf("broadcast page: %s: %v", logline.ID(wl.ID), unread)
+		data.PostalUnread = true
+	}
 	box, degraded := h.noEmailOr(r, toWriteTo(data.EntryCount), toWriteToAdded(data.EntryCount))
 	data.MailBox = box
 	data.Later = h.later(data.EntryCount)
@@ -116,7 +140,7 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		})
 		degraded = degraded || unsure
 	}
-	data.Degraded = data.Degraded || degraded || err != nil || data.Unsubscribed == unknownFigure
+	data.Degraded = data.Degraded || degraded || err != nil || unread != nil || data.Unsubscribed == unknownFigure
 	return data
 }
 
@@ -152,6 +176,16 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	if sender.Blank(body) {
 		wrong = append(wrong, mistake{"body", "Type a text."})
 	}
+	// A page without the field says nothing of the address. An emptied one takes it away
+	// where it may be left out.
+	var postal *string
+	if typed, has := r.PostForm["postal"]; has {
+		address, why := letter.Postal(typed[0])
+		if why != "" && (h.Hosted || !sender.Blank(typed[0])) {
+			wrong = append(wrong, mistake{"postal", why})
+		}
+		postal = &address
+	}
 	if len(wrong) > 0 {
 		data := h.compose(w, r, wl, subject, body)
 		data.mistakes = wrong
@@ -168,7 +202,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		}
 		shown = &n
 	}
-	b := store.Broadcast{ID: uuid.New().String(), WaitlistID: id, Subject: subject, Body: body}
+	b := store.Broadcast{ID: uuid.New().String(), WaitlistID: id, Subject: subject, Body: body, Postal: postal}
 	n, err := h.Store.BroadcastToWaitlist(b, shown)
 	switch {
 	case errors.Is(err, store.ErrNobody):
@@ -185,6 +219,12 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		if !data.AllLeft() {
 			data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
 		}
+		h.Render(w, "broadcast_new.html", data)
+		return
+	case errors.Is(err, store.ErrNoPostal):
+		data := h.compose(w, r, wl, subject, body)
+		_, none := letter.Postal("")
+		data.mistakes = mistakes{{"postal", none}}
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case err != nil:

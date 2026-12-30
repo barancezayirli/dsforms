@@ -6,6 +6,8 @@ import (
 	"html/template"
 	"strings"
 	"unicode"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 //go:embed letter.html
@@ -41,9 +43,10 @@ func tidy(l Letter) Letter {
 	s := func(v string) string {
 		return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.ToValidUTF8(v, "\uFFFD"))
 	}
-	for _, v := range []*string{&l.Brand, &l.By, &l.Title, &l.Intro, &l.MoreFacts, &l.MoreBody, &l.MoreItems, &l.After, &l.Foot} {
+	for _, v := range []*string{&l.Brand, &l.By, &l.Title, &l.Intro, &l.MoreFacts, &l.MoreBody, &l.MoreItems, &l.After, &l.Foot, &l.Organization, &l.Postal} {
 		*v = s(*v)
 	}
+	l.Organization = sender.OneLine(l.Organization, sender.Breaks)
 	l.Facts = append([]Fact(nil), l.Facts...)
 	for i, f := range l.Facts {
 		l.Facts[i] = Fact{Name: s(f.Name), Value: s(f.Value)}
@@ -110,6 +113,8 @@ func plain(l Letter) string {
 	if l.FootLink != nil {
 		foot = append(foot, l.FootLink.Text+": "+l.FootLink.URL)
 	}
+	// The address line by line, so that an empty one makes no part of its own.
+	foot = append(append(foot, l.Organization), strings.Split(l.Postal, "\n")...)
 	if last := l.last(); last != nil {
 		foot = append(foot, last.Text+": "+last.URL)
 	}
