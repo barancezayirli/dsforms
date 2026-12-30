@@ -29,6 +29,9 @@ type Freebie struct {
 	Size          int64  // of the file
 	Subject, Text string // of its email
 	Since         time.Time
+	// LinkWaits is a link that LinkBy, an agent, set, and that nobody is given until a person has
+	// turned it on. SaveFreebie leaves both as they are.
+	LinkWaits, LinkBy string
 	// file is the number of the file that was read with the rest: the bytes are those of it, or
 	// none.
 	file string

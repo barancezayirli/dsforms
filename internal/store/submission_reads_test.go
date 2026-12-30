@@ -77,7 +77,7 @@ func TestNeighbours(t *testing.T) {
 		{id: "a", wantNewer: "b", wantOlder: "", wantPos: 3},
 	}
 	for _, tt := range tests {
-		newer, older, pos, total, err := s.Neighbours("f1", tt.id)
+		newer, older, pos, total, err := s.Neighbours("f1", tt.id, TagFilter{})
 		if err != nil {
 			t.Fatalf("Neighbours(%s): %v", tt.id, err)
 		}
@@ -154,7 +154,7 @@ func TestPaginationIsStableWithTiedTimestamps(t *testing.T) {
 
 	// The drawer must walk the same sequence the table shows.
 	for i, id := range first {
-		newer, older, pos, _, err := s.Neighbours("f1", id)
+		newer, older, pos, _, err := s.Neighbours("f1", id, TagFilter{})
 		if err != nil {
 			t.Fatalf("Neighbours(%s): %v", id, err)
 		}

@@ -192,7 +192,7 @@ func (f ReadFilter) clause() (string, bool) {
 }
 
 // ListSubmissionsFiltered returns a page of accepted submissions, optionally
-// narrowed to one form and to a read state.
+// narrowed to one form, to a read state and to a tag.
 //
 // It exists because neither existing listing answers "what have I not read?"
 // across forms: ListSubmissions and ListSubmissionsPaged are both scoped to a
@@ -210,7 +210,10 @@ func (f ReadFilter) clause() (string, bool) {
 // The query is built by appending fixed clause strings and binding every value,
 // never by interpolating one: the only input that reaches the SQL text is a
 // constant chosen by the switch above.
-func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
+func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, tag TagFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
+	if tag != (TagFilter{}) {
+		return nil, errNotBuilt
+	}
 	readClause, ok := read.clause()
 	if !ok {
 		return nil, fmt.Errorf("list submissions filtered: unknown read filter %q", read)

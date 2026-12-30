@@ -27,6 +27,13 @@ var byIDs = map[string]func(w *world, ids []string) (any, error){
 	"DeleteSubmissions": func(w *world, ids []string) (any, error) { return w.DeleteSubmissions("f1", ids) },
 	"DeleteHeld":        func(w *world, ids []string) (any, error) { return w.DeleteHeld(ids, access.AllForms()) },
 	"LinksAtWork":       func(w *world, ids []string) (any, error) { return w.Store.LinksAtWork(ids, noon) },
+	"TagsOf": func(w *world, ids []string) (any, error) {
+		_, err := w.DB().Exec("INSERT INTO tags (submission_id, form_id, key, name, tagged_at) VALUES ('s1', 'f1', 'zz-tag', 'ZZ-tag', '2027-01-02 03:04:05')")
+		if err != nil {
+			return nil, err
+		}
+		return w.Store.TagsOf(ids)
+	},
 	"ReleaseHeld": func(w *world, ids []string) (any, error) {
 		out, err := w.ReleaseHeld(ids, roomy())
 		in := []string{fmt.Sprint(out.Took)}

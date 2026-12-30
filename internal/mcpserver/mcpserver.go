@@ -54,7 +54,7 @@ type Store interface {
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
-	ListSubmissionsFiltered(formID string, read store.ReadFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	ListSubmissionsFiltered(formID string, read store.ReadFilter, tag store.TagFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
 	NavCounts(forms access.FormScope) (store.NavCounts, error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)

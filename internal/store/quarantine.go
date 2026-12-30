@@ -386,8 +386,11 @@ func (s *Store) HeldCountForForm(formID string) (int, error) {
 //
 // The ordering must match ListSubmissionsPaged exactly (newest first, held rows
 // excluded), or the drawer's up/down arrows would walk a different sequence
-// from the table behind them. Newer is the row above (a lower row number).
-func (s *Store) Neighbours(formID, subID string) (newerID, olderID string, position, total int, err error) {
+// from the table behind them, and tag is the filter of that table. Newer is the row above (a lower row number).
+func (s *Store) Neighbours(formID, subID string, tag TagFilter) (newerID, olderID string, position, total int, err error) {
+	if tag != (TagFilter{}) {
+		return "", "", 0, 0, errNotBuilt
+	}
 	var newer, older *string
 	err = s.conn().QueryRow(`
 		WITH ordered AS (

@@ -163,6 +163,7 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[time.Time]():        far,
 		reflect.TypeFor[access.FormScope](): access.AllForms(),
 		reflect.TypeFor[ReadFilter]():       ReadAny,
+		reflect.TypeFor[TagFilter]():        TagFilter{},
 		reflect.TypeFor[HeldFilter]():       HeldFilter{Forms: access.AllForms()},
 		reflect.TypeFor[HeldMark]():         HeldMark{Since: "9999", Count: 1000},
 		reflect.TypeFor[Allowance]():        room,

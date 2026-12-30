@@ -37,9 +37,10 @@ var noon = time.Date(2031, time.March, 10, 12, 0, 0, 0, time.UTC)
 var columns = map[string][]string{
 	"forms.csv":       {"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap", "ready_title", "ready_button", "ready_thanks", "ready_colours"},
 	"fields.csv":      {"form_id", "form", "place", "name", "kind", "required"},
-	"steps.csv":       {"form_id", "form", "place", "kind", "on", "address", "waitlist", "fields"},
+	"steps.csv":       {"form_id", "form", "place", "kind", "on", "address", "waitlist", "fields", "tag", "waits", "added_by", "added_at"},
+	"tags.csv":        {"form_id", "form", "message_id", "tag", "by_agent", "at"},
 	"happened.csv":    {"form_id", "form", "message_id", "place", "kind", "state", "why", "said", "tries", "at"},
-	"freebies.csv":    {"form_id", "form", "name", "link", "file", "size", "subject", "body", "since"},
+	"freebies.csv":    {"form_id", "form", "name", "link", "file", "size", "subject", "body", "since", "link_waits", "link_by"},
 	"gifts.csv":       {"form_id", "form", "message_id", "name", "email"},
 	"waitlists.csv":   {"id", "name", "created_at", "people_file", "redirect", "confirm_subject", "confirm_body"},
 	"connections.csv": {"kind", "address", "key", "connected_at"},
@@ -53,7 +54,7 @@ var columns = map[string][]string{
 }
 
 // always are the files that every organization gets.
-var always = []string{"about.txt", "connections.csv", "fields.csv", "forms.csv", "freebies.csv", "gifts.csv", "happened.csv", "members.csv", "rules.csv", "sent-to.csv", "sent.csv", "steps.csv", "waitlists.csv"}
+var always = []string{"about.txt", "connections.csv", "fields.csv", "forms.csv", "freebies.csv", "gifts.csv", "happened.csv", "members.csv", "rules.csv", "sent-to.csv", "sent.csv", "steps.csv", "tags.csv", "waitlists.csv"}
 
 // office is a service with two organizations.
 type office struct {

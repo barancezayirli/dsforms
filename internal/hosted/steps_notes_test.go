@@ -95,7 +95,7 @@ func TestEveryWayInIsHere(t *testing.T) { // T32, ACT-AC14, E58
 			asks[method] = true
 		}
 	}
-	for _, method := range []string{"TakeSubmission", "ReleaseHeld", "ReleaseWaiting", "AgainRun"} {
+	for _, method := range []string{"TakeSubmission", "ReleaseHeld", "ReleaseWaiting", "AgainRun", "Tag"} {
 		if !asks[method] {
 			t.Errorf("%s is not seen to have a step wait, so this no longer sees how that is done: %v", method, asks)
 		}
@@ -106,7 +106,7 @@ func TestEveryWayInIsHere(t *testing.T) { // T32, ACT-AC14, E58
 		if err != nil {
 			t.Fatal(err)
 		}
-		if in == "internal/store" {
+		if in == "internal/store" || in == "internal/astcheck" { // the Tag of a switch is in the second
 			continue
 		}
 		_, files := astcheck.Package(t, dir)

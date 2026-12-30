@@ -44,6 +44,7 @@ const (
 	WhyNoAddress  Why = "no_address"  // there is no address that it can be sent to, or that a waitlist takes
 	WhyLeft       Why = "left"        // they left the waitlist
 	WhyTakenOff   Why = "taken_off"   // the owner removed them from the waitlist
+	WhyUntagged   Why = "untagged"    // the tag it was for was taken off its message; the tag has it wait again
 )
 
 // Run is one step of one message. Kind and Place are as they were when the message was let in.

@@ -52,6 +52,11 @@ type Step struct {
 	On     bool
 	Target string  // the address, or the page
 	Fields Mapping // what goes where, of a step to Twenty (mapped.go)
+
+	OnlyTag string    // the key of the tag it runs for, "" for every message
+	Waits   bool      // an agent set it up, and no person has turned it on: it is not On
+	AddedBy string    // the agent that did, "" for a person
+	AddedAt time.Time // it runs for no message from before; zero for one from before there were tags
 }
 
 // stepOrder is the order of the steps of a form, which its index gives.
