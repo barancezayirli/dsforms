@@ -1,0 +1,43 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "Agent skills" "Text" "Ready-made jobs for your own agent. They use your access token.")}}
+
+{{with .Off}}{{template "notice" .}}{{end}}
+{{with .Box}}{{template "notice" .}}{{end}}
+
+<div class="grid grid-cards">
+  {{range .Skills}}
+  <div class="card">
+    <h2 class="card-title">{{.Title}}</h2>
+    <div class="skill">
+      <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+      <p>{{.Says}}</p>
+    </div>
+    {{if .Takes}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="button" data-copy-file="{{.To}}" data-js hidden>
+        <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>Copy for Claude</span>
+      </button>
+      <a class="btn btn-secondary" href="{{.To}}">
+        <svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>Download
+      </a>
+    </div>
+    {{else if .OthersOnly}}
+    <p class="muted">Only owners and admins can use this. Ask one of them.</p>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+
+{{if .How}}
+<div class="card">
+  <h2 class="card-title">How to add one</h2>
+  <ol class="when">
+    <li><strong>1. Give it access</strong><span>{{if .Approves}}Make a token, or connect your agent and approve it.{{else}}Make a token.{{end}}</span></li>
+    <li><strong>2. Add the skill</strong><span>Paste it into your agent, or put the file in its skills folder.</span></li>
+    <li><strong>3. Ask for it</strong><span>"Go through my quarantine."</span></li>
+  </ol>
+</div>
+{{end}}
+{{end}}

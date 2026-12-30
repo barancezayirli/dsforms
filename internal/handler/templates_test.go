@@ -282,6 +282,10 @@ func populatedPageDataAt(root string) map[string]any {
 				accessChoice{Scopes: []string{"read"}, Forms: []string{"f1"}, AllForms: false},
 				[]store.FormSummary{{Form: form}})},
 		"backups.html": backupPageData{PageData: shell},
+		// One card of each kind: with its file, and with who can.
+		"skills.html": skillsData{PageData: shell, How: true, Approves: true, Box: limitBox{"Kind": "info", "Text": "box"},
+			Off:    map[string]any{"Kind": "info", "Text": "off"},
+			Skills: []skillCard{{drawnSkill: drawnSkills[0], To: root + "/admin/skills/a.md", Takes: true}, {drawnSkill: drawnSkills[1], OthersOnly: true}}},
 		"role_no.html": refusedPage{PageData: shell, Text: "You are a member of Acme: you read messages and mark them.",
 			Words: []Piece{{Text: " "}, {Text: "ada@example.com", Strong: true}, {Text: " and "}, {Text: "ben@example.com", Strong: true}, {Text: " can change your role."}}},
 		"waitlists.html": waitlistListData{PageData: shell,
@@ -409,6 +413,7 @@ var pageMarkers = map[string][]string{
 	"broadcast_new.html":     {"42 people"},
 	"users.html":             {"admin"},
 	"tokens.html":            {"dsf_shown_once", "laptop", "read, write", "https://x.example/mcp", "All forms", "careers bot", "Claude Desktop", "claude.example", "/admin/tokens/grants/g1/delete"},
+	"skills.html":            {"off", "box", "Spam that learns", "Only owners and admins", "How to add one"},
 	"token_new.html":         {"laptop", "Make the token", "All forms", "Only the ones I choose", "Contact"},
 
 	// No populated/empty split: these render the same shape whatever the data,

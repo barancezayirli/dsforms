@@ -355,6 +355,21 @@ and it does not try IP or network rules.
 A form whose messages were all deleted before this version was installed counts
 as one that never had any.
 
+## Agent skills
+
+The page **Agent skills** in the app has three ready-made jobs for your own
+agent. Copy one into it, or download the file and put it in its skills folder.
+
+| Skill | What it does | Permissions |
+|---|---|---|
+| Spam that learns | Goes through the quarantine, suggests block rules with reasons, and adds those you agree to | Read, Write, Set up forms |
+| Sort by intent | Tags each new message by what the sender wants, and asks before a new tag | Read, Tag |
+| Build a form | Makes a form from your description, and says what waits for you | Set up forms |
+
+The first and the last need a token for all forms.
+
+The texts are in [`skills/`](../skills).
+
 ## What can go wrong
 
 Submissions are written by strangers. When a client reads them, that text lands

@@ -210,6 +210,7 @@ var navGroups = map[string]string{
 	"rules":      "Moderate",
 	"users":      "System",
 	"tokens":     "System",
+	"skills":     "System",
 	"account":    "System",
 	"backups":    "System",
 	"settings":   "System",

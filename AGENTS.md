@@ -236,6 +236,9 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
+- `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
+  built in; a new one is a file there and a card in `internal/handler/tokens_skills.go`) imports nothing.
+  `handler` imports it
 - `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan

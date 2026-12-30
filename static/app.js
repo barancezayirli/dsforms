@@ -102,16 +102,14 @@
      which only worked for one specific DOM shape. Now a button names its source
      explicitly with data-copy="#selector" (or data-copy-text="literal"). */
   function copyFrom(btn) {
+    if (btn.hasAttribute('data-copy-file')) return copyFile(btn);
     var text = btn.getAttribute('data-copy-text');
     if (!text) {
       var target = $(btn.getAttribute('data-copy'));
       if (!target) return;
       text = target.innerText || target.textContent || '';
     }
-    var done = function () {
-      sayOnButton(btn, 'Copied', 1500, '#ph-check');
-      btn.setAttribute('aria-label', 'Copied');
-    };
+    var done = function () { sayCopied(btn); };
     // navigator.clipboard is undefined on any non-secure origin except
     // localhost, and this project explicitly supports plain-http deployments.
     // Swallowing that left a button labelled "Copy" doing literally nothing —
@@ -124,6 +122,29 @@
       return;
     }
     selectInstead(btn, text);
+  }
+
+  function sayCopied(btn) {
+    sayOnButton(btn, 'Copied', 1500, '#ph-check');
+    btn.setAttribute('aria-label', 'Copied');
+  }
+
+  // copyFile copies what the address in data-copy-file gives, to the last byte. The write is
+  // asked for within the press, with the text still to come, or a browser may refuse it. A
+  // sign-in page that answers in place of the file is redirected to, and is not copied.
+  function copyFile(btn) {
+    var cant = function (err) {
+      console.warn('Formward: the file was not copied', err);
+      sayOnButton(btn, "Can't copy here. Use Download.", 4000);
+    };
+    if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) return cant('no clipboard');
+    var text = fetch(btn.getAttribute('data-copy-file'), { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (answer) {
+        if (!answer.ok || answer.redirected) throw new Error('the file could not be had');
+        return answer.blob();
+      })
+      .then(function (file) { return file.slice(0, file.size, 'text/plain'); });
+    navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]).then(function () { sayCopied(btn); }, cant);
   }
 
   // selectInstead selects the source text and tells the user to copy it

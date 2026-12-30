@@ -51,6 +51,9 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
   Revocable bearer tokens, scoped by permission and limitable to particular
   forms, or OAuth sign-in with a consent page for clients that need it; off
   unless you turn it on.
+- **Agent skills** — three ready-made jobs for your own agent, to copy or
+  download: go through the spam, tag messages, build a form
+  ([the guide](docs/mcp.md#agent-skills)).
 - **CLI** for user management, API tokens and snapshots from inside the container.
 - **~20MB image**, health check included.
 
