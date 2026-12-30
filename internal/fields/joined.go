@@ -1,14 +1,100 @@
 package fields
 
+import (
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/sender"
+)
+
 // Joined is what is kept of a field that was sent with these values, in the order they came:
 // all of them, joined by ", ", each that is empty left out and each that is the same kept once.
 // One value alone stays as it was sent.
-//
-// A stub: T57 of phase 5 writes it.
-func Joined(values []string) string { return "" }
+func Joined(values []string) string {
+	if len(values) == 1 {
+		return values[0]
+	}
+	kept, seen := []string{}, map[string]bool{}
+	for _, v := range values {
+		if filled(v) && !seen[v] {
+			kept, seen[v] = append(kept, v), true
+		}
+	}
+	return strings.Join(kept, ", ")
+}
 
 // First is what is kept of a field that holds an address: the first of these values that is filled
 // in, as it was sent. The later ones do nothing. One value alone stays as it was sent.
-//
-// A stub: T57 of phase 5 writes it.
-func First(values []string) string { return "" }
+func First(values []string) string {
+	for _, v := range values {
+		if filled(v) {
+			return v
+		}
+	}
+	return Joined(values) // none is filled in
+}
+
+func filled(value string) bool { return !sender.Blank(value) }
+
+// holdsAddress says that a field is where an address is typed, which is no row of boxes: a field
+// of the kind Email, and one named as the sender's address, whatever its kind.
+func (f Field) holdsAddress() bool { return f.Kind == Email || sender.NamedAddress(f.Name) }
+
+// keeps is what a chosen field keeps of the values that were sent under its name, or why one of
+// them can't stand in it. file says that one of them stands for a file, which counts.
+func (f Field) keeps(sent []string, file bool) (value string, why Why) {
+	if f.holdsAddress() {
+		value = First(sent)
+		why = judge(f, value, file)
+		// An empty one that came first was taken for a field that may be left empty, and still is.
+		if why != "" && !f.Required && slices.IndexFunc(sent, filled) > 0 {
+			return "", ""
+		}
+		return value, why
+	}
+	value = Joined(sent)
+	if !filled(value) {
+		return value, judge(f, value, file)
+	}
+	for _, one := range sent {
+		if filled(one) {
+			if why = judge(f, one, file); why != "" {
+				return "", why
+			}
+		}
+	}
+	return value, ""
+}
+
+// Every is what is kept where every field is taken, which refuses none: by the names that
+// were sent.
+func Every(sent url.Values) map[string]string {
+	kept, _ := Rules{Any: true}.Judge(Posted{Values: sent})
+	return kept
+}
+
+// Apart are the values of the fields that are kept joined from several, each by itself, for who
+// looks for an address in each.
+func (r Rules) Apart(posted Posted) (out []string) {
+	add := func(f Field, name string) {
+		if values := posted.Values[name]; len(values) > 1 && !f.holdsAddress() {
+			out = append(out, values...)
+		}
+	}
+	if r.Any {
+		for name := range posted.Values {
+			add(Field{Name: name}, name)
+		}
+		return out
+	}
+	sent := spellings(posted.Values)
+	for _, f := range r.List {
+		if names := sent[folded(f.Name)]; len(names) == 1 {
+			for _, name := range names {
+				add(f, name)
+			}
+		}
+	}
+	return out
+}

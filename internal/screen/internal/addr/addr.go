@@ -14,6 +14,7 @@ package addr
 
 import (
 	"net/mail"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -206,9 +207,9 @@ func shaped(v string) (string, bool) {
 // DropEmptySender takes away the sender's field when it was sent empty: that is
 // no address at all, so the message is as one without the field. Ask SenderValid
 // first, which refuses fields under two names, such as "email" and "Email".
-// posted is every value that was sent under each name, of which fields holds the
-// first. Under one name the first counts: an address followed by an empty one is
-// taken, while an empty one followed by anything says false, and takes nothing.
+// posted is every value that was sent under each name, of which fields holds what
+// is kept: the first that is filled in. It says false, and takes nothing, for a
+// field kept empty under a name with a value that is filled in.
 func DropEmptySender(fields map[string]string, posted map[string][]string) bool {
 	if value, state := SenderAddress(fields); state != SenderOne || !sender.Blank(value) {
 		return true
@@ -217,7 +218,7 @@ func DropEmptySender(fields map[string]string, posted map[string][]string) bool 
 		if !strings.EqualFold(k, "email") {
 			continue
 		}
-		if len(posted[k]) > 1 {
+		if slices.ContainsFunc(posted[k], func(v string) bool { return !sender.Blank(v) }) {
 			return false
 		}
 		delete(fields, k)

@@ -136,15 +136,16 @@ func isHostname(s string) bool {
 // keyword weight instead, preserving the rule that a single keyword hit never
 // holds a submission on its own.
 func Match(rules []Rule, data map[string]string, ip string) (Rule, bool) {
-	return MatchFrom(rules, data, "", ip)
+	return MatchFrom(rules, data, "", nil, ip)
 }
 
-// MatchFrom is Match, where at is the field that addr.SenderAt takes for the sender's.
-func MatchFrom(rules []Rule, data map[string]string, at, ip string) (Rule, bool) {
+// MatchFrom is Match, where at is the field that addr.SenderAt takes for the sender's, and apart
+// are values that a block rule sees besides: those of a field that holds several, each by itself.
+func MatchFrom(rules []Rule, data map[string]string, at string, apart []string, ip string) (Rule, bool) {
 	// Which addresses a rule may consider depends on its kind: an allow rule sees
 	// only the sender field, a block rule sees every field. See senderAddresses.
 	senderOnly := senderValues(data, at)
-	anyField := allValues(data)
+	anyField := append(allValues(data), apart...)
 
 	for _, kind := range []string{KindAllow, KindBlock} {
 		values := anyField

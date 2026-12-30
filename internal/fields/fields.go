@@ -44,8 +44,8 @@ type Rules struct {
 	List []Field // in the owner's order
 }
 
-// Posted is what a visitor sent: every value under each name, and those names whose value stands
-// for a file, each with the file's name alone.
+// Posted is what a visitor sent: every value under each name, and those names whose first filled
+// value stands for a file, each with the names of its files.
 type Posted struct {
 	Values url.Values
 	Files  map[string]string
@@ -77,8 +77,12 @@ func (r Rules) Judge(posted Posted) (kept map[string]string, wrong []Problem) {
 	kept = map[string]string{}
 	if r.Any {
 		for name, values := range posted.Values {
-			if len(values) > 0 {
-				kept[name] = values[0]
+			switch {
+			case len(values) == 0:
+			case (Field{Name: name}).holdsAddress():
+				kept[name] = First(values)
+			default:
+				kept[name] = Joined(values)
 			}
 		}
 		return kept, nil
@@ -90,12 +94,13 @@ func (r Rules) Judge(posted Posted) (kept map[string]string, wrong []Problem) {
 			wrong = append(wrong, Problem{f.Name, SentTwice})
 			continue
 		}
-		value, file := "", false
+		var values []string
+		file := false
 		if len(names) == 1 {
-			value = posted.Values[names[0]][0]
+			values = posted.Values[names[0]]
 			_, file = posted.Files[names[0]]
 		}
-		if why := judge(f, value, file); why != "" {
+		if value, why := f.keeps(values, file); why != "" {
 			wrong = append(wrong, Problem{f.Name, why})
 		} else if len(names) == 1 {
 			kept[f.Name] = value
@@ -108,14 +113,14 @@ func (r Rules) Judge(posted Posted) (kept map[string]string, wrong []Problem) {
 }
 
 // Files is those of what Judge keeps whose value stands for a file, each with the file's name,
-// by the names that Judge gives.
+// by the names that Judge gives. A chosen field that holds an address keeps no file.
 func (r Rules) Files(posted Posted) map[string]string {
 	if r.Any {
 		return posted.Files
 	}
 	sent, out := spellings(posted.Values), map[string]string{}
 	for _, f := range r.List {
-		if names := sent[folded(f.Name)]; len(names) == 1 {
+		if names := sent[folded(f.Name)]; len(names) == 1 && !f.holdsAddress() {
 			if file, is := posted.Files[names[0]]; is {
 				out[f.Name] = file
 			}
@@ -152,7 +157,7 @@ func judge(f Field, value string, file bool) Why {
 		return ""
 	}
 	// A field named "email" is who wrote, whatever its kind.
-	if f.Kind == Email || strings.EqualFold(f.Name, "email") {
+	if f.holdsAddress() {
 		if file || !isAddress(value) {
 			return NotEmail
 		}

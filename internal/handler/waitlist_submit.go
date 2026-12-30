@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -80,15 +81,16 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// submit.go: both ways out of this handler send the browser somewhere.
 	redirectURL := redirectTarget(r, "waitlist submit: "+waitlistID, wl.Redirect, h.BaseURL, ExtractIP(r))
 
-	email := strings.TrimSpace(r.FormValue("email"))
+	// The first that is filled in, of the form's before the address's.
+	email := strings.TrimSpace(fields.First(r.Form["email"]))
 	// Extra fields → JSON data (exclude email + internal fields).
-	data := make(map[string]string)
+	extra := url.Values{}
 	for key, values := range r.PostForm {
-		if key == "email" || internalFields[key] || len(values) == 0 {
-			continue
+		if key != "email" && !internalFields[key] {
+			extra[key] = values
 		}
-		data[key] = values[0]
 	}
+	data := fields.Every(extra)
 	if email == "" {
 		what := noAddress
 		if len(data) == 0 && !r.PostForm.Has("email") {
@@ -99,10 +101,16 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.Pages.refuse(w, r, aSignup, what)
 		return
 	}
-	_, isFile := files["email"]
+	_, isFile := files.named["email"]
 	email, ok := listAddress(email)
 	if !ok || isFile {
 		h.Pages.refuse(w, r, aSignup, badAddress)
+		return
+	}
+
+	if tooLongToKeep(data) {
+		log.Printf("waitlist submit: %s: a field is too long", waitlistID)
+		h.Pages.unread(w, r, aSignup, &http.MaxBytesError{Limit: maxText})
 		return
 	}
 
