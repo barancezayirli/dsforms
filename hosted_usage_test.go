@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"html"
+	"html/template"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -252,6 +254,20 @@ func TestNothingButAPageOfTheWebsiteIsCounted(t *testing.T) { // LCH-R7, LCH-AC7
 	}
 }
 
+// TestAPageThatBreaksIsNoVisit: nobody has read it.
+func TestAPageThatBreaksIsNoVisit(t *testing.T) { // LCH-R6, E14
+	t.Parallel()
+	c := thatCounts(t, func(d *hostedDeps) {
+		d.templates = maps.Clone(d.templates)
+		d.templates["web_legal.html"] = template.Must(template.New("web_legal.html").Parse("{{index .ZzNone 9}}"))
+	})
+	must(t, c.someone().get("/terms"), http.StatusInternalServerError)
+	must(t, c.someone().get("/pricing"), http.StatusOK)
+	if all := c.visits(); len(all) != 1 || all[0].Page != site+"/pricing" {
+		t.Errorf("E14 one page broke and one was read, and the visits are %v", all)
+	}
+}
+
 // TestNoVisitSaysWhatStoodInAnAddress: of the page, and of where its link was.
 func TestNoVisitSaysWhatStoodInAnAddress(t *testing.T) { // LCH-R7, LCH-AC7, E14
 	t.Parallel()
@@ -356,8 +372,8 @@ func TestTheButtonOnThePrivacyPageKeepsAVisitorFromBeingCounted(t *testing.T) { 
 	if kept.Name != "formward_pause" || !kept.HttpOnly || !kept.Secure || kept.Path != "/" || kept.Domain != "" || kept.SameSite != http.SameSiteLaxMode && kept.SameSite != http.SameSiteStrictMode {
 		t.Errorf("E17 the cookie is %s, want formward_pause for the whole website, for no script and with https alone", kept)
 	}
-	if kept.MaxAge < 365*24*60*60 {
-		t.Errorf("E17 it is kept for %d seconds: whoever said no is counted again within a year", kept.MaxAge)
+	if day := 24 * 60 * 60; kept.MaxAge != 400*day { // as long as a browser keeps one
+		t.Errorf("E17 it is kept for %d days, want 400", kept.MaxAge/day)
 	}
 	if done := must(t, v.lands(pressed), http.StatusOK); !saysNotCounted(mainOf(done)) {
 		t.Errorf("E17 after the press nobody is told that it worked: %q", mainOf(done).reads())
@@ -384,6 +400,48 @@ func TestTheButtonOnThePrivacyPageKeepsAVisitorFromBeingCounted(t *testing.T) { 
 	if a := victim.post(dontCountAt, nil); a.status != http.StatusForbidden || len(a.cookies) != 0 {
 		t.Errorf("E17 pressed from another site it is answered %d and sets %v", a.status, a.cookies)
 	}
+}
+
+// TestThePrivacyPageSaysThatAPlaceIsKept: OpenPanel looks up the shortened address, and for about half of them it has the city too
+// (tried, planning/research/phase-6-openpanel.md, section 2).
+func TestThePrivacyPageSaysThatAPlaceIsKept(t *testing.T) { // LCH-R3, LCH-R7, E14
+	t.Parallel()
+	words := mainOf(must(t, theService(t, nil).browser().get("/privacy"), http.StatusOK)).reads()
+	if want := "which website you came from, your country and often the region or city"; !strings.Contains(words, want) {
+		t.Errorf("LCH-R3 the page about privacy doesn't say %q", want)
+	}
+}
+
+// TestThePageSaysAtOnceThatTheVisitsAreNotCounted: whoever listens to a page hears its title and its heading first. What it says of
+// the cookie is said before and after.
+func TestThePageSaysAtOnceThatTheVisitsAreNotCounted(t *testing.T) { // LCH-R7, LCH-R15, E17
+	t.Parallel()
+	const (
+		notCounted = "Your visits aren't counted"
+		before     = "Your browser then keeps one cookie that says so, for a little over a year. It is the same for everybody, so it says nothing about you."
+		after      = "This browser keeps one cookie that says so. If you clear it or use another browser, come back here and press the button."
+	)
+	v := theService(t, nil).browser()
+	says := func(when string, a answer, called, cookie, no string) {
+		t.Helper()
+		page := html.UnescapeString(must(t, a, http.StatusOK).body)
+		for _, want := range []string{"<title>" + called + " — Formward</title>", "<h1>" + called + "</h1>"} {
+			if strings.Count(page, want) != 1 {
+				t.Errorf("E17 %s the page hasn't %s once", when, want)
+			}
+		}
+		words := mainOf(a).reads()
+		if !strings.Contains(words, cookie) || strings.Contains(words, no) {
+			t.Errorf("E17 %s it says %q\nwant %q\nand not %q", when, words, cookie, no)
+		}
+		if n := strings.Count(words, notCounted); called == notCounted && n != 1 {
+			t.Errorf("E17 %s it says %d times that nothing is counted, want once: %q", when, n, words)
+		}
+	}
+	page := v.get(dontCountAt)
+	says("before the press", page, dontCount, before, after)
+	says("after the press", v.lands(v.press(page, dontCount, nil)), notCounted, after, before)
+	says("opened again", v.get(dontCountAt), notCounted, after, before)
 }
 
 // TestThePageToSayNoIsThereWithoutOpenPanel too, since the privacy page leads there, and an install has none (E2).

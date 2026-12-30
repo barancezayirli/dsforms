@@ -500,7 +500,7 @@ export const ofTheService: ServiceState[] = [
   { name: 'the website, the page to say no to being counted', template: 'web_dontcount.html', path: '/privacy/dont-count', drawn: { not: 'a title, two sentences and one button on the website' }, frame: true, largest: desk },
   { name: 'the website, after saying no to being counted', template: 'web_dontcount.html', path: '/privacy/dont-count', drawn: { not: 'the same page without its button' }, frame: true, largest: desk, act: async ({ page }) => {
     await page.getByRole('main').getByRole('button', { name: "Don't count my visits" }).click();
-    await page.getByText("Your visits aren't counted.").waitFor();
+    await page.getByRole('heading', { name: "Your visits aren't counted" }).waitFor();
   } },
   { name: 'the website, its header and its footer', template: 'parts.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
 

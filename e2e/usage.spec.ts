@@ -112,3 +112,24 @@ for (const javaScriptEnabled of [true, false]) {
     });
   });
 }
+
+test('E17: the button has the space above it that the first button of the home page has', async ({ browser }) => {
+  const service = await startHosted(two);
+  try {
+    for (const width of [1280, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: 800 } });
+      const page = await context.newPage();
+      /** The space between the first row of buttons on the page and the words above it. */
+      const above = async (path: string) => {
+        await page.goto(service.url + path);
+        return page.getByRole('main').locator('.cluster').first().evaluate((row) =>
+          Math.round(row.getBoundingClientRect().top - row.previousElementSibling!.getBoundingClientRect().bottom));
+      };
+      expect(await above('/'), `the home page, ${width} wide`).toBe(22);
+      expect(await above('/privacy/dont-count'), `the page to say no, ${width} wide`).toBe(22);
+      await context.close();
+    }
+  } finally {
+    await service.stop();
+  }
+});

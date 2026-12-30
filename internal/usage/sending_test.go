@@ -52,7 +52,7 @@ func newCounts(t *testing.T) *counts {
 	c := &counts{t: t, panel: usagetest.New(t), work: new(underway.Work)}
 	c.itIs(aNoon)
 	c.Counter = New(Options{Address: c.panel.URL, ID: usagetest.ID, Secret: usagetest.Secret, Work: c.work, Now: func() time.Time { return time.Unix(0, c.clock.Load()) }})
-	t.Cleanup(c.work.Stop)
+	t.Cleanup(func() { c.work.Stop(); ends(t, c.work) }) // before the made-up one is gone, or the next test reads of it in the log
 	return c
 }
 
@@ -132,10 +132,11 @@ func TestWhateverStandsInARequestNothingMoreIsSent(t *testing.T) { // LCH-R7, LC
 	t.Parallel()
 	c := newCounts(t)
 	long := strings.Repeat("zz-long ", 20_000)
-	for _, from := range []string{
+	strange := []string{
 		"https://ada:zz-word@news.example/zz-in", "//news.example/zz-in", "news.example/zz-in", "javascript:alert('zz-in')", "data:text/html,zz-in", "file:///home/zz-in", "about:client",
 		"https:///zz-in", "https://news.example:8443/zz-in", "https://[2001:db8::1]/zz-in", "https://zz in.example/", "\x00zz-in", "https://" + strings.Repeat("zz-long.", 5000) + "example/", long, "https://news.example?zz-in", "https://news.example#zz-in",
-	} {
+	}
+	for _, from := range strange {
 		c.Visit(someone(1), ourSite+"/", from)
 	}
 	c.Visit(someone(2), ourSite+"/pricing?token=zz-in&next=zz-in", "")
@@ -144,10 +145,19 @@ func TestWhateverStandsInARequestNothingMoreIsSent(t *testing.T) { // LCH-R7, LC
 	c.Visit(Visitor{"203.0.113.7", aPhone + " " + long}, ourSite+"/", "")
 	c.Visit(Visitor{"203.0.113.7", aPhone + "\r\nX-More: zz-in"}, ourSite+"/", "")
 	c.Visit(Visitor{"203.0.113.7", aPhone + " \x00\x7fö\xff"}, ourSite+"/", "")
+	c.Visit(Visitor{"203.0.113.7", aPhone + " ö"}, ourSite+"/", "")
 	c.fence()
+	if n := len(c.came()); n != len(strange)+7 {
+		t.Errorf("E14 of %d visits %d came: whatever a browser says, the page was opened", len(strange)+7, n)
+	}
 	c.allMayBeSent()
 	if raw := c.panel.Bytes(); strings.Contains(raw, "zz-in") || strings.Contains(raw, "zz-word") || strings.Count(raw, "zz-long") > 200 {
 		t.Errorf("LCH-AC7 of what a stranger wrote there is sent:\n%.3000s", raw)
+	}
+	for _, one := range c.came() {
+		if strings.ContainsFunc(one.Browser(), func(r rune) bool { return r < ' ' || r > '~' }) {
+			t.Errorf("E14 a browser is sent as %q, with signs that no browser has in its name", one.Browser())
+		}
 	}
 	// It keeps nobody else from being counted.
 	c.Visit(someone(3), ourSite+"/self-hosting", "")

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/usage/usagetest"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -107,6 +108,19 @@ func TestANumberIsOfOneAccount(t *testing.T) { // LCH-R6, E15
 	c.itIs(time.Date(2027, time.March, 21, 0, 0, 10, 0, time.UTC))
 	isNew("the account after midnight", c.signedUpAs(late, "six@people.example"))
 	c.mayAllBeSent()
+}
+
+// TestANumberByChanceStaysWithItsAccount: whoever opened no page of the website before is one person all the same.
+func TestANumberByChanceStaysWithItsAccount(t *testing.T) { // LCH-R6, E15
+	t.Parallel()
+	c := thatCounts(t)
+	v := c.someone()
+	v = c.goesIn(v, olive, c.signsUpAt(v, olive))
+	form := c.makesForm(v, "Quotes")
+	c.settled()
+	c.startsAgain(c.asBefore)
+	c.isWritten(form, 1)
+	haveOneNumber(t, "E15", c.areTold("E15", "without a visit", signedUp, firstForm, firstOne), "")
 }
 
 // TestAnInvitedAccountHasANumberByChance, also where they were on the website that day: whoever invited them is a customer.
@@ -217,6 +231,55 @@ func TestWhoeverSaidNoBeforeAnythingWasCountedIsNotCountedLater(t *testing.T) { 
 	c.areTold("E15", "of who did not", firstForm)
 }
 
+// stopsCounting does what the guide says to whoever runs the service, for the account of this address: the statement with
+// "refused" in it, tried as it stands there.
+func (c *counting) stopsCounting(email string) {
+	c.t.Helper()
+	const inTheGuide = "ada@people.example"
+	for _, m := range regexp.MustCompile("(?s)\n\x60\x60\x60sql\n(.*?)\n\x60\x60\x60").FindAllStringSubmatch(contentOf(c.t, "docs/hosted.md"), -1) {
+		if strings.Contains(m[1], "counted_accounts") && strings.Contains(m[1], "refused") && strings.Contains(m[1], inTheGuide) {
+			_, err := c.main.DB().Exec(strings.ReplaceAll(m[1], inTheGuide, email))
+			c.must(err)
+			return
+		}
+	}
+	c.t.Fatalf("E17 docs/hosted.md has no statement that stops counting the account of %s", inTheGuide)
+}
+
+// TestWhoeverSaysNoLaterIsCountedNoMore: they write to whoever runs the service, who does what the guide says. The service goes
+// on meanwhile, and everybody else is counted.
+func TestWhoeverSaysNoLaterIsCountedNoMore(t *testing.T) { // LCH-R7, E17
+	t.Parallel()
+	for what, before := range map[string]bool{"who was counted until then": false, "from before anything was counted": true} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := thatCounts(t)
+			other := c.comesIn(c.someone(), percy)
+			theirs := c.acme
+			v := c.comesIn(c.someone(), olive)
+			if before {
+				for _, table := range []string{"counted_accounts", "counted_organizations"} {
+					_, err := c.main.DB().Exec("DELETE FROM " + table)
+					c.must(err)
+				}
+			}
+			c.panelForgets()
+			c.stopsCounting(olive)
+			c.stopsCounting(olive) // twice is as good as once
+			c.isWritten(c.makesForm(v, "Quotes"), 1)
+			c.buys(v, "small")
+			c.startsAgain(c.asBefore)
+			c.upgrades(v, "big")
+			c.cancels(v)
+			c.goesTo(utc(time.April, 5, 12, 0))
+			c.areTold("E17", "of an account "+what, []string{}...)
+			c.acme = theirs
+			c.makesForm(other, "Tours")
+			c.areTold("E15", "of another account", firstForm)
+		})
+	}
+}
+
 // ---- where it is kept ----
 
 // foldersWith are the files of a folder that have these words in them.
@@ -324,5 +387,71 @@ func TestNobodySeesANumber(t *testing.T) { // LCH-R7
 	})
 	if pages < 10 {
 		t.Errorf("only %d pages were opened, so this tests little", pages)
+	}
+}
+
+// ---- how it is kept ----
+
+// commits counts what is written to the main database from now on.
+func (c *counting) commits() *dbfail.Commits {
+	c.t.Helper()
+	c.settled()
+	kept := dbfail.CommitsOf(c.t, filepath.Join(c.dir, "service.db"))
+	c.main.DB().SetMaxIdleConns(0) // on connections that are opened from here on
+	c.main.DB().SetMaxIdleConns(2)
+	return kept
+}
+
+// TestASignUpIsWrittenTheSameWhetherTheAddressIsTakenOrNot: whoever has an account is told in an email alone, so nothing that
+// takes time may be done for a free address only. It is held by what is written, whoever asks.
+func TestASignUpIsWrittenTheSameWhetherTheAddressIsTakenOrNot(t *testing.T) { // ORG-AC34, LCH-R7
+	t.Parallel()
+	c := thatCounts(t)
+	c.goesIn(c.someone(), olive, c.signsUpAt(c.someone(), olive))
+	c.signsUpAt(c.someone(), percy) // who never confirms it
+	kept := c.commits()
+	for what, heads := range map[string][]string{"may be counted": nil, "asks not to be": {"DNT", "1"}} {
+		writes := map[string]int{}
+		for kind, email := range map[string]string{"free": "new-" + what[:3] + "@people.example", "taken": olive, "waiting": percy} {
+			v := c.someone(heads...)
+			must(t, v.get("/pricing"), http.StatusOK)
+			c.settled()
+			writes[kind] = kept.During(func() {
+				v.signsUp(email, hers).saysAll(t, "ORG-AC34", checkMail)
+				c.settled()
+			})
+		}
+		if writes["taken"] < 1 || writes["free"] != writes["taken"] || writes["waiting"] != writes["taken"] {
+			t.Errorf("ORG-AC34 of a visitor who %s a sign-up is so many writes, by its address: %v; want the same for each", what, writes)
+		}
+	}
+}
+
+// TestAnAccountAndItsNumberAreOneWrite: the program may end after any write of a sign-up. Whoever then has an account has the
+// number of their visit too, or none where they said no.
+func TestAnAccountAndItsNumberAreOneWrite(t *testing.T) { // LCH-R6, LCH-R7, E15, E17
+	t.Parallel()
+	for what, one := range map[string]struct {
+		heads []string
+		want  []string
+	}{"may be counted": {nil, []string{signedUp}}, "asks not to be": {[]string{"DNT", "1"}, nil}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := thatCounts(t)
+			v := c.someone(one.heads...)
+			must(t, v.get("/pricing"), http.StatusOK)
+			var visit string
+			if one.want != nil {
+				visit = c.lastVisit()
+			}
+			kept, n := c.commits(), 0
+			kept.Refuse(func() bool { n++; return n > 1 }) // as if it had ended after the first
+			v.signsUp(olive, hers).saysAll(t, "LCH-R6", checkMail)
+			c.settled()
+			kept.Refuse(nil)
+			c.startsAgain(c.asBefore)
+			c.goesIn(c.someone(), olive, linkAt(t, c.site, mailTo(t, c.letters, olive, 1)))
+			haveOneNumber(t, "E15", c.areTold("E15", "of an account whose first write alone was kept, of a visitor who "+what, one.want...), visit)
+		})
 	}
 }

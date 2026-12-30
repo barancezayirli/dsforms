@@ -1,14 +1,20 @@
 package usage
 
 import (
+	"go/ast"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/quick"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // What is cut off a visitor, and who isn't counted (T69 of phase 6). What is expected comes from E14 and E17 of
@@ -38,7 +44,6 @@ func TestNoAddressIsKnownAfterwards(t *testing.T) { // LCH-R7, LCH-AC7, E14
 	if err := quick.Check(func(old, other [4]byte, new, another [16]byte) bool {
 		copy(other[:3], old[:3])
 		copy(another[:6], new[:6])
-		new[0], another[0] = 0x20, 0x20 // none that wraps an old one
 		for _, two := range [][2]netip.Addr{{netip.AddrFrom4(old), netip.AddrFrom4(other)}, {netip.AddrFrom16(new), netip.AddrFrom16(another)}} {
 			a, b := CutAddress(two[0].String()), CutAddress(two[1].String())
 			if _, err := netip.ParseAddr(a); err != nil || a != b {
@@ -49,6 +54,124 @@ func TestNoAddressIsKnownAfterwards(t *testing.T) { // LCH-R7, LCH-AC7, E14
 		return true
 	}, nil); err != nil {
 		t.Errorf("E14 %v", err)
+	}
+}
+
+// wrapping are the networks whose addresses have one of the old style in them, as internal/config lists them, which refuses to
+// write such a one: one that is added there is tried here.
+func wrapping(t *testing.T) (all []netip.Prefix) {
+	t.Helper()
+	raw, err := os.ReadFile("../config/hosted.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := regexp.MustCompile(`(?m)^var wrapped = .*$`).FindString(string(raw))
+	for _, m := range regexp.MustCompile(`"([0-9a-f:]+/[0-9]+)"`).FindAllStringSubmatch(list, -1) {
+		all = append(all, netip.MustParsePrefix(m[1]))
+	}
+	if len(all) < 3 {
+		t.Fatalf("internal/config lists %v, want three networks at least", all)
+	}
+	return append(all, netip.MustParsePrefix("::ffff:0:0/96"), netip.MustParsePrefix("::/96"))
+}
+
+// TestAWrappedAddressLosesItsLastPartToo: in each of those networks the old address stands right behind what they have in common.
+// Two that differ in its last part, and in all that follows it, are the same once they are cut.
+func TestAWrappedAddressLosesItsLastPartToo(t *testing.T) { // LCH-R7, LCH-AC7, E14
+	t.Parallel()
+	for _, network := range wrapping(t) {
+		at := network.Bits() / 8
+		if err := quick.Check(func(old [4]byte, last byte, rest, other [16]byte) bool {
+			one, two := network.Addr().As16(), network.Addr().As16()
+			copy(one[at:], old[:])
+			copy(two[at:], old[:])
+			two[at+3] = last
+			copy(one[at+4:], rest[:])
+			copy(two[at+4:], other[:])
+			from, of := netip.AddrFrom16(one).String(), netip.AddrFrom16(two).String()
+			a, b := CutAddress(from), CutAddress(of)
+			if _, err := netip.ParseAddr(a); err != nil || a != b {
+				t.Logf("%s is cut to %q, and %s to %q", from, a, of, b)
+				return false
+			}
+			return true
+		}, nil); err != nil {
+			t.Errorf("E14 an old address in %s is known afterwards: %v", network, err)
+		}
+	}
+	if got := CutAddress("2002:cb00:714d::1"); strings.Contains(got, "714d") { // 203.0.113.77
+		t.Errorf("E14 2002:cb00:714d::1 is cut to %q, with the whole of 203.0.113.77 in it", got)
+	}
+}
+
+// TestOnlyTheBeginningOfABrowsersNameIsRead: a stranger may write a megabyte there. It is held by what is read and by what is
+// kept in memory for it, not by time.
+func TestOnlyTheBeginningOfABrowsersNameIsRead(t *testing.T) { // LCH-R7, E16, E17
+	long := strings.Repeat("Zz-Long ", 900<<10/8)
+	if IsRobot(aPhone + long + "Googlebot") {
+		t.Error("E17 what stands behind 900 kB of a browser's name is read")
+	}
+	costs := func(name string) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for range 10 {
+			IsRobot(name)
+			CutBrowser(plain(name))
+		}
+		runtime.ReadMemStats(&after)
+		return (after.TotalAlloc - before.TotalAlloc) / 10
+	}
+	if few, many := costs(aPhone+long[:8<<10]), costs(aPhone+long); many > few+4<<10 {
+		t.Errorf("E16 for a name of 8 kB %d bytes are taken, and for one of 900 kB %d", few, many)
+	}
+}
+
+// TestWhoIsACrawlerIsAskedOnce for a visit, on its whole way through internal/hosted and this package: it is a look through all of
+// what a stranger wrote.
+func TestWhoIsACrawlerIsAskedOnce(t *testing.T) { // E17
+	t.Parallel()
+	does := map[string]map[string]*ast.FuncDecl{"usage": {}, "hosted": {}}
+	for name, all := range does {
+		_, files := astcheck.Package(t, "../"+name)
+		for path, f := range files {
+			for _, d := range f.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && (name == "usage" || filepath.Base(path) == "usage.go") {
+					all[fn.Name.Name] = fn
+				}
+			}
+		}
+	}
+	var asks func(in, name string) int
+	asks = func(in, name string) (n int) {
+		if name == "IsRobot" {
+			return 1
+		}
+		fn := does[in][name]
+		if fn == nil {
+			return 0
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				switch to := call.Fun.(type) {
+				case *ast.Ident:
+					n += asks(in, to.Name)
+				case *ast.SelectorExpr:
+					on, _ := to.X.(*ast.Ident)
+					through, _ := to.X.(*ast.SelectorExpr)
+					if in == "hosted" && (on != nil && on.Name == "usage" || through != nil && through.Sel.Name == "counter") {
+						n += asks("usage", to.Sel.Name)
+					}
+				}
+			}
+			return true
+		})
+		return n
+	}
+	if n := asks("hosted", "Visit"); n != 1 {
+		t.Errorf("E17 for one visit it is asked %d times whether it is a crawler's, want once", n)
+	}
+	if n := asks("hosted", "Account"); n != 1 {
+		t.Errorf("E17 for one sign-up it is asked %d times whether it is a crawler's, want once", n)
 	}
 }
 
@@ -121,6 +244,7 @@ func TestAKnownCrawlerIsNoVisitor(t *testing.T) { // LCH-R7, E17
 		"Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)", "Twitterbot/1.0", "WhatsApp/2.23.20.0",
 		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/139.0.0.0 Safari/537.36",
 		// A program, or nothing. OpenPanel would take each for a server and throw the number away.
+		"Java/21.0.2 (Linux; amd64)", "okhttp/4.12.0 (Android 15)",
 		"curl/8.7.1", "Wget/1.21.4", "python-requests/2.32.3", "Go-http-client/1.1", "Go-http-client/2.0", "axios/1.7.2", "formward/1.0", "", " ", "Mozilla/5.0",
 	} {
 		if !IsRobot(name) {

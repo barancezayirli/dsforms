@@ -64,6 +64,7 @@ func TestAServiceGoesOnWithoutOpenPanel(t *testing.T) { // LCH-R6, E16
 	c.areTold("E16", "while it is broken", signedUp, firstForm)
 	c.panel.Answers(nil)
 	c.isWritten(form, 1)
+	c.settled() // it is counted behind the answer
 	c.startsAgain(c.asBefore)
 	c.behind.Round(t.Context())
 	c.areTold("LCH-R6", "once it is back", signedUp, firstForm, firstOne)
@@ -220,13 +221,15 @@ func TestTheGuideSaysHowToReadAndKeepWhatIsCounted(t *testing.T) { // LCH-R6, LC
 	}
 	pieces := strings.Split(guide, "\n\n")
 	for what, words := range map[string][]string{
-		"which three settings there are":                                                    {"`OPENPANEL_URL`", "`OPENPANEL_CLIENT_ID`", "`OPENPANEL_CLIENT_SECRET`"},
-		"that without them nothing is sent":                                                 {`(?i)\b(?:without|leave|empty|not set|unset|none)\b`, `(?i)\bnothing\b`, `(?i)\b(?:sent|send|sends|counted)\b`},
-		"that only one address of it is open to the outside":                                {"`(?:POST )?/api/track`", `(?i)\b(?:only|alone|nothing else)\b`},
-		"how the funnel is read: by profile, with 720 hours and no breakdown":               {`(?i)\bfunnel\b`, `(?i)\bprofile`, `\b720\b`, `(?i)\b(?:no|without)\b[^.]*\bbreakdown`},
-		"that how long visits are kept is set again after each update and after a restore":  {`KEEP_VISITS_DAYS|(?i:\bkept\b|\bkeeps?\b)`, `(?i)\bupdate`, `(?i)\brestor`, `(?i)\bagain\b`},
-		"how the visits of one account are removed, with the number that is kept with it":   {`(?i)\baccount\b`, `(?i)\bvisits\b`, `(?i)\b(?:remove|delete)`, `(?i)\bnumber\b`},
-		"that this has to be done before the account is deleted, since its number goes too": {`(?i)\bbefore\b`, `(?i)\baccount\b`, `(?i)\bnumber\b`, `(?i)\bdelet`},
+		"which three settings there are":                                                           {"`OPENPANEL_URL`", "`OPENPANEL_CLIENT_ID`", "`OPENPANEL_CLIENT_SECRET`"},
+		"that without them nothing is sent":                                                        {`(?i)\b(?:without|leave|empty|not set|unset|none)\b`, `(?i)\bnothing\b`, `(?i)\b(?:sent|send|sends|counted)\b`},
+		"that only one address of it is open to the outside":                                       {"`(?:POST )?/api/track`", `(?i)\b(?:only|alone|nothing else)\b`},
+		"how the funnel is read: by profile, with 720 hours and no breakdown":                      {`(?i)\bfunnel\b`, `(?i)\bprofile`, `\b720\b`, `(?i)\b(?:no|without)\b[^.]*\bbreakdown`},
+		"that how long visits are kept is set again after each update and after a restore":         {`KEEP_VISITS_DAYS|(?i:\bkept\b|\bkeeps?\b)`, `(?i)\bupdate`, `(?i)\brestor`, `(?i)\bagain\b`},
+		"that a visit carries the address without its last part, of which OpenPanel makes a place": {`(?i)\bvisits?\b`, `(?i)\baddress\b`, `(?i)\blast part\b`, `(?i)\b(?:region|city|place)\b`, `OpenPanel`},
+		"how to stop counting an account that says no later":                                       {`(?i)\bstop\b`, `(?i)\bcount`, `(?i)\baccount\b`, `(?i)\b(?:later|afterwards|after)\b`},
+		"how the visits of one account are removed, with the number that is kept with it":          {`(?i)\baccount\b`, `(?i)\bvisits\b`, `(?i)\b(?:remove|delete)`, `(?i)\bnumber\b`},
+		"that this has to be done before the account is deleted, since its number goes too":        {`(?i)\bbefore\b`, `(?i)\baccount\b`, `(?i)\bnumber\b`, `(?i)\bdelet`},
 	} {
 		if !slices.ContainsFunc(pieces, func(piece string) bool {
 			piece = strings.Join(strings.Fields(piece), " ")

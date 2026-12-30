@@ -128,3 +128,48 @@ func TestAPlanThatStripeEndsIsToldOnce(t *testing.T) { // LCH-R6, E15
 		c.areTold("LCH-R6", "once Stripe has ended it", signedUp, startedSmall, endedSmall)
 	}
 }
+
+// TestAnOrganizationThatIsDeletedEndsItsPlanOnce: it is cancelled and still holds, and nothing that Stripe says later, and no
+// night, ends it once more. One that pays nothing has nothing to end.
+func TestAnOrganizationThatIsDeletedEndsItsPlanOnce(t *testing.T) { // LCH-R6, E15
+	t.Parallel()
+	c := thatCounts(t)
+	v := c.comesIn(c.someone(), olive)
+	c.buys(v, "small")
+	c.cancels(v)
+	want := []string{signedUp, startedSmall}
+	c.areTold("E15", "cancelled, while it still holds", want...)
+	v.removesIt("Of olive")
+	c.isLeft(t, "deleted by its owner", c.acme, false)
+	want = append(want, endedSmall)
+	c.areTold("E15", "once it is deleted", want...)
+	hears := func() {
+		t.Helper()
+		for _, one := range c.stripe.News() {
+			c.hears(one)
+		}
+		c.behind.LookAtStripe(t.Context())
+	}
+	hears()
+	c.goesTo(utc(time.April, 5, 12, 0))
+	hears()
+	c.startsAgain(c.asBefore)
+	c.goesTo(utc(time.May, 5, 12, 0))
+	haveOneNumber(t, "E15", c.areTold("LCH-R6", "with all that Stripe says later", want...), "")
+
+	c.panelForgets()
+	free := c.comesIn(c.someone(), percy)
+	free.removesIt("Of percy")
+	c.isLeft(t, "deleted by its owner", c.acme, false)
+	c.areTold("E15", "of one that paid nothing", signedUp)
+
+	c.panelForgets()
+	was := c.comesIn(c.someone(), "quin@people.example")
+	c.buys(was, "small")
+	c.cancels(was)
+	c.goesTo(utc(time.July, 5, 12, 0))
+	c.areTold("E15", "of one whose plan is over", signedUp, startedSmall, endedSmall)
+	was.removesIt("Of quin")
+	c.isLeft(t, "deleted by its owner", c.acme, false)
+	c.areTold("E15", "of one whose plan was over before", signedUp, startedSmall, endedSmall)
+}
