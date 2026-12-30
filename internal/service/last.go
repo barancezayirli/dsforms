@@ -11,9 +11,10 @@ import (
 
 // LastUsed is the organization somebody used last, of those they are still in; when they
 // have used none of these, another of theirs. It is ErrNotFound for whoever is in none.
-func (m *Main) LastUsed(userID string) (organization string, err error) {
-	if err := m.db.QueryRow("SELECT organization_id FROM members WHERE user_id = ? ORDER BY used DESC, since, organization_id LIMIT 1",
-		userID).Scan(&organization); err != nil {
+// Those where their role is a preferred one come before the others, in the same order.
+func (m *Main) LastUsed(userID string, preferred ...Role) (organization string, err error) {
+	if err := m.db.QueryRow("SELECT organization_id FROM members WHERE user_id = ? ORDER BY role"+dbconn.InList+
+		" DESC, used DESC, since, organization_id LIMIT 1", userID, dbconn.List(preferred)).Scan(&organization); err != nil {
 		return "", fmt.Errorf("organization used last: %w", err)
 	}
 	return organization, nil

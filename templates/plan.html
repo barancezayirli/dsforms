@@ -34,13 +34,7 @@
         {{end}}
       </div>
     </div>
-    {{with .Extras}}
-    <div class="card">
-      <span class="card-title">Extras</span>
-      <p class="card-meta">Added to any plan. Add or stop one at any time.</p>
-      {{template "extra-rows" .}}
-    </div>
-    {{end}}
+    {{with .Extras}}{{template "extras-box" .}}{{end}}
   </div>
   <div class="col-side">
     <div class="card">

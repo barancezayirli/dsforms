@@ -28,7 +28,7 @@ const answers: Record<string, string[]> = {
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
-  '/self-hosting': ['web_selfhost.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
+  '/self-hosting': ['web_selfhost.html'], '/pricing': ['web_pricing.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
   '/robots.txt': [], '/sitemap.xml': [], // two files: hosted_website_test.go
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
 };
@@ -70,7 +70,7 @@ const mistaken = async (page: Page, file: string) => {
 };
 
 /** The website speaks to whoever thinks of running a server of their own, too. */
-const isOfTheWebsite = (state: ServiceState) => typeof state.drawn === 'string' && state.drawn.startsWith('web.');
+const isOfTheWebsite = (state: ServiceState) => state.template.startsWith('web_') || (typeof state.drawn === 'string' && state.drawn.startsWith('web.'));
 
 const templates = [...new Set(ofTheService.map((s) => s.template))];
 
@@ -149,7 +149,7 @@ const notHere: Record<string, string> = {
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
-  'web.pricing': 'T64 of phase 6', 'web.formspree': 'after launch',
+  'web.formspree': 'after launch',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
 };

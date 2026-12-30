@@ -60,6 +60,31 @@
 .web-cmp td { padding: 14px 14px 14px 0; }
 .web-cmp thead td { border: 0; padding-top: 0; }
 
+/* — the plans — */
+.web-plans { padding-top: 28px; }
+.web-plans .cluster { margin-top: 18px; }
+.web .web-top p { text-wrap: pretty; }
+.web .plans .card-title, .web .extras-box .card-title { max-width: none; margin: 0; font-size: 15.5px; font-weight: 650; line-height: 1.2; letter-spacing: normal; text-wrap: wrap; }
+.web .plans p { margin: 0; font-size: 14px; line-height: 1.5; }
+.web .plans .btn { margin-top: auto; }
+/* The cards fill their row, also where there are one or two plans. */
+.web .plans { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.web .plans .price { color: var(--ink); font-size: 30px; font-weight: 600; letter-spacing: -.04em; }
+.web .plans .has li { font-size: 14.5px; }
+.web .extras-box { margin-top: 16px; }
+.web .extras-box .card-meta { font-size: 12.5px; color: var(--quiet); }
+/* Two by two on a tablet. Above it too where there are four cards and no place for four:
+   never three and one. */
+@media (min-width: 641px) and (max-width: 860px) {
+  .web .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 861px) and (max-width: 1023px) {
+  .web .plans:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.web-qa { grid-template-columns: 1fr 1.6fr; align-items: start; }
+.web-qa dt { font-size: 17px; font-weight: 650; }
+.web-qa dd { margin: 6px 0 24px; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
+
 /* — the end of a page — */
 .web-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px 40px; margin-top: 112px; padding: 52px 48px; border-radius: 36px; background: var(--button); color: var(--on-button); }
 .web .web-cta h2 { margin: 0; }

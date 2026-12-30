@@ -82,6 +82,8 @@
 .plans .price { display: block; }
 .plans .plan-theirs { outline: 2px solid var(--blue); }
 .price { font-size: 28px; font-weight: 650; line-height: 1.15; overflow-wrap: anywhere; }
+/* Name and price of a plan, and the box of the extras. */
+.plan-head { display: flex; flex-direction: column; gap: 8px; }
 /* The rows of what is used stand apart as drawn, and a bar clear of the line under it. */
 .signals.usage { gap: 20px; }
 .signals.usage .card-meta { margin-top: 8px; }

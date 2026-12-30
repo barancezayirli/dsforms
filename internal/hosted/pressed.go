@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -159,10 +160,14 @@ func (a *Accounts) keepAnswered(o opened, answer string) (takeBack func()) {
 	}
 }
 
-// in says whether somebody is a member of an organization now.
-func (a *Accounts) in(userID, organization string) (bool, error) {
+// in says whether somebody is a member of an organization now, and in which role.
+func (a *Accounts) in(userID, organization string) (roles.Role, bool, error) {
 	mine, err := a.Store.MembershipsOf(userID)
-	return slices.ContainsFunc(mine, func(m service.Membership) bool { return m.Organization == organization }), err
+	i := slices.IndexFunc(mine, func(m service.Membership) bool { return m.Organization == organization })
+	if i < 0 {
+		return "", false, err
+	}
+	return mine[i].Role, true, err
 }
 
 // answeredBefore answers a button of an invite that is gone because this person pressed it
@@ -200,7 +205,7 @@ func (a *Accounts) answeredBefore(w http.ResponseWriter, r *http.Request) bool {
 	}
 	to := a.root + "/admin"
 	if answer == "join" {
-		member, err := a.in(d.userID, d.organization)
+		role, member, err := a.in(d.userID, d.organization)
 		if err != nil {
 			a.broke(w, err)
 			return true
@@ -209,7 +214,7 @@ func (a *Accounts) answeredBefore(w http.ResponseWriter, r *http.Request) bool {
 		if !member || !ok {
 			return false // taken out since: it leads in no more
 		}
-		to = a.Onward(w, r, root+"/admin")
+		to = a.joinedOnward(w, r, role, root)
 	}
 	a.forgetInvite(w, r, id)
 	http.Redirect(w, r, to, http.StatusSeeOther)
@@ -253,7 +258,7 @@ func (a *Accounts) makeOnce(typed, userID string) (service.Organization, error) 
 	key := namedKey(userID, name)
 	defer a.inTurn(key)()
 	if d, ok := a.doneBefore(key); ok {
-		if member, err := a.in(userID, d.organization); err != nil || member {
+		if _, member, err := a.in(userID, d.organization); err != nil || member {
 			return service.Organization{ID: d.organization}, err
 		}
 		log.Printf("organization %s: named again by somebody who is out of it", d.organization)

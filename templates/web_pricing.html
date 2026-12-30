@@ -1,0 +1,48 @@
+{{template "web-start" (dict "AssetVer" .AssetVer "Site" .Site "Path" "/pricing" "Title" "Prices" "Description" "Free to start, free to host yourself. What the hosted plans cost and have, and questions people ask.")}}
+<section class="web-top">
+  <h1>Free to start, free to host yourself</h1>
+  <p>Every plan keeps your messages and holds the spam.</p>
+</section>
+{{with .ForSale}}
+{{if .Plans}}
+<section class="web-sec web-plans">
+  <div class="plans">
+    {{range .Plans}}
+    <div data-plan="{{.ID}}" class="card">
+      {{template "plan-head" (dict "Name" .Name "Price" .Price "Per" "a month" "Tag" "")}}
+      {{template "plan-has" .Lines}}
+      <a class="btn {{if .Free}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Choose}}">{{if .Free}}Start free{{else}}Choose this{{end}}</a>
+    </div>
+    {{end}}
+    <div class="card">
+      {{template "plan-head" (dict "Name" "Your own server" "Price" .OwnPrice "Per" "you run it" "Tag" "")}}
+      {{template "plan-has" $.Own}}
+      <a class="btn btn-secondary" href="/self-hosting">How to install</a>
+    </div>
+  </div>
+  {{with .Extras}}{{template "extras-box" .}}{{end}}
+</section>
+{{else}}
+<section class="web-sec web-plans">
+  <p>Our plans come soon.</p>
+  <div class="cluster">
+    <a class="btn btn-primary" href="/signup">Start free</a>
+    <a class="btn btn-secondary" href="/self-hosting">Host it yourself</a>
+  </div>
+</section>
+{{end}}
+{{end}}
+<section class="web-sec web-split web-qa">
+  <h2>Questions people ask</h2>
+  <dl>
+    <dt>What if I get more messages than my plan has?</dt>
+    <dd>Your form keeps working. The new messages are kept for a month, and you read them after an upgrade.</dd>
+    <dt>Can I leave?</dt>
+    <dd>Yes. Export everything first. You cancel in the app, and keep the plan to the end of the month.</dd>
+    <dt>Is the free one on my own server smaller?</dt>
+    <dd>No. It has every feature and no limits. Hosted adds organizations with roles, because we run it for many.</dd>
+    <dt>Does spam count?</dt>
+    <dd>No. What the spam filter holds does not use up your plan.</dd>
+  </dl>
+</section>
+{{template "web-end" (dict "CTA" true)}}

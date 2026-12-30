@@ -302,7 +302,7 @@ export const ofExtras: OnlyThere = {
   pages: ['/admin/plan/extras/{extra}'],
   posts: ['/admin/plan/extras/{extra}', '/admin/plan/extras/{extra}/card', '/admin/plan/extras/{extra}/stop', '/admin/plan/extras/{extra}/keep'],
   templates: ['plan_extra.html'],
-  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.'] }, 'parts.html': { says: ['Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
+  partsOf: { 'parts.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.', 'Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 
@@ -334,7 +334,7 @@ export const ofRemoving = {
  * "/", which an install answers too, so that address is not on the list.
  */
 export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
-  pages: ['/self-hosting', '/terms', '/privacy', '/acceptable-use', '/data', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html', 'web_legal.html'],
+  pages: ['/self-hosting', '/pricing', '/terms', '/privacy', '/acceptable-use', '/data', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html', 'web_pricing.html', 'web_legal.html'],
   // The header and the footer of each of its pages.
   partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free', 'Put your first form to work', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
 };

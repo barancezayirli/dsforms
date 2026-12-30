@@ -46,7 +46,7 @@ We set only cookies that a page needs to work, and none for advertising:
 
 - one keeps you signed in, for {{.SessionDays}} days
 - one shows a short note on the next page, such as "Saved."
-- one remembers that you wait for the email with your link, for {{.VerifyHours}} hours, one that you opened an invite, for {{.InviteDays}} days, and one where you were when an app asked to be let in, for {{.QuestionHours}} hours
+- one remembers that you wait for the email with your link, for {{.VerifyHours}} hours, one that you opened an invite, for {{.InviteDays}} days, and one where you were when an app asked to be let in, or which plan you chose on our website, for {{.QuestionHours}} hours
 - one remembers, for {{.UsedLinkMinutes}} minutes, that you used a link from an email
 - one remembers a browser that signed in before, for {{.KnownBrowserDays}} days, so that somebody else's wrong passwords don't lock you out
 - one says "don't count my visits", if you asked for that

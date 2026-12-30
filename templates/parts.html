@@ -223,6 +223,18 @@
 {{/* change-waits: a change that is being confirmed, in the words that are its dot */}}
 {{define "change-waits"}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
 
+{{/* plan-head: the name of a plan and what it costs. It is given Name, Price ("" shows none),
+     Per, which stands under the price, and Tag, the word beside the name, "" for none. */}}
+{{define "plan-head"}}
+<div class="plan-head">
+  <div class="card-head">
+    <h2 class="card-title" dir="auto">{{.Name}}</h2>
+    {{with .Tag}}<span class="tag tag-blue">{{.}}</span>{{end}}
+  </div>
+  {{with .Price}}<p><span class="price">{{.}}</span> <span class="muted nowrap">{{$.Per}}</span></p>{{end}}
+</div>
+{{end}}
+
 {{/* plan-has: what a plan has and has not, from its lines */}}
 {{define "plan-has"}}
 <ul class="has plan-has">
@@ -437,6 +449,15 @@
 </ul>
 {{end}}
 
+{{/* extras-box: the box of the extras, with its rows */}}
+{{define "extras-box"}}
+<div class="card extras-box">
+  <h2 class="card-title">Extras</h2>
+  <p class="card-meta">Added to any plan. Add or stop one at any time.</p>
+  {{template "extra-rows" .}}
+</div>
+{{end}}
+
 {{/* styles: the stylesheet, its files in their order. It is given the version
      that they are cached by. */}}
 {{define "styles"}}
@@ -522,6 +543,7 @@
   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
   {{template "styles" .AssetVer}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">
   <link rel="stylesheet" href="/static/website.css?v={{.AssetVer}}">
 </head>
 <body>
@@ -539,7 +561,7 @@
   </div>
   <nav class="web-links" aria-label="Website">
     <a class="web-link" href="/">How it works</a>
-    <a class="web-link" href="/pricing">Prices</a>
+    <a class="web-link" href="/pricing"{{if eq .Path "/pricing"}} aria-current="page"{{end}}>Prices</a>
     <a class="web-link" href="/self-hosting"{{if eq .Path "/self-hosting"}} aria-current="page"{{end}}>Host it yourself</a>
   </nav>
   <div class="web-way-in web-way-in-wide">
