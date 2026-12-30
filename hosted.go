@@ -24,6 +24,7 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	ofservice "github.com/barancezayirli/formward/internal/hosted"
+	"github.com/barancezayirli/formward/internal/legal"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/orgs"
@@ -243,6 +244,21 @@ func sentByOthers(path string) bool {
 		path == oauth.PathRegister || path == oauth.PathToken // an app, from anywhere, with no cookie
 }
 
+// tellsHTTPSAlone has every answer of a service that is reached with https tell the browser to
+// come with https alone for a year. The domains below this one are not the service's to decide
+// about.
+func tellsHTTPSAlone(base string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if !strings.HasPrefix(base, "https://") {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // fromItsOwnPages refuses what a browser says another site's page sent: a POST made there
 // would act here with whatever this browser keeps, or leave it something to keep. One that
 // says nothing of where it comes from is let through. base is trusted by name, for a proxy
@@ -345,6 +361,25 @@ func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return st
 // testSendsAMinute is how many test messages of its chat addresses an organization may send.
 const testSendsAMinute = 10
 
+// legalPages are the legal texts, filled in: who runs the service and who helps from the
+// settings, and each number from what keeps to it.
+func legalPages(cfg config.Config) ([]legal.Page, error) {
+	of := cfg.Hosted
+	helpers := make([]legal.Helper, len(of.Helpers))
+	for i, one := range of.Helpers {
+		helpers[i] = legal.Helper(one)
+	}
+	var since time.Time
+	const day = 24 * time.Hour
+	return legal.Pages(legal.Values{
+		Name: of.Name, Kind: "a " + of.Kind, Address: of.Address, Contact: of.Contact, Site: cfg.BaseURL, Law: of.Law, Currency: of.Currency,
+		Helpers: helpers, NoticeDays: legal.NoticeDays, BackupDays: of.KeepBackups, LogDays: of.KeepLogs, VisitDays: of.KeepVisits,
+		TriesAgainDays: int(pay.TriesAgain(since).Sub(since) / day), UnpaidEndsDays: int(pay.EndsUnpaid(since).Sub(since) / day),
+		SessionDays: int(auth.SessionLife / day), KnownBrowserDays: ofservice.KnownBrowserDays, InviteDays: ofservice.InviteDays,
+		ExportDays: ofservice.ExportDays, VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes,
+	})
+}
+
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
 	d.main.Work = d.work
@@ -361,9 +396,13 @@ func newDoor(d hostedDeps) *door {
 	// Whoever signs up chooses the address a webhook calls.
 	d.guard.Own = d.cfg.Hosted.Own
 
+	// The settings were checked at the start, so what is left to go wrong is in the program.
+	pages, err := legalPages(d.cfg)
+	if err != nil {
+		panic(err)
+	}
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
-		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
-		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
+		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Terms: pages[0].Version, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
@@ -423,7 +462,7 @@ func newDoor(d hostedDeps) *door {
 			return nil
 		}})
 
-	r := newRouterFor(d.work, databaseAnswers(d.work, d.main), d.templates, root, true, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
+	r := newRouterFor(d.work, databaseAnswers(d.work, d.main), d.templates, root, true, tellsHTTPSAlone(d.cfg.BaseURL), handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
 	var success handler.AdminHandler
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
@@ -445,7 +484,7 @@ func newDoor(d hostedDeps) *door {
 	// addresses of old links, and below an organization, where members are handed on.
 	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
 	// At "/" whoever is not signed in gets the website, and whoever is the app.
-	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL}
+	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL, Legal: pages}
 	site.Routes(r)
 	r.Group(func(r chi.Router) {
 		gate := h.gate(h.leadOn)

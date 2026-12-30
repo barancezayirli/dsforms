@@ -9,11 +9,13 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/legal"
 )
 
 // Page is one page of the website.
@@ -21,7 +23,8 @@ type Page struct {
 	// Path is its address, written out once more where Routes registers it: the browser tests
 	// read the addresses there.
 	Path string
-	// File is its template, which is in handler.Pages too. It is given AssetVer and Site.
+	// File is its template, which is in handler.Pages too. It is given AssetVer and Site, and
+	// web_legal.html also Page, the text that is read, and Pages, all four.
 	File string
 }
 
@@ -30,12 +33,17 @@ type Page struct {
 var Pages = []Page{
 	{Path: "/", File: "web_home.html"},
 	{Path: "/self-hosting", File: "web_selfhost.html"},
+	{Path: "/terms", File: "web_legal.html"},
+	{Path: "/privacy", File: "web_legal.html"},
+	{Path: "/acceptable-use", File: "web_legal.html"},
+	{Path: "/data", File: "web_legal.html"},
 }
 
 // Site answers for the website.
 type Site struct {
 	Templates map[string]*template.Template
 	AssetVer  string
+	Legal     []legal.Page
 	BaseURL   string // BASE_URL, which every whole address is made of, and never a request
 }
 
@@ -51,6 +59,15 @@ func (s Site) Routes(r chi.Router) {
 	open := handler.Open(r, whoReads)
 	open.Get("/self-hosting", selfHosting)
 	open.Head("/self-hosting", selfHosting)
+	terms, privacy, use, data := s.legal("/terms"), s.legal("/privacy"), s.legal("/acceptable-use"), s.legal("/data")
+	open.Get("/terms", terms)
+	open.Head("/terms", terms)
+	open.Get("/privacy", privacy)
+	open.Head("/privacy", privacy)
+	open.Get("/acceptable-use", use)
+	open.Head("/acceptable-use", use)
+	open.Get("/data", data)
+	open.Head("/data", data)
 	open.Get("/robots.txt", s.robots)
 	open.Head("/robots.txt", s.robots)
 	open.Get("/sitemap.xml", s.sitemap)
@@ -60,11 +77,26 @@ func (s Site) Routes(r chi.Router) {
 // whole is the address of the service, to which a path is added.
 func (s Site) whole() string { return strings.TrimRight(s.BaseURL, "/") }
 
-// show sends a page. The address of the home page is the app's once somebody signs in, so
-// no browser keeps a page without asking again.
-func (s Site) show(w http.ResponseWriter, file string) {
+// legal is the page at path with one of the legal texts.
+func (s Site) legal(path string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		i := slices.IndexFunc(s.Legal, func(one legal.Page) bool { return one.Path == path })
+		if i < 0 {
+			handler.ErrorPage(w, s.Templates, "404.html", http.StatusNotFound, "Not found", s.AssetVer, "")
+			return
+		}
+		s.show(w, "web_legal.html", "Page", s.Legal[i], "Pages", s.Legal)
+	}
+}
+
+// show sends a page, with more of name and value in turn. The address of the home page is the
+// app's once somebody signs in, so no browser keeps a page without asking again.
+func (s Site) show(w http.ResponseWriter, file string, more ...any) {
 	w.Header().Set("Cache-Control", "no-cache")
 	data := map[string]any{"AssetVer": s.AssetVer, "Site": s.whole()}
+	for i := 0; i+1 < len(more); i += 2 {
+		data[more[i].(string)] = more[i+1]
+	}
 	if err := handler.WritePage(w, s.Templates[file], file, http.StatusOK, data); err != nil {
 		log.Printf("website: %v", err)
 		handler.ErrorPage(w, s.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", s.AssetVer, "")

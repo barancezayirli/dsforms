@@ -12,10 +12,15 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/legal"
 )
 
 // What the website shows is asked of the running program, through the front door (hosted_website_test.go in the root). Here
 // is what does not need one: the list of its pages, and that it works with nothing but what it is given.
+
+// legalPages are texts of nobody's, at the addresses of ours.
+var legalPages = []legal.Page{{Path: "/terms", Title: "Terms", HTML: "<p>one</p>"}, {Path: "/privacy", Title: "Privacy", HTML: "<p>two</p>"},
+	{Path: "/acceptable-use", Title: "Acceptable use", HTML: "<p>three</p>"}, {Path: "/data", Title: "Who is responsible for the data", HTML: "<p>four</p>"}}
 
 // site is a website with the real templates and nothing else: no database is there to be asked.
 func site(t *testing.T, base string) http.Handler {
@@ -28,7 +33,7 @@ func site(t *testing.T, base string) http.Handler {
 		}
 		all[page.File] = template.Must(template.New(page.File).Funcs(handler.TemplateFuncs()).ParseFiles(files...))
 	}
-	s, r := Site{Templates: all, AssetVer: "v", BaseURL: base}, chi.NewRouter()
+	s, r := Site{Templates: all, AssetVer: "v", BaseURL: base, Legal: legalPages}, chi.NewRouter()
 	r.Get("/", s.Home) // the front door's, for whoever is not signed in
 	s.Routes(r)
 	return r
@@ -47,7 +52,8 @@ func TestEveryPageOfTheListIsAPageWithoutTheMenu(t *testing.T) { // LCH-R1
 		if !slices.Contains(handler.Pages, handler.Page{File: page.File, Bare: true}) {
 			t.Errorf("LCH-R1 %s is not among handler.Pages as one without the menu", page.File)
 		}
-		if seen[page.Path] || seen[page.File] {
+		// One template shows each of the legal texts.
+		if seen[page.Path] || seen[page.File] && !slices.ContainsFunc(legalPages, func(one legal.Page) bool { return one.Path == page.Path }) {
 			t.Errorf("LCH-R1 %s or %s is on the list twice", page.Path, page.File)
 		}
 		seen[page.Path], seen[page.File] = true, true

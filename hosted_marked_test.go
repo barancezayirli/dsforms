@@ -149,6 +149,8 @@ func (m marked) says(who, id string) map[string]string {
 func TestTheNameOfATokenIsNowhereForWhoeverMayNotSeeIt(t *testing.T) { // ORG-AC12, ORG-AC15
 	t.Parallel()
 	m := withMarks(t)
+	// As many as there were in phase 6. Who has fewer is not shown all of it.
+	opens := map[string]int{"ada": 90, "ben": 146, "mia": 77, "jon": 53}
 	may := map[string][]string{"ada": {"qz-ada", "qz-ben", "qz-jon", "qz-mia"}, "ben": {"qz-ben", "qz-jon", "qz-mia"}, "mia": {"qz-mia"}, "jon": {"qz-jon"}}
 	for who, theirs := range may {
 		look := func(where, words string) {
@@ -173,7 +175,7 @@ func TestTheNameOfATokenIsNowhereForWhoeverMayNotSeeIt(t *testing.T) { // ORG-AC
 				look("the tool "+one.Name, m.asks(m.agent[who], one.Name, one.args()))
 			}
 		}
-		if pages < 25 {
+		if pages < opens[who] {
 			t.Errorf("as %s %d pages were opened, so this looks at little", who, pages)
 		}
 		for _, state := range []string{"-held", "-back"} {

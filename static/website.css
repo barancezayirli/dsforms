@@ -94,12 +94,33 @@
   .web-cmp tbody th, .web-cmp td { display: block; padding: 3px 0; border: 0; }
   .web-cmp tbody th { color: var(--ink); font-weight: 650; }
   .web-cmp td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--quiet); }
+  .web-foot a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }
 @media (max-width: 640px) {
   .web-shot { width: min(320px, 86%); margin-inline: auto; border-radius: 30px; }
   .web .code { padding: 20px; font-size: 13px; line-height: 1.75; }
   .web-foot { column-gap: 16px; }
-  .web-foot a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+}
+
+/* — the legal pages: the list of them beside one text, on a phone above it — */
+.web-legal { display: grid; grid-template-columns: 220px minmax(0, 66ch); gap: 30px 64px; padding-top: 52px; }
+.web-legal > * { min-width: 0; }
+/* In a low window the list scrolls inside itself. The padding keeps a focus ring from being cut. */
+.web-legal nav { position: sticky; top: 24px; align-self: start; display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 48px); overflow-y: auto; margin: -4px; padding: 4px; }
+.web-legal nav a { padding: 8px 14px; border-radius: 999px; font-size: 15px; color: var(--ink-2); }
+.web-legal nav a[aria-current] { border-radius: 22px; background: var(--sheet); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-sm); }
+.web-legal article { overflow-wrap: anywhere; }
+.web .web-legal h1 { margin-bottom: 8px; font-size: 42px; }
+.web .web-legal h2 { max-width: none; margin: 34px 0 8px; font-size: 21px; letter-spacing: -.02em; }
+.web .web-legal p, .web-legal li { max-width: 58ch; font-size: 16.5px; line-height: 1.7; color: var(--ink-2); }
+.web-legal p + p, .web-legal ul + p, .web-legal p + ul { margin-top: 12px; }
+.web-legal ul { padding-left: 22px; list-style: disc; }
+.web-legal li + li { margin-top: 6px; }
+.web-legal article a { color: var(--blue-ink); text-decoration: underline; }
+@media (max-width: 860px) {
+  .web-legal { grid-template-columns: minmax(0, 1fr); }
+  .web-legal nav { position: static; flex-direction: row; flex-wrap: wrap; max-height: none; overflow: visible; margin: 0; padding: 0; }
+  .web-legal nav a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
 /* On paper every word is dark on white, whichever look the computer has: the tokens are the
@@ -109,4 +130,8 @@
     --ink: CanvasText; --ink-2: CanvasText; --quiet: CanvasText; --blue-ink: CanvasText; --blue-wash: Canvas;
     --button: Canvas; --on-button: CanvasText; }
   .web .btn, .web-cta, .web .brand-mark { background: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  /* A legal text is printed by itself. */
+  .web:has(.web-legal) > .web-nav, .web:has(.web-legal) > .web-foot, .web-legal nav { display: none; }
+  .web-legal { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
+  .web-legal h2 { break-after: avoid; }
 }

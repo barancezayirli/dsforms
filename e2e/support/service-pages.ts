@@ -454,6 +454,8 @@ export const ofTheService: ServiceState[] = [
   // The website, for whoever is not signed in (LCH-AC1).
   { name: 'the website, home', template: 'web_home.html', path: '/', drawn: 'web.home.page', frame: true, largest: desk },
   { name: 'the website, your own server', template: 'web_selfhost.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
+  ...([['terms', '/terms'], ['privacy', '/privacy'], ['use', '/acceptable-use'], ['data', '/data']] as const).map(([name, path]) => (
+    { name: `the website, a legal page: ${name}`, template: 'web_legal.html', path, drawn: `web.legal.${name}`, frame: true, largest: desk })),
   { name: 'the website, its header and its footer', template: 'parts.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
 
   // Signing up, and the link of its email.
