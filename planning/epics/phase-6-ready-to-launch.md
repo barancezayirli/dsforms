@@ -1,5 +1,5 @@
 # Phase 6 — Ready to launch
-Status: Draft
+Status: Approved (owner, 2026-12-30)
 Spec: specs/ready-to-launch.md · Design: designs/phase-6-ready-to-launch.md · Handoff: the pictures in design/batch-2 (org.suspended), batch-4 (settings.analytics), batch-6 and batch-10
 Done when: a stranger reads the website, sees the real prices, accepts complete terms and signs up; that way stands in OpenPanel; and the owner's agent finds that customer, suspends and restores them, and can't delete them without the owner's click. An install shows and sends nothing of it.
 

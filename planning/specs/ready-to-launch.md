@@ -2,7 +2,7 @@
 
 **ID:** LCH
 **Phase:** 6
-**Status:** Draft. **Scope:** what the hosted service needs before people can find it, trust it and be looked after. Defines desired behaviour, not implementation.
+**Status:** Approved (owner, 2026-12-30). **Scope:** what the hosted service needs before people can find it, trust it and be looked after. Defines desired behaviour, not implementation.
 **Related:** `specs/organizations.md`, `specs/payments.md`, `design/batch-2/`, `design/batch-4/`, `design/batch-6/`, `design/batch-10/`, `designs/phase-6-ready-to-launch.md`
 
 ## 1. Purpose

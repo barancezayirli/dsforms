@@ -1,8 +1,8 @@
 # Ready to launch: technical design
 
-Status: Draft
+Status: Approved (owner, 2026-12-30)
 Phase: 6 · Boards: `design/batch-6/` (the website), `design/batch-10/` (running the service, changed terms), `design/batch-2/` (`org.suspended`), `design/batch-4/` (`settings.analytics`) · Code map: auditor at bf6f70cb, 2026-12-30
-The owner's choices are in §6. Every other one is (default).
+The plan was approved as a whole; a choice that is not in §6 was the lead's proposal.
 
 ## 1. What changes, in one paragraph
 
@@ -47,7 +47,7 @@ An existing database gets the columns empty. The version before does not know a 
 | E1 | `/` on the hosted service | signed out: the website. Signed in: the app, as today. On an install: as today |
 | E2 | An install | has no website, legal, `/service` or owner's address: each answers "not found", and nothing in its pages or logs names one |
 | E3 | The plans on the website | from the main database, as the page "Choose a plan" reads them, never from Stripe during a visit. Stripe away: the last ones. Nothing on sale yet: the page says that plans come soon, with "Start free" and "Host it yourself" and no price |
-| E4 | A detail of who runs the service is missing or empty | the hosted program does not start and names the setting |
+| E4 | Who runs the service: name, person or company, postal address, contact, the place whose law holds | each a setting of its own; changed there and started again, every legal page and every email of ours that names it has the new one. One missing or empty: the hosted program does not start and names the setting |
 | E5 | A new version of the terms | told by email to every account 30 to 60 days before it holds, with what changes; from that day asked once at the next page of the app, before anything else; "Export everything" and "Delete your account" stay open. Forms go on taking messages, agents and tokens go on working. A change of the privacy text alone is told, not asked |
 | E6 | An organization is suspended | its forms and waitlists answer that the form is closed, and nothing is stored; its hosted form, freebie and thanks pages too; the page to leave a waitlist goes on working. Nobody opens its pages but `org.suspended`; its tokens and connected apps are refused with that reason. "Export everything" goes on for its owner |
 | E7 | What was under way when it is suspended | steps, emails and lists stop before the next one and wait; after "restored" they go on, but for what is older than its own last try. Old messages are deleted as always |
@@ -98,7 +98,7 @@ Written in plain words, by the lead, from the program and the research; each poi
 | Deleting for the owner's agent | a person says yes on a page; suspending, restoring and other limits at once | (owner, 2026-12-30) |
 | Plans and prices | stay in Stripe; the agent gives an exception until a day | (owner, 2026-12-24 and 2026-12-30) |
 | Legal texts | written here, complete, nothing left open in them | (owner, 2026-12-30) |
-| Who runs the service | in settings, easy to change from a person to a company | (owner, 2026-12-30) |
+| Who runs the service | in settings, name and address too, easy to change from a person to a company | (owner, 2026-12-30) |
 | A suspended organization | is not charged | (owner, 2026-12-30) |
 | Customers from everywhere | nobody is kept out, and no market is addressed apart; prices in dollars | (owner, 2026-12-30) |
 | Nightly look at what was paid | yes | (owner, 2026-12-29) |
