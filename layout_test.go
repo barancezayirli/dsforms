@@ -344,9 +344,12 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 			t.Errorf("LCH-R1 internal/website imports %s, and may import only %q", dep, known)
 		}
 	}
-	// The legal texts are given who runs the service and each number, and know nobody who has them (T63).
-	if uses := ourImports(t, ".", "internal/legal"); len(uses) != 0 {
-		t.Errorf("LCH-R3 internal/legal imports %q, and may import none of ours", uses)
+	// The legal texts are given who runs the service and each number, and know nobody who has them (T63):
+	// of ours only how a day is written, which itself imports nothing of ours.
+	for _, dep := range append(ourImports(t, ".", "internal/legal"), ourImports(t, ".", "internal/date")...) {
+		if dep != "internal/date" {
+			t.Errorf("LCH-R3 internal/legal, or internal/date, imports %s: of ours it may only be internal/date", dep)
+		}
 	}
 }
 
