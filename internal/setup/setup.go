@@ -1,7 +1,8 @@
 // Package setup has the rules for setting up a form: what it may be called, where its messages and
 // its visitors may be sent, what it may give, and what of that waits for a person (decision record
 // 0009). The pages of the admin and the tools of an agent ask it alike, so that both refuse the
-// same with the same sentence. It reads and writes nothing.
+// same with the same sentence. It reads and writes nothing but for the guard and the plan that it is
+// handed.
 package setup
 
 import (

@@ -289,9 +289,6 @@ func typedForm(r *http.Request) store.Form {
 // show what it lacks by NotInPlan.
 func (h *AdminHandler) rules() setup.Rules { return setup.Rules{Hosted: h.Hosted, Judge: h.Judge} }
 
-// checkAddress is setup.Address, by the name that the tests of the pages know it.
-var checkAddress = setup.Address
-
 // CreateForm handles POST to create a new form.
 func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	typed := typedForm(r)

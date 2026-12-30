@@ -30,7 +30,7 @@ func (r Rules) Form(typed store.Form) (store.Form, []Mistake) {
 	// The service calls no address inside a network, so it keeps none.
 	switch {
 	case f.WebhookURL == "":
-	case !urlsafe.HTTPScheme(f.WebhookURL):
+	case !isServer(f.WebhookURL):
 		wrong = append(wrong, Mistake{"webhook_url", "Webhook URL must use http or https."})
 	case r.inside(f.WebhookURL, true):
 		wrong = append(wrong, Mistake{"webhook_url", InsideAddress})

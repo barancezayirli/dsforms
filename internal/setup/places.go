@@ -19,8 +19,6 @@ type Places struct {
 	People []string
 	// Steps are those of every form, those that are off too.
 	Steps []store.Step
-	// Form is the form that is set up, "" for one that is not made yet.
-	Form string
 	// Twenty says that one is connected.
 	Twenty bool
 }
@@ -80,8 +78,8 @@ func (p Places) calls(target string) bool {
 	})
 }
 
-// shows says whether visitors already go to this page: it is our own, some form leads to it, or
-// the form that is set up leads to its site.
+// shows says whether visitors already go to this page: it is our own, or some form leads to exactly
+// this one. Another page of a site is another place: on a shared host it can be a stranger's.
 func (p Places) shows(target string) bool {
 	if target == "" {
 		return true
@@ -95,7 +93,7 @@ func (p Places) shows(target string) bool {
 			return s.Target == target
 		}
 		knownServer, knownRest, ok := apart(s.Target)
-		return ok && knownServer == server && (knownRest == rest || p.Form != "" && s.FormID == p.Form)
+		return ok && knownServer == server && knownRest == rest
 	})
 }
 

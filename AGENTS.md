@@ -234,8 +234,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
 - `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
-- `setup` (the rules for setting up a form, judged from values alone; the pages ask it, so that no rule
-  is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, urlsafe
+- `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
+  that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, steps, store

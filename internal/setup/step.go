@@ -91,8 +91,7 @@ func (r Rules) called(typed Step, trimmed string) (target, wrong string) {
 	case !strings.Contains(trimmed, "://") && !strings.HasPrefix(trimmed, "/"):
 		return "", NoHTTPS
 	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
+	if !isServer(trimmed) {
 		return "", NotWebAddress
 	}
 	// A test calls the address, which judges where a name leads and says no more than that it
@@ -101,6 +100,12 @@ func (r Rules) called(typed Step, trimmed string) (target, wrong string) {
 		return "", InsideAddress
 	}
 	return trimmed, ""
+}
+
+// isServer says whether the address of a chat or a webhook is one of the web that names a server.
+func isServer(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
 }
 
 // StepRefused is the sentence for a step that the store did not take, by its error: the list is full,
