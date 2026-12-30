@@ -209,7 +209,7 @@ form, and an id belonging to another answers exactly as an id that does not
 exist, because saying "forbidden" would confirm that someone else's submission
 is real.
 
-It is also not offered `list_filter_rules` or `add_block_rule`. A block rule
+It is also not offered `list_filter_rules`, `add_block_rule` or `try_block_rule`. A block rule
 applies to every form and the rule list is your own configuration, so both would
 be the bound escaping sideways — through the settings rather than through the
 data. `get_stats` still works and reports only that token's forms; the waitlist
@@ -327,7 +327,7 @@ an inbox.
 
 With `setup` a client can set up a form: its fields, its texts, its filter, what
 follows a message, and what it gives to whoever fills it in. Only owners and
-admins can. A token for some forms can't make a form or try a block rule.
+admins can. A token for some forms can't make a form.
 
 **A new place waits for a person.** An action that sends to a place that nothing
 is sent to yet is added switched off. So is a link that a form is to give. The
@@ -348,8 +348,9 @@ chat or a webhook. `add_action` with the same kind, target and tag gives back th
 action that is there, and one that a person switched off stays off. The same
 `create_form` again within ten minutes gives back the same form.
 
-`try_block_rule` takes an email address, a domain or a keyword, and counts what
-such a rule would have caught among the newest 1000 messages. It adds no rule,
+`try_block_rule` needs **Set up forms** and **Read**, and a token for all forms.
+It takes an email address, a domain or a keyword, and counts what such a rule
+would have caught among the newest 1000 messages. It adds no rule,
 and it does not try IP or network rules. It says so when the rule would change
 nothing, because there is one already or the filter counts the word by itself.
 

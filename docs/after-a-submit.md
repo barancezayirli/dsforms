@@ -31,6 +31,30 @@ not run it, also not later. To take an action away for good, open it and click
 **Show a page** is not something that is done with a message. It only says where
 your visitor lands: on our thank-you page, or on a page of your own.
 
+## Run it for a tag
+
+An action can run for every message, or only for messages with a [tag](tags.md).
+Open the action, choose **Only messages with a tag** under **Run it for**, and
+type the tag, such as "sales lead". **Show a page** has no such choice: the
+visitor lands there before there is a tag.
+
+- It runs when the tag is added to a message, by you or by your agent.
+- It runs once for a message, also when the tag is taken off and added again.
+- It does not run for a message that came in before the action was set up,
+  turned on or given this tag.
+- Taking the tag off undoes nothing that was sent. What still waits to be sent
+  because of the tag is not sent.
+
+## Actions that an agent adds
+
+Your own agent can add actions, see [MCP](mcp.md#setting-up-a-form). One that
+sends to a place that nothing is sent to yet does nothing until you turn it on.
+The list shows it as **waits for you**.
+
+Click **Look at it** to see where it goes, what is sent, which agent added it
+and when. Then click **Turn it on** or **Remove**. Messages that came in while
+it waited are not sent afterwards.
+
 ## Send a test
 
 Open a saved action and click **Send a test**. A new email, Slack, Discord or

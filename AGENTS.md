@@ -853,6 +853,7 @@ internal/
   sender/                who wrote a submission, its text, and the cut for a list
   fields/                what a form accepts of a message, a pure rule
   tags/                  what a tag on a message may be, a pure rule
+  setup/                 the rules for setting up a form, for the pages and the agent
   safe/                  run a func without letting a panic escape
   underway/              what goes on in the background, counted for a stop
   astcheck/ oldname/     tooling, used by tests only: the harness for the
@@ -864,6 +865,7 @@ internal/
                          servers and connections of one test
   leadsto/               tooling, used by tests only: where a browser goes that is sent on
   handler/               HTTP
+skills/                  the three ready-made skills for a person's own agent, built in
 e2e/                     the browser tests. support/agentruns/ tries the ready-made skills
                          with a real agent on a throwaway install, by hand and never by
                          CI: `go run ./e2e/support/agentruns/run -keep <folder>`
