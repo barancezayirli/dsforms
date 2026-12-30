@@ -1,0 +1,11 @@
+Commit 0b93c7cc, install (empty data) and hosted (own folder). The same on both unless said.
+create_form with fields alone (name required; "Work email", email, required; budget, number): "... Other fields are dropped."; get_form only_these_fields true.
+add_action waitlist: on. add_action webhook (new address): waits. set_freebie: waits. A person turned both on.
+Chromium, the ready-made form and the code under Connect on a page of another origin: fields name*, Work email*, budget.
+Without the name: the browser says "Please fill out this field."; with that check taken off, the server: 422 "This is needed." (ready-made at the field; from the code "Your message was not sent.").
+Whole: ready-made 200 "Thanks, that came through", from the code 302 to the thank-you page; both show the freebie.
+Runs: freebie Sent (an email to each visitor), waitlist Number 1 and 2, webhook Sent (install). Hosted: the webhook's address is made up, so its run waits, "could not be delivered".
+change_form with a field on a form with messages that takes any field: refused, "... takes any field, so a new one can be sent to it at once ... A person can do it here: .../fields"; nothing stored.
+fields with only_these_fields false: refused. A long field more on a form with messages that takes chosen ones: "Saved. Other fields are dropped."
+New action, "Only messages with a tag", a tag typed, then "Every message", saved (with and without a script): the tag box hidden under "Every message"; stored without a tag, on.
+JSON _honeypot: false, [false], "" stored; true, "x", 0 not stored (answer 200 each).
