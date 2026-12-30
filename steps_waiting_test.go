@@ -20,8 +20,8 @@ import (
 // form.action.turnedon). On the hosted service it is in hosted_steps_waiting_test.go, a link that
 // waits in freebie_waiting_test.go, and what only a browser shows in e2e/steps.spec.ts.
 //
-//	/admin/forms/{form}/after/{step}/turn-on   all of it, for whoever may read the form, and the two
-//	                                           buttons for whoever may change it; what "Turn it on"
+//	/admin/forms/{form}/after/{step}/turn-on   all of it, with the two buttons, for whoever may turn it on, and
+//	                                           not the whole address for a member; what "Turn it on"
 //	                                           sends, with what was shown
 //	/admin/forms/{form}/after/{step}           leads there while it waits
 

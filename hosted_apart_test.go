@@ -113,6 +113,7 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/after/{step}/turn-on":                {{path: "/admin/forms/<form2>/after/<step>/turn-on"}},
 	"POST /admin/forms/{id}/after/{step}/turn-on":               {{path: "/admin/forms/<form2>/after/<step>/turn-on", idle: "it waits for nobody; one that does is in hosted_steps_waiting_test.go"}},
 	"GET /admin/forms/{id}/freebie":                             {{path: "/admin/forms/<form2>/freebie"}},
+	"GET /admin/forms/{id}/freebie/turn-on":                     {{path: "/admin/forms/<form2>/freebie/turn-on"}},
 	"POST /admin/forms/{id}/freebie/turn-on":                    {{path: "/admin/forms/<form2>/freebie/turn-on", idle: "it does not say what was shown"}},
 	"POST /admin/forms/{id}/freebie/turn-down":                  {{path: "/admin/forms/<form2>/freebie/turn-down"}},
 	"POST /admin/forms/{id}/freebie":                            {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example", "subject", "Yours", "text", "Here")}},

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"fmt"
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +16,11 @@ import (
 
 // A step that waits for a person, on the hosted service: who may turn it on, for whom, and what an
 // address of somebody outside is asked (T52 of phase 5; TAG-R6, TAG-AC9, design E9 and E10; drawn as
-// form.action.waiting.no). The driver is in steps_waiting_test.go.
+// form.action.waiting.no, but for the address: ACT-R5 stands above the picture). The driver is in
+// steps_waiting_test.go.
+//
+//	/admin/forms/{form}/freebie/turn-on   that a link waits, for a member of the service, who opens
+//	                                      no page of the freebie; it leads whoever may turn it on there
 
 const notYours = "Nothing goes there yet. An owner or an admin of your organization can turn it on."
 
@@ -30,16 +37,18 @@ func (h *hosted) waitsStill(where string, was store.Step) {
 	h.in(h.acme, func(s *store.Store) { stillWaits(h.t, where, s, was) })
 }
 
-// TestWhoMayTurnAStepOn: an owner and an admin. A member sees what waits and that somebody else can.
+// TestWhoMayTurnAStepOn: an owner and an admin, who see the whole address. A member sees what waits, as the
+// list says it of a step that is on, and that somebody else can.
 func TestWhoMayTurnAStepOn(t *testing.T) { // TAG-AC9, TAG-R6, E9, form.action.waiting.no
 	t.Parallel()
 	h, box, said := goesOut(t, 100)
 	h.everyRole(func(role roles.Role, v *visitor) {
 		at, was := h.asksToBeOn("f1", "", "webhook "+ordersHook)
 		page := plainly(must(t, v.get(v.root+at), http.StatusOK))
-		page.saysAll(t, "TAG-AC9 to an "+string(role), "Send to a webhook", "Goes to "+ordersHook, everyField, "Added by "+formBuilder, "When "+atHour(was.AddedAt))
+		page.saysAll(t, "TAG-AC9 to an "+string(role), "Send to a webhook", everyField, "Added by "+formBuilder, "When "+atHour(was.AddedAt))
 		if role == roles.Member {
-			page.saysAll(t, "form.action.waiting.no", notYours)
+			page.saysAll(t, "form.action.waiting.no", notYours, "Goes to hooks.example.net, ends in ders")
+			showsNoPart(t, "ACT-R5", "a member's page", page.body, ordersHook, "/orders")
 			page.saysNone(t, "form.action.waiting.no", doYouKnow)
 			if got := buttonsOf(mainOf(page)); len(got) != 0 {
 				t.Errorf("form.action.waiting.no a member has the buttons %q", got)
@@ -55,7 +64,7 @@ func TestWhoMayTurnAStepOn(t *testing.T) { // TAG-AC9, TAG-R6, E9, form.action.w
 			}
 			return
 		}
-		page.saysAll(t, "form.action.waiting", doYouKnow)
+		page.saysAll(t, "form.action.waiting", doYouKnow, "Goes to "+ordersHook)
 		page.saysNone(t, "form.action.waiting", notYours)
 		done := v.lands(v.press(page, turnItOn, nil))
 		h.in(h.acme, func(s *store.Store) {
@@ -70,6 +79,132 @@ func TestWhoMayTurnAStepOn(t *testing.T) { // TAG-AC9, TAG-R6, E9, form.action.w
 	h.settled()
 	if n := len(newLetters(box)); n != 0 || said() != "" {
 		t.Errorf("TAG-R6 with no message %d emails went, and the chat was told %q", n, said())
+	}
+}
+
+// TestAMemberReadsNoWholeAddressOfWhatWaits, of any kind of step, in no part of what a page is made of, whichever
+// way they ask for it. What they read of a chat and of a webhook is what the list says of one that is on.
+func TestAMemberReadsNoWholeAddressOfWhatWaits(t *testing.T) { // ACT-R5, TAG-AC9, E9
+	t.Parallel()
+	h, _, _ := goesOut(t, 100)
+	h.becomes(h.mia, h.acme, roles.Member)
+	mia, ada := h.as(h.mia, h.acme), h.as(h.ada, h.acme)
+	for step, tc := range map[string]struct {
+		title, says string
+		never       []string
+	}{
+		"webhook https://hooks.example.net/zz-secret/9f3k":            {"Send to a webhook", "Goes to hooks.example.net, ends in 9f3k", []string{"zz-secret", "/9f3k"}},
+		"webhook https://zz-user:zz-word@hooks.example.net/in?k=9f3k": {"Send to a webhook", "Goes to hooks.example.net, ends in 9f3k", []string{"zz-user", "zz-word", "k=9f3k"}},
+		"webhook https://zz-short.example":                            {"Send to a webhook", "Goes to Ends in mple", []string{"zz-short"}},
+		"slack https://hooks.slack.example/services/T0/zz-secret9f3k": {"Post to Slack", "Goes to hooks.slack.example, ends in 9f3k", []string{"services/T0", "zz-secret", "t9f3k"}},
+		"discord https://discord.example/api/zz-hook/zz-token9f3k":    {"Post to Discord", "Goes to discord.example, ends in 9f3k", []string{"zz-hook", "zz-token", "n9f3k"}},
+		"email zz-out@zz-people.example":                              {"Send an email", "", []string{"zz-out@", "zz-out@zz-people.example"}},
+		"page https://zz-shop.example/zz-own/thanks":                  {"Show a page", "", []string{"zz-shop.example/zz-own", "zz-own"}},
+	} {
+		tag := "sales lead"
+		if strings.HasPrefix(step, "page ") {
+			tag = "" // which can't be for one
+		}
+		at, was := h.asksToBeOn("f1", tag, step)
+		_, whole, _ := strings.Cut(step, " ")
+		never := append(tc.never, whole)
+		path, form := ada.fills(must(t, ada.get(ada.root+at), http.StatusOK), turnItOn, nil)
+		page := plainly(must(t, mia.get(mia.root+at), http.StatusOK))
+		page.saysAll(t, "ACT-R5 "+step, tc.title, tc.says, notYours)
+		for how, asks := range map[string]func() answer{
+			"opened":           func() answer { return page },
+			"as a piece":       func() answer { return opened(mia, mia.root+at) },
+			"with a question":  func() answer { return mia.get(mia.root + at + "?" + url.Values{"kind": {"zz"}}.Encode()) },
+			"by its own page":  func() answer { return mia.get(strings.TrimSuffix(mia.root+at, "/turn-on")) },
+			"the list":         func() answer { return mia.get(mia.root + "/admin/forms/f1/after") },
+			"pressed":          func() answer { return mia.post(path, nil) },
+			"pressed with all": func() answer { return mia.post(path, form) },
+			"saved": func() answer {
+				return mia.post(strings.TrimSuffix(path, "/turn-on"), url.Values{"target": {"https://zz-typed.example"}})
+			},
+		} {
+			a := asks()
+			for _, one := range []answer{a, mia.lands(a)} {
+				text := one.body + "\n" + html.UnescapeString(one.body) + "\n" + one.to + "\n" + fmt.Sprint(one.header)
+				showsNoPart(t, "ACT-R5", step+", "+how+", at "+one.path, text, never...)
+			}
+		}
+		h.waitsStill(step, was)
+		h.in(h.acme, func(s *store.Store) {
+			if err := s.RemoveStep(was.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestAMemberReadsThatALinkWaitsAndNotWhich, wherever they go in the organization. Whoever may turn it on is led to
+// the page that has all of it.
+func TestAMemberReadsThatALinkWaitsAndNotWhich(t *testing.T) { // ACT-R5, TAG-R6, E9, E12
+	t.Parallel()
+	const waits, given = "https://files.example.net/zz-lists/zz9f3k?for=zz-you#zz-prices", "https://boxworks.example/zz-old"
+	h, _, _ := goesOut(t, 100)
+	h.in(h.acme, func(s *store.Store) {
+		givesLink(t, s, "f1", given, "The guide")
+		linkWaits(t, s, "f1", waits)
+	})
+	at := itsFreebie + "/turn-on"
+	none := func(where string, a answer) {
+		t.Helper()
+		showsNoPart(t, "ACT-R5", where, a.body+"\n"+html.UnescapeString(a.body)+"\n"+a.to+"\n"+fmt.Sprint(a.header), "files.example.net", "zz-lists", "zz9f3k", "zz-you", "zz-prices", "zz-old")
+	}
+	h.everyRole(func(role roles.Role, v *visitor) {
+		a := v.get(v.root + at)
+		if role != roles.Member {
+			if page := v.lands(a); page.path != v.root+itsFreebie || page.buttonOf(turnItOn) == nil || !strings.Contains(plainly(page).reads(), waits) {
+				t.Errorf("E12 an %s is led to %s, with the buttons %q", role, page.path, buttonsOf(mainOf(page)))
+			}
+			return
+		}
+		page := plainly(must(t, a, http.StatusOK))
+		page.saysAll(t, "ACT-R5 a link that waits", notYours, "Added by "+formBuilder)
+		if !regexp.MustCompile(`(?i)\blink\b`).MatchString(mainOf(page).reads()) {
+			t.Errorf("ACT-R5 a member is not told that it is a link that waits: %q", mainOf(page).reads())
+		}
+		if got := buttonsOf(mainOf(page)); len(got) != 0 {
+			t.Errorf("ACT-R5 a member has the buttons %q", got)
+		}
+		none("the page of a link that waits", a)
+		ada := h.as(h.ada, h.acme)
+		gift := must(t, ada.get(ada.root+itsFreebie), http.StatusOK)
+		for _, button := range []string{turnItOn, dropIt} {
+			path, form := ada.fills(gift, button, nil)
+			got := v.post(path, form)
+			none(button, got)
+			if is := isRefusal(v, "POST", got); is != "" {
+				t.Errorf("TAG-AC9 a member presses %q: %s", button, is)
+			}
+		}
+		none("the page of the freebie", v.get(v.root+itsFreebie))
+		eachPageOf(t, v, func(path string) bool { return strings.HasPrefix(path, v.root+"/") }, func(path, _ string, a answer) { none(path, a) })
+		h.in(h.acme, func(s *store.Store) {
+			if got := waitsAt(t, s, "f1"); got != waits {
+				t.Errorf("TAG-R6 after a member was there %q waits", got)
+			}
+		})
+	})
+
+	// With none that waits there is nothing to say, and nothing of what is given.
+	h.in(h.acme, func(s *store.Store) {
+		if err := s.DropLink("f1"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	h.becomes(h.mia, h.acme, roles.Member)
+	mia := h.as(h.mia, h.acme)
+	a := mia.get(mia.root + at)
+	for _, page := range []answer{a, mia.lands(a)} {
+		if none("with none that waits", page); page.status >= 500 || strings.Contains(page.words, notYours) {
+			t.Errorf("ACT-R5 with none that waits a member gets %d, %q", page.status, mainOf(page).words)
+		}
+	}
+	if a := mia.get(mia.root + "/admin/forms/zz-never/freebie/turn-on"); a.status != http.StatusNotFound {
+		t.Errorf("ORG-AC9 of a form that is not there: %d, want 404", a.status)
 	}
 }
 
@@ -174,7 +309,7 @@ func TestALinkFromAnotherSiteTurnsNothingOn(t *testing.T) { // TAG-AC9, TAG-R6
 			}
 			bothWait(path + " from " + what)
 		}
-		if a := ada.get(path + "?" + form.Encode()); a.status != http.StatusOK && a.status != http.StatusMethodNotAllowed {
+		if a := ada.get(path + "?" + form.Encode()); a.status != http.StatusOK && a.status != http.StatusFound && a.status != http.StatusMethodNotAllowed {
 			t.Errorf("TAG-R6 %s opened with all that the button sends: %d", path, a.status)
 		}
 		bothWait(path + " opened with all that the button sends")

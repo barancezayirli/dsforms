@@ -212,6 +212,46 @@ func TestWhatWaitsForATagStillGoesOutOnceTheStepIsForEveryMessage(t *testing.T) 
 	b.want("TAG-R3 a later one that gets the tag", b.ran("new"), "email waits 0")
 }
 
+// TestWhatCameBeforeAStepWasForEveryMessageDoesNotGetIt, however it comes to the inbox after the change.
+// The step beside it was for every message all the time, and is done for each.
+func TestWhatCameBeforeAStepWasForEveryMessageDoesNotGetIt(t *testing.T) { // TAG-R3, E4
+	t.Parallel()
+	for from, tc := range map[string]struct{ comes, in func(b *box) }{
+		"it was in the inbox": {func(b *box) { b.comes("old", 9) }, func(*box) {}},
+		"held as it came":     {func(b *box) { b.spam("old", 9) }, func(b *box) { b.release(9, "old") }},
+		"marked as spam": {func(b *box) {
+			b.comes("old", 9)
+			b.must(second(b.HoldByHand("old", "ada", b.limits(9, 9))))
+		}, func(b *box) { b.release(9, "old") }},
+		"marked as spam after the change": {func(b *box) { b.comes("old", 9) }, func(b *box) {
+			b.must(second(b.HoldByHand("old", "ada", b.limits(9, 9))))
+			b.release(9, "old")
+		}},
+		"it was over the limit": {func(b *box) { b.comes("old", 0) }, func(b *box) { b.letIn(9) }},
+	} {
+		t.Run(from, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.aWhileAgo()
+			id := b.hasFor(forLead, "f1", mailTo)[0]
+			b.hasFor("", "f1", chatTo)
+			tc.comes(b)
+			one := b.changeOf(id)
+			one.OnlyTag = ""
+			b.must(b.ChangeStep(one))
+			b.now = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+			tc.in(b)
+			b.want("TAG-R3 the step for every message since", b.ran("old"), "slack waits 0")
+			b.tags("old", forLead)
+			b.want("TAG-R3 with the tag that it was for", b.ran("old"), "slack waits 0")
+			b.want("TAG-R3 what is due", b.due(), "old slack")
+			b.spam("new", 9)
+			b.release(9, "new")
+			b.want("TAG-R3 one that came since, and was held", b.ran("new"), "email waits 0, slack waits 0")
+		})
+	}
+}
+
 // TestAnotherTagOnThePageLeavesOutWhatWaits, as SaveStep does (T47).
 func TestAnotherTagOnThePageLeavesOutWhatWaits(t *testing.T) { // TAG-R3, E9
 	t.Parallel()

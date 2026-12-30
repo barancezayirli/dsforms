@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // played is what a play knows of one step of one message, by what it did itself.
@@ -41,7 +42,7 @@ var ofTags = []string{"", "a", "b", "w"}
 // that end in between: no step is done twice for a message, or for one that has not its tag, is
 // spam, came while the step waited or had another tag, or was never tagged while it was on; none comes in a pause or
 // after its last try. At the end each that was owed was done, also where its step was one for every message and got a
-// tag since, or the other way round.
+// tag since, or the other way round. What came before that, also as spam, is not sent by "Not spam".
 func TestWhateverHappensAStepForATagRunsOnce(t *testing.T) { // TAG-R3, TAG-AC5, E1 to E5, E9
 	t.Parallel()
 	var sum sync.Map
@@ -70,7 +71,8 @@ func TestWhateverHappensAStepForATagRunsOnce(t *testing.T) { // TAG-R3, TAG-AC5,
 	t.Log(saw)
 	for _, what := range []string{"sent because of a tag", "tried again", "not tried again", "paused", "in a pause without its tag", "failed for good", "cut off at the last try", "tagged since it was turned on",
 		"under way as its step got another tag", "spam as its step got another tag",
-		"owed as its step got its first tag", "owed as its step lost its tag", "sent after its step got a tag"} {
+		"owed as its step got its first tag", "owed as its step lost its tag", "sent after its step got a tag",
+		"not spam, and from before its step was for every message", "not spam, and owed as it came as spam"} {
 		if saw[what] < 3 && !t.Failed() {
 			t.Errorf("%s: %d times over all plays, so this tests little", what, saw[what])
 		}
@@ -89,6 +91,7 @@ type play struct {
 	step   map[string]string   // their ids
 	ids    []string            // the messages
 	held   map[string]bool     // those that are spam now
+	never  map[string]bool     // those of them that came as spam, and were never in the inbox
 	tags   map[string][]string // of each message, in their order
 	of     map[string]map[string]*played
 	sent   int            // because of a tag
@@ -98,7 +101,7 @@ type play struct {
 func newPlay(t *testing.T, seed uint64) *play {
 	path := filepath.Join(t.TempDir(), "work.db")
 	p := &play{t: t, b: newBox(t, path), path: path, chance: rand.New(rand.NewPCG(seed, 47)), waits: true, tag: map[string]string{"": "", "a": "a", "b": "b", "w": "w"},
-		on: map[string]bool{"": true, "a": true, "b": true}, step: map[string]string{}, held: map[string]bool{},
+		on: map[string]bool{"": true, "a": true, "b": true}, step: map[string]string{}, held: map[string]bool{}, never: map[string]bool{},
 		tags: map[string][]string{}, of: map[string]map[string]*played{}, saw: map[string]int{}}
 	// Some writes go by the clock of the computer, and a claim that is a year off holds for none.
 	p.b.now = time.Now().UTC().Truncate(time.Second)
@@ -118,14 +121,19 @@ func (p *play) does(n int) string {
 	p.t.Helper()
 	b, pick := p.b, p.chance.IntN(24)
 	if pick == 0 || len(p.ids) == 0 {
-		id := fmt.Sprint("m", n)
-		p.b.must(second(b.TakeSubmission(b.typed(id, "f1"), NoLimit())))
+		id, spam := fmt.Sprint("m", n), p.chance.IntN(3) == 0
+		if spam {
+			p.b.must(second(b.TakeHeldSubmission(b.typed(id, "f1"), 9, 6, reasons, b.limits(999, 999))))
+		} else {
+			p.b.must(second(b.TakeSubmission(b.typed(id, "f1"), NoLimit())))
+		}
+		p.held[id], p.never[id] = spam, spam
 		p.ids, p.of[id] = append(p.ids, id), map[string]*played{}
 		for _, tag := range ofTags {
-			every := p.on[tag] && p.tag[tag] == ""
+			every := !spam && p.on[tag] && p.tag[tag] == ""
 			p.of[id][tag] = &played{owed: every, had: every, most: RunTries}
 		}
-		return "comes " + id
+		return fmt.Sprint("comes ", id, ", spam: ", spam)
 	}
 	// The newest few, so that much happens to one.
 	id := p.ids[max(0, len(p.ids)-1-p.chance.IntN(4))]
@@ -194,8 +202,7 @@ func (p *play) does(n int) string {
 		return fmt.Sprint("untag ", tag, " of ", id, ", gone: ", gone)
 	case pick < 12:
 		if p.held[id] {
-			b.release(999, id)
-			p.held[id] = false
+			p.letsIn(id)
 			return "not spam " + id
 		}
 		b.must(second(b.HoldByHand(id, "ada", b.limits(999, 999))))
@@ -234,6 +241,26 @@ func (p *play) does(n int) string {
 	default:
 		return p.works(pick < 20)
 	}
+}
+
+// letsIn has somebody say "Not spam". One that comes to the inbox for the first time gets the steps for
+// every message that are on, but for one that was made so after it came.
+func (p *play) letsIn(id string) {
+	p.t.Helper()
+	p.b.release(999, id)
+	for step, one := range p.of[id] {
+		if p.tag[step] != "" || !p.on[step] {
+			continue
+		}
+		switch {
+		case one.old && !one.had && !one.free && !one.unsure:
+			p.saw["not spam, and from before its step was for every message"]++
+		case p.never[id] && !one.old:
+			one.owed, one.had = true, true
+			p.saw["not spam, and owed as it came as spam"]++
+		}
+	}
+	p.held[id], p.never[id] = false, false
 }
 
 // rather is one step of a message of which is so, by chance, or else the one that was picked.
@@ -302,6 +329,9 @@ func (p *play) changes(step, tag string) string {
 	free := p.tag[step] == "" || tag == ""
 	for id, of := range p.of {
 		one := of[step]
+		if p.never[id] { // nothing is owed yet, and it came before this
+			continue
+		}
 		if free { // what is owed stays so
 			if one.free = one.free || one.owed || one.unsure; one.owed && !one.unsure && !p.held[id] {
 				p.saw[map[bool]string{true: "owed as its step lost its tag", false: "owed as its step got its first tag"}[tag == ""]]++
@@ -320,11 +350,21 @@ func (p *play) changes(step, tag string) string {
 		one.owed, one.cut, one.asked = false, false, false
 	}
 	p.tag[step] = tag
-	return fmt.Sprintf("%q is for %s now", step, tag)
+	said := fmt.Sprintf("%q is for %q now", step, tag)
+	if tag == "" { // rather what is spam from before is let in right after
+		for _, id := range slices.Backward(p.ids) {
+			if p.held[id] && p.of[id][step].old && !p.of[id][step].had {
+				p.letsIn(id)
+				return said + ", and not spam " + id
+			}
+		}
+	}
+	return said
 }
 
 // anew has a person do what makes a step a new rule: every message there is came before it. That
-// holds from the moment of the computer's clock, which is put to that of the play once it is seen.
+// holds from the moment of the computer's clock, which is put to that of the play once it is seen,
+// in whichever columns of the step it was written.
 func (p *play) anew(step string, do func(shown Step) error) {
 	p.t.Helper()
 	b, from := p.b, time.Now().Truncate(time.Second)
@@ -333,14 +373,34 @@ func (p *play) anew(step string, do func(shown Step) error) {
 		b.must(err)
 		return all[slices.IndexFunc(all, func(o Step) bool { return o.ID == p.step[step] })]
 	}
+	was := p.moments(step)
 	b.must(do(shown()))
 	if now := shown(); now.OnlyTag != "" && (now.AddedAt.Before(from) || now.AddedAt.After(time.Now())) {
 		p.fails("%q was changed at %v, and is from %v", step, from, now.AddedAt)
 	}
-	b.must(second(b.DB().Exec("UPDATE steps SET added_at = ? WHERE id = ?", stamp(b.now), p.step[step])))
+	for column, at := range p.moments(step) {
+		if column == "added_at" || at != "" && at != was[column] {
+			b.must(second(b.DB().Exec("UPDATE steps SET "+column+" = ? WHERE id = ?", stamp(b.now), p.step[step])))
+		}
+	}
 	for _, of := range p.of {
 		of[step].old = true
 	}
+}
+
+// moments are the times that a step has, by their columns.
+func (p *play) moments(step string) map[string]string {
+	p.t.Helper()
+	b, out := p.b, map[string]string{}
+	columns, err := dbconn.All(b.DB(), func(row dbconn.RowScanner) (name string, err error) { return name, row.Scan(&name) },
+		"SELECT name FROM pragma_table_info('steps') WHERE type = 'DATETIME'")
+	b.must(err)
+	for _, column := range columns {
+		var at string
+		b.must(b.DB().QueryRow("SELECT CAST("+column+" AS TEXT) FROM steps WHERE id = ?", p.step[step]).Scan(&at))
+		out[column] = at
+	}
+	return out
 }
 
 // has says whether a step is for a message, by the tags that it has or by what it was for before.
@@ -561,8 +621,7 @@ func (p *play) ends() {
 	b := p.b
 	for _, id := range p.ids {
 		if p.held[id] {
-			b.release(999, id)
-			p.held[id] = false
+			p.letsIn(id)
 		}
 	}
 	p.each(func(id, tag string, one *played) bool {
