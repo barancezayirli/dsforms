@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/setup"
@@ -41,10 +42,14 @@ const (
 	noWaitlists = "this token is limited to particular forms, so it can't add to a waitlist. A person can do it here: "
 )
 
-// broke logs what went wrong of ours, and gives what the agent is told of it. what names a tool
-// and ids, never what was typed.
+// broke logs what went wrong of ours, and gives what the agent is told of it: that the database
+// is busy where it is, and never an error in its own words. what names a tool and ids, never what
+// was typed.
 func broke(what string, err error) error {
 	log.Printf("mcp: %s: %v", what, err)
+	if dbconn.Busy(err) {
+		return errors.New(dbconn.BusyText)
+	}
 	return errors.New(notDone)
 }
 

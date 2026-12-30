@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -486,6 +487,15 @@ func (s *Server) inScope(req *mcp.CallToolRequest, id string) (store.Submission,
 	return sub, nil
 }
 
+// notRead is what the agent is told where inScope failed.
+func notRead(tool string, err error) error {
+	var gone notThere
+	if errors.As(err, &gone) {
+		return err
+	}
+	return broke(tool, err)
+}
+
 // formNames maps form ids to display names for the listings that span forms.
 //
 // A failure is returned rather than swallowed: every row's form name degrades at
@@ -778,11 +788,11 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		limit := clampLimit(in.Limit)
 		subs, err := s.store.ListSubmissionsAfter(in.FormID, filter, tagged, tokenForms(req), after, limit+1, clampOffset(in.Offset))
 		if err != nil {
-			return nil, listSubmissionsOut{}, fmt.Errorf("listing submissions: %w", err)
+			return nil, listSubmissionsOut{}, broke("list_submissions: listing submissions", err)
 		}
 		names, err := s.formNames(tokenForms(req))
 		if err != nil {
-			return nil, listSubmissionsOut{}, err
+			return nil, listSubmissionsOut{}, broke("list_submissions", err)
 		}
 
 		next := ""
@@ -792,7 +802,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		}
 		read, err := s.around(subs...)
 		if err != nil {
-			return nil, listSubmissionsOut{}, err
+			return nil, listSubmissionsOut{}, broke("list_submissions", err)
 		}
 
 		out := listSubmissionsOut{Status: status, Next: next, Submissions: make([]submissionOut, 0, len(subs))}
@@ -815,23 +825,23 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		}
 		sub, err := s.inScope(req, in.SubmissionID)
 		if err != nil {
-			return nil, getSubmissionOut{}, err
+			return nil, getSubmissionOut{}, notRead("get_submission", err)
 		}
 		names, err := s.formNames(tokenForms(req))
 		if err != nil {
-			return nil, getSubmissionOut{}, err
+			return nil, getSubmissionOut{}, broke("get_submission", err)
 		}
 		signals, err := s.reasonsOf(req)(sub.ID)
 		if err != nil {
-			return nil, getSubmissionOut{}, fmt.Errorf("reading the spam breakdown: %w", err)
+			return nil, getSubmissionOut{}, broke("get_submission: reading the spam breakdown", err)
 		}
 		steps, err := s.stepsOf(sub.ID)
 		if err != nil {
-			return nil, getSubmissionOut{}, fmt.Errorf("reading what happened next: %w", err)
+			return nil, getSubmissionOut{}, broke("get_submission: reading what happened next", err)
 		}
 		read, err := s.around(sub)
 		if err != nil {
-			return nil, getSubmissionOut{}, err
+			return nil, getSubmissionOut{}, broke("get_submission", err)
 		}
 		return guarded(getSubmissionOut{
 			Submission: s.toSubmission(sub, names[sub.FormID], read),
@@ -855,7 +865,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		}
 		results, err := s.store.SearchSubmissions(in.Query, tokenForms(req), clampLimit(in.Limit))
 		if err != nil {
-			return nil, listSubmissionsOut{}, fmt.Errorf("searching: %w", err)
+			return nil, listSubmissionsOut{}, broke("search_submissions: searching", err)
 		}
 		found := make([]store.Submission, len(results))
 		for i, r := range results {
@@ -863,7 +873,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		}
 		read, err := s.around(found...)
 		if err != nil {
-			return nil, listSubmissionsOut{}, err
+			return nil, listSubmissionsOut{}, broke("search_submissions", err)
 		}
 		out := listSubmissionsOut{Status: "all", Submissions: make([]submissionOut, 0, len(results))}
 		for _, r := range results {
@@ -900,27 +910,27 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		// call that answers 0 is indistinguishable from a fresh install.
 		counts, err := s.store.NavCounts(tokenForms(req))
 		if err != nil {
-			return nil, statsOut{}, fmt.Errorf("reading counts: %w", err)
+			return nil, statsOut{}, broke("get_stats: reading counts", err)
 		}
 		total, err := s.store.CountAllSubmissions(tokenForms(req))
 		if err != nil {
-			return nil, statsOut{}, fmt.Errorf("counting submissions: %w", err)
+			return nil, statsOut{}, broke("get_stats: counting submissions", err)
 		}
 		held, totalInWindow, err := s.store.HeldSince(days, tokenForms(req))
 		if err != nil {
-			return nil, statsOut{}, fmt.Errorf("reading the quarantine rate: %w", err)
+			return nil, statsOut{}, broke("get_stats: reading the quarantine rate", err)
 		}
 		perForm, err := s.store.PerFormStats(tokenForms(req))
 		if err != nil {
-			return nil, statsOut{}, fmt.Errorf("reading per-form statistics: %w", err)
+			return nil, statsOut{}, broke("get_stats: reading per-form statistics", err)
 		}
 		perDay, err := s.store.SubmissionsPerDay(days, tokenForms(req))
 		if err != nil {
-			return nil, statsOut{}, fmt.Errorf("reading per-day statistics: %w", err)
+			return nil, statsOut{}, broke("get_stats: reading per-day statistics", err)
 		}
 		tallies, err := s.store.TopSpamSignals(days, tokenForms(req))
 		if err != nil {
-			return nil, statsOut{}, fmt.Errorf("reading spam signal tallies: %w", err)
+			return nil, statsOut{}, broke("get_stats: reading spam signal tallies", err)
 		}
 
 		out := statsOut{
@@ -1012,7 +1022,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 
 		// Read first: a token changes only what it reaches.
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
-			return nil, okOut{}, err
+			return nil, okOut{}, notRead("mark_read", err)
 		}
 
 		var err error
@@ -1026,7 +1036,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			return nil, okOut{}, noSuchSubmission(in.SubmissionID)
 		}
 		if err != nil {
-			return nil, okOut{}, fmt.Errorf("marking %s: %w", verb, err)
+			return nil, okOut{}, broke("mark_read: marking "+verb, err)
 		}
 		return nil, okOut{OK: true, Message: "Submission " + in.SubmissionID + " marked " + verb + "."}, nil
 	})
@@ -1050,7 +1060,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			return nil, okOut{}, err
 		}
 		if err := s.store.MarkAllRead(in.FormID); err != nil {
-			return nil, okOut{}, fmt.Errorf("marking all read: %w", err)
+			return nil, okOut{}, broke("mark_all_read: marking all read", err)
 		}
 		return nil, okOut{OK: true, Message: "Every submission in " + name + " is marked read."}, nil
 	})
@@ -1072,12 +1082,12 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		// and with the same answer a missing one gets.
 		was, err := s.inScope(req, in.SubmissionID)
 		if err != nil {
-			return nil, markSpamOut{}, err
+			return nil, markSpamOut{}, notRead("mark_spam", err)
 		}
 		// Also read first: the answer says where its address is.
 		read, err := s.around(was)
 		if err != nil {
-			return nil, markSpamOut{}, err
+			return nil, markSpamOut{}, broke("mark_spam", err)
 		}
 		sub, err := s.store.HoldByHand(in.SubmissionID, s.actor(req), s.opts.Limits.Allowance())
 		switch {
@@ -1088,7 +1098,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			// telling a model otherwise invites it to try something destructive.
 			return nil, markSpamOut{}, fmt.Errorf("submission %q is already in quarantine", in.SubmissionID)
 		case err != nil:
-			return nil, markSpamOut{}, fmt.Errorf("marking as spam: %w", err)
+			return nil, markSpamOut{}, broke("mark_spam: marking as spam", err)
 		}
 
 		// The message has moved: from here on nothing may say that it failed.
@@ -1151,13 +1161,13 @@ func (s *Server) registerDeleteTools(srv *mcp.Server) {
 		// Read first: a token deletes only what it reaches. What is gone by
 		// the time of the delete is reported the same way, never as a success.
 		if _, err := s.inScope(req, in.SubmissionID); err != nil {
-			return nil, okOut{}, err
+			return nil, okOut{}, notRead("delete_submission", err)
 		}
 		if err := s.store.DeleteSubmission(in.SubmissionID); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return nil, okOut{}, noSuchSubmission(in.SubmissionID)
 			}
-			return nil, okOut{}, fmt.Errorf("deleting submission: %w", err)
+			return nil, okOut{}, broke("delete_submission: deleting submission", err)
 		}
 		return nil, okOut{OK: true, Message: "Submission " + in.SubmissionID + " deleted permanently."}, nil
 	})
@@ -1184,7 +1194,7 @@ func (s *Server) registerDeleteTools(srv *mcp.Server) {
 		}
 		n, err := s.store.DeleteHeld(in.SubmissionIDs, tokenForms(req))
 		if err != nil {
-			return nil, deleteCountOut{}, fmt.Errorf("deleting quarantined submissions: %w", err)
+			return nil, deleteCountOut{}, broke("delete_quarantined: deleting quarantined submissions", err)
 		}
 		// The count is what actually went, not what was asked for: DeleteHeld
 		// scopes its statement to held rows, so ids naming an accepted or
@@ -1236,7 +1246,7 @@ func (s *Server) registerDeleteTools(srv *mcp.Server) {
 				mismatch.Actual, scope, mismatch.Expected)}, nil
 		}
 		if err != nil {
-			return nil, deleteCountOut{}, fmt.Errorf("emptying quarantine: %w", err)
+			return nil, deleteCountOut{}, broke("empty_quarantine: emptying quarantine", err)
 		}
 		return nil, deleteCountOut{OK: true, Deleted: n,
 			Message: fmt.Sprintf("Deleted %d quarantined submissions (%s).", n, scope)}, nil
@@ -1296,7 +1306,7 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			}
 			rules, err := s.store.ListFilterRules()
 			if err != nil {
-				return nil, listRulesOut{}, fmt.Errorf("listing filter rules: %w", err)
+				return nil, listRulesOut{}, broke("list_filter_rules: listing filter rules", err)
 			}
 			out := listRulesOut{Rules: make([]ruleOut, 0, len(rules))}
 			for _, r := range rules {
@@ -1328,12 +1338,15 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			rule, err := s.store.AddFilterRule(screen.KindBlock, strings.TrimSpace(in.Type), in.Value, in.Note)
 			if err != nil {
 				// A rule that can't be one is refused in the sentence of the rules
-				// page. Any other error, such as a duplicate, names itself too.
+				// page, and one that is there names itself.
 				var invalid store.InvalidRuleError
-				if errors.As(err, &invalid) {
+				switch {
+				case errors.As(err, &invalid):
 					return nil, addBlockRuleOut{}, invalid
+				case errors.Is(err, store.ErrRuleExists):
+					return nil, addBlockRuleOut{}, err
 				}
-				return nil, addBlockRuleOut{}, err
+				return nil, addBlockRuleOut{}, broke("add_block_rule", err)
 			}
 			return nil, addBlockRuleOut{
 				OK:      true,
@@ -1366,20 +1379,20 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 		}
 		subs, err := s.store.HeldSubmissionsWhere(filter, clampLimit(in.Limit), clampOffset(in.Offset))
 		if err != nil {
-			return nil, quarantineOut[T]{}, fmt.Errorf("listing quarantine: %w", err)
+			return nil, quarantineOut[T]{}, broke("list_quarantine: listing quarantine", err)
 		}
 		total, err := s.store.CountHeld(filter)
 		if err != nil {
-			return nil, quarantineOut[T]{}, fmt.Errorf("counting quarantine: %w", err)
+			return nil, quarantineOut[T]{}, broke("list_quarantine: counting quarantine", err)
 		}
 		names, err := s.formNames(tokenForms(req))
 		if err != nil {
-			return nil, quarantineOut[T]{}, err
+			return nil, quarantineOut[T]{}, broke("list_quarantine", err)
 		}
 
 		read, err := s.around(subs...)
 		if err != nil {
-			return nil, quarantineOut[T]{}, err
+			return nil, quarantineOut[T]{}, broke("list_quarantine", err)
 		}
 		reasons, said := s.reasonsOf(req), saying(req)
 		out := quarantineOut[T]{Total: total, Submissions: make([]T, 0, len(subs))}
@@ -1390,7 +1403,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 				// silently comes back empty is indistinguishable from a
 				// submission held for no recorded reason, which is the thing
 				// the breakdown exists to rule out.
-				return nil, quarantineOut[T]{}, fmt.Errorf("reading the breakdown for %s: %w", sub.ID, err)
+				return nil, quarantineOut[T]{}, broke("list_quarantine: reading the breakdown of "+logline.ID(sub.ID), err)
 			}
 			out.Submissions = append(out.Submissions, said(sub, heldOut{
 				submissionOut: s.toSubmission(sub, names[sub.FormID], read),
@@ -1444,13 +1457,13 @@ func addListForms[T any](s *Server, srv *mcp.Server, of func() func(formOut) T) 
 		said := of()
 		forms, err := s.store.ListForms(tokenForms(req))
 		if err != nil {
-			return nil, formsOut[T]{}, fmt.Errorf("listing forms: %w", err)
+			return nil, formsOut[T]{}, broke("list_forms: listing forms", err)
 		}
 		// Per-form received/held come from the aggregate the overview already
 		// uses, rather than a second count per form in a loop.
 		stats, err := s.store.PerFormStats(tokenForms(req))
 		if err != nil {
-			return nil, formsOut[T]{}, fmt.Errorf("reading form statistics: %w", err)
+			return nil, formsOut[T]{}, broke("list_forms: reading form statistics", err)
 		}
 		byID := make(map[string]store.FormStats, len(stats))
 		for _, st := range stats {
