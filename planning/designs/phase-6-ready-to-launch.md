@@ -15,7 +15,7 @@ In the main database of the hosted service; an organization's own file gets noth
 | Table | Change |
 |---|---|
 | `organizations` | `suspended_at`, `suspended_why` (what the customer is told) |
-| `service_log` (new) | when, who (a person, or which agent of whom), what, about which organization or account (its id), the reason, how it ended. Only ever added to; no name, address or message in it |
+| `service_log` (new) | when, who (a person, or which agent of whom), what, about which organization or account (its id), how it ended; the reason stands with the organization, since it is free text. Only ever added to; no name, address or message in it |
 | `deletions_asked` (new) | what is to go, its id, the reason, who asked, until when, answered how and when |
 | `owner_tokens` (new) | the tokens and connected apps of the service's owner, with their three permissions; a token of a customer is never looked for here, nor the other way |
 | `terms_accepted` | as it is: one row for each person and version |
@@ -49,9 +49,13 @@ An existing database gets the columns empty. The version before does not know a 
 | E3 | The plans on the website | from the main database, as the page "Choose a plan" reads them, never from Stripe during a visit. Stripe away: the last ones. Nothing on sale yet: the page says that plans come soon, with "Start free" and "Host it yourself" and no price |
 | E4 | Who runs the service: name, person or company, postal address, contact, the place whose law holds | each a setting of its own; changed there and started again, every legal page and every email of ours that names it has the new one. One missing or empty: the hosted program does not start and names the setting |
 | E5 | A new version of the terms | told by email to every account 30 to 60 days before it holds, with what changes; from that day asked once at the next page of the app, before anything else; "Export everything" and "Delete your account" stay open. Forms go on taking messages, agents and tokens go on working. A change of the privacy text alone is told, not asked |
-| E6 | An organization is suspended | its forms and waitlists answer that the form is closed, and nothing is stored; its hosted form, freebie and thanks pages too; the page to leave a waitlist goes on working. Nobody opens its pages but `org.suspended`; its tokens and connected apps are refused with that reason. "Export everything" goes on for its owner |
+| E6 | An organization is suspended | its forms and waitlists answer that the form is closed, and nothing is stored; its hosted form, freebie and thanks pages too; the page to leave a waitlist goes on working. Nobody opens its pages but `org.suspended`; its tokens and connected apps are refused with that reason. "Export everything" goes on for its owner, who can also leave it or delete it: deleting ends its subscription too, since the page to cancel is closed, and nothing is paid back by that |
 | E7 | What was under way when it is suspended | steps, emails and lists stop before the next one and wait; after "restored" they go on, but for what is older than its own last try. Old messages are deleted as always |
-| E8 | A suspended organization pays | its subscription is paused at Stripe, invoices of that time are void. What it paid is not paid back by itself. Restored: charged again from the next 1st. Stripe is away: tried again until it is done, and the log says that it waits. The month's end and the nightly comparison know the pause |
+| E8 | A suspended organization pays | nothing is charged while it is suspended. At Stripe a pause alone voids only the bills of a month (`research/phase-6-stripe-pause.md`), so suspending does four things, each tried again until it is done, and the log says what still waits: every running subscription is paused, also one that appears later; open payment pages and a change that waits for the bank are ended; an open bill is not tried again, by Stripe or by us; a payment that still came through is paid back. What was paid before is not paid back by itself |
+| E8a | It was late with a payment when it was suspended | its 14 days stand still, no try and no email about it. Restored: they go on where they stopped, and the open bill, which is for the time before, is asked for again |
+| E8b | A smaller plan or an end was chosen for the 1st | happens as it was chosen. Ended: once restored it has the first plan |
+| E8c | Restored | charged again from the next 1st. On a 1st itself the pause ends only when that day's bill is void, since Stripe would charge a bill that is still a draft. In a month that was not charged, a bigger plan is counted against the old one as in any month: a little in the customer's favour, once |
+| E8d | Reading a paused subscription | it says that it is paused, wherever we read it: the month's end, the nightly comparison and the list of bills, where such a month stands as "Not charged" |
 | E9 | Suspending twice, restoring one that is open, two at once | the same end, one email, the log has both |
 | E10 | A deletion is asked for | nothing changes. The answer to the agent has a link; the page stands for a day. A second one for the same thing gives the same page. Whoever may delete is asked again at the click what goes with it: numbers are of now |
 | E11 | The organization still pays; the account is the only owner somewhere | the page says what to do first, in the words of today's pages |
@@ -84,7 +88,7 @@ Written in plain words, by the lead, from the program and the research; each poi
 
 | Risk | How we know | What then |
 |---|---|---|
-| Pausing at Stripe does something else on the 1st than its guide says | T60 tries it on Stripe's test clock before anything is built on it | without the pause: suspend cancels at the month's end and restoring starts anew; the owner is asked |
+| A way to be charged while suspended is overlooked | T60 tried the pause on Stripe's test clock (2026-12-30): it voids the bills of a month and nothing else, so E8 closes the others one by one, and each has its test on the made-up Stripe | what came through is paid back |
 | OpenPanel can't join a visit with a sign-up as its code reads | T60 runs the real 2.3.0 | the two are counted apart; the owner is told |
 | A place forgets that an organization is suspended | a test walks through every route, tool, runner and night job there is, so a new one fails until it is judged | – |
 | A legal text says something the program does not do | every sentence about the product names the test or line that holds it, in a list beside the text; a number in a text comes from the code | – |
