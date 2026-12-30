@@ -13,7 +13,9 @@ import (
 )
 
 const (
-	verifyFor = 24 * time.Hour
+	// VerifyHours is how long the link that confirms an address works.
+	VerifyHours = 24
+	verifyFor   = VerifyHours * time.Hour
 	// A browser can ask for the email again this long after it last did.
 	againAfter = time.Minute
 	// The page to wait on waits this long to say what became of the email.
@@ -75,7 +77,7 @@ func (a *Accounts) about(token string, change func(*signUp)) {
 
 func (a *Accounts) signUpData() handler.SignUpData {
 	return handler.SignUpData{AssetVer: a.AssetVer, Root: a.root, Terms: []handler.Piece{
-		{Text: "I accept the "}, {Text: "terms", Href: a.TermsURL}, {Text: " and the "}, {Text: "privacy policy", Href: a.PrivacyURL}}}
+		{Text: "I accept the "}, {Text: "terms", Href: "/terms"}, {Text: " and the "}, {Text: "privacy policy", Href: "/privacy"}}}
 }
 
 // signUpAgain is where the button of a link that is too old leads a browser that waits for

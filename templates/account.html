@@ -36,7 +36,15 @@
     </div>
   </div>
 </form>
-{{- if .Hosted}}{{template "delete-card" .}}{{end}}
+{{- if .Hosted}}{{template "delete-card" .}}
+
+<nav class="cluster narrow legal-links" aria-label="Legal pages">
+  <a class="link" href="/terms">Terms</a>
+  <a class="link" href="/privacy">Privacy</a>
+  <a class="link" href="/acceptable-use">Acceptable use</a>
+  <a class="link" href="/data">Who is responsible for the data</a>
+</nav>
+{{- end}}
 {{- end}}
 {{end}}
 

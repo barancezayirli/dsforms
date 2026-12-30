@@ -5,23 +5,22 @@ import (
 	"fmt"
 	"log"
 	"net/netip"
+	"net/url"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/barancezayirli/formward/internal/sender"
-	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // Hosted is the settings of the hosted service. Its Dir is empty for an install.
 type Hosted struct {
-	Dir        string         // HOSTED_DIR, the folder with every database
-	TermsURL   string         // TERMS_URL
-	PrivacyURL string         // PRIVACY_URL
-	Terms      string         // TERMS_VERSION, which version of both: kept with each account
-	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
-	Contact    string         // CONTACT_EMAIL, where an owner asks for more
+	Dir     string         // HOSTED_DIR, the folder with every database
+	Own     []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
+	Contact string         // CONTACT_EMAIL, where an owner asks for more
 
 	Name        string   // SERVICE_NAME, who runs the service
 	Kind        string   // SERVICE_KIND, "person" or "company"
@@ -46,18 +45,129 @@ type Helper struct {
 
 // BackupDays is KEEP_BACKUPS_DAYS as a command reads it, and an error that names it where it is
 // missing or wrong.
-func BackupDays() (int, error) { panic("todo") }
+func BackupDays() (int, error) {
+	var why error
+	days := daysSetting("KEEP_BACKUPS_DAYS", func(format string, args ...any) { why = fmt.Errorf(format, args...) })
+	return days, why
+}
 
-// loadHosted reads what the hosted service needs besides the settings of an install; without
-// HOSTED_DIR it reads nothing more. It panics with everything that is missing or wrong at once, so that
+// The fewest and the most days that something is kept. The pages say "days", so one is not enough.
+const fewestDays, mostDays = 2, 3650
+
+// daysSetting reads a number of days. A refusal names the setting and never says its value.
+func daysSetting(name string, refuse func(format string, args ...any)) int {
+	typed := os.Getenv(name)
+	if strings.TrimSpace(typed) == "" {
+		refuse("%s is not set: how many days it is kept", name)
+		return 0
+	}
+	days, err := strconv.Atoi(typed)
+	if err != nil || days < fewestDays || days > mostDays {
+		refuse("%s has to be a whole number of days from %d to %d", name, fewestDays, mostDays)
+		return 0
+	}
+	return days
+}
+
+// lineSetting reads a setting that the legal pages show: one line, with nothing that turns the
+// direction of what follows.
+func lineSetting(name, what string, refuse func(format string, args ...any)) string {
+	typed := os.Getenv(name)
+	switch {
+	case strings.TrimSpace(typed) == "":
+		refuse("%s is not set: %s", name, what)
+	case strings.ContainsFunc(typed, sender.BreaksOrTurns):
+		refuse("%s has a new line or a sign that can't be seen in it", name)
+	default:
+		return strings.TrimSpace(typed)
+	}
+	return ""
+}
+
+// helper reads "name | place | what for | messages", or "no messages" at the end.
+func helper(text string) (Helper, bool) {
+	parts := strings.Split(text, "|")
+	if len(parts) != 4 {
+		return Helper{}, false
+	}
+	for i := range parts {
+		if parts[i] = strings.TrimSpace(parts[i]); parts[i] == "" {
+			return Helper{}, false
+		}
+	}
+	h := Helper{Name: parts[0], Place: parts[1], For: parts[2], Messages: parts[3] == "messages"}
+	return h, h.Messages || parts[3] == "no messages"
+}
+
+const aHelper = "name | place | what for | messages, or no messages at the end"
+
+// helpers reads who helps to run the service: the server, the email, then the others. The
+// first two have every message, so they can't say that they come near none.
+func helpers(refuse func(format string, args ...any)) (all []Helper) {
+	for _, one := range []struct{ name, what string }{
+		{"HELPER_SERVER", "the company whose server it runs on, as " + aHelper},
+		{"HELPER_EMAIL", "the company that sends its emails, as " + aHelper},
+	} {
+		typed := lineSetting(one.name, one.what, refuse)
+		if typed == "" {
+			continue
+		}
+		h, ok := helper(typed)
+		if !ok || !h.Messages {
+			refuse("%s has to be name | place | what for | messages: every message goes through it", one.name)
+		}
+		all = append(all, h)
+	}
+	if strings.TrimSpace(os.Getenv("HELPER_OTHERS")) == "" {
+		return all
+	}
+	others := lineSetting("HELPER_OTHERS", "", refuse)
+	if others == "" {
+		return all
+	}
+	for _, typed := range strings.Split(others, ";") {
+		if strings.TrimSpace(typed) == "" {
+			continue
+		}
+		h, ok := helper(typed)
+		if !ok {
+			refuse("HELPER_OTHERS has to be %s, one after another with ; between", aHelper)
+			break
+		}
+		all = append(all, h)
+	}
+	return all
+}
+
+var aCurrency = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// theAddress is BASE_URL of the service, its scheme in small letters. Whoever signs in there types
+// a password, so it is https, but on the computer the service runs on.
+func theAddress(typed string) (string, bool) {
+	at, err := url.Parse(typed)
+	if err != nil || at.User != nil || at.Opaque != "" || at.Hostname() == "" {
+		return "", false
+	}
+	own := slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, at.Hostname())
+	if at.Scheme != "https" && (at.Scheme != "http" || !own) {
+		return "", false
+	}
+	_, rest, is := strings.Cut(typed, "://")
+	return at.Scheme + "://" + rest, is
+}
+
+// unused are the settings that the pages of our own took the place of.
+var unused = []string{"TERMS_URL", "PRIVACY_URL", "TERMS_VERSION"}
+
+// loadHosted reads what the hosted service needs besides the settings of an install, and BASE_URL
+// as the service takes it; without HOSTED_DIR it reads nothing. It panics with everything that is missing or wrong at once, so that
 // nobody has to start it again and again to learn what it asks for.
-func loadHosted() Hosted {
+func loadHosted() (Hosted, string) {
 	dir := os.Getenv("HOSTED_DIR")
 	if dir == "" {
-		return Hosted{}
+		return Hosted{}, ""
 	}
-	h := Hosted{Dir: dir, TermsURL: os.Getenv("TERMS_URL"), PrivacyURL: os.Getenv("PRIVACY_URL"),
-		Terms: strings.TrimSpace(os.Getenv("TERMS_VERSION"))}
+	h := Hosted{Dir: dir}
 	var wrong []string
 	refuse := func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) }
 
@@ -74,17 +184,25 @@ func loadHosted() Hosted {
 			refuse("%s is not set: %s", one.name, one.what)
 		}
 	}
-	for _, one := range []struct{ name, value string }{{"TERMS_URL", h.TermsURL}, {"PRIVACY_URL", h.PrivacyURL}} {
-		switch {
-		case one.value == "":
-			refuse("%s is not set: the page that somebody accepts at sign-up", one.name)
-		case urlsafe.RelativePath(one.value) || !urlsafe.ConfiguredRedirect(one.value):
-			refuse("%s has to be an address that starts with http:// or https://, got %q", one.name, one.value)
-		}
+	base := os.Getenv("BASE_URL")
+	if address, ok := theAddress(base); ok {
+		base = address
+	} else if base != "" {
+		refuse("BASE_URL has to start with https://, with no name or password in it: only localhost, 127.0.0.1 and [::1] are reached without")
 	}
-	if h.Terms == "" {
-		refuse("TERMS_VERSION is not set: which version of both somebody accepts, kept with their account")
+	h.Name = lineSetting("SERVICE_NAME", "who runs the service, as the legal pages name them", refuse)
+	if h.Kind = lineSetting("SERVICE_KIND", "person or company", refuse); h.Kind != "" && h.Kind != "person" && h.Kind != "company" {
+		refuse("SERVICE_KIND has to be person or company")
 	}
+	h.Address = lineSetting("SERVICE_ADDRESS", "where they get post, on one line", refuse)
+	h.Law = lineSetting("SERVICE_LAW", "the place whose law holds", refuse)
+	if h.Currency = lineSetting("SERVICE_CURRENCY", "the currency of what is answered for, as USD", refuse); h.Currency != "" && !aCurrency.MatchString(h.Currency) {
+		refuse("SERVICE_CURRENCY has to be three capital letters, as USD")
+	}
+	h.Helpers = helpers(refuse)
+	h.KeepBackups = daysSetting("KEEP_BACKUPS_DAYS", refuse)
+	h.KeepLogs = daysSetting("KEEP_LOGS_DAYS", refuse)
+	h.KeepVisits = daysSetting("KEEP_VISITS_DAYS", refuse)
 	if typed := os.Getenv("CONTACT_EMAIL"); typed == "" {
 		refuse("CONTACT_EMAIL is not set: the address an owner writes to for more than their plan has")
 	} else if address, ok := oneAddress(typed); ok {
@@ -110,7 +228,10 @@ func loadHosted() Hosted {
 	if os.Getenv("DIGEST_TO") != "" {
 		log.Printf("config: DIGEST_TO is left out: it would send what every organization holds to one address")
 	}
-	return h
+	if set := slices.DeleteFunc(slices.Clone(unused), func(name string) bool { return os.Getenv(name) == "" }); len(set) > 0 {
+		log.Printf("config: %s: not used any more, the service has its own legal pages", strings.Join(set, ", "))
+	}
+	return h, base
 }
 
 // Stripe is Stripe's two as a command reads them: both "" where neither is set, and an error

@@ -237,7 +237,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
 - `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
-  Stripe) → handler. `hosted.go` wires it
+  Stripe) → handler, legal. `hosted.go` wires it
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
   built in; a new one is a file there and a card in `internal/handler/tokens_skills.go`) imports nothing.
@@ -247,7 +247,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, letter, plan, reach, screen, sender, store, tags, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
-- `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
+- `screen` → sender · `config` → screen, sender, sqlfile · `broadcaster` → letter, store, underway
 - `mcpserver` → access, dbconn, fields, logline, plan, redact, roles, screen, sender, setup, steps, store, tags
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → fields, letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile

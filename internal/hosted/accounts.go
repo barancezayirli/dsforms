@@ -95,8 +95,7 @@ type Options struct {
 	SecretKey string
 	BaseURL   string // the address every link is made of
 
-	TermsURL, PrivacyURL string
-	Terms                string // which version of both somebody accepts
+	Terms string // which version of the terms somebody accepts
 
 	// Left takes the address of somebody who deleted their account off the forms of the
 	// organizations they were in, behind the answer.
