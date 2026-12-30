@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { App } from './support/app.ts';
+import { chance } from './support/chance.ts';
 import { beside } from './support/happened.ts';
 import { getsOne, gives, newForm } from './support/made.ts';
 import { bar, drawer, main, rowOf, rows, senders } from './support/parts.ts';
@@ -260,7 +261,7 @@ test.describe('S1: the panel is closed', () => {
 });
 
 test.describe('the list changes while a question is open', () => {
-  const gone = 'What you picked is no longer in the list, so nothing was deleted.';
+  const gone = 'This changed while you were asked, so nothing was deleted.';
   const question = (page: Page) => page.getByRole('dialog');
   const yes = (page: Page) => question(page).getByRole('button', { name: /^Delete/ });
 
@@ -368,17 +369,6 @@ test.describe('the list changes while a question is open', () => {
     await expect.poll(() => data.ids()).toEqual(['m-P01', 'm-P02', 'm-P04', 'm-P05']);
   });
 });
-
-/** Numbers from 0 up to 1 that are the same for the same seed (mulberry32). */
-function chance(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 for (const seed of [1, 2, 3]) {
   test(`TAG-AC2: played at random, seed ${seed}: what is ticked is what was picked and is still there, and that is deleted`, async ({ page, ownApp }) => {

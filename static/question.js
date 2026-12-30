@@ -66,44 +66,74 @@
     };
   }
 
-  // stands is a form and the button that sends it, as the page has them now: one that was drawn
-  // anew meanwhile is the one with the same address, and so the same message. It is null where
-  // there is none, or nothing is ticked any more.
-  function stands(form, by) {
-    var now = document.contains(form) ? form : $$('form').filter(function (one) {
-      return form.hasAttribute('action') && one.getAttribute('action') === form.getAttribute('action') && one.method === form.method;
-    })[0];
-    if (!now) return null;
-    var press = !by || document.contains(by) ? by : $$('button', now).filter(function (one) {
-      return one.name === by.name && one.value === by.value;
-    })[0];
-    return by && (!press || press.disabled) ? null : { form: now, by: press };
+  // sentBy is all that a form sends by this button: where to and how, every field, and apart from
+  // them what is ticked in the list that the button acts on.
+  function sentBy(form, by) {
+    var way = function (name) { return (by && by.getAttribute('form' + name)) || form.getAttribute(name) || ''; };
+    var picked = Array.prototype.filter.call(form.elements, function (el) { return el.matches('[data-bulk-item]') && el.checked; });
+    var fields = [];
+    new FormData(form).forEach(function (value, name) {
+      if (picked.some(function (box) { return box.name === name && box.value === value; })) return;
+      fields.push([name, typeof value === 'string' ? value : [value.name, value.size, value.name && value.lastModified]]);
+    });
+    if (by && by.name) fields.push([by.name, by.value]);
+    return {
+      all: JSON.stringify([new URL(way('action'), location.href).href, way('method').toLowerCase(), way('enctype'), fields]),
+      ticked: picked.map(function (box) { return box.value; })
+    };
   }
 
-  // askAgain has the open question, if there is one, say what is true of the page as it is now.
-  // What brings the page up to date calls it.
-  var askAgain = function () {};
+  // stands looks for the form and the button that send what the box asked about, as the page has
+  // them now. Fewer may be ticked by now, and everything else is the same. One that was drawn anew
+  // is looked for where it was first, and then around that. It is null where there is none.
+  function stands(form, by, places, was) {
+    var sends = function (one, button) {
+      if (button && (button.disabled || button.form !== one) || !questionOf(one, button)) return false;
+      var now = sentBy(one, button);
+      return now.all === was.all && now.ticked.every(function (id) { return was.ticked.indexOf(id) >= 0; });
+    };
+    if (document.contains(form) && (!by || document.contains(by))) return sends(form, by) ? { form: form, by: by } : null;
+    var found = null;
+    places.some(function (place) {
+      return document.contains(place) && [place].concat($$('form', place)).some(function (one) {
+        if (!one.matches('form')) return false;
+        var buttons = !by ? [null] : Array.prototype.filter.call(one.elements, function (el) { return el.type === 'submit'; });
+        return buttons.some(function (button) {
+          if (sends(one, button)) found = { form: one, by: button };
+          return found;
+        });
+      });
+    });
+    return found;
+  }
 
   // ask puts the question in the page's own box, and has yes send the form. The answer is taken
   // from the two buttons and from Escape, never from "close": the browser tells of a closing late,
   // when the box may already be asking the next question. Each question replaces the handlers of
-  // the one before. A yes counts only for what the box says.
+  // the one before.
+  //
+  // A yes counts only for what the box says at that moment, and only where it sends what it would
+  // have sent when the box said it. So the box looks again at whatever changes on the page, and
+  // once more at the yes.
   function ask(box, form, by, yes) {
     var ok = $('[data-question-ok]', box);
     var no = $('[value="cancel"]', box);
     var text = $('p', box);
     var asked = null; // what the box asks, null once there is nothing left to ask
+    var was = sentBy(form, by); // and what a yes to it sends
     // The row that it is about, or the first of those that are ticked.
     var row = closest(by || form, '[data-live^="row-"]') ||
       (closest(by, '[data-bulk]') && closest($('[data-bulk-item]:checked'), '[data-live^="row-"]'));
-    var id = row ? row.getAttribute('data-live').slice(4) : '';
+    var key = row ? row.getAttribute('data-live') : '';
+    var places = []; // what the form stands in, from the inside to the outside
+    for (var el = form.parentElement; el; el = el.parentElement) places.push(el);
 
     function say(question) {
       asked = question;
       var heading = $('h2', box);
       breakable(heading, question ? question.title : '');
       heading.hidden = !question || !question.title;
-      breakable(text, question ? question.text : 'What you picked is no longer in the list, so nothing was deleted.');
+      breakable(text, question ? question.text : 'This changed while you were asked, so nothing was deleted.');
       var shown = $('[data-question-more]', box);
       if (shown) shown.remove();
       var rows = question && question.rows;
@@ -115,29 +145,39 @@
       words(no, question ? question.no : 'Close');
       if (!question) no.focus();
     }
-    // isTrue says whether the box asked what is so now, and has it say what is.
+    // isTrue says whether the box asked what is so now, and otherwise has it say what is. What
+    // has changed once is not asked again, also when it changes back.
     function isTrue() {
-      var now = stands(form, by);
+      if (!asked) return false;
+      var now = stands(form, by, places, was);
       var question = now && questionOf(now.form, now.by);
-      if (question) { form = now.form; by = now.by; }
-      if (question && asked && ['title', 'text', 'yes', 'no'].every(function (part) { return question[part] === asked[part]; })) return true;
-      if (question || asked) {
-        text.setAttribute('aria-live', 'polite'); // the words that change are read out
-        say(question);
+      var fewer = false;
+      if (now) {
+        form = now.form;
+        by = now.by;
+        var sends = sentBy(form, by);
+        fewer = sends.ticked.length < was.ticked.length;
+        was = sends;
       }
+      if (question && !fewer && ['title', 'text', 'yes', 'no'].every(function (part) { return question[part] === asked[part]; })) return true;
+      text.setAttribute('aria-live', 'polite'); // the words that change are read out
+      say(question);
       return false;
     }
+    var watch = new MutationObserver(isTrue);
     function answer(said) {
       ok.onclick = no.onclick = box.oncancel = null;
-      askAgain = function () {};
+      watch.disconnect();
       box.close();
       box.hidden = true;
       if (said) { yes(form, by); return; }
       // The browser gives the focus back to what had it, unless that is gone.
       if (document.activeElement !== document.body && !box.contains(document.activeElement)) return;
-      var now = stands(form, by);
-      if (now && now.by) now.by.focus();
-      else if (!focusRow(id) && $('[data-bulk-all]')) $('[data-bulk-all]').focus();
+      var now = asked && stands(form, by, places, was);
+      if (now && now.by) { now.by.focus(); return; }
+      if (focusRow(key)) return;
+      var near = places.filter(function (place) { return document.contains(place) && place.matches('[tabindex]'); })[0] || $('[data-bulk-all]');
+      if (near) near.focus();
     }
     text.removeAttribute('aria-live');
     say(questionOf(form, by));
@@ -145,13 +185,13 @@
     ok.onclick = function (e) { e.preventDefault(); if (isTrue()) answer(true); };
     no.onclick = function (e) { e.preventDefault(); answer(false); };
     box.oncancel = function () { answer(false); };
-    askAgain = isTrue;
     box.hidden = false;
     box.showModal();
     // Whoever points at a button with a cut name reads all of it.
     var cut = $$('.truncate', ok).some(function (el) { return el.scrollWidth > el.clientWidth; });
     if (cut) ok.title = ok.textContent;
     no.focus(); // Enter alone does nothing that can't be undone
+    watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   }
 
   function asking() { var box = $('.question:not([aria-modal])'); return !!(box && box.open); }
