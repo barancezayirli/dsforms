@@ -541,7 +541,7 @@ func (s *Server) registerTools(srv *mcp.Server, scopes Scopes, formBound bool) {
 		s.registerTagTools(srv)
 	}
 	if scopes.Has(ScopeSetup) {
-		s.registerSetupTools(srv, formBound)
+		s.registerSetupTools(srv, formBound, scopes.Has(ScopeRead))
 	}
 }
 

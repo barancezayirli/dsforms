@@ -185,8 +185,7 @@
   </div>
   <div class="cluster">
     <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/turn-on">
-      <input type="hidden" name="shown" value="{{.Link}}">
-      <input type="hidden" name="name" value="{{.Name}}">
+      <input type="hidden" name="shown" value="{{.ShownAs}}">
       <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Turn it on</button>
     </form>
     <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/turn-down"

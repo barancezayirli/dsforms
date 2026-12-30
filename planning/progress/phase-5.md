@@ -14,3 +14,5 @@
 - 2026-12-29 20:08 T57 done, merged. TAG-AC19: every_value_test.go. An address keeps its first value; a block rule sees each value
 - 2026-12-29 20:50 T53 done, merged. TAG-AC6: agent_rights_test.go; TAG-AC7: internal/mcpserver/tag_tools_test.go, tag_lists_test.go; pictures in planning/qa/phase-5/t53/
 - 2026-12-29 20:56 T51 done, merged. TAG-AC1: message_tags_test.go; TAG-AC2: inbox_tags_test.go, e2e/tags.spec.ts, e2e/list-behind.spec.ts; pictures in planning/qa/phase-5/t51/
+- 2026-12-29 21:40 T52 done, merged. TAG-AC4: steps_for_tag_test.go, internal/store/tags_play_test.go; TAG-AC9: steps_waiting_test.go, hosted_steps_waiting_test.go, freebie_waiting_test.go; pictures in planning/qa/phase-5/t52/
+- 2026-12-29 21:55 small batch 3 merged: a yes counts only for what the question named (e2e/asked.spec.ts); an empty list asks for no tags

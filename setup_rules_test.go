@@ -295,6 +295,10 @@ func (w *setsUp) refusals() {
 	link("with a password", "https://ada:pw@boxworks.example/", "", "link: "+notALink)
 	link("as long as may be", a2000, a200)
 	link("longer, and its name", a2000+"a", a200+"a", "link: "+tooLongThat, "link_name: That name is too long.")
+	for _, sign := range []string{"\n", "\r\n", "\t", "\x00", "\x1b", "\u0085", "\u2028", "\u202e", "\u2066"} {
+		link(fmt.Sprintf("with %+q in its name", sign), "https://boxworks.example/", "The box"+sign+"guide", "link_name: A name has no line breaks and no hidden signs.")
+	}
+	link("with blanks and breaks around its name", "https://boxworks.example/", " \r\nDer Größe nach 👩‍🔧\n")
 	letter := func(what, subject, text string, want ...string) {
 		t.Helper()
 		theRulesSay(t, "an email, "+what, w.letter("an email, "+what, subject, text), want...)

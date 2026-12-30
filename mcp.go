@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -311,7 +312,7 @@ func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userI
 			// the one thing this must not do is grant on a wiring mistake.
 			Extra: map[string]any{
 				mcpserver.TokenNameKey: tok.Name,
-				mcpserver.TokenIDKey:   tok.ID,
+				mcpserver.TokenIDKey:   cmp.Or(tok.GrantID, tok.ID),
 				mcpserver.RoleKey:      who,
 				mcpserver.FormsKey: mcpserver.FormAccess{
 					All: tok.Scope().All(),

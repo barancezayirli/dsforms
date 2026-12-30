@@ -2,8 +2,10 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
@@ -12,11 +14,15 @@ import (
 
 // The tool try_block_rule: what a block rule would have caught, before there is one.
 
+const tryBusy = "a rule is being tried already; call again in a moment"
+
 const (
 	// triedOn is how many of the newest messages a rule is tried on, and triedNamed how many of
 	// those that it would have caught are given.
 	triedOn    = 1000
 	triedNamed = 10
+	// triedAtOnce is how many messages are read together.
+	triedAtOnce = 100
 )
 
 type tryRuleIn struct {
@@ -34,20 +40,27 @@ type tryRuleOut struct {
 
 func (s *Server) registerTryBlockRule(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:  "try_block_rule",
-		Title: "Try a block rule",
-		Description: "Count what a block rule would have caught among the newest messages, and name some accepted ones. " +
-			"It changes nothing." + untrustedNote,
+		Name:        "try_block_rule",
+		Title:       "Try a block rule",
+		Description: "What a block rule would have caught among the newest messages. It adds no rule." + untrustedNote,
 		Annotations: readOnly(),
-	}, func(_ context.Context, req *mcp.CallToolRequest, in tryRuleIn) (*mcp.CallToolResult, tryRuleOut, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in tryRuleIn) (*mcp.CallToolResult, tryRuleOut, error) {
 		if err := requireSetup(req, true); err != nil {
+			return nil, tryRuleOut{}, err
+		}
+		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, tryRuleOut{}, err
 		}
 		rule, wrong := setup.Tried(in.Type, in.Value)
 		if err := refused(wrong); err != nil {
 			return nil, tryRuleOut{}, err
 		}
-		out, err := s.tryRule(req, rule)
+		// One at a time: each reads up to a thousand messages.
+		if !s.trying.TryLock() {
+			return nil, tryRuleOut{}, errors.New(tryBusy)
+		}
+		defer s.trying.Unlock()
+		out, err := s.tryRule(ctx, req, rule)
 		if err != nil {
 			return nil, tryRuleOut{}, broke("try_block_rule", err)
 		}
@@ -55,24 +68,50 @@ func (s *Server) registerTryBlockRule(srv *mcp.Server) {
 	})
 }
 
-func (s *Server) tryRule(req *mcp.CallToolRequest, rule screen.Rule) (out tryRuleOut, err error) {
-	last, err := s.store.LastMessages(triedOn)
+// tryRule reads the messages in pieces, so that few are held at once, and stops when the caller
+// is gone, or with what it has after the time that tagging has.
+func (s *Server) tryRule(ctx context.Context, req *mcp.CallToolRequest, rule screen.Rule) (out tryRuleOut, err error) {
+	allow, err := s.store.ListFilterRules()
 	if err != nil {
 		return out, err
 	}
-	out = tryRuleOut{LookedAt: len(last), Submissions: []submissionOut{}}
+	out = tryRuleOut{Submissions: []submissionOut{}}
+	rules := map[string]fields.Rules{}
 	var named []store.Submission
-	for _, sub := range last {
-		if !screen.Caught(rule, sub.Data, sub.SpamScore, sub.HeldThreshold) {
-			continue
+	var after store.Place
+	for until := s.now().Add(longestTagging); out.LookedAt < triedOn && s.now().Before(until); {
+		if err := ctx.Err(); err != nil {
+			return out, err
 		}
-		if sub.IsHeld {
-			out.Held++
-			continue
+		page, err := s.store.LastMessages(after, min(triedAtOnce, triedOn-out.LookedAt))
+		if err != nil {
+			return out, err
 		}
-		out.Accepted++
-		if len(named) < triedNamed {
-			named = append(named, sub)
+		if len(page) == 0 {
+			break
+		}
+		for _, sub := range page {
+			out.LookedAt++
+			after = store.Place{At: sub.CreatedAt, ID: sub.ID}
+			of, known := rules[sub.FormID]
+			if !known {
+				if of, err = s.store.FieldRules(sub.FormID); err != nil {
+					return out, err
+				}
+				rules[sub.FormID] = of
+			}
+			sender, _ := of.Address(sub.Data)
+			if !screen.Caught(rule, allow, sub.Data, sender, sub.IP, sub.SpamScore, sub.HeldThreshold) {
+				continue
+			}
+			if sub.IsHeld {
+				out.Held++
+				continue
+			}
+			out.Accepted++
+			if len(named) < triedNamed {
+				named = append(named, sub)
+			}
 		}
 	}
 	if len(named) > 0 {

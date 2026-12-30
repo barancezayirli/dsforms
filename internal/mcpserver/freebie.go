@@ -29,16 +29,16 @@ type setFreebieOut struct {
 
 const (
 	linkGiven = "Saved. The form gives this link already."
-	linkWaits = "The words are saved. The link waits until a person turns it on: "
+	linkWaits = "Saved. The link waits until a person turns it on: "
+	wordsKept = " What a person set stays as it is; a person can change it here: "
 )
 
 func (s *Server) registerSetFreebie(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "set_freebie",
 		Title: "Set a freebie",
-		Description: "Set the link that a form gives to whoever fills it in, and the email that brings it. " +
-			"The words hold at once; a new link waits until a person turns it on. " +
-			"On a form that has messages and gives something already, only a person can change it.",
+		Description: "Set the link that a form gives, and the email that brings it. A new link waits " +
+			"until a person turns it on. Words and a name that a person set stay.",
 		Annotations: mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in setFreebieIn) (*mcp.CallToolResult, setFreebieOut, error) {
 		out, err := s.setFreebie(req, in)
@@ -64,7 +64,8 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 	}
 	link, name, wrong := s.opts.Setup.Rules.Link(in.Link, in.LinkName)
 	subject, text, more := setup.Letter(in.Subject, in.Text)
-	wrong = append(append(wrong, more...), setup.NoAddresses(name, subject, text)...)
+	wrong = append(append(wrong, more...), setup.NoAddresses(subject, text)...)
+	wrong = append(wrong, setup.NoAddressesAsTheyStand(name)...)
 	if err := refused(wrong); err != nil {
 		return none, err
 	}
@@ -72,17 +73,24 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 	if err != nil {
 		return none, err
 	}
+	var kept bool
 	now, err := s.store.SetWaitingLink(store.Freebie{FormID: in.FormID, Link: link, Name: name, Subject: subject, Text: text, LinkBy: by, LinkAt: s.now()},
-		func(hasMessages bool, was store.Freebie) error { return refused(setup.MayGive(hasMessages, was)) })
-	var no setup.Refused
-	switch {
-	case errors.As(err, &no):
-		return none, errors.New(no.Error() + " A person can do it here: " + s.page(in.FormID, setup.InFreebie))
-	case err != nil:
+		func(was, asked store.Freebie) store.Freebie {
+			is := setup.Given(was, asked)
+			kept = is.Subject != asked.Subject || is.Text != asked.Text ||
+				!was.Empty() && asked.Link == was.Link && was.Name != "" && was.Name != asked.Name
+			return is
+		})
+	if err != nil {
 		return none, broke(what, err)
-	case now.LinkWaits == "":
-		return setFreebieOut{State: "on", Message: linkGiven}, nil
 	}
 	open := s.page(in.FormID, setup.InFreebie)
-	return setFreebieOut{State: "waits", Open: open, Message: linkWaits + open}, nil
+	out := setFreebieOut{State: "waits", Open: open, Message: linkWaits + open}
+	if now.LinkWaits == "" {
+		out = setFreebieOut{State: "on", Message: linkGiven}
+	}
+	if kept {
+		out.Message += wordsKept + open
+	}
+	return out, nil
 }

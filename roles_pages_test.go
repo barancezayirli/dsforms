@@ -467,6 +467,8 @@ func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.K
 	v, r, s, token := installOf(t, everyone)
 	alreadyGives(t, s, "zz-acme-f")
 	lostItsEmail(t, s, "zz-acme-f", "zz-acme-gift")
+	agentAdds(t, s, "zz-acme-f", "", "webhook "+ordersHook) // both wait for a person, who turns them on or down
+	linkWaits(t, s, "zz-acme-f", newGuide)
 	return v, r, dbfail.Keep(t, s.DB()), token
 }
 

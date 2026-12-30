@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,7 +24,7 @@ import (
 
 type fieldIn struct {
 	Name     string `json:"name"`
-	Kind     string `json:"kind,omitempty" jsonschema:"text (the default), long, email, phone, number, link, date, choice or yesno"`
+	Kind     string `json:"kind,omitempty" jsonschema:"text where none is given"`
 	Required bool   `json:"required,omitempty"`
 }
 
@@ -76,20 +77,21 @@ type messageOut struct {
 	Message string `json:"message"`
 }
 
-// madeBy says who asked for a form of what name, and madeForm what they got and when.
-type madeBy struct{ token, name string }
-
-type madeForm struct {
-	id string
-	at time.Time
-}
-
 // TokenIDKey is where the verifier puts the calling token's id, in auth.TokenInfo.Extra.
 const TokenIDKey = "formward.token_id"
 
 // makingFor is how long create_form gives back the form that it made for a token under a name,
 // for a call whose answer was lost.
 const makingFor = 10 * time.Minute
+
+// kindsSaid are the kinds that a field can have, for the text of a tool.
+func kindsSaid() string {
+	all := make([]string, len(fields.Kinds))
+	for i, kind := range fields.Kinds {
+		all[i] = string(kind)
+	}
+	return " The kinds of a field: " + strings.Join(all, ", ") + "."
+}
 
 const (
 	formMade    = "The form is there and takes messages. Add what follows a message with add_action."
@@ -101,8 +103,8 @@ func (s *Server) registerCreateForm(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "create_form",
 		Title: "Create a form",
-		Description: "Make a new form. It has no action yet: add them with add_action. " +
-			"The same call again within ten minutes gives back the same form.",
+		Description: "Make a form, then add its actions with add_action. " +
+			"The same call within ten minutes gives back the same form." + kindsSaid(),
 		Annotations: mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in createFormIn) (*mcp.CallToolResult, createFormOut, error) {
 		out, err := s.createForm(req, in)
@@ -114,39 +116,38 @@ func (s *Server) createForm(req *mcp.CallToolRequest, in createFormIn) (createFo
 	if err := requireSetup(req, true); err != nil {
 		return createFormOut{}, err
 	}
+	// Before anything else: what a name has at most is asked of it before it is read for more.
+	long, _ := setup.NameTooLong(in.Name, nil) // nothing is read, so no error
+	if err := refused(long); err != nil {
+		return createFormOut{}, err
+	}
 	shape, wrong := s.opts.Setup.Rules.Agent(setup.NewShape(), false, setup.Asked{Name: &in.Name, Fields: asFields(in.Fields),
 		OnlyChosen: in.OnlyTheseFields, Title: in.Title, Button: in.Button, Thanks: in.Thanks, Colours: in.Colours, Threshold: in.SpamThreshold})
 	if err := refused(wrong); err != nil {
 		return createFormOut{}, err
 	}
-	who, err := s.agentName(req)
-	if err != nil {
-		return createFormOut{}, err
-	}
-	token, _ := req.Extra.TokenInfo.Extra[TokenIDKey].(string)
+	token := tokenID(req)
 	if token == "" {
+		// A token without an id, which the program has none of, is told by its name.
+		who, err := s.agentName(req)
+		if err != nil {
+			return createFormOut{}, err
+		}
 		token = who
 	}
-	key := madeBy{token, shape.Form.Name}
-
 	s.making.Lock()
 	defer s.making.Unlock()
 	now := s.now()
-	for one, made := range s.made {
-		if now.Sub(made.at) > makingFor {
-			delete(s.made, one)
-		}
+	there, err := s.store.MadeBy(token, shape.Form.Name, now.Add(-makingFor))
+	if err != nil {
+		return createFormOut{}, broke("create_form", err)
 	}
-	if made, ok := s.made[key]; ok {
-		if _, err := s.store.GetForm(made.id); err == nil {
-			return createFormOut{FormID: made.id, Message: formThere}, nil
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return createFormOut{}, broke("create_form", err)
-		}
+	if there != "" {
+		return createFormOut{FormID: there, Message: formThere}, nil
 	}
 	f := shape.Form
 	f.ID = uuid.NewString()
-	write := func() error { return s.store.MakeForm(f, shape.Rules) }
+	write := func() error { return s.store.MakeForm(f, shape.Rules, token, now) }
 	if make := s.opts.Setup.Make; make != nil {
 		err = make(false, f.ID, write)
 	} else {
@@ -159,7 +160,6 @@ func (s *Server) createForm(req *mcp.CallToolRequest, in createFormIn) (createFo
 	if err != nil {
 		return createFormOut{}, broke("create_form", err)
 	}
-	s.made[key] = madeForm{f.ID, now}
 	return createFormOut{FormID: f.ID, Message: formMade}, nil
 }
 
@@ -181,9 +181,8 @@ func (s *Server) registerChangeForm(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "change_form",
 		Title: "Change a form",
-		Description: "Change a form's name, fields, texts or filter, or take back an action of yours that waits. " +
-			"Give only what is to change. On a form that has, or had, messages only adding is possible: " +
-			"a field that is not required, or a text or colours that nobody chose.",
+		Description: "Change a form, or take back your action that waits. Give only what changes. " +
+			"A form that has or had messages only gains fields that refuse nothing, and texts and colours that nobody chose." + kindsSaid(),
 		Annotations: mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in changeFormIn) (*mcp.CallToolResult, messageOut, error) {
 		out, err := s.changeForm(req, in)
@@ -200,14 +199,7 @@ func (s *Server) changeForm(req *mcp.CallToolRequest, in changeFormIn) (messageO
 	}
 	asked := setup.Asked{Name: in.Name, Fields: asFields(in.Fields), OnlyChosen: in.OnlyTheseFields, Title: in.Title,
 		Button: in.Button, Thanks: in.Thanks, Colours: in.Colours, Threshold: in.SpamThreshold, Trap: in.Trap}
-	change := store.Change{TakeBack: in.TakeBack}
-	if in.TakeBack != "" {
-		who, err := s.agentName(req)
-		if err != nil {
-			return messageOut{}, err
-		}
-		change.May = func(step store.Step) error { return refused(setup.MayTakeBack(step, who)) }
-	}
+	change := store.Change{TakeBack: in.TakeBack, May: func(step store.Step) error { return refused(setup.MayTakeBack(step, tokenID(req))) }}
 	if asked.Name != nil || asked.Fields != nil || asked.OnlyChosen != nil || asked.Title != nil || asked.Button != nil ||
 		asked.Thanks != nil || asked.Colours != nil || asked.Threshold != nil || asked.Trap != nil {
 		change.Shape = func(now store.FormNow) (store.Form, fields.Rules, bool, error) {

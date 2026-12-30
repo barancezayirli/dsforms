@@ -265,8 +265,9 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"FormsOfWaitlist":          func(w *world) (any, error) { return w.FormsOfWaitlist("w1") }, // T37
 		"LeaveKey, of who has one": func(w *world) (any, error) { return w.LeaveKey("w1", "amir@example.com") },
 		"Freebie":                  func(w *world) (any, error) { return w.Freebie("f1") },
+		"MadeBy":                   func(w *world) (any, error) { return w.MadeBy("zz-token", "Contact", time.Time{}) },
 		"HasMessages":              func(w *world) (any, error) { return w.HasMessages("f2") },
-		"LastMessages":             func(w *world) (any, error) { return w.LastMessages(10) },
+		"LastMessages":             func(w *world) (any, error) { return w.LastMessages(Place{}, 10) },
 		"Gift":                     func(w *world) (any, error) { return w.Gift("f1", "zz-key") },
 		"GiftOf":                   func(w *world) (any, error) { return w.GiftOf("s0") },
 		"GiftMail": func(w *world) (any, error) {
@@ -311,16 +312,21 @@ func methods() map[string]dbfail.Method[*world] {
 		"TryMissed":        func(w *world) error { return second(w.TryMissed(StepTwenty)) },
 		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
 		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
-		"MakeForm":         func(w *world) error { return w.MakeForm(Form{ID: "f3", Name: "New", Trap: "zz-trap"}, chosenAnew) },
+		"MakeForm": func(w *world) error {
+			return w.MakeForm(Form{ID: "f3", Name: "New", Trap: "zz-trap"}, chosenAnew, "zz-token", time.Now())
+		},
+		"SwitchOnAgentStep": func(w *world) error {
+			return second(w.SwitchOnAgentStep("f1", "zz-asks", func([]Step, bool) bool { return true }))
+		},
 		"ChangeForm": func(w *world) error {
 			return w.ChangeForm("f1", Change{Shape: func(now FormNow) (Form, fields.Rules, bool, error) { return now.Form, chosenAnew, true, nil }})
 		},
 		"AddAgentStep": func(w *world) error {
-			_, _, err := w.AddAgentStep(Step{FormID: "f1", Kind: StepWebhook, Target: "https://hooks.example/zz"}, func(one Step, _ []Step, _ bool) Step { return one })
+			_, _, err := w.AddAgentStep(Step{FormID: "f1", Kind: StepWebhook, Target: "https://hooks.example/zz"}, func(Step, Step) bool { return false }, func(one Step, _ []Step, _ bool) Step { return one })
 			return err
 		},
 		"SetWaitingLink": func(w *world) error {
-			_, err := w.SetWaitingLink(Freebie{FormID: "f1", Link: "https://shop.example/zz", Subject: "Yours", Text: "Here."}, func(bool, Freebie) error { return nil })
+			_, err := w.SetWaitingLink(Freebie{FormID: "f1", Link: "https://shop.example/zz", Subject: "Yours", Text: "Here."}, func(_, asked Freebie) Freebie { return asked })
 			return err
 		},
 		"SaveBasics":     func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },

@@ -140,3 +140,97 @@ func TestATriedRuleTellsNobodysIP(t *testing.T) { // TAG-R5, E22, E21
 		}
 	})
 }
+
+// TestWhoeverIsLetInIsNotCaught by a block rule either, so that a rule that is tried says so.
+func TestWhoeverIsLetInIsNotCaught(t *testing.T) { // TAG-R5, E22
+	t.Parallel()
+	b := buildsAtHome(t)
+	b.form("f1")
+	b.in(func(s *store.Store) {
+		accepted(t, s, "f1", "ada", 2*time.Hour, map[string]string{"email": "ada@lind.example", "message": "Tea"})
+		accepted(t, s, "f1", "bob", time.Hour, map[string]string{"email": "bob@lind.example", "message": "Tea"})
+		if _, err := s.AddFilterRule(screen.KindAllow, screen.TypeEmail, "ada@lind.example", ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddFilterRule(screen.KindBlock, screen.TypeEmail, "eve@evil.example", ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := b.tries(screen.TypeDomain, "lind.example"); got != "of 2: 1 accepted, 0 held; bob" {
+		t.Errorf("E22 it says %q; want bob alone, since ada is let in whatever is blocked", got)
+	}
+}
+
+// TestEachMessageIsTriedOnce, also where a thousand came in the same second.
+func TestEachMessageIsTriedOnce(t *testing.T) { // E22
+	t.Parallel()
+	b := buildsAtHome(t)
+	b.form("f1")
+	b.in(func(s *store.Store) {
+		if _, err := s.DB().Exec(`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 950)
+			INSERT INTO submissions (id, form_id, data, created_at, held_threshold)
+			SELECT printf('m-%04d', n), 'f1', json_object('email', iif(n % 7 = 0, 'eve@evil.example', 'ada@lind.example')), '2026-12-20 10:00:00', 6 FROM i`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	want := "of 950: 135 accepted, 0 held; m-0007 m-0014 m-0021 m-0028 m-0035 m-0042 m-0049 m-0056 m-0063 m-0070"
+	if got := b.tries(screen.TypeEmail, "eve@evil.example"); got != want {
+		t.Errorf("E22 it says %q, want %q", got, want)
+	}
+}
+
+// TestWhoSetsUpWithoutReadingLearnsNothingOfAMessage: no tool of the permission "setup" alone tells what a visitor
+// wrote, not even which fields one sent.
+func TestWhoSetsUpWithoutReadingLearnsNothingOfAMessage(t *testing.T) { // TAG-R5, TAG-R4, E22
+	t.Parallel()
+	atBoth(t, func(t *testing.T, b *builds) {
+		b.form("f1")
+		b.in(func(s *store.Store) {
+			accepted(t, s, "f1", "m1", time.Hour, map[string]string{"zz_sent": "zz-said", "email": "ada@lind.example"})
+			held(t, s, "f1", "m2", time.Hour, map[string]string{"zz_sent": "zz-said"})
+		})
+		blind := b.tokenThatMay([]string{"setup"}, "Blind")
+		var offered []string
+		for _, one := range b.offered(blind) {
+			offered = append(offered, one.Name)
+		}
+		if slices.Sort(offered); !slices.Equal(offered, []string{"add_action", "change_form", "create_form", "get_form", "set_freebie"}) {
+			t.Errorf("TAG-R4 a token that may set up alone is offered %q", offered)
+		}
+		if reads := b.offered(b.tokenThatMay([]string{"read"}, "Reader")); slices.ContainsFunc(reads, func(one tool) bool { return one.Name == "try_block_rule" }) {
+			t.Error("TAG-R4 a token that may read alone is offered try_block_rule")
+		}
+		for _, word := range []string{"zz-said", "zz-never"} {
+			if said := b.with(t.Context(), blind, "try_block_rule", map[string]any{"type": screen.TypeKeyword, "value": word}); said.refused == "" {
+				t.Errorf("TAG-R4 a token that may set up alone tries a rule: %.300s", said.all)
+			}
+		}
+		// asks calls a tool with a name that a visitor sent, and with one that nobody did.
+		for what, call := range map[string]func(name string) (string, map[string]any){
+			"a field for Twenty": func(name string) (string, map[string]any) {
+				return "add_action", map[string]any{"form_id": "f1", "kind": "twenty", "fields": []map[string]any{{"field": name, "place": store.ToName}}}
+			},
+			"the trap": func(name string) (string, map[string]any) {
+				return "change_form", map[string]any{"form_id": "f1", "trap": name}
+			},
+			"a field": func(name string) (string, map[string]any) {
+				return "change_form", map[string]any{"form_id": "f1", "only_these_fields": true, "fields": []map[string]any{field(name, "long", false)}}
+			},
+			"a form": func(name string) (string, map[string]any) { return "get_form", map[string]any{"form_id": "f1"} },
+		} {
+			var said [2]string
+			for i, name := range []string{"zz_sent", "zz_none"} {
+				tool, args := call(name)
+				said[i] = strings.ReplaceAll(b.with(t.Context(), blind, tool, args).all, name, "NAME")
+				if strings.Contains(said[i], "zz-said") || strings.Contains(said[i], "zz_sent") {
+					t.Errorf("TAG-R4 %s: it is told what a visitor sent: %.500s", what, said[i])
+				}
+			}
+			if said[0] != said[1] {
+				t.Errorf("TAG-R4 %s: whether a visitor sent it can be told by %.300s and %.300s", what, said[0], said[1])
+			}
+		}
+		// Whoever reads as well may choose among them.
+		b.does("add_action", map[string]any{"form_id": "f1", "kind": "twenty", "fields": []map[string]any{{"field": "zz_sent", "place": store.ToName}}})
+	})
+}

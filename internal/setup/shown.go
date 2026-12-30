@@ -35,11 +35,11 @@ func Says(one store.Step) string {
 		}
 		return "1 field"
 	case store.StepEmail:
-		return Readable(one.Target)
+		return ReadableTarget(one)
 	case store.StepPage:
-		return cmp.Or(Readable(one.Target), OursPage)
+		return cmp.Or(ReadableTarget(one), OursPage)
 	}
-	address := Readable(one.Target)
+	address := ReadableTarget(one)
 	end := address
 	if r := []rune(end); len(r) > endOfAddress {
 		end = string(r[sender.WholeSigns(r, len(r)-endOfAddress):])
@@ -51,19 +51,31 @@ func Says(one store.Step) string {
 	return u.Hostname() + ", ends in " + end
 }
 
-// Readable is a web or email address as it is shown. Nothing is sent to what it gives.
-func Readable(address string) string {
-	before, rest, web := strings.Cut(address, "://")
-	switch {
-	case web:
-		end := strings.IndexAny(rest, "/?#\\")
-		if end < 0 {
-			end = len(rest)
-		}
-		at := strings.LastIndex(rest[:end], "@") + 1
-		return before + "://" + Escaped(rest[:at]) + asciiHost(unescapedHost(rest[at:end])) + Escaped(rest[end:])
-	case strings.Contains(address, "@"):
-		at := strings.LastIndex(address, "@") + 1
+// ReadableTarget is where a step leads, by its kind, as it is shown.
+func ReadableTarget(step store.Step) string {
+	if step.Kind == store.StepEmail {
+		return ReadableEmail(step.Target)
+	}
+	return ReadableAddress(step.Target)
+}
+
+// ReadableAddress is a web address as it is shown. Nothing is sent to what it gives.
+func ReadableAddress(address string) string {
+	before, rest, whole := strings.Cut(address, "://")
+	if !whole { // a path
+		return Escaped(address)
+	}
+	end := strings.IndexAny(rest, "/?#\\")
+	if end < 0 {
+		end = len(rest)
+	}
+	at := strings.LastIndex(rest[:end], "@") + 1
+	return before + "://" + Escaped(rest[:at]) + asciiHost(unescapedHost(rest[at:end])) + Escaped(rest[end:])
+}
+
+// ReadableEmail is that of an email address, whatever stands before its "@".
+func ReadableEmail(address string) string {
+	if at := strings.LastIndex(address, "@") + 1; at > 0 {
 		end := strings.IndexAny(address[at:], "> ")
 		if end < 0 {
 			end = len(address) - at

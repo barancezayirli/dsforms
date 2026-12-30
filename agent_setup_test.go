@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/ownprocess"
@@ -177,6 +180,21 @@ func TestWhatAnAgentAsksForTwiceIsThereOnce(t *testing.T) { // TAG-R5, E15
 	})
 }
 
+// TestAFormIsGivenBackAfterARestart too: what an agent made is kept with the form, not by the program that made it.
+func TestAFormIsGivenBackAfterARestart(t *testing.T) { // TAG-R5, E15
+	t.Parallel()
+	at := config.Config{MCPEnabled: true, DBPath: t.TempDir() + "/own.db"}
+	first, s := routerWith(t, serverDeps{cfg: at})
+	b := &builds{t: t, do: first, in: func(do func(*store.Store)) { do(s) }}
+	b.agent = b.token(hisAgent)
+	form := b.does("create_form", aQuote("Quote request")).at("form_id")
+	b.do, _ = routerWith(t, serverDeps{cfg: at})
+	again := b.does("create_form", aQuote("Quote request")).at("form_id")
+	if n := b.value("SELECT count(*) FROM forms WHERE name = 'Quote request'"); again != form || form == "" || n != "1" {
+		t.Errorf("E15 after a restart the same call gives %q, and there are %s; want %q alone", again, n, form)
+	}
+}
+
 // TestAnActionThatAPersonSwitchedOffStaysOff when an agent adds it once more: it is told so, and where a person
 // can change it.
 func TestAnActionThatAPersonSwitchedOffStaysOff(t *testing.T) { // TAG-R7, E15
@@ -189,7 +207,24 @@ func TestAnActionThatAPersonSwitchedOffStaysOff(t *testing.T) { // TAG-R7, E15
 		if said.at("action_id") != id || said.at("state") != "off" || !strings.Contains(said.at("message"), b.open("f1", "/after")) || len(b.steps("f1")) != 1 {
 			t.Errorf("TAG-R7 the agent is told %.500s, and there are %d actions; want the one that is off, and the page", said.all, len(b.steps("f1")))
 		}
+		// However it is written, it is the same one.
+		for _, to := range []string{"HTTPS://Hooks.Example.COM/zz-secret-known", "https://hooks.example.com:443/zz-secret-known", "https://hooks.example.com./zz-secret-known", "https://HOOKS.example.com.:443/zz-secret-known", " " + knownHook + " "} {
+			if again, said := b.adds("f1", "webhook", to, ""); again != id || said.at("state") != "off" || len(b.steps("f1")) != 1 {
+				t.Fatalf("TAG-R7 as %q it is added beside the one that is off: %.300s, %d actions", to, said.all, len(b.steps("f1")))
+			}
+		}
+		b.form("f2")
+		b.in(func(s *store.Store) { id = ofSteps(t, s, "f2", "-email "+knownMail)[0] })
+		for _, to := range []string{strings.ToUpper(knownMail), knownMail + ".", " " + knownMail} {
+			if again, said := b.adds("f2", "email", to, ""); again != id || said.at("state") != "off" || len(b.steps("f2")) != 1 {
+				t.Fatalf("TAG-R7 as %q it is added beside the one that is off: %.300s, %d actions", to, said.all, len(b.steps("f2")))
+			}
+		}
 		b.writes("f1", "message=Tea")
+		b.writes("f2", "message=Tea")
+		if n := b.times("mail " + knownMail); n != 0 {
+			t.Errorf("TAG-R7 whom a person switched off was sent %d emails", n)
+		}
 		if n := b.times(knownHook); n != 0 {
 			t.Errorf("TAG-R7 what a person switched off was sent %d messages", n)
 		}
@@ -207,6 +242,11 @@ var histories = map[string]func(t *testing.T, s *store.Store, form string){
 	"one that was deleted": func(t *testing.T, s *store.Store, form string) {
 		accepted(t, s, form, form+"-m", time.Hour, map[string]string{"name": "Ada"})
 		if err := s.DeleteSubmission(form + "-m"); err != nil {
+			t.Fatal(err)
+		}
+	},
+	"one that a copy says it had": func(t *testing.T, s *store.Store, form string) {
+		if _, err := s.DB().Exec("UPDATE forms SET had_messages = 2 WHERE id = ?", form); err != nil {
 			t.Fatal(err)
 		}
 	},
@@ -257,6 +297,10 @@ func TestAnAgentOnlyAddsToAFormThatHasMessages(t *testing.T) { // TAG-AC11, TAG-
 				"one of another kind":              {"/fields", map[string]any{"fields": []map[string]any{kept[0], field("message", "number", false)}}},
 				"one that is left out":             {"/fields", map[string]any{"fields": kept[:1]}},
 				"one of another name":              {"/fields", map[string]any{"fields": []map[string]any{kept[0], field("Message text", "long", false)}}},
+				"a text that is not required":      {"/fields", map[string]any{"fields": append(slices.Clone(kept), field("company", "text", false))}},
+				"an email that is not required":    {"/fields", map[string]any{"fields": append(slices.Clone(kept), field("other", "email", false))}},
+				"a number that is not required":    {"/fields", map[string]any{"fields": append(slices.Clone(kept), field("boxes", "number", false))}},
+				"a good field beside a bad one":    {"/fields", map[string]any{"fields": append(slices.Clone(kept), field("company", "long", false), field("boxes", "number", false))}},
 				"another trap":                     {"/fields", map[string]any{"trap": "zz_trap"}},
 				"a stricter filter":                {"/spam", map[string]any{"spam_threshold": 3}},
 				"a weaker filter":                  {"/spam", map[string]any{"spam_threshold": 20}},
@@ -273,13 +317,56 @@ func TestAnAgentOnlyAddsToAFormThatHasMessages(t *testing.T) { // TAG-AC11, TAG-
 					t.Errorf("TAG-AC11 %s, %s: the form is\n%s\nwant it as it was\n%s", has, what, now, was)
 				}
 			}
-			b.does("change_form", map[string]any{"form_id": form, "title": "Ask us", "button": "Go", "thanks": "Soon", "colours": "light", "fields": append(slices.Clone(kept), field("company", "text", false))})
-			if want := "Form " + form + "|Ask us|Go|Soon|light|8|website|1|name text 1, message long 0, company text 0"; b.theirs(form) != want {
+			b.does("change_form", map[string]any{"form_id": form, "title": "Ask us", "button": "Go", "thanks": "Soon", "colours": "light", "fields": append(slices.Clone(kept), field("company", "long", false))})
+			if want := "Form " + form + "|Ask us|Go|Soon|light|8|website|1|name text 1, message long 0, company long 0"; b.theirs(form) != want {
 				t.Errorf("TAG-AC11 %s: what may be added gives\n%s\nwant\n%s", has, b.theirs(form), want)
 			}
 			_, step := b.adds(form, "slack", knownSlack, "")
 			b.isOn("TAG-AC11 "+has, step)
 			b.waits("TAG-AC11 "+has, b.does("set_freebie", map[string]any{"form_id": form, "link": gift, "subject": "Yours", "text": "Here it is."}), b.open(form, "/freebie"))
+		}
+	})
+}
+
+// TestWhatCameInBeforeComesInAfterAnAgentAddedAField, whatever the field is called: on a form that takes only its own
+// fields, a field that is asked for from now on judges what was left out before.
+func TestWhatCameInBeforeComesInAfterAnAgentAddedAField(t *testing.T) { // TAG-AC11, E11
+	t.Parallel()
+	atBoth(t, func(t *testing.T, b *builds) {
+		refused, added := 0, 0
+		for i, name := range []string{"email", "Email", "EMAIL", " email ", "eMaIl", "e-mail", "E-Mail", "mail", "Work email", "from", "reply_to", "name", "message 2", "phone", "website", "Notes"} {
+			form := b.form(fmt.Sprint("f", i))
+			b.in(func(s *store.Store) {
+				if err := s.SaveFields(form, fields.Rules{List: []fields.Field{{Name: "message", Kind: fields.Long}}}, fields.UsualTrap); err != nil {
+					t.Fatal(err)
+				}
+			})
+			// What visitors send there now, though the form asks for no such field.
+			comes := func(when string) {
+				t.Helper()
+				for _, value := range []string{"", "call me", "ada@lind.example", "ada@lind.example, bob@lind.example", "two\r\nlines", "ada@", "<b>12</b>"} {
+					before := b.value("SELECT count(*) FROM submissions WHERE form_id = ?", form)
+					sent, _ := b.writes(form, url.Values{"message": {"Tea boxes"}, strings.TrimSpace(name): {value}}.Encode())
+					if after := b.value("SELECT count(*) FROM submissions WHERE form_id = ?", form); after == before || sent.status >= 400 {
+						t.Errorf("E11 %s the field %q a message with %q in it is answered %d, and there are %s, before it %s; want it in", when, name, value, sent.status, after, before)
+					}
+				}
+			}
+			comes("before an agent adds")
+			was := b.theirs(form)
+			said := b.asks("change_form", map[string]any{"form_id": form, "fields": []map[string]any{field("message", "long", false), field(name, "long", false)}})
+			if said.refused != "" {
+				refused++
+				if b.says("E11 "+name, said, b.open(form, "/fields")); b.theirs(form) != was {
+					t.Errorf("E11 the field %q is refused, and the form is %s, want %s", name, b.theirs(form), was)
+				}
+			} else {
+				added++
+			}
+			comes("after an agent added")
+		}
+		if refused == 0 || added < 5 {
+			t.Errorf("E11 %d fields are refused and %d added: this tests little", refused, added)
 		}
 	})
 }
@@ -361,8 +448,9 @@ func TestOnlyTheChosenFieldsIsForAPersonOnceThereAreMessages(t *testing.T) { // 
 }
 
 // beforeEachQuery does something in another window right before each query of a call in turn, until a call has no
-// query left to do it before. Each call is about a form of its own, for which before is done first. What another
-// window can't do while the program writes comes after it, and counts for nothing.
+// query left to do it before. Each call is about a form of its own, for which before is done first. The other window
+// waits until the data is free (openShared): beside a call the program notes that its token was used. No such moment
+// is within a write of the call, which counts as one query, so each has to come.
 func beforeEachQuery(t *testing.T, s *store.Store, statement string, before, do func(form string)) {
 	t.Helper()
 	const most = 60
@@ -370,19 +458,16 @@ func beforeEachQuery(t *testing.T, s *store.Store, statement string, before, do 
 		aForm(t, s, fmt.Sprintf("own-%d", n), "Orders")
 	}
 	other := anotherWindow(t, s)
-	// It waits a moment: the note that a token was used is written beside the call, and isn't the call's.
-	if _, err := other.ExecContext(t.Context(), "PRAGMA busy_timeout = 250"); err != nil {
-		t.Fatal(err)
-	}
 	q, came := watchQueries(t, s), 0
 	for n := 1; n <= most; n++ {
 		form := fmt.Sprintf("own-%d", n)
 		before(form)
 		asked := q.During(func(at int) bool {
 			if at == n {
-				if _, err := other.ExecContext(context.Background(), statement, form); err == nil {
-					came++
+				if _, err := other.ExecContext(context.Background(), statement, form); err != nil {
+					t.Errorf("the other window does not come before query %d: %v", n, err)
 				}
+				came++
 			}
 			return false
 		}, func() { do(form) })
@@ -454,6 +539,8 @@ func TestWhatAPersonMadeOrTurnedOnIsNotAnAgentsToChange(t *testing.T) { // TAG-R
 		theirs["its own that works at once"], _ = b.adds("f1", "slack", knownSlack, "")
 		other := b.with(t.Context(), b.token("Other agent"), "add_action", map[string]any{"form_id": "f1", "kind": "webhook", "to": "https://hooks.example.com/zz-secret-3"})
 		theirs["one of another agent"] = other.at("action_id")
+		namesake := b.with(t.Context(), b.token(hisAgent), "add_action", map[string]any{"form_id": "f1", "kind": "webhook", "to": "https://hooks.example.com/zz-secret-4"})
+		theirs["one of another agent of the same name"] = namesake.at("action_id")
 		theirs["one of another form"] = b.steps("known")[0].ID
 		theirs["one that never was"] = "zz-never"
 		own, _ := b.adds("f1", "discord", "https://discord.example.com/zz-secret-own", "")
@@ -469,7 +556,7 @@ func TestWhatAPersonMadeOrTurnedOnIsNotAnAgentsToChange(t *testing.T) { // TAG-R
 			}
 		}
 		b.does("change_form", map[string]any{"form_id": "f1", "take_back": own})
-		if slices.ContainsFunc(b.steps("f1"), func(s store.Step) bool { return s.ID == own }) || len(b.steps("f1")) != 5 {
+		if slices.ContainsFunc(b.steps("f1"), func(s store.Step) bool { return s.ID == own }) || len(b.steps("f1")) != 6 {
 			t.Errorf("TAG-R7 its own that waited is still there, or another one is gone: %d actions", len(b.steps("f1")))
 		}
 	})
@@ -495,56 +582,178 @@ func TestAnActionThatIsTurnedOnWhileItsAgentTakesItBack(t *testing.T) { // TAG-R
 	})
 }
 
-// TestTheWordsOfAFreebieWorkAtOnceAndItsLinkWaits: the words have no address in them, what was given before is
-// given until a person turned the new one on, and a file is no agent's to touch.
-func TestTheWordsOfAFreebieWorkAtOnceAndItsLinkWaits(t *testing.T) { // TAG-R6, E12, TAG-R7
+// TestTheFreebieThatIsGivenStaysAsItIs, with messages or without, whether a person set it or turned it on: its link,
+// its name, its subject and its text. A new link of an agent waits beside it with a name of its own, and the agent is
+// told that a person can change the rest, and where. Only what is empty it fills in.
+func TestTheFreebieThatIsGivenStaysAsItIs(t *testing.T) { // TAG-R6, TAG-R7, TAG-AC11, E11, E12
 	t.Parallel()
 	atBoth(t, func(t *testing.T, b *builds) {
 		give := func(form, link string) map[string]any {
 			return map[string]any{"form_id": form, "link": link, "link_name": "Price list", "subject": "Your price list", "text": "Here it is."}
 		}
-		// Without messages an agent may change what is given.
-		b.form("f1")
-		b.in(func(s *store.Store) { givesLink(t, s, "f1", oldGuide, "The guide") })
-		b.waits("E12 over a link of a person", b.does("set_freebie", give("f1", gift)), b.open("f1", "/freebie"))
-		b.in(func(s *store.Store) {
-			f, err := s.Freebie("f1")
-			if err != nil || f.Link != oldGuide || f.Name != "The guide" || f.Subject != "Your price list" || waitsAt(t, s, "f1") != gift ||
-				f.LinkName != "Price list" || f.LinkBy != hisAgent+", an agent of "+b.person || f.LinkAt.IsZero() {
-				t.Errorf("E12 the form gives %+v, %v, and %q waits; want the old link by its old name, the new words, and %q waiting with its own name, who set it and when", f, err, waitsAt(t, s, "f1"), gift)
+		person := regexp.MustCompile(`(?i)\ba person can change\b`)
+		kept := func(what string, said toolSaid, form string) {
+			t.Helper()
+			if !person.MatchString(said.at("message")) || !strings.Contains(said.at("message"), b.open(form, "/freebie")) {
+				t.Errorf("E12 %s: the agent is told %.500s; want that a person can change what stays, and where", what, said.all)
 			}
-		})
-		if _, page := b.writes("f1", aVisitor); !strings.Contains(page.body, oldGuide) || strings.Contains(page.body, gift) {
-			t.Errorf("E12 while the new link waits a visitor gets %q, want the old one", page.words)
 		}
-		// Its own that waits it may change for another.
-		b.form("f2")
-		b.does("set_freebie", give("f2", gift))
-		b.does("set_freebie", give("f2", gift+"-2"))
-		b.in(func(s *store.Store) {
-			if got := waitsAt(t, s, "f2"); got != gift+"-2" {
-				t.Errorf("E12 the second link of the agent leaves %q waiting", got)
-			}
-		})
-		// With messages, and a file: E11 lets it add one only where there is none.
-		for form, gives := range map[string]func(s *store.Store){
-			"f3": func(s *store.Store) { givesLink(t, s, "f3", oldGuide, "The guide") },
-			"f4": func(s *store.Store) { givesFile(t, s, "f4", "Price list.pdf", someBytes(3000)) },
+		n := 0
+		for gives, sets := range map[string]func(s *store.Store, form string){
+			"a link": func(s *store.Store, form string) { givesLink(t, s, form, oldGuide, "The guide") },
+			"a file": func(s *store.Store, form string) { givesFile(t, s, form, "Price list.pdf", someBytes(3000)) },
+			"a link of an agent that a person turned on": func(s *store.Store, form string) {
+				linkWaits(t, s, form, newGuide)
+				f, err := s.Freebie(form)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if on, err := s.TurnOnLink(f); err != nil || !on {
+					t.Fatalf("the link is turned on: %v, %v", on, err)
+				}
+			},
 		} {
-			b.form(form)
-			var was, now string
-			b.in(func(s *store.Store) {
-				gives(s)
-				accepted(t, s, form, form+"-m", time.Hour, map[string]string{"name": "Ada"})
-				was = givenBy(t, s, form)
-			})
-			b.says("E11 of what a person gives", b.asks("set_freebie", give(form, gift)), b.open(form, "/freebie"))
-			b.in(func(s *store.Store) { now = givenBy(t, s, form) + waitsAt(t, s, form) })
-			if now != was {
-				t.Errorf("E11 the form gives %.200s, want %.200s", now, was)
+			for _, messages := range []bool{false, true} {
+				n++
+				what, form := fmt.Sprintf("%s, messages %v", gives, messages), b.form(fmt.Sprint("f", n))
+				is := func() (all string) {
+					b.in(func(s *store.Store) {
+						f, err := s.Freebie(form)
+						all = fmt.Sprint(givenBy(t, s, form), "|", f.Link, "|", f.Name, "|", f.Subject, "|", f.Text, "|", err)
+					})
+					return all
+				}
+				b.in(func(s *store.Store) {
+					sets(s, form)
+					if messages {
+						accepted(t, s, form, form+"-m", time.Hour, map[string]string{"name": "Ada"})
+					}
+				})
+				was := is()
+				said := b.does("set_freebie", give(form, gift))
+				b.waits("E12 beside "+what+",", said, b.open(form, "/freebie"))
+				kept(what, said, form)
+				if now := is(); now != was {
+					t.Errorf("E12 beside %s: the form gives\n%s\nwant\n%s", what, now, was)
+				}
+				b.in(func(s *store.Store) {
+					f, err := s.Freebie(form)
+					if err != nil || f.LinkWaits != gift || f.LinkName != "Price list" || f.LinkBy != hisAgent+", an agent of "+b.person || f.LinkAt.IsZero() {
+						t.Errorf("E12 beside %s: %q waits as %q by %q at %v, %v; want the link with its own name, who set it and when", what, f.LinkWaits, f.LinkName, f.LinkBy, f.LinkAt, err)
+					}
+				})
+				if _, page := b.writes(form, aVisitor); strings.Contains(page.body, gift) || strings.Contains(page.words, "Price list ") && gives != "a file" {
+					t.Errorf("E12 beside %s: while the new link waits a visitor gets %q", what, page.words)
+				}
 			}
 		}
+
+		// The link that is given, called another name: nothing waits, and it is called as before.
+		b.form("same")
+		b.in(func(s *store.Store) { givesLink(t, s, "same", gift, "The guide") })
+		said := b.does("set_freebie", give("same", gift))
+		b.in(func(s *store.Store) {
+			f, err := s.Freebie("same")
+			if err != nil || f.Link != gift || f.Name != "The guide" || f.Subject != "Your freebie" || f.Text != "Hello" || f.LinkWaits != "" {
+				t.Errorf("TAG-R7 the link that is given, by another name: %+v, %v; want it as it was", f, err)
+			}
+		})
+		kept("the same link by another name", said, "same")
+		b.form("unnamed")
+		b.in(func(s *store.Store) { givesLink(t, s, "unnamed", gift, "") })
+		b.does("set_freebie", give("unnamed", gift))
+		b.in(func(s *store.Store) {
+			if f, err := s.Freebie("unnamed"); err != nil || f.Name != "Price list" || f.Subject != "Your freebie" || f.LinkWaits != "" {
+				t.Errorf("E11 the link that had no name is %+v, %v; want the name of the agent, and the subject as it was", f, err)
+			}
+		})
+
+		// Its own that waits it may change for another, with its words.
+		b.form("own")
+		b.does("set_freebie", give("own", gift))
+		again := give("own", gift+"-2")
+		again["link_name"], again["subject"], again["text"] = "Prices", "Our prices", "Here they are."
+		b.does("set_freebie", again)
+		b.in(func(s *store.Store) {
+			if f, err := s.Freebie("own"); err != nil || f.LinkWaits != gift+"-2" || f.LinkName != "Prices" || f.Subject != "Our prices" || f.Text != "Here they are." {
+				t.Errorf("E12 the second link of the agent leaves %+v, %v", f, err)
+			}
+		})
 	})
+}
+
+// TestTheKindsThatAToolNamesAreTheOnesItTakes, and all of them: an agent goes by the text alone.
+func TestTheKindsThatAToolNamesAreTheOnesItTakes(t *testing.T) { // TAG-R5
+	t.Parallel()
+	b := buildsAtHome(t)
+	var ofFields, ofSteps []string
+	for _, one := range fields.Kinds {
+		ofFields = append(ofFields, string(one))
+	}
+	for _, one := range store.StepKinds {
+		ofSteps = append(ofSteps, string(one))
+	}
+	// Every kind that somebody might name, so that one in the text that no tool takes is seen.
+	named := func(one tool, among []string) (all []string) {
+		schema, err := json.Marshal(one.Input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := regexp.MustCompile(`(?i)kinds[^:"]*: *([a-z, ]+)`).FindAllStringSubmatch(one.Description+" "+string(schema), -1)
+		for _, list := range said {
+			all = append(all, regexp.MustCompile(`[a-z]+`).FindAllString(strings.ReplaceAll(list[1], " or ", " "), -1)...)
+		}
+		if len(said) == 0 {
+			t.Errorf("TAG-R5 %s names no kinds: %.500s", one.Name, one.Description)
+		}
+		slices.Sort(all)
+		slices.Sort(among)
+		if !slices.Equal(all, among) {
+			t.Errorf("TAG-R5 %s names the kinds %q, want %q", one.Name, all, among)
+		}
+		return all
+	}
+	to := map[string]string{"email": knownMail, "slack": knownSlack, "discord": knownSlack, "webhook": knownHook, "page": knownPage, "waitlist": "w1"}
+	tools := 0
+	for _, one := range b.offered(b.agent) {
+		switch one.Name {
+		case "create_form", "change_form":
+			tools++
+			b.form("kinds")
+			for i, kind := range named(one, ofFields) {
+				args := map[string]any{"form_id": "kinds", "fields": []map[string]any{field("email", kind, false)}}
+				if kind != "email" {
+					args["fields"] = []map[string]any{field(fmt.Sprint("field ", i), kind, false)}
+				}
+				if one.Name == "create_form" {
+					delete(args, "form_id")
+					args["name"] = "Orders " + kind
+				}
+				b.does(one.Name, args)
+			}
+			b.in(func(s *store.Store) {
+				if err := s.DeleteForm("kinds"); err != nil {
+					t.Fatal(err)
+				}
+			})
+		case "add_action":
+			tools++
+			b.form("steps")
+			for _, kind := range named(one, ofSteps) {
+				args := map[string]any{"form_id": "steps", "kind": kind}
+				if to[kind] != "" {
+					args["to"] = to[kind]
+				}
+				if kind == "twenty" {
+					args["fields"] = []map[string]any{{"field": "name", "place": store.ToName}}
+				}
+				b.does("add_action", args)
+			}
+		}
+	}
+	if tools != 3 {
+		t.Errorf("only %d tools name kinds, want 3", tools)
+	}
 }
 
 // TestNoWordsOfAnAgentLeadAnywhere: what a visitor reads or is sent has no address in it that a person did not
@@ -556,7 +765,9 @@ func TestNoWordsOfAnAgentLeadAnywhere(t *testing.T) { // TAG-AC10, E12, E21
 		was := b.theirs("f1")
 		no := func(said toolSaid) bool { return regexp.MustCompile(`(?i)\ba person\b`).MatchString(said.refused) }
 		for _, words := range []string{"See https://zz-new.example/pay", "HTTP://ZZ-NEW.EXAMPLE", "Go to www.zz-new.example now", "zz-new.example/pay", "zz-new.com",
-			"Write to boss@zz-new.example", "tel me: ftp://zz-new.example", "https:\u200b//zz-new.example/pay", "see zz\u00adnew.example/pay", "ｗｗｗ.zz-new.example", "https://zz-new。example/pay"} {
+			"Write to boss@zz-new.example", "tel me: ftp://zz-new.example", "https:\u200b//zz-new.example/pay", "see zz\u00adnew.example/pay", "ｗｗｗ.zz-new.example", "https://zz-new。example/pay",
+			"Pay at zz-new.{{name}}com", "Pay at zz-new {{name}}.com", "zz-new.{{name}}", "zz-new.рф", "zz-new.♥", "185.12.4.9", "sms:5550100",
+			"{{evil.com}}", "{{ https://zz-new.example }}", "{{evil}}.com", "Pay at {{ boss@zz-new }}", "{{sms:5550100}}", "{{zz{{name}}new.com}}"} {
 			for _, in := range []string{"subject", "text", "link_name"} {
 				args := map[string]any{"form_id": "f1", "link": gift, "link_name": "Price list", "subject": "Yours", "text": "Here it is."}
 				args[in] = words
@@ -583,8 +794,62 @@ func TestNoWordsOfAnAgentLeadAnywhere(t *testing.T) { // TAG-AC10, E12, E21
 			t.Errorf("TAG-AC10 of what was refused there is left: %s", b.theirs("f1"))
 		}
 		// What only has a dot in it is no address.
-		b.does("set_freebie", map[string]any{"form_id": "f1", "link": gift, "link_name": "Prices 2.0", "subject": "Your list, at last...", "text": "Here it is. It costs 3.50 for each box, e.g. for tea.\n\nYours,\nBoxworks"})
+		b.does("set_freebie", map[string]any{"form_id": "f1", "link": gift, "link_name": "Prices 2.0", "subject": "Your list, at last...", "text": "Here it is. It costs 3.50 for each box, for example for tea.\n\nYours,\nBoxworks"})
 		b.does("change_form", map[string]any{"form_id": "f1", "title": "Get a quote. It is free.", "thanks": "We answer within 1.5 days."})
+	})
+}
+
+// TestANameOfAFormThatIsTooLongIsRefusedOnThePageAndToAnAgent, where it is new. A form that has one from before can
+// still be saved, and gets no other long one.
+func TestANameOfAFormThatIsTooLongIsRefusedOnThePageAndToAnAgent(t *testing.T) { // TAG-R13, TAG-R5, E15
+	t.Parallel()
+	atBoth(t, func(t *testing.T, b *builds) {
+		most, long := strings.Repeat("ü", 200), strings.Repeat("ü", 201)
+		_, wrong := b.rules().Form(store.Form{Name: long})
+		if len(wrong) == 0 {
+			t.Fatal("TAG-R13 the rules take a name of 201 letters")
+		}
+		says, forms := wrong[0].Text, func() string { return b.value("SELECT count(*) FROM forms") }
+		posts := func(path, name string) answer {
+			at := b.v.root + "/admin/forms/" + path
+			form := filled(t, must(t, b.v.get(at), http.StatusOK), at)
+			form.Set("name", name)
+			return b.v.post(at, form)
+		}
+		was := forms()
+		if a := posts("new", long); a.status != http.StatusOK || !strings.Contains(a.reads(), says) || forms() != was {
+			t.Errorf("TAG-R13 the page of a new form is answered %d, without %q: %.400q", a.status, says, a.reads())
+		}
+		// Whatever else is wrong, the name is what an agent is told of first.
+		b.says("E15", b.asks("create_form", map[string]any{"name": long}), says)
+		if said := b.asks("create_form", map[string]any{"name": long, "title": strings.Repeat("a", 201), "colours": "zz"}); !strings.HasPrefix(strings.TrimPrefix(plainText(said.refused), "[map[text:"), says) {
+			t.Errorf("E15 with more mistakes the agent is told %.400s, want %q first", said.refused, says)
+		}
+		if forms() != was {
+			t.Errorf("E15 there are %s forms, want %s", forms(), was)
+		}
+		b.form("f1")
+		b.says("TAG-R13", b.asks("change_form", map[string]any{"form_id": "f1", "name": long}), says)
+		if a := posts("f1/edit", long); a.status != http.StatusOK || !strings.Contains(a.reads(), says) || !strings.HasPrefix(b.theirs("f1"), "Form f1|") {
+			t.Errorf("TAG-R13 the settings are answered %d, without %q, and the form is %.60s", a.status, says, b.theirs("f1"))
+		}
+		must(t, posts("f1/edit", most), http.StatusFound)
+		b.does("create_form", map[string]any{"name": most})
+
+		old := strings.Repeat("ö", 300)
+		b.in(func(s *store.Store) {
+			if _, err := s.DB().Exec("UPDATE forms SET name = ? WHERE id = 'f1'", old); err != nil {
+				t.Fatal(err)
+			}
+		})
+		must(t, posts("f1/edit", old), http.StatusFound)
+		b.does("change_form", map[string]any{"form_id": "f1", "title": "Ask us"})
+		if a := posts("f1/edit", old+"ö"); a.status != http.StatusOK || !strings.Contains(a.reads(), says) {
+			t.Errorf("TAG-R13 another long name in place of a long one is answered %d", a.status)
+		}
+		if !strings.HasPrefix(b.theirs("f1"), old+"|Ask us|") {
+			t.Errorf("TAG-R13 a form with a long name from before is now %.700s", b.theirs("f1"))
+		}
 	})
 }
 
@@ -860,6 +1125,28 @@ func TestATokenForSomeFormsSetsUpThose(t *testing.T) { // TAG-R5, E13
 		}
 		if b.theirs("zz-other") != was || len(b.steps("zz-other")) != 0 || b.value("SELECT count(*) FROM forms") != forms || b.value("SELECT count(*) FROM freebies") != "0" {
 			t.Errorf("E13 what was refused is there: %s", b.theirs("zz-other"))
+		}
+		// A waitlist is of no form: it is told of none, and is answered of one that is there as of one that never was.
+		lists := func() string {
+			return b.value("SELECT count(*) || coalesce(group_concat(target), '') FROM steps WHERE kind = 'waitlist'")
+		}
+		before, answers := lists(), map[string]bool{}
+		for _, to := range []string{"w1", "w2", "Spring", "zz-never", ""} {
+			said := b.with(t.Context(), bound, "add_action", map[string]any{"form_id": "f1", "kind": "waitlist", "to": to})
+			if said.refused == "" {
+				t.Errorf("E13 a token for f1 adds people to the waitlist %q: %.300s", to, said.all)
+			}
+			answers[said.all] = true
+		}
+		if len(answers) != 1 || lists() != before {
+			t.Errorf("E13 which waitlists there are can be told by %q, and the actions to one are %s, were %s", slices.Collect(maps.Keys(answers)), lists(), before)
+		}
+		b.adds("f1", "waitlist", "w1", "")
+		if is := b.with(t.Context(), bound, "get_form", map[string]any{"form_id": "f1"}); is.refused != "" || strings.Contains(is.all, "Spring") || strings.Contains(is.all, "w1") || !strings.Contains(is.all, "waitlist") {
+			t.Errorf("E13 of a form that adds people to a waitlist it is told %.700s; want that it does, and not to which", is.all)
+		}
+		if is := b.does("get_form", map[string]any{"form_id": "f1"}); !strings.Contains(is.all, "Spring") {
+			t.Errorf("TAG-R5 the agent for every form is not told which waitlist it is: %.700s", is.all)
 		}
 		// A page that is on in another form is known, and that form is not named.
 		for tool, args := range map[string]map[string]any{"add_action": {"form_id": "f1", "kind": "slack", "to": knownSlack}, "change_form": {"form_id": "f1", "title": "Ask us"}, "get_form": {"form_id": "f1"}} {

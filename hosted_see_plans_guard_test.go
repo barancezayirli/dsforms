@@ -173,7 +173,8 @@ var learnsOfALimit = map[string]string{
 	"internal/hosted/limit_mail.go noteEmails":   "notes the emails of limit_mail.go",
 	"internal/hosted/limit_mail.go limitEmail":   "chooses between the emails that TestTheEmailsOfALimitLeadToThePlans reads",
 	"internal/hosted/limit_mail.go emailsEmail":  "chooses between the emails that TestTheEmailsOfALimitLeadToThePlans reads",
-	"internal/service/addresses.go roomForAForm": "refuses with a FullError, which CreateForm shows",
+	"internal/service/addresses.go roomForAForm": "refuses with a FullError, which CreateForm shows, and createForm tells an agent",
+	"internal/mcpserver/make_form.go createForm": "refuses in the words of setup.FormsUsedUp: TestFormsAreUsedUpInTheWordsOfThePage",
 	"internal/service/invites.go roomForAPerson": "refuses with a FullError, which invite and joined show",
 }
 

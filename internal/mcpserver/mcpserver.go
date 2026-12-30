@@ -77,18 +77,20 @@ type Store interface {
 	Untag(submissionID, name string, now time.Time) (gone bool, err error)
 
 	// Setting up a form (setup.go).
-	AddAgentStep(one store.Step, judge func(one store.Step, every []store.Step, connected bool) store.Step) (store.Step, bool, error)
+	AddAgentStep(one store.Step, same func(has, asked store.Step) bool, judge func(one store.Step, every []store.Step, connected bool) store.Step) (store.Step, bool, error)
 	ChangeForm(id string, change store.Change) error
 	Connection(kind store.StepKind) (store.Connection, bool, error)
 	FieldRules(form string) (fields.Rules, error)
 	Freebie(form string) (store.Freebie, error)
 	GetForm(id string) (store.Form, error)
 	HasMessages(form string) (bool, error)
-	LastMessages(limit int) ([]store.Submission, error)
+	LastMessages(after store.Place, limit int) ([]store.Submission, error)
 	ListSubmissionsPaged(formID string, limit, offset int) ([]store.Submission, error)
 	ListWaitlists() ([]store.WaitlistSummary, error)
-	MakeForm(f store.Form, rules fields.Rules) error
-	SetWaitingLink(f store.Freebie, may func(hasMessages bool, was store.Freebie) error) (store.Freebie, error)
+	SwitchOnAgentStep(form, step string, known func(every []store.Step, connected bool) bool) (bool, error)
+	MadeBy(token, name string, since time.Time) (string, error)
+	MakeForm(f store.Form, rules fields.Rules, by string, at time.Time) error
+	SetWaitingLink(f store.Freebie, keep func(was, asked store.Freebie) store.Freebie) (store.Freebie, error)
 	Steps(formID string) ([]store.Step, error)
 
 	// Destructive.
@@ -217,15 +219,14 @@ type Server struct {
 	byScope map[string]func() *mcp.Server
 
 	// making is held while create_form looks for the form that it made before and makes one,
-	// so that of two at once one is made. made are those of the last ten minutes.
-	making sync.Mutex
-	made   map[madeBy]madeForm
+	// so that of two at once one is made. trying is held while a rule is tried.
+	making, trying sync.Mutex
 }
 
 // New builds the server. version is reported to clients in the initialize
 // handshake, so a client can tell which Formward it is talking to.
 func New(st Store, version string, opts Options) *Server {
-	s := &Server{store: st, version: version, opts: opts, byScope: map[string]func() *mcp.Server{}, made: map[madeBy]madeForm{}}
+	s := &Server{store: st, version: version, opts: opts, byScope: map[string]func() *mcp.Server{}}
 	for _, scopes := range scopeSubsets() {
 		for _, formBound := range []bool{false, true} {
 			s.byScope[serverKey(scopes, formBound)] = sync.OnceValue(func() *mcp.Server { return s.build(scopes, formBound) })

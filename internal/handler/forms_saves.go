@@ -57,6 +57,11 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		saved, err := h.Store.GetForm(id)
 		return saved.EmailTo, err
 	})
+	long, unread := setup.NameTooLong(typed.Name, func() (string, error) {
+		saved, err := h.Store.GetForm(id)
+		return saved.Name, err
+	})
+	found, err = append(long, found...), errors.Join(err, unread)
 	switch {
 	case len(found) > 0:
 		refuse(ofRules(found), "")
@@ -104,7 +109,7 @@ func addressIs(data *formEditData, since string) mistakes {
 	case stored == "":
 		now = addressGone
 	default:
-		now = fmt.Sprintf(addressNow, isolate(stored))
+		now = withLetters(fmt.Sprintf(addressNow, isolate(readableEmail(stored))), stored) + " "
 	}
 	return mistakes{{"email_to", since + now + addressAgain}}
 }

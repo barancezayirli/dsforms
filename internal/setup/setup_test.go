@@ -80,6 +80,19 @@ func TestANewFormIsStoredAsItWasMeant(t *testing.T) { // TAG-R13, TAG-R5
 	}
 }
 
+// TestTheNameOfAFormHasTwoHundredLetters, however many bytes each has.
+func TestTheNameOfAFormHasTwoHundredLetters(t *testing.T) { // TAG-R13, TAG-R5
+	t.Parallel()
+	for _, letter := range []string{"a", "ü", "字"} {
+		if _, wrong := (setup.Rules{}).Form(store.Form{Name: strings.Repeat(letter, 200)}); len(wrong) > 0 {
+			t.Errorf("TAG-R13 200 times %q is refused: %v", letter, wrong)
+		}
+		if _, wrong := (setup.Rules{}).Form(store.Form{Name: strings.Repeat(letter, 201)}); len(wrong) != 1 || wrong[0].Field != "name" || wrong[0].Text == "" {
+			t.Errorf("TAG-R13 201 times %q: %v, want one mistake at the name", letter, wrong)
+		}
+	}
+}
+
 // TestAnAddressThatIsKeptStaysWhateverItIs: an older version took more, and nobody is kept from
 // giving such a form another name.
 func TestAnAddressThatIsKeptStaysWhateverItIs(t *testing.T) { // TAG-R13, PAY-AC39

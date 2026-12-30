@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"unicode/utf8"
+
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/fields"
@@ -52,12 +54,36 @@ func (r Rules) Basics(typed store.Form, stored func() (string, error)) (store.Fo
 	if sender.Blank(typed.Name) {
 		wrong = append(wrong, Mistake{"name", "Type a name, so you can tell your forms apart."})
 	}
+	// The name of a form that is there is asked with the one that it has (NameTooLong).
+	if stored == nil {
+		long, _ := NameTooLong(typed.Name, nil) // nothing is read, so no error
+		wrong = append(wrong, long...)
+	}
 	to, none, err := Address(typed.EmailTo, !r.Hosted, stored)
 	typed.EmailTo = to
 	if none {
 		wrong = append(wrong, Mistake{"email_to", noAddressIn(to)})
 	}
 	return typed, wrong, err
+}
+
+// mostOfAFormName is how many letters the name of a form can have.
+const mostOfAFormName = 200
+
+// NameTooLong is what is wrong with a name of a form that is new: a longer one that a form has
+// already stays, so that the form can still be saved. old reads that one, and is nil for a new
+// form.
+func NameTooLong(name string, old func() (string, error)) ([]Mistake, error) {
+	if utf8.RuneCountInString(name) <= mostOfAFormName {
+		return nil, nil
+	}
+	if old != nil {
+		was, err := old()
+		if err != nil || sender.TrimBlank(was) == sender.TrimBlank(name) {
+			return nil, err
+		}
+	}
+	return []Mistake{{"name", "A name of a form has 200 letters at most."}}, nil // not drawn
 }
 
 // Address gives a notify address as it is stored, and whether what was typed names none that an

@@ -26,7 +26,7 @@ type actionOut struct {
 	ActionID string `json:"action_id"`
 	Kind     string `json:"kind"`
 	State    string `json:"state" jsonschema:"on, off, or waits for a person"`
-	GoesTo   string `json:"goes_to" jsonschema:"where it goes, as the list of the form says it; the address of a chat or a webhook is never whole"`
+	GoesTo   string `json:"goes_to" jsonschema:"where it goes; the address of a chat or a webhook is never whole"`
 	Tag      string `json:"tag,omitempty" jsonschema:"it runs only for messages that get this tag"`
 	AddedBy  string `json:"added_by,omitempty"`
 	Open     string `json:"open,omitempty" jsonschema:"where a person turns it on, while it waits"`
@@ -76,7 +76,7 @@ func (s *Server) registerGetForm(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_form",
 		Title:       "Get a form",
-		Description: "How one form is set up: its fields, texts, actions, freebie and filter.",
+		Description: "One form as it is set up.",
 		Annotations: readOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in getFormIn) (*mcp.CallToolResult, getFormOut, error) {
 		if err := requireSetup(req, false); err != nil {
@@ -85,7 +85,7 @@ func (s *Server) registerGetForm(srv *mcp.Server) {
 		if err := s.reach(req, "get_form", in.FormID); err != nil {
 			return nil, getFormOut{}, err
 		}
-		// The waitlists are of no form, so a token for some forms is not told of them.
+		// The waitlists are of no form, so a token for some forms is not told which there are.
 		out, err := s.formAsSetUp(in.FormID, tokenForms(req).All())
 		if err != nil {
 			return nil, getFormOut{}, broke("get_form: "+logline.ID(in.FormID), err)
@@ -130,10 +130,13 @@ func (s *Server) formAsSetUp(id string, everyForm bool) (out getFormOut, err err
 	}
 	for _, one := range steps {
 		action := actionOut{ActionID: one.ID, Kind: string(one.Kind), State: stateOf(one), Tag: one.OnlyTag, AddedBy: one.AddedBy}
-		if one.Kind == store.StepWaitlist {
-			action.GoesTo = named[one.Target]
-		} else {
+		switch {
+		case one.Kind != store.StepWaitlist:
 			action.GoesTo = setup.Says(one)
+		case everyForm:
+			action.GoesTo = named[one.Target]
+		default:
+			action.GoesTo = "A waitlist"
 		}
 		if one.Waits {
 			action.Open = s.turnOnAt(one)

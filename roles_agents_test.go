@@ -33,8 +33,9 @@ var couldDo = regexp.MustCompile(`(?i)\bowners?\b.*\badmins?\b`)
 // tool is one that an agent is told of, with the names of its arguments, those that it can't be called without, and what
 // it answers.
 type tool struct {
-	Name  string `json:"name"`
-	Input struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Input       struct {
 		Properties map[string]any `json:"properties"`
 		Required   []string       `json:"required"`
 	} `json:"inputSchema"`

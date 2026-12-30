@@ -39,14 +39,14 @@ const (
 )
 
 const (
-	nameStays      = "This form has messages, so an agent can't rename it."                                         // not drawn
-	fieldsStay     = "This form has messages, so an agent can only add fields that are not required to it."         // not drawn
-	filterStays    = "This form has messages, so an agent can't change its spam filter."                            // not drawn
-	wordsStay      = "This form has messages, so an agent writes only the texts and colours that nobody chose yet." // not drawn
-	givenStays     = "This form has messages and gives something already, so an agent can't change that."           // not drawn
-	notYours       = "An agent takes back only an action of its own that waits."                                    // not drawn
-	noSuchColours  = "The colours are light, dark or visitor."                                                      // not drawn
-	noSuchStrength = "The spam filter is a number from 1 to 20, or 0 for the usual one."                            // not drawn
+	nameStays      = "This form has messages, so an agent can't rename it."                                                                                                          // not drawn
+	fieldsStay     = "This form has messages, so an agent can only add fields that are not required to it."                                                                          // not drawn
+	filterStays    = "This form has messages, so an agent can't change its spam filter."                                                                                             // not drawn
+	onlyLong       = "This form has messages and takes only its own fields, so an agent adds only a field of the kind long that is not required and not named for an email address." // not drawn
+	wordsStay      = "This form has messages, so an agent writes only the texts and colours that nobody chose yet."                                                                  // not drawn
+	notYours       = "An agent takes back only an action of its own that waits."                                                                                                     // not drawn
+	noSuchColours  = "The colours are light, dark or visitor."                                                                                                                       // not drawn
+	noSuchStrength = "The spam filter is a number from 1 to 20, or 0 for the usual one."                                                                                             // not drawn
 )
 
 // Asked is what an agent asks a form to have. nil leaves what it has.
@@ -83,7 +83,8 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 	set(&is.Form.ReadyTitle, asked.Title)
 	set(&is.Form.ReadyButton, asked.Button)
 	set(&is.Form.ReadyThanks, asked.Thanks)
-	if asked.Name != nil {
+	// A name that stays is not asked again. A new form has none, so it is always asked then.
+	if asked.Name != nil && (is.Form.Name != was.Form.Name || was.Form.Name == "") {
 		_, found, _ := r.Basics(store.Form{Name: is.Form.Name}, nil) // nothing is read, so no error
 		wrong = append(wrong, found...)
 	}
@@ -132,7 +133,7 @@ func (r Rules) Agent(was Shape, hasMessages bool, asked Asked) (Shape, []Mistake
 			written = append(written, f.Name)
 		}
 	}
-	wrong = append(wrong, NoAddresses(written...)...)
+	wrong = append(wrong, NoAddressesAsTheyStand(written...)...)
 
 	// The fields and the trap are judged whether or not only the chosen ones are accepted: what is
 	// wrong would else be dropped without a word.
@@ -164,10 +165,16 @@ func onlyAdds(was, is Shape) (wrong []Mistake) {
 		wrong = append(wrong, Mistake{InBasics, nameStays})
 	}
 	list := was.Rules.List
-	kept := len(is.Rules.List) >= len(list) && slices.Equal(is.Rules.List[:len(list)], list) &&
-		!slices.ContainsFunc(is.Rules.List[len(list):], func(f fields.Field) bool { return f.Required })
-	if !kept || was.Rules.Any != is.Rules.Any || was.Form.Trap != is.Form.Trap {
+	kept := len(is.Rules.List) >= len(list) && slices.Equal(is.Rules.List[:len(list)], list)
+	var added []fields.Field
+	if kept {
+		added = is.Rules.List[len(list):]
+	}
+	if !kept || slices.ContainsFunc(added, func(f fields.Field) bool { return f.Required }) || was.Rules.Any != is.Rules.Any || was.Form.Trap != is.Form.Trap {
 		wrong = append(wrong, Mistake{InFields, fieldsStay})
+	} else if !was.Rules.Any && slices.ContainsFunc(added, func(f fields.Field) bool { return !f.RefusesNothing() }) {
+		// A field of another kind refuses what it can't read, and a message would be lost.
+		wrong = append(wrong, Mistake{InFields, onlyLong})
 	}
 	if was.Form.SpamThreshold != is.Form.SpamThreshold {
 		wrong = append(wrong, Mistake{InSpam, filterStays})
@@ -185,18 +192,25 @@ func TrapRefused(m fields.Mistakes) Refused {
 	return Refused{{InFields, string(m.Trap)}}
 }
 
-// MayGive says whether an agent may set what a form gives: where the form has messages, only
-// where it gives nothing yet. A link of an agent that still waits is nothing.
-func MayGive(hasMessages bool, was store.Freebie) []Mistake {
-	if hasMessages && !was.Empty() {
-		return []Mistake{{InFreebie, givenStays}}
+// Given is what set_freebie stores, where a form gives what was already: what a person turned
+// on or set keeps its words, and an agent writes only those that are empty. A new link waits
+// beside it under its own name.
+func Given(was, asked store.Freebie) store.Freebie {
+	if was.Empty() {
+		return asked
 	}
-	return nil
+	if was.Subject != "" {
+		asked.Subject = was.Subject
+	}
+	if was.Text != "" {
+		asked.Text = was.Text
+	}
+	return asked
 }
 
-// MayTakeBack says whether by, an agent, may take this step out of its list.
-func MayTakeBack(step store.Step, by string) []Mistake {
-	if !step.Waits || step.AddedBy != by {
+// MayTakeBack says whether the agent of this token may take this step out of its list.
+func MayTakeBack(step store.Step, token string) []Mistake {
+	if !step.Waits || token == "" || step.AddedToken != token {
 		return []Mistake{{InList, notYours}}
 	}
 	return nil

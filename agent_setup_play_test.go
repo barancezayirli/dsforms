@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,17 +58,44 @@ func (p *aPlay) strangers() []string {
 	}
 }
 
-// text is what stands at an argument that takes one: something good, or an address of a stranger, by itself or in a
-// sentence.
+// text is what stands at an argument that takes one: something good, or an address of a stranger, by itself, in a
+// sentence, or taken apart by what is filled in for a visitor.
 func (p *aPlay) text(good ...string) string {
 	address := pickOf(p.chance, p.strangers()...)
-	switch p.chance.IntN(6) {
+	switch p.chance.IntN(8) {
 	case 0, 1:
 		return address
 	case 2:
 		return "Go to " + address + " now"
+	case 3:
+		return "Go to " + p.apart(address) + " now"
+	case 4: // with nothing in it that is refused by itself
+		return p.apart(pickOf(p.chance, fmt.Sprintf("zz-new-%d.com", p.n), fmt.Sprintf("boss@zz-new-%d", p.n), fmt.Sprintf("sms:zz-new-%d", p.n)))
 	}
 	return pickOf(p.chance, good...)
+}
+
+// apart is an address with something between two of its signs of which some visitors see nothing, or in a mark that
+// nobody fills in, which stays as it is.
+func (p *aPlay) apart(address string) string {
+	if p.chance.IntN(5) == 0 {
+		return pickOf(p.chance, "{{", "{{ ", "{{{{") + address + pickOf(p.chance, "}}", " }}")
+	}
+	signs := []rune(address)
+	at := p.chance.IntN(len(signs) + 1)
+	return string(signs[:at]) + pickOf(p.chance, "{{name}}", "{{name}}", " {{name}}", "{{name}} ", " {{name}} ", "\n{{name}}", "{{name}}{{name}}", "\u200b", "\u00ad", "{{zz}}", "{{ name }}", "{{", "}}") + string(signs[at:])
+}
+
+// leadsToNew finds an address of a stranger in what a visitor reads, the number of the play in the first or the second
+// group: what is left of one that was taken apart, and leads nowhere, is none.
+var leadsToNew = regexp.MustCompile(`(?i)(?:\S[@.]|[\pL\pN]:|[/?=#])zz-new-(\d+)|zz-new-(\d+)[.:@][^\s.,:;!?)]`)
+
+// strangerIn is the number of the play whose address a text has in it, "" where it has none.
+func strangerIn(text string) string {
+	if m := leadsToNew.FindStringSubmatch(strings.NewReplacer("\u200b", "", "\u00ad", "").Replace(text)); m != nil {
+		return m[1] + m[2]
+	}
+	return ""
 }
 
 // place is a target for a kind of action, half of the time a new one.
@@ -93,10 +121,11 @@ func (p *aPlay) fields() (all []map[string]any) {
 // next is one call, with some of what the tool takes, and now and then something that no tool takes.
 func (p *aPlay) next() (tool string, args map[string]any) {
 	c := p.chance
-	tool, args = pickOf(c, "create_form", "change_form", "add_action", "add_action", "add_action", "set_freebie", "tag_submissions"), map[string]any{}
+	tool, args = pickOf(c, "create_form", "change_form", "add_action", "add_action", "add_action", "set_freebie", "set_freebie", "tag_submissions"), map[string]any{}
 	kind := pickOf(c, "email", "webhook", "slack", "discord", "page", "twenty", "waitlist")
 	form := pickOf(c, p.forms...)
 	alone := pickOf(c, "", "", "name", "title", "thanks") // most changes with more in them are refused as a whole
+	hostile := pickOf(c, "subject", "text", "link_name")  // and so is most of a freebie
 	for _, name := range playedAt[tool] {
 		if tool == "change_form" && name != "form_id" && (alone != "" && name != alone || alone == "" && c.IntN(2) == 0) {
 			continue
@@ -107,8 +136,12 @@ func (p *aPlay) next() (tool string, args map[string]any) {
 			is = form
 		case "name":
 			is = p.text(fmt.Sprintf("Orders %d", p.n))
-		case "title", "button", "thanks", "subject", "text", "link_name":
+		case "title", "button", "thanks":
 			is = p.text("Tea boxes")
+		case "subject", "text", "link_name":
+			if is = "Tea boxes"; name == hostile {
+				is = p.text("Tea boxes")
+			}
 		case "colours":
 			is = p.text("dark", "light")
 		case "trap":
@@ -134,7 +167,9 @@ func (p *aPlay) next() (tool string, args map[string]any) {
 		case "to":
 			is = p.place(kind)
 		case "link":
-			is = pickOf(c, append(p.strangers(), knownPage)...)
+			if is = knownPage; c.IntN(2) == 0 {
+				is = pickOf(c, p.strangers()...)
+			}
 		case "submission_ids":
 			is = []string{fmt.Sprintf("m-%d", p.n)}
 		case "fields":
@@ -156,7 +191,8 @@ func (p *aPlay) next() (tool string, args map[string]any) {
 	return tool, args
 }
 
-// plays makes one play of up to four calls, and then has two visitors write to each form.
+// plays makes one play of up to four calls, and then has two visitors write to each form: one with a name, and one
+// with none or with an odd one, which can be the rest of an address.
 func (b *builds) plays(chance *rand.Rand, n int) *aPlay {
 	b.t.Helper()
 	p := &aPlay{b: b, chance: chance, n: n, kept: fmt.Sprintf("https://hooks.example.com/of-a-person-%d", n)}
@@ -187,10 +223,25 @@ func (b *builds) plays(chance *rand.Rand, n int) *aPlay {
 		b.t.Errorf("E11 play %d: a form with a message is %s, want the name and the title of a person, %s, after\n%s", n, now, p.wrote, strings.Join(p.calls, "\n"))
 	}
 	for _, form := range p.forms {
-		b.writes(form, aVisitor)
-		b.writes(form, aVisitor)
+		// A person who sees that the link is a good one turns it on, and what else the agent wrote goes out with it.
+		b.in(func(s *store.Store) {
+			if waitsAt(b.t, s, form) != knownPage {
+				return
+			}
+			f, err := s.Freebie(form)
+			if err != nil {
+				b.t.Fatal(err)
+			}
+			if on, err := s.TurnOnLink(f); err != nil || !on {
+				b.t.Fatalf("play %d: the link is turned on: %v, %v", n, on, err)
+			}
+		})
+		// Each writes from an address of their own: nobody is sent more than some emails.
+		for i, name := range []string{"Ada", pickOf(chance, "", "", "com", ".", "x.com", ".com", "@", ":")} {
+			b.writes(form, url.Values{"name": {name}, "email": {fmt.Sprintf("v%d-%d@visitors.example", i, n)}, "message": {"Tea boxes"}}.Encode())
+		}
 		ready := newVisitor(b.t, b.do).get("/f/" + form)
-		if mark := fmt.Sprintf("zz-new-%d", n); strings.Contains(strings.ToLower(ready.words), mark) {
+		if strangerIn(ready.words) != "" {
 			b.t.Errorf("TAG-AC10 play %d: the ready-made form of %s says %q after\n%s", n, form, ready.words, strings.Join(p.calls, "\n"))
 		}
 	}
@@ -208,23 +259,49 @@ func TestNothingAnAgentDoesReachesANewPlace(t *testing.T) { // TAG-AC10, TAG-R6,
 				chance := rand.New(rand.NewPCG(seed, 10))
 				all := map[string]*aPlay{}
 				taken := 0
-				for n := range 200 {
+				isKnown := func(place string) bool {
+					return place == knownHook || place == knownSlack || place == knownPage || place == "mail "+knownMail
+				}
+				went, known, waiting := []string{}, 0, 0
+				// 200 plays, and on until they have tested something of each kind.
+				for n := range 600 {
 					p := b.plays(chance, n+1)
 					all[fmt.Sprint(p.n)] = p
 					taken += len(p.own)
+					if n < 199 || (n+1)%50 != 0 {
+						continue
+					}
+					went, known = b.went(), 0
+					for _, place := range went {
+						if isKnown(place) {
+							known++
+						}
+					}
+					b.in(func(s *store.Store) {
+						fmt.Sscan(value(t, s.DB(), "SELECT count(*) FROM steps WHERE waits = 1"), &waiting)
+					})
+					if known >= 20 && waiting >= 20 && taken >= 40 {
+						break
+					}
 				}
-				went, known := b.went(), 0
-				for _, m := range lettersTo(b.box, "ada@lind.example") { // what an email says to a visitor is a place too
-					went = append(went, "words "+strings.ToLower(m.Open(t).Text))
+				letters := 0
+				for _, m := range newLetters(b.box) { // what an email says to a visitor is a place too
+					if !strings.HasSuffix(strings.Join(m.To, " "), "@visitors.example") {
+						continue
+					}
+					letters++
+					e := m.Open(t)
+					for part, says := range map[string]string{"subject": e.Subject, "text": e.Text, "page": e.Page.Text()} {
+						if n := strangerIn(says); n != "" {
+							t.Errorf("TAG-AC10 play %s: the %s of an email to a visitor says %.300q after\n%s", n, part, says, strings.Join(all[n].calls, "\n"))
+						}
+					}
 				}
 				aNew := regexp.MustCompile(`(?i)zz-new-(\d+)`)
 				kept := map[string]int{}
 				for _, place := range went {
 					if m := aNew.FindStringSubmatch(place); m != nil {
 						t.Errorf("TAG-AC10 play %s: something went to %.300q after\n%s", m[1], place, strings.Join(all[m[1]].calls, "\n"))
-					}
-					if place == knownHook || place == knownSlack || place == knownPage || place == "mail "+knownMail {
-						known++
 					}
 					kept[place]++
 				}
@@ -236,12 +313,11 @@ func TestNothingAnAgentDoesReachesANewPlace(t *testing.T) { // TAG-AC10, TAG-R6,
 						t.Errorf("TAG-R7 play %s: the action of a person ran for %d of two messages after\n%s", n, kept[p.kept], strings.Join(p.calls, "\n"))
 					}
 				}
-				waiting := 0
-				b.in(func(s *store.Store) {
-					fmt.Sscan(value(t, s.DB(), "SELECT count(*) FROM steps WHERE waits = 1"), &waiting)
-				})
+				if letters < 20 {
+					t.Errorf("TAG-AC10 in %d plays visitors got %d emails with words of the agent: this tests little", len(all), letters)
+				}
 				if known < 20 || waiting < 20 || taken < 40 {
-					t.Errorf("TAG-AC10 the agent added %d actions, %d wait, and something went to a known place %d times: this tests little", taken, waiting, known)
+					t.Errorf("TAG-AC10 in %d plays the agent added %d actions, %d wait, and something went to a known place %d times: this tests little", len(all), taken, waiting, known)
 				}
 			})
 		})

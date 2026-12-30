@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/screen/internal/rules"
@@ -17,10 +18,16 @@ func Pieces(kept string) []string {
 	return append([]string{kept}, strings.Split(kept, ", ")...)
 }
 
-// Caught says whether a block rule would have held a message that is kept with these fields. score
-// and line are the ones that the message was judged by. A word holds where it lifts the score to
-// the line; any other rule holds what it matches, in a field or in a piece of one.
-func Caught(r Rule, fields map[string]string, scored, line int) bool {
+// Caught says whether a block rule would have held a message that is kept with these fields.
+// Whoever an allow rule lets in is not caught: sender is the field with the address of whoever
+// wrote, where it is not "email", and ip where it came from. score and line are the ones that the
+// message was judged by. A word holds where it lifts the score to the line; any other rule holds
+// what it matches, in a field or in a piece of one.
+func Caught(r Rule, allow []Rule, fields map[string]string, sender, ip string, scored, line int) bool {
+	lets := slices.DeleteFunc(slices.Clone(allow), func(a Rule) bool { return a.Kind != KindAllow })
+	if _, is := rules.MatchFrom(lets, fields, sender, nil, ip); is {
+		return false
+	}
 	if r.Type == TypeKeyword {
 		with, _ := score.DetailFields(fields, nil, rules.Keywords([]Rule{r}))
 		without, _ := score.DetailFields(fields, nil, nil)

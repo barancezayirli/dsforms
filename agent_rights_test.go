@@ -184,6 +184,9 @@ func TestATokenHasThePermissionsThatWereTicked(t *testing.T) { // TAG-R4, settin
 		}
 		if slices.Contains(scopes, "setup") {
 			want = append(want, setsForms...)
+			if !slices.Contains(scopes, "read") { // it answers with messages
+				want = slices.DeleteFunc(want, func(name string) bool { return name == "try_block_rule" })
+			}
 			slices.Sort(want)
 		}
 		if got := namesOf(toolsOf(t, r, raw)); !slices.Equal(got, want) {

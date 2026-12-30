@@ -41,6 +41,10 @@ func filled(value string) bool { return !sender.Blank(value) }
 // of the kind Email, and one named as the sender's address, whatever its kind.
 func (f Field) holdsAddress() bool { return f.Kind == Email || sender.NamedAddress(f.Name) }
 
+// RefusesNothing says that no message is refused for what it has, or lacks, under this field's
+// name: it is text of any length that need not be there, and no address is asked of it.
+func (f Field) RefusesNothing() bool { return !f.Required && f.Kind == Long && !f.holdsAddress() }
+
 // keeps is what a chosen field keeps of the values that were sent under its name, or why one of
 // them can't stand in it. file says that one of them stands for a file, which only an address
 // asks: the value of a file is no number, by what stands behind its name.

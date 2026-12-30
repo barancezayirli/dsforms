@@ -60,10 +60,26 @@ func (r Rules) Link(link, name string) (to, called string, wrong []Mistake) {
 	case r.inside(to, true):
 		wrong = append(wrong, Mistake{"link", InsideAddress})
 	}
-	if utf8.RuneCountInString(called) > mostOfAName {
+	switch {
+	case utf8.RuneCountInString(called) > mostOfAName:
 		wrong = append(wrong, Mistake{"link_name", "That name is too long."})
+	case strings.ContainsFunc(called, notInALinkName):
+		wrong = append(wrong, Mistake{"link_name", "A name has no line breaks and no hidden signs."})
 	}
 	return to, called, wrong
+}
+
+// notInALinkName says that a name of a link can't have r. The marks by which a text that is
+// written from right to left stays readable are taken, though nobody sees them; a blank of no
+// width is not.
+func notInALinkName(r rune) bool {
+	switch r {
+	case '\u200e', '\u200f', '\u061c':
+		return false
+	case '\u200b', '\ufeff':
+		return true
+	}
+	return sender.BreaksOrTurns(r)
 }
 
 // Subject is the subject of an email as it is stored: one line, without blanks around it.
