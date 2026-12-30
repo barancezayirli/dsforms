@@ -90,7 +90,8 @@ func importsForTests(t *testing.T, base string) []string {
 		file, _, _ := strings.Cut(one, " ")
 		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" ||
 			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" ||
-			one == "e2e/support/agentruns/run/main.go imports e2e/support/agentruns" || slices.Contains(forTests, path.Dir(file))
+			one == "e2e/support/agentruns/run/main.go imports e2e/support/agentruns" ||
+			one == "e2e/support/agentruns/run/main.go imports internal/ownprocess" || slices.Contains(forTests, path.Dir(file))
 	})
 }
 
@@ -228,13 +229,14 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
 		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
 		"planning/progress/same.go":   "package main\n\nimport " + old + "\n",
-		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t" + old + "\n)\n",
+		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t\"example.com/x/internal/ownprocess\"\n\t" + old + "\n)\n",
 		"e2e/support/twenty/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/twenty/twentytest\"\n\t" + old + "\n)\n",
 	}
-	const runs = "\"example.com/x/e2e/support/agentruns\""
-	files["e2e/support/agentruns/run/main.go"] = "package main\n\nimport (\n\t" + runs + "\n\t" + old + "\n)\n"
+	// What tries the skills ends what it started, also when it is killed. No other program of these is let do that.
+	const runs, ends = "\"example.com/x/e2e/support/agentruns\"", "\"example.com/x/internal/ownprocess\""
+	files["e2e/support/agentruns/run/main.go"] = "package main\n\nimport (\n\t" + runs + "\n\t" + ends + "\n\t" + old + "\n)\n"
 	files["internal/c/runs.go"] = "package c\n\nimport " + runs + "\n"
-	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
+	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/stripe/main.go imports internal/ownprocess", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
 	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest", "twenty/twentytest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"

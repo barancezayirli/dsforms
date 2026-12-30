@@ -7,22 +7,13 @@ import (
 
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/setup"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
-// An address that somebody else chose, as it is read by whoever is asked about it: as it is
+// An address that somebody else chose, as it is read by whoever is asked about it (setup.ReadableAddress,
+// setup.ReadableEmail): as it is
 // called. The name of its server is in the letters of a computer, so that a foreign letter shows
 // as one, its path and query are escaped as they are sent, and no sign turns a text round or
 // takes no room.
-
-// readableAddress is a web address as it is shown, and readableEmail an email address
-// (setup.ReadableAddress, setup.ReadableEmail).
-func readableAddress(address string) string { return setup.ReadableAddress(address) }
-
-func readableEmail(address string) string { return setup.ReadableEmail(address) }
-
-// readableTarget is where a step leads, by its kind.
-func readableTarget(step store.Step) string { return setup.ReadableTarget(step) }
 
 // mostLetters is how many foreign signs of an address are named.
 const mostLetters = 5

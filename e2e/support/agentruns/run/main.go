@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/e2e/support/agentruns"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/skills"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -242,10 +243,11 @@ func (r *run) startsTwenty() error {
 	if err != nil {
 		return err
 	}
-	if err := cmd.Start(); err != nil {
+	over, err := ownprocess.Start(cmd)
+	if err != nil {
 		return err
 	}
-	r.ends = append(r.ends, func() { _ = in.Close(); _ = cmd.Wait() }) // it ends with its input
+	r.ends = append(r.ends, func() { _ = in.Close(); _ = cmd.Wait(); over() }) // it ends with its input
 	answers := json.NewDecoder(out)
 	r.asks = func(want string) (answer json.RawMessage, err error) {
 		if _, err := fmt.Fprintf(in, "{\"Do\":%q}\n", want); err != nil {
@@ -274,11 +276,12 @@ func (r *run) startsProgram(db string) error {
 			"BASE_URL=" + r.site, "SECRET_KEY=zz-made-up-secret-key-for-a-throwaway-install", "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true"}
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
-		if err := cmd.Start(); err != nil {
+		over, err := ownprocess.Start(cmd)
+		if err != nil {
 			return err.Error()
 		}
 		ended := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(ended) }()
+		go func() { _ = cmd.Wait(); over(); close(ended) }()
 		r.ends = append(r.ends, func() { _ = cmd.Process.Kill(); <-ended })
 		var said string
 		failed = support.Until("the install to answer", func() (bool, string, error) {
@@ -380,7 +383,11 @@ func (r *run) says(words, model, session string) (agentruns.Spoke, error) {
 	}
 	var out, complains bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &complains
-	ran := cmd.Run()
+	over, ran := ownprocess.Start(cmd) // or a turn goes on, and costs, when we are killed
+	if ran == nil {
+		ran = cmd.Wait()
+		over()
+	}
 	turn, err := agentruns.Hear(out.Bytes())
 	if err != nil {
 		return turn, fmt.Errorf("%w (%v): %s", err, ran, complains.String())

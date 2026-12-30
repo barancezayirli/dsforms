@@ -70,7 +70,7 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 	if err := requireSetup(req, false); err != nil {
 		return none, err
 	}
-	if err := s.reach(req, "add_action", in.FormID); err != nil {
+	if _, err := s.formNamed(req, "add_action", in.FormID); err != nil {
 		return none, err
 	}
 	kind := store.StepKind(in.Kind)
@@ -96,7 +96,7 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 			return none, broke(what, err)
 		}
 		if lacks {
-			return none, errors.New(why.Title + ". " + why.Text)
+			return none, errors.New(why.Said())
 		}
 	}
 	target, tag, wrong := s.opts.Setup.Rules.Action(kind, in.To, in.Tag, waitlists, connected)
@@ -122,7 +122,7 @@ func (s *Server) addAction(req *mcp.CallToolRequest, in addActionIn) (addActionO
 	out := addActionOut{ActionID: made.ID, State: stateOf(made), Message: actionOn}
 	switch {
 	case made.Waits:
-		out.Open = s.turnOnAt(made)
+		out.Open = setup.TurnOnPage(s.opts.Setup.Root, made.FormID, made.ID)
 		out.Message = actionWaits + out.Open
 		if there {
 			out.Message = actionThere + stillWaits + out.Open

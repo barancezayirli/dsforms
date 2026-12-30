@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -27,7 +28,7 @@ func linkWaiting(f store.Freebie) *waitingLink {
 	if f.LinkWaits == "" {
 		return nil
 	}
-	w := &waitingLink{Shown: readableAddress(f.LinkWaits), ShownAs: linkShownAs(f), Name: f.LinkName, Subject: f.Subject, Text: f.Text, By: f.LinkBy,
+	w := &waitingLink{Shown: setup.ReadableAddress(f.LinkWaits), ShownAs: linkShownAs(f), Name: f.LinkName, Subject: f.Subject, Text: f.Text, By: f.LinkBy,
 		Says: linkWaitsSays, DropTitle: dropTitle, DropText: dropText(f)}
 	if !f.LinkAt.IsZero() {
 		w.When = f.LinkAt.UTC().Format(lineTime)

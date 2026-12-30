@@ -428,7 +428,7 @@ func (h *AdminHandler) tryMail(ctx context.Context, form store.Form, sub store.S
 	var held *HeldBackFor
 	switch {
 	case err == nil:
-		return true, withLetters(fmt.Sprintf(mailTested, readableEmail(to)), to)
+		return true, withLetters(fmt.Sprintf(mailTested, setup.ReadableEmail(to)), to)
 	case errors.As(err, &left) && left.Reason == store.WhyNotAgreed:
 		return false, mailNotAgreed
 	case errors.As(err, &left) && left.Reason == store.WhySaidNo:

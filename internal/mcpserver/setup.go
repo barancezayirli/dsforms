@@ -2,12 +2,12 @@ package mcpserver
 
 import (
 	"errors"
-	"fmt"
 	"log"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/setup"
-	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -42,10 +42,14 @@ const (
 	noWaitlists = "this token is limited to particular forms, so it can't add to a waitlist. A person can do it here: "
 )
 
-// broke logs what went wrong of ours, and gives what the agent is told of it. what names a tool
-// and ids, never what was typed.
+// broke logs what went wrong of ours, and gives what the agent is told of it: that nothing was
+// changed, that the database is busy where it is, and never an error in its own words. what names
+// a tool and ids, never what was typed.
 func broke(what string, err error) error {
 	log.Printf("mcp: %s: %v", what, err)
+	if dbconn.Busy(err) {
+		return errors.New("Nothing was changed. " + dbconn.BusyText)
+	}
 	return errors.New(notDone)
 }
 
@@ -57,27 +61,9 @@ func refused(wrong []setup.Mistake) error {
 	return setup.Refused(wrong)
 }
 
-// reach gives an error unless the token reaches this form and it is there, one and the same for
-// both.
-func (s *Server) reach(req *mcp.CallToolRequest, tool, id string) error {
-	names, err := s.formNames(tokenForms(req))
-	if err != nil {
-		return broke(tool, err)
-	}
-	if _, ok := names[id]; !ok {
-		return fmt.Errorf("no form with id %q", id)
-	}
-	return nil
-}
-
 // page is the address of a section of a form's settings, or of what stands below it.
 func (s *Server) page(form, section string) string {
 	return s.opts.Setup.Root + "/admin/forms/" + form + "/" + section
-}
-
-// turnOnAt is the page where a person turns on an action that waits.
-func (s *Server) turnOnAt(step store.Step) string {
-	return s.page(step.FormID, setup.InList+"/"+step.ID+"/turn-on")
 }
 
 // tokenID is what the calling token is known by: an app keeps it while its tokens change.
@@ -102,9 +88,9 @@ func (s *Server) agentName(req *mcp.CallToolRequest) (string, error) {
 	}
 	name, _ := info.Extra[TokenNameKey].(string)
 	if name == "" {
-		return truncate("An agent of "+user.Username, maxAgentName), nil
+		return sender.Head("An agent of "+user.Username, maxAgentName), nil
 	}
-	return truncate(name+", an agent of "+user.Username, maxAgentName), nil
+	return sender.Head(name+", an agent of "+user.Username, maxAgentName), nil
 }
 
 // maxAgentName bounds that, as maxActorLen does what is noted of a mark.

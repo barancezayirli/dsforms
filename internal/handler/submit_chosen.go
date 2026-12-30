@@ -120,9 +120,4 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, statu
 // shortName is the name of a field, or its label, as a refusal says it: as it is, up to the
 // longest a chosen field can have, and of a longer one, which a sender may have made up, the
 // start, in whole signs.
-func shortName(name string) string {
-	if r := []rune(name); len(r) > fields.MostOfAName {
-		return string(r[:sender.WholeSigns(r, fields.MostOfAName)]) + "…"
-	}
-	return name
-}
+func shortName(name string) string { return sender.HeadDots(name, fields.MostOfAName) }

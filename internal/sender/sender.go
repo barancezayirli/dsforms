@@ -178,6 +178,26 @@ func splitsFlag(r []rune, at int) bool {
 	return unicode.Is(unicode.Regional_Indicator, r[at]) && halves%2 == 1 && halves <= steppedBack
 }
 
+// Head is the start of s with at most most runes. It never splits what a reader sees as one character.
+func Head(s string, most int) string {
+	r := []rune(s)
+	if len(r) <= most {
+		return s
+	}
+	return string(r[:WholeSigns(r, most)])
+}
+
+// HeadDots is Head, with "…" after what was cut.
+func HeadDots(s string, most int) string {
+	if head := Head(s, most); head != s {
+		return head + "…"
+	}
+	return s
+}
+
+// Between stands between the values of a field that was sent several, as they are kept.
+const Between = ", "
+
 // Label is Writer.Label, of a message whose form is not known.
 func Label(data map[string]string) string { return byName(data).Label() }
 

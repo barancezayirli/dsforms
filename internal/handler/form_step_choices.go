@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -33,7 +34,7 @@ type stepChoice struct{ ID, Name string }
 var waitlistChoices = stepChoosing{
 	of:   (*AdminHandler).waitlists,
 	Pick: "Choose a waitlist",
-	Gone: waitlistIsGone, GoneRow: "This waitlist is gone",
+	Gone: waitlistIsGone, GoneRow: setup.WaitlistIsGone,
 	None: "There is no waitlist yet.", Make: "Make a waitlist", MakeAt: "waitlists/new",
 }
 

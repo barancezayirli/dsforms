@@ -190,7 +190,7 @@ func TestWhatAnAppAsksForIsItsOwn(t *testing.T) { // ORG-AC15
 	}
 	next := mia.lands(mia.answers(page, showForms, func(f url.Values) { f.Set("asked", "read, zz-anything, delete, delete, <b>") }))
 	next.saysNone(t, "ORG-AC15", "zz-anything", "<b>")
-	if next.status == http.StatusOK && !strings.Contains(next.words, "asked for read, delete") {
+	if next.status == http.StatusOK && !strings.Contains(next.words, "asked for Read, Delete") {
 		t.Errorf("ORG-AC15 the page does not say what the app asked for: %.600s", next.reads())
 	}
 }

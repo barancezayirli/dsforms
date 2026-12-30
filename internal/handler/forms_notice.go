@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -73,7 +74,7 @@ func (h *AdminHandler) yesBox(formID, address string) (box map[string]any, degra
 	if c.Ended() {
 		stands = saidNo + "."
 	}
-	words := []Piece{{Text: readableEmail(c.Address) + stands, Strong: true}}
+	words := []Piece{{Text: setup.ReadableEmail(c.Address) + stands, Strong: true}}
 	if line := otherLetters(c.Address); line != "" {
 		words = append(words, Piece{Text: " " + line + "."})
 	}
@@ -121,7 +122,7 @@ func emailGoes(c Consents, address string, oldest time.Time) bool {
 func linkNotice(answer LinkAnswer, to string) (kind, words string) {
 	switch answer {
 	case LinkSent:
-		return "success", withLetters(linkSentTo+readableEmail(to)+".", to)
+		return "success", withLetters(linkSentTo+setup.ReadableEmail(to)+".", to)
 	case NoMoreLinks:
 		return refusedNotice, noMoreToday
 	case LinkFailed:

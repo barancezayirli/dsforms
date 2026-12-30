@@ -192,7 +192,7 @@ func (s *Store) SwitchOnAgentStep(form, step string, known func(every []Step, co
 		if err != nil || !known(every, connected) {
 			return err
 		}
-		res, err := tx.Exec("UPDATE steps SET waits = 0, is_on = (only_tag = ''), on_for_tag = 1 WHERE id = ? AND form_id = ? AND waits = 1", step, form)
+		res, err := tx.Exec("UPDATE steps SET "+switchedOn+" WHERE id = ? AND form_id = ? AND waits = 1", step, form)
 		if err != nil {
 			return err
 		}
@@ -271,9 +271,6 @@ func (s *Store) SetWaitingLink(f Freebie, keep func(was, asked Freebie) Freebie)
 // first and limit at most, but for those whose text is kept back. The zero Place is the start.
 func (s *Store) LastMessages(after Place, limit int) ([]Submission, error) {
 	query, args := "SELECT "+heldColumns+" FROM submissions WHERE is_held IN (?, ?) AND unread_text = 0", []any{stateInbox, stateHeld}
-	if after != (Place{}) {
-		at := dbconn.Timestamp(after.At)
-		query, args = query+" AND created_at <= ? AND (created_at < ? OR id > ?)", append(args, at, at, after.ID)
-	}
-	return s.querySubmissions("last messages", query+" ORDER BY created_at DESC, id LIMIT ?", append(args, limit)...)
+	behind, its := after.clause()
+	return s.querySubmissions("last messages", query+behind+" ORDER BY created_at DESC, id LIMIT ?", append(append(args, its...), limit)...)
 }

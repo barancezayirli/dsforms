@@ -2,10 +2,12 @@ package mcpserver
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -100,6 +102,90 @@ func TestAnAgentThatHangsUpWhileItSetsUpLeavesAllOrNothing(t *testing.T) { // TA
 			}
 			if left < 2 {
 				t.Errorf("TAG-R5 %s has %d queries at which an agent can hang up: this tests little", tool, left)
+			}
+		})
+	}
+}
+
+// TestARefusalWithoutATextEndsWithItsTitle, and with no blank: a plan for no form at all has nothing more to say.
+func TestARefusalWithoutATextEndsWithItsTitle(t *testing.T) { // D5 of the end of phase 5, TAG-R5, E14
+	t.Parallel()
+	for _, tt := range []struct {
+		used, of int
+		want     string
+	}{{0, 0, "You use 0 of 0 forms."}, {2, 2, "You use 2 of 2 forms. The forms you have keep working."}} {
+		full := &plan.FullError{Room: plan.Room{Limit: plan.Forms, Used: tt.used, Of: tt.of}}
+		h := newHarnessOpts(t, Options{Setup: Setup{Make: func(bool, string, func() error) error { return full }}}, "test-token", "setup")
+		res := call(t, h.connect(t), "create_form", map[string]any{"name": "Orders"})
+		if got := resultText(res); !res.IsError || got != tt.want {
+			t.Errorf("D5 with %d of %d forms the agent is told %q, want %q", tt.used, tt.of, got, tt.want)
+		}
+	}
+}
+
+// TestTheNameOfAnAgentIsCutBetweenSigns beside what it set up, and is not said to go on.
+func TestTheNameOfAnAgentIsCutBetweenSigns(t *testing.T) { // D4 of the end of phase 5, TAG-R6, T58
+	t.Parallel()
+	const of = ", an agent of admin"
+	fits := strings.Repeat("a", maxAgentName-len(of))
+	for name, want := range map[string]string{
+		fits:       fits + of,
+		fits + "a": (fits + "a" + of)[:maxAgentName],
+		strings.Repeat("a", maxAgentName-1) + "e\u0301 and more": strings.Repeat("a", maxAgentName-1),
+	} {
+		h := newHarnessNamed(t, name, "setup")
+		h.sql(t, "INSERT INTO forms (id, name) VALUES ('own', 'Mine')")
+		if res := call(t, h.connect(t), "add_action", map[string]any{"form_id": "own", "kind": "webhook", "to": "https://hooks.example.com/orders"}); res.IsError {
+			t.Fatal(resultText(res))
+		}
+		all, err := h.store.Steps("own")
+		if err != nil || len(all) != 1 {
+			t.Fatalf("the actions are %+v, %v", all, err)
+		}
+		if got := all[0].AddedBy; got != want {
+			t.Errorf("T58 of an agent with a name of %d letters is kept %+q, want %+q", len([]rune(name)), got, want)
+		}
+	}
+}
+
+// TestAnActionToAWaitlistThatIsGoneSaysSo, as the list of the page does. A token for some forms is told of no
+// waitlist, and so not that one is gone.
+func TestAnActionToAWaitlistThatIsGoneSaysSo(t *testing.T) { // TAG-R5, ACT-R11, E13
+	t.Parallel()
+	for whose, tc := range map[string]struct {
+		forms       FormAccess
+		there, gone string
+	}{
+		"a token for every form": {FormAccess{All: true}, "Spring places", "This waitlist is gone"},
+		"a token for this form":  {FormAccess{IDs: []string{"contact"}}, "A waitlist", "A waitlist"},
+	} {
+		t.Run(whose, func(t *testing.T) {
+			t.Parallel()
+			h := newHarnessFull(t, Options{}, "test-token", tc.forms, "setup")
+			h.seed(t)
+			if err := h.store.CreateWaitlist(store.Waitlist{ID: "w1", Name: "Spring places"}); err != nil {
+				t.Fatal(err)
+			}
+			id := h.has(t, "contact", store.StepWaitlist, "w1")
+			session := h.connect(t)
+			goesTo := func() string {
+				t.Helper()
+				for _, one := range decode[getFormOut](t, call(t, session, "get_form", map[string]any{"form_id": "contact"})).Actions {
+					if one.ActionID == id {
+						return one.GoesTo
+					}
+				}
+				t.Fatal("the action is not on the form")
+				return ""
+			}
+			if got := goesTo(); got != tc.there {
+				t.Errorf("TAG-R5 while the waitlist is there the action goes to %q, want %q", got, tc.there)
+			}
+			if err := h.store.DeleteWaitlist("w1"); err != nil {
+				t.Fatal(err)
+			}
+			if got := goesTo(); got != tc.gone {
+				t.Errorf("ACT-R11 once the waitlist is deleted the action goes to %q, want %q", got, tc.gone)
 			}
 		})
 	}

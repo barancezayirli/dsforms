@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
@@ -130,10 +131,15 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20, T
 			t.Fatalf("the old messages are %v, want some that were told of and some that are held", states)
 		}
 		slices.Sort(untold)
-		// Nor by a tag, whether a step for it is there or not (TAG-R13, E4 of phase 5).
+		// Nor by a tag, whether a step for it is there or not (TAG-R13, E4 of phase 5). The newest message came
+		// just now, and a step that is made in the same second counts as there: this one is made after it.
+		newest, err := time.Parse(time.DateTime, value(t, s.DB(), "SELECT datetime(max(created_at)) FROM submissions"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		for n, form := range formsBefore(t, openRead(t, before)) {
 			if n%2 == 0 {
-				if _, err := s.AddStep(store.Step{FormID: form.id, Kind: store.StepWebhook, On: true, Target: "https://hooks.example.com/zz-lead", OnlyTag: "Lead"}); err != nil {
+				if _, err := s.AddStep(store.Step{FormID: form.id, Kind: store.StepWebhook, On: true, Target: "https://hooks.example.com/zz-lead", OnlyTag: "Lead", AddedAt: newest.Add(time.Second)}); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -9,7 +9,7 @@ import (
 )
 
 // Joined is what is kept of a field that was sent with these values, in the order they came:
-// all of them, joined by ", ", each that is empty left out and each that is the same kept once.
+// all of them, joined by sender.Between, each that is empty left out and each that is the same kept once.
 // One value alone stays as it was sent.
 func Joined(values []string) string {
 	if len(values) == 1 {
@@ -21,7 +21,7 @@ func Joined(values []string) string {
 			kept, seen[v] = append(kept, v), true
 		}
 	}
-	return strings.Join(kept, ", ")
+	return strings.Join(kept, sender.Between)
 }
 
 // First is what is kept of a field that holds an address: the first of these values that is filled

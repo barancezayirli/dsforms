@@ -82,7 +82,7 @@ func (s *Server) registerGetForm(srv *mcp.Server) {
 		if err := requireSetup(req, false); err != nil {
 			return nil, getFormOut{}, err
 		}
-		if err := s.reach(req, "get_form", in.FormID); err != nil {
+		if _, err := s.formNamed(req, "get_form", in.FormID); err != nil {
 			return nil, getFormOut{}, err
 		}
 		// The waitlists are of no form, so a token for some forms is not told which there are.
@@ -134,12 +134,16 @@ func (s *Server) formAsSetUp(id string, everyForm bool) (out getFormOut, err err
 		case one.Kind != store.StepWaitlist:
 			action.GoesTo = setup.Says(one)
 		case everyForm:
-			action.GoesTo = named[one.Target]
+			name, there := named[one.Target]
+			if !there {
+				name = setup.WaitlistIsGone
+			}
+			action.GoesTo = name
 		default:
 			action.GoesTo = "A waitlist"
 		}
 		if one.Waits {
-			action.Open = s.turnOnAt(one)
+			action.Open = setup.TurnOnPage(s.opts.Setup.Root, one.FormID, one.ID)
 		}
 		out.Actions = append(out.Actions, action)
 	}

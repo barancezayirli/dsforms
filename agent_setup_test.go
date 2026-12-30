@@ -1201,3 +1201,64 @@ func TestAnAgentReadsNoWholeAddressOfAChat(t *testing.T) { // TAG-R5, ACT-R5, OR
 		b.asks("add_action", map[string]any{"form_id": "f1", "kind": "slack", "to": "https://slack.example.com/services/zz-secret-9f3k"})
 	})
 }
+
+// TestTheAddressesOfAFormOpenThePagesOfWhatWaits: whoever asks for the form later is given the same as whoever
+// added the action or the link, and there a person turns it on.
+func TestTheAddressesOfAFormOpenThePagesOfWhatWaits(t *testing.T) { // D2 of the end of phase 5, TAG-R5, TAG-R6, TAG-AC8
+	t.Parallel()
+	atBoth(t, func(t *testing.T, b *builds) {
+		b.form("f1")
+		id, added := b.adds("f1", "webhook", "https://hooks.zz-new.example/orders", "")
+		given := b.does("set_freebie", map[string]any{"form_id": "f1", "link": "https://zz-new.example/guide", "subject": "Your guide", "text": "Here it is."})
+		form := b.does("get_form", map[string]any{"form_id": "f1"})
+		actions := list(form.is, "actions")
+		if len(actions) != 1 || actions[0]["action_id"] != id {
+			t.Fatalf("TAG-R5 the form has the actions %v, want the one that was added", actions)
+		}
+		action := toolSaid{what: "its action", is: actions[0]}
+		freebie, _ := form.is["freebie"].(map[string]any)
+		link := toolSaid{what: "its freebie", is: freebie}
+		for _, one := range []struct{ got, told, want string }{
+			{action.at("open"), added.at("open"), b.open("f1", "/after/"+id+"/turn-on")},
+			{link.at("open"), given.at("open"), b.open("f1", "/freebie")},
+		} {
+			if one.got != one.want || one.told != one.want {
+				t.Errorf("D2 the form names the page %q, and whoever added it was given %q; want %q", one.got, one.told, one.want)
+			}
+		}
+		b.turnsOn(action)
+		if steps := b.steps("f1"); len(steps) != 1 || !steps[0].On || steps[0].Waits {
+			t.Errorf("TAG-R6 a person turned it on there, and the steps are %+v", steps)
+		}
+	})
+}
+
+// TestWhereAStepThatWaitsGoesIsNamedAlike: to the agent, in the list and on its own page, where that is no address.
+func TestWhereAStepThatWaitsGoesIsNamedAlike(t *testing.T) { // D8 of the end of phase 5, TAG-R5, TAG-AC9
+	t.Parallel()
+	b := buildsAtHome(t)
+	for _, tt := range []struct {
+		step                  store.Step
+		agent, inList, onPage string
+	}{
+		{store.Step{Kind: store.StepWaitlist, Target: "w1"}, "Spring", "Spring", "Goes to Spring"},
+		{store.Step{Kind: store.StepPage}, "Our thank-you page", "Our thank-you page", "Goes to Our thank-you page"},
+		{store.Step{Kind: store.StepTwenty, Fields: store.MapTo([]store.Mapped{{From: "name", To: store.ToName}})}, "1 field", "1 field", "Goes to Twenty"},
+	} {
+		form := b.form("f-" + string(tt.step.Kind))
+		tt.step.FormID, tt.step.Waits, tt.step.AddedBy, tt.step.AddedAt = form, true, formBuilder, time.Now()
+		b.in(func(s *store.Store) {
+			if _, err := s.AddStep(tt.step); err != nil {
+				t.Fatal(err)
+			}
+		})
+		actions := list(b.does("get_form", map[string]any{"form_id": form}).is, "actions")
+		if len(actions) != 1 || fmt.Sprint(actions[0]["goes_to"]) != tt.agent {
+			t.Errorf("D8 of a step of the kind %s the agent is told %v, want that it goes to %q", tt.step.Kind, actions, tt.agent)
+		}
+		if row := b.v.stepAt(b.v.theList(form), 1); !strings.Contains(row.part.reads(), tt.inList) {
+			t.Errorf("D8 the list says of a step of the kind %s %q, want %q", tt.step.Kind, row.part.reads(), tt.inList)
+		}
+		b.v.looksAt(form, 1).saysAll(t, "D8 the page of a step of the kind "+string(tt.step.Kind), tt.onPage)
+	}
+}

@@ -51,7 +51,7 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 	if err := requireSetup(req, false); err != nil {
 		return none, err
 	}
-	if err := s.reach(req, "set_freebie", in.FormID); err != nil {
+	if _, err := s.formNamed(req, "set_freebie", in.FormID); err != nil {
 		return none, err
 	}
 	what := "set_freebie: " + logline.ID(in.FormID)
@@ -60,7 +60,7 @@ func (s *Server) setFreebie(req *mcp.CallToolRequest, in setFreebieIn) (setFreeb
 		return none, broke(what, err)
 	}
 	if lacks {
-		return none, errors.New(why.Title + ". " + why.Text)
+		return none, errors.New(why.Said())
 	}
 	link, name, wrong := s.opts.Setup.Rules.Link(in.Link, in.LinkName)
 	subject, text, more := setup.Letter(in.Subject, in.Text)

@@ -115,12 +115,12 @@ func (s *Server) registerTagTools(srv *mcp.Server) {
 		if strings.TrimSpace(in.FormID) == "" {
 			return nil, listTagsOut{}, errors.New("form_id is required")
 		}
-		if _, err := s.formNamed(req, in.FormID); err != nil {
+		if _, err := s.formNamed(req, "list_tags", in.FormID); err != nil {
 			return nil, listTagsOut{}, err
 		}
 		counts, more, err := s.store.TagCounts(in.FormID)
 		if err != nil {
-			return nil, listTagsOut{}, fmt.Errorf("reading the tags: %w", err)
+			return nil, listTagsOut{}, broke("list_tags", err)
 		}
 		out := listTagsOut{More: more, Tags: make([]tagCountOut, 0, len(counts))}
 		for _, one := range counts {

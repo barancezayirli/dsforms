@@ -25,6 +25,12 @@ const OursPage = "Our thank-you page"
 // endOfAddress is how many signs of an address of a chat or a webhook are shown.
 const endOfAddress = 4
 
+// TurnOnPage is the address of the page where a person turns on a step that waits, behind the root
+// of its organization.
+func TurnOnPage(root, form, step string) string {
+	return root + "/admin/forms/" + form + "/" + InList + "/" + step + "/turn-on"
+}
+
 // Says is what a list says of where a step goes. The address of a chat or a webhook works like a
 // password, so only its server and its last signs stand there.
 func Says(one store.Step) string {

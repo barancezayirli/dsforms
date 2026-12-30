@@ -488,19 +488,7 @@ func (s *Server) actor(req *mcp.CallToolRequest) string {
 
 	name, _ := info.Extra[TokenNameKey].(string)
 	// An unnamed token is not worth an empty pair of brackets.
-	return truncate(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
-}
-
-// truncate bounds a string by runes, and cuts it between two characters as a reader sees them.
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return string(r[:sender.WholeSigns(r, max)])
+	return sender.Head(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
 }
 
 // clampLimit bounds a client-supplied page size.

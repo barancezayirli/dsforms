@@ -3,7 +3,11 @@ package score
 import (
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
+
+func truncateMatch(s string) string { return sender.Head(s, maxMatchRunes) }
 
 // The tests here pin boundaries a mutation sweep found unguarded: flipping the
 // comparison at each one kept the whole suite green. A heuristic whose threshold

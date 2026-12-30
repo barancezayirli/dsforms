@@ -57,7 +57,7 @@ func TestConsentStartsAtReadWhateverTheClientAsks(t *testing.T) {
 				t.Errorf("asked %q: scope %s ticked = %v, want %v", asked, scope, ticked, want)
 			}
 		}
-		if asked == "read write delete" && !strings.Contains(body, "asked for read, write, delete") {
+		if asked == "read write delete" && !strings.Contains(body, "asked for Read, Write, Delete. Only") {
 			t.Errorf("asked %q: the page does not say what the client asked for", asked)
 		}
 	}

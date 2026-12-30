@@ -160,11 +160,30 @@ func TestTheNewPermissionsAreOfferedUnticked(t *testing.T) { // TAG-AC6, setting
 			at += next + len(says)
 		}
 	}
-	for scope, says := range map[string]string{"tag+setup": "asked for tag, setup", "read+write+delete+tag+setup": "asked for read, write, delete, tag, setup"} {
+	for scope, says := range map[string]string{"tag+setup": "asked for Tag, Set up forms. Only Read is ticked to start;",
+		"read+write+delete+tag+setup": "asked for Read, Write, Delete, Tag, Set up forms. Only Read is ticked to start;", "setup+zz-none+read": "asked for Set up forms, Read. Only"} {
 		if a := must(t, v.get(asks+"&scope="+scope), http.StatusOK); !strings.Contains(a.reads(), says) {
 			t.Errorf("TAG-AC6 an app asks for %s, and the page does not say %q: %.900s", scope, says, a.reads())
 		}
 	}
+}
+
+// TestAnAppAsksForThePermissionsByTheirNames, those of the boxes below, and for the same ones in another
+// organization: what it asked for comes back with the form.
+func TestAnAppAsksForThePermissionsByTheirNames(t *testing.T) { // R7 of the end of phase 5, settings.approve, ORG-AC15
+	t.Parallel()
+	h := theService(t, withApps)
+	if err := h.main.SetLastUsed(h.acme, h.mia.ID); err != nil {
+		t.Fatal(err)
+	}
+	a, mia := h.app("Assistant"), h.as(h.mia, h.acme)
+	a.question = strings.Replace(a.question, "scope=read+write+delete", "scope=read+tag+setup", 1)
+	page := mia.askedBy(a)
+	const asks = "Assistant asked for Read, Tag, Set up forms. Only Read is ticked to start;"
+	page.saysAll(t, "R7 of the first organization", asks)
+	other := mia.shows(page, h.nameOf(h.box))
+	other.saysAll(t, "R7 of the other one", asks)
+	mia.shows(other, h.nameOf(h.acme)).saysAll(t, "R7 of the first one again", asks)
 }
 
 // TestATokenHasThePermissionsThatWereTicked, and the list of tokens says which these are.

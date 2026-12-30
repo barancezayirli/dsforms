@@ -170,7 +170,7 @@ func oweRuns(tx *sql.Tx, step, key string) error {
 }
 
 // Failing says of each step of a form whose newest run that ended has failed how many have
-// failed since the last one that worked.
+// failed since the last one that worked, and can be tried again once the step is on.
 func (s *Store) Failing(formID string) (map[string]int, error) {
 	type failed struct {
 		step  string
@@ -178,13 +178,14 @@ func (s *Store) Failing(formID string) (map[string]int, error) {
 	}
 	all, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (f failed, err error) { return f, row.Scan(&f.step, &f.count) },
 		"SELECT r.step_id, COUNT(*) FROM runs r JOIN submissions m ON m.id = r.submission_id "+
-			"WHERE r.state = 'failed' AND r.step_id IN (SELECT id FROM steps WHERE form_id = ?) "+
+			"WHERE r.step_id IN (SELECT id FROM steps WHERE form_id = ?) "+
+			"AND EXISTS (SELECT 1 FROM runs WHERE runs.id = r.id AND "+failedAsItWas+") "+
 			"AND NOT "+runIsTakenOff+" "+
 			// A time has no parts of a second: of two that ended in one, the newer message is newer.
 			"AND NOT EXISTS (SELECT 1 FROM runs d JOIN submissions n ON n.id = d.submission_id "+
 			"WHERE d.step_id = r.step_id AND d.state = 'done' AND d.ended_at >= r.ended_at "+
 			"AND (d.ended_at, n.created_at, n.rowid) > (r.ended_at, m.created_at, m.rowid)) "+
-			"GROUP BY r.step_id", formID)
+			"GROUP BY r.step_id", formID, stateInbox)
 	if err != nil {
 		return nil, err
 	}

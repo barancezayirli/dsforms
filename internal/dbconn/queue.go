@@ -15,7 +15,10 @@ import (
 // restore stands in it like any write. A command beside the server is a writer from
 // outside: it meets the first of the queue. Readers never wait in it.
 
-var errBusy = errors.New("The database is busy with another write. Wait and try again.")
+// BusyText is what is said of what was not done because Busy is true of why.
+const BusyText = "The database is busy with another write. Wait and try again."
+
+var errBusy = errors.New(BusyText)
 
 // turns is the queue of one pool.
 type turns struct {
