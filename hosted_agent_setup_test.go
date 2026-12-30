@@ -260,3 +260,30 @@ func TestAFormOfAnAgentHasItsAddressOrIsNotThere(t *testing.T) { // TAG-R5, ORG-
 		t.Errorf("ORG-R6 only %d calls were stopped, so this tests little", refused)
 	}
 }
+
+// TestAnAppIsTheSameAgentOnceItsTokenIsRenewed, which happens within the hour: what it made is given back to it, and
+// what waits it may take back.
+func TestAnAppIsTheSameAgentOnceItsTokenIsRenewed(t *testing.T) { // TAG-R7, E15, ORG-AC15
+	t.Parallel()
+	b := buildsOnTheService(t)
+	h := b.service
+	app, given := h.connected(h.ada, h.acme, "read", "setup")
+	form := b.with(t.Context(), given.Access, "create_form", aQuote("Quote request")).at("form_id")
+	step := b.with(t.Context(), given.Access, "add_action", map[string]any{"form_id": form, "kind": "webhook", "to": orders}).at("action_id")
+	if form == "" || step == "" {
+		t.Fatalf("the app makes the form %q and the action %q", form, step)
+	}
+	renewed := app.renews(given.Refresh).Access
+	if again := b.with(t.Context(), renewed, "create_form", aQuote("Quote request")); again.at("form_id") != form {
+		t.Errorf("E15 with its new token the app is given %.300s, want %s", again.all, form)
+	}
+	// Another app of the same name is another agent.
+	_, other := h.connected(h.ada, h.acme, "read", "setup")
+	takesBack := map[string]any{"form_id": form, "take_back": step}
+	if said := b.with(t.Context(), other.Access, "change_form", takesBack); said.refused == "" || len(b.steps(form)) != 1 {
+		t.Errorf("TAG-R7 another app takes it back: %.300s", said.all)
+	}
+	if said := b.with(t.Context(), renewed, "change_form", takesBack); said.refused != "" || len(b.steps(form)) != 0 {
+		t.Errorf("TAG-R7 with its new token the app takes back what it added, and is told %.300s", said.all)
+	}
+}

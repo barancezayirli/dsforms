@@ -123,7 +123,7 @@ func buildsOnTheService(t *testing.T) *builds {
 	t.Helper()
 	b := startsBuilding(t)
 	h := theService(t, func(d *hostedDeps) {
-		withAgents(d)
+		withApps(d)
 		withContact(d)
 		d.sendsTo(b.box)
 		d.guard = b.tw.Guard()
@@ -182,7 +182,12 @@ func (b *builds) form(id string) string {
 // token is an agent of the same person, for these forms or for every one.
 func (b *builds) token(name string, forms ...string) (raw string) {
 	b.t.Helper()
-	scopes, err := []string{"read", "tag", "setup"}, error(nil)
+	return b.tokenThatMay([]string{"read", "tag", "setup"}, name, forms...)
+}
+
+func (b *builds) tokenThatMay(scopes []string, name string, forms ...string) (raw string) {
+	b.t.Helper()
+	var err error
 	if h := b.service; h != nil {
 		raw, _, err = h.main.For(h.acme).CreateAPIToken(h.ada.ID, name, scopes, forms, 0)
 	} else {
