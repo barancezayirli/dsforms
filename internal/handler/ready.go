@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -31,9 +32,9 @@ type ReadyFormHandler struct {
 
 // The colours that its owner picks among.
 const (
-	coloursLight   = "light"
-	coloursDark    = "dark"
-	coloursVisitor = "visitor" // as the visitor has it
+	coloursLight   = setup.ColoursLight
+	coloursDark    = setup.ColoursDark
+	coloursVisitor = setup.ColoursVisitor
 )
 
 // anyFields are what the ready-made form asks for where its form accepts any field.

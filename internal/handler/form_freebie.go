@@ -11,12 +11,11 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
-	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -29,11 +28,8 @@ const freebieSection = "/freebie"
 const (
 	// mostSent is how much of one post is read: a file that is too large is read on for a
 	// while, so that its browser hears the answer and the size can be said.
-	mostSent        = 40 << 20
-	mostOfAnAddress = 2000
-	mostOfAWord     = 64 << 10
-	mostOfAName     = 200
-	mostOfALetter   = 10000
+	mostSent    = 40 << 20
+	mostOfAWord = 64 << 10
 )
 
 // sentName reads a file's name as a browser sends it: with a quote and a line break written
@@ -52,10 +48,7 @@ const (
 	didNotArrive   = "The file was too large to be sent along, so nothing was saved, and what you typed did not arrive."
 	uploadTooLong  = "The upload took too long, so it was not saved. Send it again."
 	freebieNotKept = "It was not saved, and nothing is wrong with the file. Try again."
-	notALink       = "That isn't a full web address. Start it with https:// or http://."
 	chooseFile     = "Choose a file."
-	// Not drawn: the email has to have both.
-	noSubject, noText = "Write a subject.", "Write the text of the email."
 	// emailHint is made here: a template would read its braces.
 	emailHint = "You can use {{name}} and {{email}}."
 )
@@ -283,9 +276,9 @@ func (p *freebiePost) word(name, value string) {
 	case "link_name":
 		p.linkName = strings.TrimSpace(value)
 	case "subject":
-		p.subject = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(value))
+		p.subject = setup.Subject(value)
 	case "text":
-		p.text = strings.ReplaceAll(value, "\r\n", "\n")
+		p.text = setup.Text(value)
 	}
 }
 
@@ -455,13 +448,8 @@ func (h *AdminHandler) takeFile(post *freebiePost, sent string, from *readCount)
 	}
 }
 
-// nothingToRead says whether a reader would see nothing: blanks and signs that are not seen.
-func nothingToRead(text string) bool {
-	return strings.IndexFunc(text, func(r rune) bool { return !sender.IsBlank(r) && !sender.Unseen(r) }) < 0
-}
-
 // wrong is what is wrong with a save of a form that gives given, the zero one for nothing.
-func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
+func (p *freebiePost) wrong(rules setup.Rules, given store.Freebie) (out mistakes) {
 	if p.give != "link" && p.give != "file" {
 		p.give = "file"
 		if p.link != "" {
@@ -470,15 +458,8 @@ func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 	}
 	switch {
 	case p.give == "link":
-		switch {
-		case utf8.RuneCountInString(p.link) > mostOfAnAddress:
-			out = append(out, mistake{"link", "That is too long."})
-		case !freebie.Link(p.link):
-			out = append(out, mistake{"link", notALink})
-		}
-		if utf8.RuneCountInString(p.linkName) > mostOfAName {
-			out = append(out, mistake{"link_name", "That name is too long."})
-		}
+		_, _, found := rules.Link(p.link, p.linkName)
+		out = ofRules(found)
 	case p.program:
 		out = append(out, mistake{"file", p.sent + " is a program or a script, which can't be given. Choose another file, or give a link."})
 	case p.empty:
@@ -492,17 +473,11 @@ func (p *freebiePost) wrong(given store.Freebie) (out mistakes) {
 	case p.aside == nil && !p.failed && (given.ID == "" || given.Link != ""):
 		out = append(out, mistake{"file", chooseFile})
 	}
-	for _, one := range []struct{ field, value, missing string }{{"subject", p.subject, noSubject}, {"text", p.text, noText}} {
-		if p.came[one.field] && nothingToRead(one.value) {
-			out = append(out, mistake{one.field, one.missing})
-		}
-	}
-	for _, one := range []struct {
-		field, value string
-		most         int
-	}{{"subject", p.subject, mostOfAName}, {"text", p.text, mostOfALetter}} {
-		if utf8.RuneCountInString(one.value) > one.most {
-			out = append(out, mistake{one.field, "That is too long."})
+	_, _, found := setup.Letter(p.subject, p.text)
+	for _, one := range ofRules(found) {
+		// Of a word that did not arrive, and has nothing kept, nothing is said.
+		if p.came[one.Field] || one.Field == "subject" && p.subject != "" || one.Field == "text" && p.text != "" {
+			out = append(out, one)
 		}
 	}
 	return out
@@ -549,7 +524,7 @@ func (h *AdminHandler) SaveFreebie(w http.ResponseWriter, r *http.Request) {
 		refuse(nil, "", map[string]any{"Kind": "error", "Text": post.putOff})
 		return
 	}
-	if wrong := post.wrong(given); len(wrong) > 0 {
+	if wrong := post.wrong(h.rules(), given); len(wrong) > 0 {
 		refuse(wrong, "")
 		return
 	}

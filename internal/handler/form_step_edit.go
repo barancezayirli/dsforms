@@ -7,17 +7,14 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/logline"
-	"github.com/barancezayirli/formward/internal/reach"
-	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -284,16 +281,15 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 	if !h.chooses(w, &data, stored.Target) {
 		return
 	}
-	var target, wrong string
-	if data.Choosing != nil {
-		target, wrong = data.chosen(typed)
-	} else {
-		target, wrong = h.checkStep(kind.Kind, typed, own, testing && kind.Tested, stored)
+	asked := setup.Step{Kind: kind.Kind, Target: typed, Ours: !own, Trying: testing && kind.Tested, Stored: stored}
+	for _, one := range data.Choices {
+		asked.Among = append(asked.Among, one.ID)
 	}
+	target, wrong := h.rules().Step(asked)
 	// What is on the page and not stored is asked about before it is lost.
 	data.Differs = typed != "" && target != stored.Target || kind.Kind == store.StepPage && !own && stored.Target != ""
-	if wrong != "" {
-		data.mistakes = mistakes{{"target", wrong}}
+	if len(wrong) > 0 {
+		data.mistakes = ofRules(wrong)
 		h.Render(w, "form_step.html", data)
 		return
 	}
@@ -314,10 +310,8 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 		err = h.Store.RetargetStep(stored.ID, target)
 	}
 	switch {
-	case errors.Is(err, store.ErrStepsFull):
-		data.Notice = map[string]any{"Kind": "warning", "Text": stepsFull}
-	case errors.Is(err, store.ErrStepTwice):
-		data.Notice = map[string]any{"Kind": "warning", "Text": pageTwice}
+	case setup.StepRefused(kind.Kind, err) != "":
+		data.Notice = map[string]any{"Kind": "warning", "Text": setup.StepRefused(kind.Kind, err)}
 	case errors.Is(err, store.ErrNotFound) && stored.ID != "":
 		h.gone(w, r, form.ID)
 		return
@@ -339,53 +333,6 @@ func (h *AdminHandler) stepSent(w http.ResponseWriter, r *http.Request, form sto
 		return
 	}
 	h.Render(w, "form_step.html", data)
-}
-
-// checkStep gives the target of a step as it is stored, or what is wrong with what was typed. An
-// address of a chat or a webhook is judged as every call to it is.
-func (h *AdminHandler) checkStep(kind store.StepKind, typed string, own, testing bool, stored store.Step) (target, wrong string) {
-	trimmed := strings.TrimSpace(typed)
-	switch kind {
-	case store.StepEmail:
-		if sender.Blank(typed) {
-			return "", noEmailTyped
-		}
-		var old func() (string, error)
-		if stored.ID != "" {
-			old = func() (string, error) { return stored.Target, nil }
-		}
-		f, bad, _ := checkBasics(store.Form{Name: "-", EmailTo: typed}, !h.Hosted, old)
-		for _, m := range bad {
-			return "", m.Text
-		}
-		return f.EmailTo, ""
-	case store.StepPage:
-		switch {
-		case !own:
-			return "", ""
-		case trimmed == "":
-			return "", noPageTyped
-		case !urlsafe.ConfiguredRedirect(trimmed):
-			return "", notAPage
-		}
-		return trimmed, ""
-	}
-	switch {
-	case trimmed == "":
-		return "", noAddressTyped
-	case !strings.Contains(trimmed, "://") && !strings.HasPrefix(trimmed, "/"):
-		return "", noHTTPS
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
-		return "", notWebAddress
-	}
-	// A test calls the address, which judges where a name leads and says no more than that it
-	// could not be reached. So only what is inside by itself is refused at the field of a test.
-	if h.Judge != nil && errors.Is(h.Judge(trimmed, !testing), reach.ErrRefused) {
-		return "", insideAddress
-	}
-	return trimmed, ""
 }
 
 // tryStep sends a made-up message to what is typed, and says how it went.

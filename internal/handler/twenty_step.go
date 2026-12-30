@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
@@ -467,37 +468,27 @@ func sentRows(r *http.Request) (rows []picked) {
 // mapped is what the rows that were sent say goes where, or what is wrong with them. twice is the
 // place that was chosen for two fields, and takes one.
 func mapped(rows []picked, froms []string, to []Option, a asked, stored []store.Mapped) (all []store.Mapped, says, twice string) {
-	count := map[string]int{}
-	seen := map[picked]bool{}
-	for _, row := range rows {
-		at := slices.IndexFunc(to, func(o Option) bool { return o.Value == row.to })
-		if at < 0 || !slices.Contains(froms, row.from) {
-			return nil, notOffered, ""
-		}
-		// One field to one place is there once.
-		if row.to == "" || seen[row] {
+	sent := make([]setup.Row, len(rows))
+	for i, row := range rows {
+		sent[i] = setup.Row{From: row.from, Place: row.to}
+	}
+	offered := make([]setup.Place, len(to))
+	for i, o := range to {
+		offered[i] = setup.Place{Name: o.Value, To: o.Value, Label: o.Label}
+		name, own := strings.CutPrefix(o.Value, ownPlace)
+		if !own {
 			continue
 		}
-		seen[row] = true
-		one := store.Mapped{From: row.from, To: row.to}
-		if name, own := strings.CutPrefix(row.to, ownPlace); own {
-			one.To, one.Label = name, to[at].Label
-			if i := slices.IndexFunc(a.own, func(f twenty.Field) bool { return f.Name == name }); i >= 0 {
-				one.Type = a.own[i].Type
-			} else if i := slices.IndexFunc(stored, func(m store.Mapped) bool { return m.To == name && m.Type != "" }); i >= 0 {
-				one.Type = stored[i].Type
-			}
-		}
-		all = append(all, one)
-		count[row.to]++
-	}
-	for _, o := range to {
-		if count[o.Value] > 1 && o.Value != store.ToName && o.Value != store.ToNote {
-			return nil, fmt.Sprintf(chosenTwice, o.Label), o.Value
+		offered[i].To = name
+		if j := slices.IndexFunc(a.own, func(f twenty.Field) bool { return f.Name == name }); j >= 0 {
+			offered[i].Type = a.own[j].Type
+		} else if j := slices.IndexFunc(stored, func(m store.Mapped) bool { return m.To == name && m.Type != "" }); j >= 0 {
+			offered[i].Type = stored[j].Type
 		}
 	}
-	if count[store.ToName]+count[store.ToEmail] == 0 {
-		return nil, noNameOrEmail, ""
+	all, wrong := setup.Map(sent, froms, offered)
+	if len(wrong) > 0 {
+		return nil, wrong[0].Text, wrong[0].Field
 	}
 	return all, "", ""
 }
@@ -564,10 +555,8 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 		err = h.Store.RemapStep(stored.ID, store.MapTo(all))
 	}
 	switch {
-	case errors.Is(err, store.ErrStepsFull):
-		warn(stepsFull)
-	case errors.Is(err, store.ErrStepTwice):
-		warn(twentyTwice)
+	case setup.StepRefused(store.StepTwenty, err) != "":
+		warn(setup.StepRefused(store.StepTwenty, err))
 	case errors.Is(err, store.ErrNotFound) && stored.ID != "":
 		h.gone(w, r, form.ID)
 		return

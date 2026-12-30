@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -18,23 +19,19 @@ const (
 	stepsUnread   = "The actions can't be read right now. Try again."
 
 	inList     = "Already in the list"
-	stepsFull  = "This form has 10 actions, and can have no more. Remove one to add another." // not drawn
-	pageTwice  = "Already in the list. A form shows one page."                                // not drawn
-	basicsFull = "This form has 10 actions. Remove one to add an address."                    // not drawn
-	unsavedYet = "Not saved yet. Press Save action to keep it."                               // not drawn
+	stepsFull  = setup.StepsFull
+	pageTwice  = setup.PageTwice
+	unsavedYet = "Not saved yet. Press Save action to keep it." // not drawn
 
 	addressChanged = "This address was changed in the meantime. "                         // not drawn; only of a page that said what it showed
 	addressAgain   = "Nothing was saved. Press Save changes again to use what you typed." // not drawn
 	addressNow     = "It is %s now. "                                                     // not drawn
 	addressGone    = "It is empty now. "                                                  // not drawn
 
-	noAddressTyped = "Type the address."                                                            // not drawn
-	noEmailTyped   = "Type an email address."                                                       // not drawn
-	noPageTyped    = "Type the address of your page."                                               // not drawn
-	noHTTPS        = "Start the address with https://"                                              // drawn
-	notWebAddress  = "This is not a web address. It starts with https:// and names a server."       // not drawn
-	insideAddress  = "This address is inside a private network, so it can't be used."               // not drawn
-	notAPage       = "Type a full address that starts with https://, or a path that starts with /." // not drawn
+	noHTTPS       = setup.NoHTTPS
+	notWebAddress = setup.NotWebAddress
+	insideAddress = setup.InsideAddress
+	notAPage      = setup.NotAPage
 
 	testArrived  = "The test arrived. The address answered in %.1f seconds."
 	testSentOn   = "The test arrived. The address answered by sending us on, so check that the message arrived."
@@ -89,14 +86,10 @@ const (
 	triesNow        = "Trying again."                                                                    // not drawn
 	noneToTry       = "Nothing was left to try."                                                         // not drawn
 	lostNotice      = ". New people are not saved until you connect again. Nothing is lost: try the messages again after it."
-	chosenTwice     = "%s is chosen twice. Only Name and Note can take two fields." // not drawn
-	noNameOrEmail   = "Choose a field for Name or Email."                           // not drawn
-	fieldsChanged   = "The form has other fields by now. Nothing was saved."        // not drawn
+	fieldsChanged   = "The form has other fields by now. Nothing was saved." // not drawn
 	// What is said at the choices where some are left out. The second is not drawn.
 	moreOfTwenty     = "Your Twenty has more fields than fit here. The first %d are shown."
 	moreOfTheForm    = "This form has more fields than fit here. The first %d are shown."
-	notOffered       = "Choose a place from the list."                                   // not drawn
-	twentyTwice      = "Already in the list. A form saves people in Twenty once."        // not drawn
 	fieldGoneForm    = "The form no longer has “%s”."                                    // not drawn
 	fieldGoneThere   = "%s is gone from Twenty. Choose another place for it."            // not drawn
 	twentyAway       = "Twenty did not answer. Try again."                               // not drawn

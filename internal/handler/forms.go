@@ -10,14 +10,12 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
-	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -287,92 +285,16 @@ func typedForm(r *http.Request) store.Form {
 	}
 }
 
-// checkAddress gives a notify address as it is stored, and whether what was typed names none
-// that an email can go to. old reads the stored one, and is nil for a new form: a value that
-// comes back unchanged stays exactly as it is, whatever it is. A field cuts the blanks off.
-func checkAddress(typed string, install bool, old func() (string, error)) (to string, wrong bool, err error) {
-	var refused error
-	if !sender.Blank(typed) {
-		to, refused = sender.OneAddress(typed, install)
-	}
-	if refused == nil && to == typed {
-		return to, false, nil
-	}
-	if old != nil {
-		was, err := old()
-		if err != nil {
-			return typed, false, err
-		}
-		if sender.TrimBlank(was) == sender.TrimBlank(typed) {
-			return was, false, nil
-		}
-	}
-	if refused != nil {
-		return typed, true, nil
-	}
-	return to, false, nil
-}
-
-// checkForm gives the form as it is stored, and everything that stops it from being saved.
-// install and old are those of checkAddress, whose error leaves the address unjudged.
-func checkForm(f store.Form, install bool, old func() (string, error)) (store.Form, mistakes, error) {
-	f, wrong, err := checkBasics(f, install, old)
-	f, more := checkAfter(f)
-	return f, append(wrong, more...), err
-}
-
-// checkBasics is checkForm for the name and the notify address.
-func checkBasics(f store.Form, install bool, old func() (string, error)) (store.Form, mistakes, error) {
-	var wrong mistakes
-	if sender.Blank(f.Name) {
-		wrong = append(wrong, mistake{"name", "Type a name, so you can tell your forms apart."})
-	}
-	to, none, err := checkAddress(f.EmailTo, install, old)
-	f.EmailTo = to
-	if none {
-		// Several were typed where there is a list of them, or more than one "@".
-		says := string(fields.NotEmail)
-		if strings.Count(f.EmailTo, "@") > 1 || strings.ContainsAny(f.EmailTo, ",;") {
-			says = "Type one email address."
-		}
-		wrong = append(wrong, mistake{"email_to", says})
-	}
-	return f, wrong, err
-}
-
-// checkAfter is checkForm for where a visitor is led and which chat is told.
-func checkAfter(f store.Form) (store.Form, mistakes) {
-	var wrong mistakes
-	// A stored redirect is also the allowlist for _redirect on this form, so a
-	// typo here fails twice and silently: the redirect stops working, and every
-	// _redirect that named that origin starts falling back with no visible
-	// cause. Which origin the operator picks is their business; whether it can
-	// be a destination at all is not.
-	if !urlsafe.ConfiguredRedirect(f.Redirect) {
-		wrong = append(wrong, mistake{"redirect", "Redirect must be a full http(s) URL or a path starting with /."})
-	}
-	if f.WebhookURL != "" && !urlsafe.HTTPScheme(f.WebhookURL) {
-		wrong = append(wrong, mistake{"webhook_url", "Webhook URL must use http or https."})
-	}
-	switch {
-	case f.WebhookURL == "":
-		f.WebhookFormat = ""
-	case f.WebhookFormat != "generic" && f.WebhookFormat != "slack" && f.WebhookFormat != "discord":
-		f.WebhookFormat = "generic"
-	}
-	return f, wrong
-}
+// rules are what a form is set up by (internal/setup). They are asked nothing of a plan: the pages
+// show what it lacks by NotInPlan.
+func (h *AdminHandler) rules() setup.Rules { return setup.Rules{Hosted: h.Hosted, Judge: h.Judge} }
 
 // CreateForm handles POST to create a new form.
 func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	typed := typedForm(r)
-	f, wrong, _ := checkForm(typed, !h.Hosted, nil) // nothing is read for a new one
-	// The service calls no address inside a network, so it keeps none.
-	if h.Judge != nil && f.WebhookURL != "" && wrong.At("webhook_url") == "" && errors.Is(h.Judge(f.WebhookURL, true), reach.ErrRefused) {
-		wrong = append(wrong, mistake{"webhook_url", insideAddress})
-	}
-	if len(wrong) > 0 {
-		h.newForm(w, r, typed, wrong)
+	f, found := h.rules().Form(typed)
+	if len(found) > 0 {
+		h.newForm(w, r, typed, ofRules(found))
 		return
 	}
 	f.ID = uuid.New().String()

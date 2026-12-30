@@ -4,10 +4,8 @@ import (
 	"html"
 	"net/http"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
-	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -15,9 +13,6 @@ import (
 // The section of a form's settings where its ready-made form is set up.
 
 const readySection = "/ready"
-
-// mostOfReadyWords is how many characters the title, the button and the thank-you text can have.
-const mostOfReadyWords = 200
 
 // readyData is what stands in that section.
 type readyData struct {
@@ -58,15 +53,8 @@ func (h *AdminHandler) ReadyPage(w http.ResponseWriter, r *http.Request) {
 func (h *AdminHandler) SaveReady(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	title, button, thanks, colours := r.PostFormValue("title"), r.PostFormValue("button"), r.PostFormValue("thanks"), r.PostFormValue("colours")
-	var wrong mistakes
-	for _, one := range []struct{ field, words string }{{"title", title}, {"button", button}, {"thanks", thanks}} {
-		if utf8.RuneCountInString(strings.TrimSpace(one.words)) > mostOfReadyWords {
-			wrong = append(wrong, mistake{one.field, string(fields.LongName)})
-		}
-	}
-	if !slices.ContainsFunc(readyColours, func(o option) bool { return o.Value == colours }) {
-		colours = "" // no page of ours sends another one, and the one that is kept stays
-	}
+	is, found := setup.Ready(store.Form{ReadyTitle: title, ReadyButton: button, ReadyThanks: thanks, ReadyColours: colours})
+	colours, wrong := is.ReadyColours, ofRules(found)
 	refuse := func(failed string) {
 		h.refuse(w, r, readySection, id, func(f *store.Form) {
 			f.ReadyTitle, f.ReadyButton, f.ReadyThanks, f.ReadyColours = title, button, thanks, colours
@@ -76,6 +64,6 @@ func (h *AdminHandler) SaveReady(w http.ResponseWriter, r *http.Request) {
 		refuse("")
 		return
 	}
-	err := h.Store.SaveReady(id, strings.TrimSpace(title), strings.TrimSpace(button), strings.TrimSpace(thanks), colours)
+	err := h.Store.SaveReady(id, is.ReadyTitle, is.ReadyButton, is.ReadyThanks, colours)
 	h.told(w, r, readySection, id, "", err, refuse)
 }

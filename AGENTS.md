@@ -198,6 +198,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── fields                      what a form accepts: any field, or the chosen ones
+        ├── setup                       the rules for setting up a form, and what of it waits
         ├── freebie                     the rules for what a form gives: its file or link
         ├── urlsafe                     which URLs we hand out or call
         ├── reach                       calling an address that somebody typed: the guard
@@ -220,7 +221,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, twenty, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, twenty, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
@@ -233,6 +234,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
 - `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
+- `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
+  that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, steps, store

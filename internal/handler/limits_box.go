@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -208,11 +209,12 @@ func (a Asking) Reached(room plan.Room) map[string]any {
 	}
 	switch room.Limit {
 	case plan.Forms:
-		still := ""
-		if room.Used > 0 {
-			still = "The forms you have keep working."
+		whose := ""
+		if !a.Changes {
+			whose = a.organization()
 		}
-		return a.Box(a.Plans.Forms, "tray", uses+used+" "+noun(room.Of, "form", "forms"), still)
+		why := setup.FormsUsedUp(room, whose)
+		return a.Box(a.Plans.Forms, "tray", why.Title, why.Text)
 	case plan.Users:
 		return a.Box(a.Plans.Users, "users", uses+used+" "+noun(room.Of, "user", "users"), "No place is free for another one. The people you have keep their place.")
 	case plan.Messages:
