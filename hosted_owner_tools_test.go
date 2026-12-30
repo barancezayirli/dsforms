@@ -747,6 +747,7 @@ func TestAnAddressThatRefusesAnEmailIsCountedWhateverWroteToIt(t *testing.T) { /
 		{"the email of a message", step, "jane@people.example"},
 		{"a freebie", "f1", "gone-freebie@people.example"},
 		{"a waitlist's confirmation", "j1", "gone-joins@people.example"},
+		{"the confirmation of another on the same waitlist", "j1", "gone-too@people.example"},
 	} {
 		if _, a := fillsIn(t, h, 100+n, one.form, chrome, typedBy("Jane", one.email).Encode()); a.status != http.StatusFound {
 			t.Fatalf("the form %s answers %d", one.form, a.status)
@@ -768,7 +769,7 @@ func TestAnAddressThatRefusesAnEmailIsCountedWhateverWroteToIt(t *testing.T) { /
 			}
 		})
 		h.settled()
-		counted(subject+", an email to a whole waitlist", 4, 3) // the second time the same address
+		counted(subject+", an email to a whole waitlist", 5, 4) // the second time the same address
 	}
 }
 
