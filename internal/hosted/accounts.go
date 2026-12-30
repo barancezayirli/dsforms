@@ -57,7 +57,9 @@ type Store interface {
 	// FirstPlan is the plan of who is new, without which nobody signs up.
 	FirstPlan() (service.Plan, error)
 	// LastUsed is where whoever leaves an organization is led.
-	LastUsed(userID string) (string, error)
+	LastUsed(userID string, preferred ...service.Role) (string, error)
+	// OnSale is what can be chosen now.
+	OnSale() ([]service.Plan, []service.Extra, error)
 
 	NoticeAddress(organization, key string) (service.NoticeAddress, error)
 	NoticeAddresses(organization string, keys []string) (map[string]service.NoticeAddress, error)
@@ -97,8 +99,7 @@ type Options struct {
 	SecretKey string
 	BaseURL   string // the address every link is made of
 
-	TermsURL, PrivacyURL string
-	Terms                string // which version of both somebody accepts
+	Terms string // which version of the terms somebody accepts
 
 	// Left takes the address of somebody who deleted their account off the forms of the
 	// organizations they were in, behind the answer.

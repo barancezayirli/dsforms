@@ -205,8 +205,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
         <span class="tag">One Go binary</span>
         <span class="tag">SQLite, no ORM</span>
         <span class="tag">AGPL-3.0</span>
-        <span class="tag">~20MB image</span>
-        <span class="tag">No SaaS</span>
+        <span class="tag">~45MB image</span>
       </div>
     </div>
 
@@ -380,11 +379,11 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
       <div style="flex:1 1 320px;min-width:0;display:grid;gap:14px">
         <div class="card" style="display:flex;align-items:center;gap:12px">
           <span class="tile" style="margin:0"><svg class="i" style="font-size:17px"><use href="#ph-slack-logo"/></svg></span>
-          <div><div style="font-weight:500">Slack</div><div class="muted" style="font-size:13px">Formatted attachment per submission</div></div>
+          <div><div style="font-weight:500">Slack</div><div class="muted" style="font-size:13px">Formatted message per submission</div></div>
         </div>
         <div class="card" style="display:flex;align-items:center;gap:12px">
           <span class="tile" style="margin:0"><svg class="i" style="font-size:17px"><use href="#ph-discord-logo"/></svg></span>
-          <div><div style="font-weight:500">Discord</div><div class="muted" style="font-size:13px">Embed with every field</div></div>
+          <div><div style="font-weight:500">Discord</div><div class="muted" style="font-size:13px">Embed with up to 25 fields</div></div>
         </div>
         <div class="card" style="display:flex;align-items:center;gap:12px">
           <span class="tile" style="margin:0"><svg class="i" style="font-size:17px"><use href="#ph-brackets-curly"/></svg></span>
@@ -404,7 +403,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
   <span class="an">"form_id"</span>: <span class="av">"4b91c0"</span>,
   <span class="an">"form_name"</span>: <span class="av">"Contact"</span>,
   <span class="an">"submitted_at"</span>: <span class="av">"2026-09-09T12:04:11Z"</span>,
-  <span class="an">"data"</span>: {
+  <span class="an">"fields"</span>: {
     <span class="an">"name"</span>: <span class="av">"Jane Doe"</span>,
     <span class="an">"email"</span>: <span class="av">"jane@example.com"</span>,
     <span class="an">"message"</span>: <span class="av">"Loved the article."</span>
@@ -431,6 +430,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
           </button>
         </header>
 <pre><span class="pr">$</span> curl -X POST https://forms.you.dev/w/launch \
+    -H <span class="av">"Accept: application/json"</span> \
     -d <span class="av">"email=jane@example.com"</span>
 
 {
@@ -469,7 +469,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
   <div class="wrap">
     <div class="kick"><span></span><span>Admin</span></div>
     <h2>An inbox, not a database viewer.</h2>
-    <p class="lede">A dark, compact dashboard: what arrived, what is unread, what got
+    <p class="lede">A compact dashboard, light or dark: what arrived, what is unread, what got
        held, and why. Server-rendered — no JavaScript framework anywhere in it.</p>
 
     <div class="grid" style="margin-top:32px">
@@ -604,7 +604,7 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
         <div class="card">
           <span class="tile" style="margin:0"><svg class="i" style="font-size:15px"><use href="#ph-webhooks-logo"/></svg></span>
           <div style="font-size:14.5px;font-weight:500;margin-top:10px">Webhooks</div>
-          <p class="muted" style="font-size:12.5px;margin-top:4px">Slack, Discord or generic JSON, testable from the form's settings page.</p>
+          <p class="muted" style="font-size:12.5px;margin-top:4px">Slack, Discord or generic JSON, testable from the action's page.</p>
           <div class="mono dim" style="font-size:10.5px;margin-top:6px">per form</div>
         </div>
         <div class="card">
@@ -697,8 +697,8 @@ footer{padding:34px 0 44px;background-image:linear-gradient(to right,transparent
     <div class="row" style="margin-top:32px;align-items:flex-start">
       <div style="flex:1 1 320px;min-width:0">
         <p style="font-size:15px">
-          Docker Compose with a published image, or <code class="mono">go build</code>
-          if you would rather. The container is roughly 20MB and needs one writable
+          Docker Compose, or <code class="mono">go build</code>
+          if you would rather. The container is roughly 45MB and needs one writable
           volume for the database.
         </p>
         <div class="card" style="margin-top:18px">

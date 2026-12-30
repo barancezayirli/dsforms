@@ -110,7 +110,7 @@ func TestATokenThatIsNoneOfTheirs(t *testing.T) { // ORG-AC9, ORG-AC14, E2
 	if n := h.opens(func() {
 		for what, token := range map[string]string{"none": "", "a guess": "zz-guess", "a deleted one": raw, "the id of an organization": h.box, "one of somebody who was removed": theirs} {
 			req, req2 := mcpRequest(initialize, token), mcpRequest(initialize, token)
-			if is := sameAnswer(newVisitor(t, h).send(req), newVisitor(t, install).send(req2)); is != "" {
+			if is := sameAnswer(newVisitor(t, h).send(req), asTheServiceGives(newVisitor(t, install).send(req2))); is != "" {
 				t.Errorf("ORG-AC9 with %s: on the service and on an install: %s", what, is)
 			}
 		}

@@ -28,6 +28,8 @@ const answers: Record<string, string[]> = {
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
+  '/self-hosting': ['web_selfhost.html'], '/pricing': ['web_pricing.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
+  '/robots.txt': [], '/sitemap.xml': [], // two files: hosted_website_test.go
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
 };
 
@@ -67,6 +69,9 @@ const mistaken = async (page: Page, file: string) => {
   return there.filter(({ label, is, shown }) => !shown && !filledIn[asksFor[file]?.[label] ?? 'my email'].test(is)).map(({ label, is }) => `"${label}", which asks for ${asksFor[file]?.[label] ?? 'what nobody said'}, is "${is}"`);
 };
 
+/** The website speaks to whoever thinks of running a server of their own, too. */
+const isOfTheWebsite = (state: ServiceState) => state.template.startsWith('web_') || (typeof state.drawn === 'string' && state.drawn.startsWith('web.'));
+
 const templates = [...new Set(ofTheService.map((s) => s.template))];
 
 test.describe('ORG-AC33: every page of the hosted service, with names and emails of 60 letters', () => {
@@ -74,12 +79,13 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
     const states = ofTheService.filter((s) => s.template === file);
     test(`${file}, ${states.length} states: each fits, is told, is reached and is on the list`, async ({ browser, allowStatus }) => {
       test.setTimeout(60_000 * states.length); // Each is a service of its own, looked at in full.
-      let seen = '';
+      let [seen, inTheApp] = ['', ''];
       const [wrong, opened]: [string[], string[]] = [[], []];
       for (const state of states) {
         const { words, paths, found } = await test.step(state.name, () => visit(browser, state, allowStatus));
         wrong.push(...found.map((one) => `${state.name}: ${one}`));
         seen += words;
+        if (!isOfTheWebsite(state)) inTheApp += words;
         opened.push(...paths);
       }
       expect.soft(wrong).toEqual([]);
@@ -106,7 +112,7 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
         expect.soft(says, 'the search finds the questions').toEqual(expect.arrayContaining(['Remove', 'Leave']));
         expect.soft(says.filter((one) => !seen.includes(one)), 'words of a question in internal/hosted that no state of the page that asks has').toEqual([]);
       }
-      expect.soft(speaksOf(ofWhoeverRunsIt, seen), 'ORG-AC29: words for whoever runs the service').toEqual([]);
+      expect.soft(speaksOf(ofWhoeverRunsIt, inTheApp), 'ORG-AC29: words for whoever runs the service').toEqual([]);
     });
   }
 
@@ -135,14 +141,15 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
 const design = new URL('../planning/design/', import.meta.url).pathname;
 /** The names of the pictures, each once: a phone has its own of the same name. */
 const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).flatMap((d) => readdirSync(`${design}${d}`)).filter((f) => f.endsWith('.webp') && !f.endsWith('-phone.webp')).map((f) => f.slice(0, -'.webp'.length));
-/** The screens that only the service has, as planning/design/screens.md says. */
-const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| hosted \| \w+ \|/gm)].map((m) => m[1]!);
+/** The screens that only the service has, as planning/design/screens.md says, and those of the website. */
+const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| (?:hosted|website) \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
   'service': 'T66 and T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion', 'terms.changed': 'T65 of phase 6', 'waitlist.write.address': 'T72 of phase 6',
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'settings.domain': 'phase 4',
+  'web.formspree': 'after launch',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
 };

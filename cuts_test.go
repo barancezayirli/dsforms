@@ -36,6 +36,8 @@ func TestWhateverIsShortenedIsCutBetweenSigns(t *testing.T) { // T58
 		"internal/fields/fields.go Label":                     capital,
 		"internal/twenty/steps.go Said":                       capital,
 		"internal/hosted/fields.go splitFields":               parted,
+		"internal/legal/legal.go blocks":                      parted,
+		"internal/legal/legal.go inline":                      parted,
 		"internal/letter/render.go pieces":                    parted,
 		"internal/mail/message.go encoded":                    parted + ": who reads the email gets the parts as one",
 		"internal/redact/redact.go stripInvisible":            parted + " but what nobody sees",

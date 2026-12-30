@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -462,5 +463,49 @@ func TestAYesLeavesNothingOfItsLink(t *testing.T) { // ORG-AC36, ORG-AC29
 	}
 	if stands, err := w.NoticeAddress(id, asked); err != nil || stands.Needs() {
 		t.Errorf("ORG-AC36 after the yes the address stands as %+v, %v", stands, err)
+	}
+}
+
+// TestAnInviteIsGoneOnceItIsAnsweredOrTakenBack: nothing of the service has the address any more, which the page about
+// privacy says. Whoever said yes is a member with it.
+func TestAnInviteIsGoneOnceItIsAnsweredOrTakenBack(t *testing.T) { // LCH-R3, ORG-AC11
+	t.Parallel()
+	const invited = "zz-invited@x.example"
+	for how, ends := range map[string]func(w *world, id, raw string, made service.Invite, ada access.User){
+		"taken back": func(w *world, id, _ string, made service.Invite, ada access.User) {
+			taken, err := w.TakeBackInvite(id, made.ID, ada.ID)
+			w.must(err)
+			same(w.t, "ORG-AC11 it was taken back", taken, true)
+		},
+		"a no": func(w *world, _, _ string, made service.Invite, _ access.User) {
+			eve := w.account("eve")
+			w.emailBecomes(eve, invited)
+			w.must(w.DeclineInvite(made.ID, eve.ID))
+			w.emailBecomes(eve, "eve@x.example")
+		},
+		"a yes": func(w *world, _, raw string, _ service.Invite, _ access.User) {
+			_, _, err := w.JoinAnew(raw, hers, "2027-04")
+			w.must(err)
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			ada := w.account("ada")
+			id := w.organization("Boxworks", ada)
+			raw, made, err := w.CreateInvite(w.asked(id, ada, invited, service.Member))
+			w.must(err)
+			if had := dbfail.Holding(t, w.DB(), invited); !slices.Equal(had, []string{"invites.email"}) {
+				t.Fatalf("LCH-R3 while it waits %q have the address, want the invite alone", had)
+			}
+			ends(w, id, raw, made, ada)
+			var want []string
+			if how == "a yes" {
+				want = []string{"users.username"}
+			}
+			if left := dbfail.Holding(t, w.DB(), invited); !slices.Equal(left, want) {
+				t.Errorf("LCH-R3 after %s %q have the address, want %q", how, left, want)
+			}
+		})
 	}
 }

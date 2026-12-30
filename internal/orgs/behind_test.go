@@ -26,7 +26,10 @@ type stay struct {
 	done <-chan error
 }
 
-func (w *world) stays(use func(context.Context, string, func(*orgs.Org) error) error, id string) *stay {
+// useOf is Use, or one of its kind for the work behind.
+type useOf = func(context.Context, string, func(*orgs.Org) error) error
+
+func (w *world) stays(use useOf, id string) *stay {
 	s := &stay{in: make(chan struct{}), goes: make(chan struct{})}
 	s.done = begin(func() error {
 		return use(context.Background(), id, func(*orgs.Org) error {

@@ -1,0 +1,203 @@
+These are the terms for using Formward at {{.Site}}.
+	setting BASE_URL
+They are between you and {{.Name}}, {{.Kind}} ("we").
+	setting SERVICE_NAME
+	setting SERVICE_KIND
+You can reach us at {{.Contact}} or by post at {{.Address}}.
+	setting CONTACT_EMAIL
+	setting SERVICE_ADDRESS
+	promise somebody reads both
+If you use Formward for a company or somebody else, you say with your yes that you may agree for them, and "you" means them too.
+	rule who agrees
+Running the open source program on your own server is another thing: its licence covers that, and these terms don't.
+	test TestAnInstallHasNothingOfTheLegalPages
+	rule which rules hold there
+Formward takes in what people send through the forms on your website, keeps it, holds back what looks like spam, and passes the rest on to the places you choose.
+	test TestAVisitorIsAnsweredAsOnAnInstall
+	test TestSubmitHoldsSpamInsteadOfDropping
+	test TestAnOpenMessageSaysWhatEachStepDid
+What your plan has, and how much of it, stands on the page "Prices"
+	waits T64 the page
+and, once you have an account, on the page "Plan".
+	test TestThePlansPageSaysWhatIsUsed
+The free plan costs nothing and has no end date.
+	test TestExactlyOnePlanIsTheFirstAndCostsNothing
+	promise nobody gives the free plan an end
+We look after Formward with care. We can't promise that it never stops or never makes a mistake, and it can hold back a real message as spam.
+	promise the care
+	rule what is not promised
+Look through what was held from time to time.
+	rule for the reader
+	test TestAHeldMessageShowsTheSameAsAfterNotSpam
+A message that fills in the hidden trap field of a form, which people don't see, is dropped and not kept.
+	test TestSubmitHoneypotIgnored
+	test TestATrapOfTheOwnersNameIsSprungByAnyValue
+You need to be old enough to make a contract where you live. If you aren't, a parent or guardian has to agree for you.
+	rule for the reader
+Use an email address that is yours,
+	test TestAnAccountWaitsUntilItsEmailIsVerified
+and keep your password and access tokens to yourself. You answer for what is done with them until you tell us that somebody else has them.
+	rule for the reader
+An app or agent that you connect acts for you, with the permissions you gave it.
+	test TestARoleGivesNoScope
+	test TestAnAgentMayDoWhatItsPersonMayDoNow
+An organization belongs to its owners.
+	rule whose it is
+Owners and admins decide who is in it and what each person may do.
+	test TestEachRoleMayDoWhatTheTableSays
+Only an owner can end it.
+	test TestOnlyAnOwnerDeletesAnOrganization
+- A paid plan runs by the month and **goes on every month until you cancel it.**
+	test TestTheNextPaymentIsOnThe1stForEverybody
+	test TestAPlanIsCancelledAndEndsWithItsMonth
+The months go from the 1st to the 1st.
+	test TestTheNextPaymentIsOnThe1stForEverybody
+In the first month you pay only for the days that are left of it.
+	test TestTheFirstPaymentIsForTheDaysLeft
+- The price, the currency and what the plan has are shown to you before you pay.
+	test TestABiggerPlanCostsWhatThePageNames
+	test TestAnExtraCostsWhatItsPageNames
+- A bigger plan or an extra starts at once, and you pay the difference for the days that are left.
+	test TestABiggerPlanCostsWhatThePageNames
+	test TestAnExtraBesideAPlanIsPaidAtOnce
+A smaller plan, or an extra that you stop, changes on the next 1st.
+	test TestASmallerPlanBeginsOnThe1st
+	test TestAnExtraIsStopped
+- Stripe sells the plan to you through its company Link and takes the payment, with the tax that applies.
+	guide Stripe is then the seller, and it adds and pays the tax.
+	outside https://docs.stripe.com/payments/managed-payments
+You will see its name on your receipt, and [its own terms](https://link.com/terms) apply to the payment.
+	guide Stripe's brand Link writes the receipts
+	outside https://link.com/terms
+- If a payment fails, we email the owners
+	test TestEachOwnerIsToldOnceOfAFailedMonth
+and try again after {{.TriesAgainDays}} days.
+	constant internal/pay.TriesAgain
+	test TestItIsTriedAgainOnTheSeventhDay
+If it isn't paid after {{.UnpaidEndsDays}} days, the paid plan ends and you go on with the free one.
+	constant internal/pay.EndsUnpaid
+	test TestAllWorksForFourteenWholeDays
+- If the price of your plan goes up, you keep the price you started with for as long as you stay on that plan.
+	guide A changed price is for new customers.
+	test TestAnotherPriceIsForWhoeverComes
+**You can cancel at any time, before or after a month has begun, free of charge and without giving a reason.**
+	test TestCancelAlwaysWorks
+An owner does it on the page "Payment and invoices",
+	test TestCancelAlwaysWorks
+or writes to us.
+	promise it is done for whoever writes
+You keep the paid plan until the end of the month you paid for, and pay nothing after that.
+	test TestAPlanIsCancelledAndEndsWithItsMonth
+	test TestInTheFirstHoursAPlanEndsAtOnce
+We don't pay back the rest of a month by ourselves.
+	guide what is left of a paid month is not paid back
+If something went wrong, write to us and we will look at it fairly.
+	promise it is looked at
+Stripe can also decide within 60 days of a payment to pay it back.
+	outside https://docs.stripe.com/payments/managed-payments/how-it-works
+A payment that is paid back in full ends what it paid for.
+	test TestAMonthThatIsPaidBackEndsAtOnce
+	test TestAChangeThatIsPaidBackIsUndone
+If the law where you live gives you a right to withdraw from a purchase, for example within 14 days, you have it here too. Tell us or Link that you withdraw.
+	rule what a law says
+	promise a withdrawal is paid back by hand
+For messages and for emails, we email the owners when most of a month's number is used.
+	test TestTheOwnersHearOfALimitTwice
+	test TestTheOwnersHearThatEmailsAreNearlyUsedAndThatTheyAre
+We email them again when a first message has to wait, or when all emails are used.
+	test TestTheOwnersHearOfALimitTwice
+	test TestTheOwnersHearThatEmailsAreNearlyUsedAndThatTheyAre
+- **Messages and sign-ups:** what comes in over the limit is still taken in and kept, unread, for one month.
+	test TestAVisitorCanNotTellThatTheMonthIsFull
+	test TestAWaitingOneIsKeptAMonthAndNotADayLess
+	test TestNothingShowsWhatWaits
+You see it as soon as there is room: in the next month, or on a bigger plan.
+	test TestTheRoundReachesWhoeverNobodyOpened
+	test TestWhatWaitsComesInWithABiggerPlan
+What has waited for a month is deleted.
+	test TestAWaitingOneIsKeptAMonthAndNotADayLess
+- **Held as spam:** over your plan's number we keep them, but show how many there are and not what they say.
+	test TestTheHiddenPanelSaysHowManyWereHeld
+	test TestAHiddenOneShowsWhyItWasHeldAndNothingElse
+- **Forms and people:** all that are there stay. You can't add more.
+	guide what is there keeps working, and they can't add more
+	test TestAFormOverThePlanIsNotMade
+- **Emails:** messages go on arriving, but no email goes out about them.
+	test TestTheMessageAfterTheLastEmail
+	guide no email is sent about them, also not later
+What comes in through your forms belongs to you, not to us. We use it only to do what Formward does for you, never for advertising, and we don't sell it or train anything on it.
+	promise whoever runs the service does nothing else with it
+An owner can export what the organization has in Formward, as files that a spreadsheet opens,
+	test TestTheFileHasEverythingOfAnOrganization
+	guide a zip of files that a spreadsheet opens
+also after cancelling
+	test TestTheFileIsForOwnersAlone
+and also when we have suspended the organization.
+	waits T62 the export of a suspended organization
+What waits over a limit, and what was held as spam over your plan's number, is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
+	test TestNothingInTheFileOpensAnything
+	guide it has the numbers alone
+For the people who write to you, you are the one who decides about their data. What that means for both of us stands on the page [Who is responsible for the data](/data), which is part of these terms.
+	rule who decides
+	test TestThereAreFourPagesEachWithItsVersionAndItsDay
+The rules are on the page [Acceptable use](/acceptable-use), which is part of these terms.
+	test TestThereAreFourPagesEachWithItsVersionAndItsDay
+We may suspend an organization when it breaks the rules of acceptable use, when it puts others or the service in danger, or when the law tells us to. We choose the mildest step that helps. If it can wait, we write first and give you time to put it right.
+	waits T66 suspending, with a reason
+	promise when it is done, and what comes before it
+While an organization is suspended, its forms are closed, nothing is sent, **and you are not charged.**
+	waits T62 all three
+What was already paid isn't paid back by that.
+	waits T62 what stays paid
+The owners are told by email what happened and why.
+	waits T62 the email with the reason
+An owner can still export the organization, or delete it.
+	waits T62 exporting and deleting a suspended organization
+**If you think we are wrong, answer that email.** We will look at it again and tell you what we decided and why. You can also go to a court or an authority.
+	promise the answer is read, and answered
+	rule what a law says
+We may delete an organization for good only when it broke the rules badly or again and again, or when the law asks for it. Unless the law forbids it or others would be harmed, we tell the owners at least 14 days before, so that they can export first.
+	promise when it is done
+If we ever stop Formward as a whole, we tell you by email at least 90 days before and pay back what you paid for the time after the end.
+	promise both
+You can delete your organization and your account in Formward at any time.
+	test TestOnlyAnOwnerDeletesAnOrganization
+If you are the only owner of an organization, first make somebody else an owner or delete it.
+	test TestTheOnlyOwnerIsToldWhatToDoFirst
+A paid plan has to be cancelled first, so that nothing is charged by mistake.
+	test TestAPaidPlanIsCancelledFirst
+If we have suspended the organization, deleting it ends the plan too.
+	waits T62 deleting a suspended organization
+Deleted is deleted: take what you need along before.
+	test TestNothingOfItIsLeft
+	test TestADeletedOneIsAsOneThatNeverWas
+How long copies still have it stands on the page [Privacy](/privacy).
+	setting KEEP_BACKUPS_DAYS
+We answer for what we do on purpose or through gross carelessness, and for everything the law doesn't let us limit. That includes harm to people, and the rights you have as a consumer. Nothing in these terms takes them away.
+	rule what is answered for
+For everything else, we answer for damage that could be expected when these terms were agreed, up to what you paid for Formward in the 12 months before it happened, or 100 {{.Currency}} if that is more.
+	rule what is answered for
+	setting SERVICE_CURRENCY
+We don't answer for what a place does that you send your messages to.
+	rule what is answered for
+Formward changes, so these terms sometimes have to. We may change the parts "What you get", "Your account", "What you pay", "When you reach a limit", "What you may not do", "When we may stop the service for you" and the two pages that belong to them: when the law, the product, its cost or the companies that help us change, or to make something clearer. "Cancelling, and money back" we change only in your favour.
+	promise what is changed and why
+	test TestThePartsThatTheTermsNameAreThere
+We email you the new text and what changes, **at least {{.NoticeDays}} days and at most 60 days before.**
+	waits T65 the email
+	constant internal/legal.NoticeDays
+If you don't agree, you can leave before that day or after it, free of charge, and we pay back what you paid for the time after you left.
+	waits T65 leaving before the new terms are accepted
+	promise it is paid back by hand
+The new terms hold for you once you agreed to them in Formward.
+	waits T65 accepting them
+If a limit of your plan goes down, we tell you in the same way and as long before.
+	waits T65 a text of the operator's to the owners on one plan
+	promise it is sent before the limit is changed in Stripe
+The law of {{.Law}} applies, and its courts can decide. **If you are a consumer, you keep every right that the law of the place where you live gives you,** and you can go to a court there.
+	setting SERVICE_LAW
+	rule which law holds
+You never have to go to arbitration, you may join others in a claim, and you may write honestly about us wherever you like. Before any of that, do write to us: most things are settled faster that way.
+	rule for the reader
+If one part of these terms doesn't hold, the others still do.
+	rule what holds

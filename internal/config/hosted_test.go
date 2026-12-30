@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,8 +18,12 @@ func needed() map[string]string {
 	return map[string]string{
 		"SECRET_KEY": "test-secret-key-32-chars-long!!", "BASE_URL": "https://forms.example",
 		"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "Formward <noreply@forms.example>",
-		"TERMS_URL": "https://example.com/terms", "PRIVACY_URL": "https://example.com/privacy",
-		"TERMS_VERSION": "2027-04", "OWN_ADDRESSES": "203.0.113.7", "CONTACT_EMAIL": "hello@forms.example",
+		"OWN_ADDRESSES": "203.0.113.7", "CONTACT_EMAIL": "hello@forms.example",
+		"SERVICE_NAME": "Ada Example", "SERVICE_KIND": "person", "SERVICE_ADDRESS": "1 Sample Street, 00000 Exampletown, Nowhereland",
+		"SERVICE_LAW": "Nowhereland", "SERVICE_CURRENCY": "XTS",
+		"HELPER_SERVER":     "Sample Servers | Farland | the computer it all runs on | messages",
+		"HELPER_EMAIL":      "Example Mail | Otherland | sending our emails | messages",
+		"KEEP_BACKUPS_DAYS": "30", "KEEP_LOGS_DAYS": "14", "KEEP_VISITS_DAYS": "400",
 	}
 }
 
@@ -29,6 +34,9 @@ func hostedWith(t *testing.T, change map[string]string) (cfg Config, dir, refuse
 	dir = t.TempDir()
 	all := needed()
 	all["HOSTED_DIR"], all["DB_PATH"], all["DIGEST_TO"] = dir, "", ""
+	for _, name := range append([]string{"HELPER_OTHERS"}, noLonger...) {
+		all[name] = ""
+	}
 	maps.Copy(all, change)
 	for name, value := range all {
 		t.Setenv(name, value)
@@ -48,8 +56,8 @@ func TestTheHostedServiceHasItsSettings(t *testing.T) { // ORG-AC29, ORG-D9
 	if refused != "" {
 		t.Fatalf("ORG-AC29 with all that is needed it does not start: %s", refused)
 	}
-	if cfg.Hosted.Dir != dir || cfg.Hosted.TermsURL != "https://example.com/terms" || cfg.Hosted.PrivacyURL != "https://example.com/privacy" || cfg.Hosted.Terms != "2027-04" {
-		t.Errorf("ORG-D9 it has %+v, want what was set", cfg.Hosted)
+	if cfg.Hosted.Dir != dir {
+		t.Errorf("ORG-AC29 its folder is %q, want %q", cfg.Hosted.Dir, dir)
 	}
 	if cfg.DBPath != "" {
 		t.Errorf("ORG-AC29 the service would open the data file %q of an install", cfg.DBPath)
@@ -69,7 +77,7 @@ func TestWithoutAFolderItIsAnInstall(t *testing.T) { // ORG-AC29
 	t.Setenv("DB_PATH", "mine.db")
 	t.Setenv("OWN_ADDRESSES", "nonsense")
 	cfg := Load()
-	if cfg.Hosted.Dir != "" || cfg.Hosted.TermsURL != "" || cfg.Hosted.PrivacyURL != "" || cfg.Hosted.Terms != "" || cfg.Hosted.Own != nil || cfg.Hosted.Contact != "" {
+	if !reflect.ValueOf(cfg.Hosted).IsZero() {
 		t.Errorf("ORG-AC29 an install has %+v of the service", cfg.Hosted)
 	}
 	if cfg.DBPath != "mine.db" || cfg.DigestTo != "me@example.com" {
@@ -80,7 +88,7 @@ func TestWithoutAFolderItIsAnInstall(t *testing.T) { // ORG-AC29
 // TestEverythingThatIsMissingIsNamedInOneGo, and nothing that is there.
 func TestEverythingThatIsMissingIsNamedInOneGo(t *testing.T) { // ORG-AC29, ORG-D9
 	names := slices.Sorted(maps.Keys(needed()))
-	cases := [][]string{names, {"TERMS_URL", "PRIVACY_URL"}, {"SMTP_HOST", "OWN_ADDRESSES"}}
+	cases := [][]string{names, {"SERVICE_NAME", "HELPER_EMAIL"}, {"SMTP_HOST", "OWN_ADDRESSES"}}
 	for _, one := range names {
 		cases = append(cases, []string{one})
 	}
@@ -105,29 +113,10 @@ func TestEverythingThatIsMissingIsNamedInOneGo(t *testing.T) { // ORG-AC29, ORG-
 
 // TestADataFileOfAnInstallIsNoneOfTheService: whoever sets both meant one of them.
 func TestADataFileOfAnInstallIsNoneOfTheService(t *testing.T) { // ORG-AC29
-	_, _, refused := hostedWith(t, map[string]string{"DB_PATH": "data/mine.db", "TERMS_URL": ""})
-	for _, name := range []string{"HOSTED_DIR", "DB_PATH", "TERMS_URL"} {
+	_, _, refused := hostedWith(t, map[string]string{"DB_PATH": "data/mine.db", "SERVICE_NAME": ""})
+	for _, name := range []string{"HOSTED_DIR", "DB_PATH", "SERVICE_NAME"} {
 		if !strings.Contains(refused, name) {
-			t.Errorf("ORG-AC29 with both, and without the terms, it does not name %s: %q", name, refused)
-		}
-	}
-}
-
-// TestTheTermsHaveAVersion: it is kept with each account, and blanks say nothing.
-func TestTheTermsHaveAVersion(t *testing.T) { // ORG-D9, ORG-AC2
-	for _, value := range []string{" ", "\t\u00a0"} {
-		if _, _, refused := hostedWith(t, map[string]string{"TERMS_VERSION": value}); !strings.Contains(refused, "TERMS_VERSION") {
-			t.Errorf("ORG-D9 TERMS_VERSION=%q is not refused by name: %q", value, refused)
-		}
-	}
-}
-
-func TestAnAddressOfTheTermsIsOneABrowserOpens(t *testing.T) { // ORG-D9
-	for _, name := range []string{"TERMS_URL", "PRIVACY_URL"} {
-		for _, value := range []string{"javascript:alert(1)", "/terms", "example.com/terms", "https://", "ftp://example.com/terms", "https://exa mple.com/"} {
-			if _, _, refused := hostedWith(t, map[string]string{name: value}); !strings.Contains(refused, name) {
-				t.Errorf("ORG-D9 %s=%q is not refused by name: %q", name, value, refused)
-			}
+			t.Errorf("ORG-AC29 with both, and without who runs it, it does not name %s: %q", name, refused)
 		}
 	}
 }

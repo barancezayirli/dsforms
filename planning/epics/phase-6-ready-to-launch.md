@@ -15,7 +15,7 @@ First the ground: a supported Go version, and the two things that we have only r
 - W6: T71
 
 ### T59 · A supported Go version
-Status: to-do
+Status: done
 Covers: LCH-R16
 Depends on: none
 Touches: go.mod, Dockerfile, .github/workflows, docs/development.md, .claude/workflow
@@ -30,7 +30,7 @@ Builder: adapter-builder
 None of its own: the tests that are there hold it.
 
 ### T60 · Two things tried for real
-Status: to-do
+Status: done
 Covers: LCH-R6, LCH-R14
 Depends on: none
 Touches: planning/research
@@ -44,7 +44,7 @@ Builder: none (researcher)
 None of its own: the design's §5 says what follows.
 
 ### T61 · The website
-Status: to-do
+Status: done
 Covers: LCH-R1, LCH-R16, LCH-AC1
 Depends on: none
 Touches: internal/website (new), hosted.go, routes.go, static, docs/index.html
@@ -58,7 +58,7 @@ Builder: screen-builder
 - LCH-R1: the page's own size and pictures → under 500 KB for the first view (default)
 
 #### Criteria
-- [ ] LCH-AC1
+- [x] LCH-AC1
 
 ### T62 · A suspended organization, and the log
 Status: to-do
@@ -87,7 +87,7 @@ Builder: adapter-builder · strict review
 - [ ] LCH-AC13
 
 ### T63 · The legal pages
-Status: to-do
+Status: done
 Covers: LCH-R3, LCH-R4, LCH-AC3, LCH-AC4
 Depends on: none
 Touches: internal/legal (new), internal/config, internal/website, hosted.go, docs/hosted.md
@@ -97,17 +97,18 @@ Builder: screen-builder · strict review; the texts by the lead
 - LCH-AC4: person, company, another address, each setting missing or blank, a line break or a sign that turns the direction in one → as set; does not start and names it (E4)
 - LCH-R3: every number in a text → from the code; changed there, changed here
 - LCH-R3: every sentence about the program → a list beside the text names what holds it, and a sentence without one fails
-- LCH-R3: who helps run the service → the list on the page is that of the settings that are on
+- LCH-R3: who helps run the service → a setting with name, place, what for and whether they come near messages; the page lists those; none for the server or for email → does not start
+- LCH-R3: how long copies, logs and visits are kept → settings that the page shows; `backup create` of the hosted service removes its own copies that are older, only after the new one is whole, and nothing else in that folder (default)
 - LCH-AC3: the four pages at three widths, light and dark; links from website, sign-up, invite, app and emails → as drawn, no dead link
 - LCH-R3: the hosted service with a BASE_URL of http:// → does not start and names it, but for this computer's own address (localhost, 127.0.0.1, [::1]); the browser is told to stay with https; an install is as before
 - LCH-R3: today's settings TERMS_URL and PRIVACY_URL → no longer needed; set, they are said to be unused (default)
 
 #### Criteria
-- [ ] LCH-AC3
-- [ ] LCH-AC4
+- [x] LCH-AC3
+- [x] LCH-AC4
 
 ### T64 · The plans on the website
-Status: to-do
+Status: done
 Covers: LCH-R2, LCH-AC2
 Depends on: T61
 Touches: internal/website, internal/hosted (pay)
@@ -119,7 +120,7 @@ Builder: screen-builder
 - LCH-R2: "Choose this" signed out → sign-up, then the choice of that plan (default)
 
 #### Criteria
-- [ ] LCH-AC2
+- [x] LCH-AC2
 
 ### T65 · Accepting the terms again
 Status: to-do
@@ -135,6 +136,7 @@ Builder: screen-builder · strict review
 - LCH-R5: told by email 30 days before, 5,000 accounts, stopped in between → each once (E5)
 - LCH-R5: sign-up and invite → a tick for the terms alone, the privacy page beside it, the terms in full in the email (E20)
 - LCH-R3: a helper is added in the settings → told 30 days before, the page has it (E22)
+- LCH-R3: `formward tell <file>`: a text of the operator's to the owners of all organizations, or of those on one plan, for a limit that goes down; stopped in between, run again → each once (default)
 
 #### Criteria
 - [ ] LCH-AC5

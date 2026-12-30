@@ -6,7 +6,7 @@ Form submissions for static sites.
 Point your HTML form at one endpoint. Get an email, a webhook, and a searchable inbox — on your own server, in one SQLite file you can copy.
 Self-host it
 Read the source
-One Go binary SQLite, no ORM AGPL-3.0 ~20MB image No SaaS
+One Go binary SQLite, no ORM AGPL-3.0 ~45MB image
 contact.html
 Copy
 &lt;form method="POST" action="https://forms.you.dev/f/4b91c0"&gt; &lt;input name="name" required&gt; &lt;input name="email" required&gt; &lt;textarea name="message"&gt;&lt;/textarea&gt; &lt;!-- bots fill this, people don't --&gt; &lt;input name="_honeypot" hidden&gt; &lt;button&gt;Send&lt;/button&gt; &lt;/form&gt;
@@ -44,19 +44,19 @@ Block this IP
 Webhooks
 Straight into the channel you already watch.
 Slack
-Formatted attachment per submission
+Formatted message per submission
 Discord
-Embed with every field
+Embed with up to 25 fields
 Generic JSON
 POST it anywhere you like
 POST your-endpoint
 Copy
-{ "form_id": "4b91c0", "form_name": "Contact", "submitted_at": "2026-09-09T12:04:11Z", "data": { "name": "Jane Doe", "email": "jane@example.com", "message": "Loved the article." } }
+{ "form_id": "4b91c0", "form_name": "Contact", "submitted_at": "2026-09-09T12:04:11Z", "fields": { "name": "Jane Doe", "email": "jane@example.com", "message": "Loved the article." } }
 Waitlist mode
 The same endpoint shape, with positions.
 POST /w/{id}
 Copy
-$ curl -X POST https://forms.you.dev/w/launch \ -d "email=jane@example.com" { "success": true, "position": 2481, "already_joined": false }
+$ curl -X POST https://forms.you.dev/w/launch \ -H "Accept: application/json" \ -d "email=jane@example.com" { "success": true, "position": 2481, "already_joined": false }
 Deduplicated by email
 Signing up twice returns the original position instead of creating a second row.
 Positions from #1
@@ -65,7 +65,7 @@ Restart-safe broadcasts
 A throttled queue with per-recipient retries. Restarting the server resumes it.
 Admin
 An inbox, not a database viewer.
-A dark, compact dashboard: what arrived, what is unread, what got held, and why. Server-rendered — no JavaScript framework anywhere in it.
+A compact dashboard, light or dark: what arrived, what is unread, what got held, and why. Server-rendered — no JavaScript framework anywhere in it.
 Overview
 Submissions over time, spam rate, per-form breakdown and rate-limit activity.
 Reader
@@ -96,7 +96,7 @@ Email per submission
 Sent asynchronously, so a slow SMTP server never delays the visitor.
 SMTP_HOST
 Webhooks
-Slack, Discord or generic JSON, testable from the form's settings page.
+Slack, Discord or generic JSON, testable from the action's page.
 per form
 Waitlist broadcasts
 Throttled, retried per recipient, and resumed after a restart.
@@ -135,7 +135,7 @@ Scoped bearer tokens or OAuth sign-in, limitable to single forms. Off unless you
 MCP_ENABLED · MCP_OAUTH
 Self-host
 Three commands and a domain.
-Docker Compose with a published image, or go build if you would rather. The container is roughly 20MB and needs one writable volume for the database.
+Docker Compose, or go build if you would rather. The container is roughly 45MB and needs one writable volume for the database.
 Image
 ghcr.io/barancezayirli/NAME:latest
 Full deployment guide

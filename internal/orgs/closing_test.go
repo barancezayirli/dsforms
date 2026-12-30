@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
@@ -134,6 +135,152 @@ func TestWithAllBusyOneMoreIsOpenedAllTheSame(t *testing.T) { // ORG-AC30, E12
 	if open, _ := w.Count(); open > 2 {
 		t.Errorf("ORG-AC30 when none is busy any more %d are open, want 2 at most", open)
 	}
+}
+
+// TestWhatIsOverTheNumberIsClosedAsItsWorkEnds: what goes on in the background of one ends after
+// the last who used it has gone, and nobody comes after that. What is over the number is closed
+// then all the same, and not at the next look, which is up to a minute later; what is within it
+// stays. The clock is synctest's.
+func TestWhatIsOverTheNumberIsClosedAsItsWorkEnds(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	for name, of := range map[string]struct {
+		behind int
+		// begins leaves three open where two may be. busy uses one and leaves an email under way.
+		begins func(t *testing.T, w *world, busy func(use useOf, id string))
+	}{
+		"the last who leaves": {begins: func(t *testing.T, w *world, busy func(useOf, string)) {
+			busy(w.Use, "a")
+			busy(w.Use, "b")
+			busy(w.Use, "c")
+		}},
+		"others stay in theirs": {begins: func(t *testing.T, w *world, busy func(useOf, string)) {
+			busy(w.Use, "a") // within the number, as it is left
+			happens(t, "one to get in", w.stays(w.Use, "b").in)
+			happens(t, "another to get in", w.stays(w.Use, "c").in)
+		}},
+		"a place of the work behind": {behind: 1, begins: func(t *testing.T, w *world, busy func(useOf, string)) {
+			happens(t, "one to get in", w.stays(w.Use, "a").in)
+			happens(t, "another to get in", w.stays(w.Use, "b").in)
+			busy(w.UseBehind, "c")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most, o.Limits.Behind = 2, 4, of.behind }, "a", "b", "c")
+				email := make(chan struct{})
+				of.begins(t, w, func(use useOf, id string) {
+					w.must(use(context.Background(), id, func(o *orgs.Org) error {
+						o.Work.Go("email", func() { <-email })
+						return nil
+					}))
+				})
+				time.Sleep(time.Second)
+				w.isOpen("with an email under way", 3)
+				close(email)
+				time.Sleep(time.Second)
+				w.isOpen("a second after the email went out", 2)
+			})
+		})
+	}
+}
+
+// TestOneThatIsOpenedForNobodyOverTheNumberIsClosed: whoever asked for it went away before it was
+// open, so nobody leaves it. The clock is synctest's.
+func TestOneThatIsOpenedForNobodyOverTheNumberIsClosed(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		opening := make(chan struct{})
+		w := newWorld(t, func(o *orgs.Options) {
+			o.Limits.Open = 1
+			o.Ready = func(one *orgs.Org) error {
+				if one.ID == "b" {
+					<-opening
+				}
+				return nil
+			}
+		}, "a", "b")
+		happens(t, "a visitor to have the usual place", w.stays(w.Use, "a").in)
+		ctx, gone := context.WithCancel(context.Background())
+		asked := begin(func() error { return w.Use(ctx, "b", func(*orgs.Org) error { return nil }) })
+		synctest.Wait()
+		gone()
+		if err := ends(t, "whoever has gone", asked); !errors.Is(err, context.Canceled) {
+			t.Errorf("whoever has gone is told %v", err)
+		}
+		close(opening)
+		time.Sleep(time.Second)
+		if n := w.madeReady("b"); n != 1 {
+			t.Fatalf("it was opened %d times, want once: this tests nothing else", n)
+		}
+		w.isOpen("a second after one was opened for nobody", 1)
+	})
+}
+
+// TestAPlaceBehindThatBecomesAUsualOneIsCounted: once visitors alone are in what the work behind
+// opened it is a usual one, and with it one more may be open than the number says. The one that
+// nobody uses is closed then, though nobody has left one that was over the number. The clock is
+// synctest's.
+func TestAPlaceBehindThatBecomesAUsualOneIsCounted(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	for name, turns := range map[string]func(t *testing.T, w *world){
+		"the work leaves, and a visitor stays": func(t *testing.T, w *world) {
+			work := w.stays(w.UseBehind, "b")
+			happens(t, "the work behind to get in", work.in)
+			happens(t, "a visitor to get into what is open", w.stays(w.Use, "b").in)
+			w.isOpen("with the work and a visitor in one place behind", 2)
+			work.ends(t)
+		},
+		"a visitor comes after the work has left": func(t *testing.T, w *world) {
+			email := make(chan struct{})
+			t.Cleanup(func() { close(email) })
+			w.must(w.UseBehind(context.Background(), "b", func(o *orgs.Org) error {
+				o.Work.Go("email", func() { <-email })
+				return nil
+			}))
+			w.isOpen("with an email under way in a place behind", 2)
+			happens(t, "a visitor to get into what is open", w.stays(w.Use, "b").in)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 3, 1 }, "a", "b")
+				w.marks("a", "a1") // it stays open, and nobody uses it
+				turns(t, w)
+				time.Sleep(time.Second)
+				w.isOpen("a second after a place behind became a usual one", 1)
+			})
+		})
+	}
+}
+
+// TestManyShortWorksDoNotOpenItEachTime: works come one right after another into one place behind,
+// each with something in the background that ends before the next comes. What is over the number is
+// looked for ten times a second at most, so nearly all of them find it open; and after the last it
+// is closed within a second. The clock is synctest's.
+func TestManyShortWorksDoNotOpenItEachTime(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const works, apart, looks = 50, 5 * time.Millisecond, 100 * time.Millisecond
+		w := newWorld(t, func(o *orgs.Options) { o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 3, 1 }, "a", "b")
+		happens(t, "a visitor to have the usual place", w.stays(w.Use, "a").in)
+		began := time.Now()
+		for range works {
+			w.must(w.UseBehind(context.Background(), "b", func(o *orgs.Org) error {
+				o.Work.Go("email", func() { time.Sleep(apart / 5) })
+				return nil
+			}))
+			time.Sleep(apart)
+		}
+		// The first opening, and one after each look there was time for.
+		most := 2 + int(time.Since(began)/looks)
+		if n := w.madeReady("b"); n > most {
+			t.Errorf("E12 for %d short works in %v it was opened %d times, want at most %d", works, time.Since(began), n, most)
+		}
+		time.Sleep(time.Second)
+		w.isOpen("a second after the last of them", 1)
+	})
 }
 
 // TestAskedForWhileItIsBeingClosed: what is kept for the end is done as it is closed, and

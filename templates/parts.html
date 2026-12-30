@@ -139,11 +139,12 @@
      for a waitlist's, Fields (each Name, Label, Type, Required and Long) for a form
      that accepts only those, Trap, the name of its trap, and Unread when what it is made of can't be read. ID and
      Copy, for a button named Copy that copies it. The keyboard can reach the
-     box, to scroll what is too wide. */}}
+     box, to scroll what is too wide: Still is for a box that wraps and so never scrolls, and
+     Scrolls is the id of the words that name one that does. */}}
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code{{if .Wrap}} code-wrap{{end}}" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
+  <pre class="code{{if .Wrap}} code-wrap{{end}}" dir="auto" {{with .ID}}id="{{.}}"{{end}}{{if not .Still}} tabindex="0"{{end}}{{with .Scrolls}} role="region" aria-labelledby="{{.}}"{{end}}>{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else if .Fields}}{{range $i, $f := .Fields}}{{if $i}}
 {{end}}  &lt;label&gt;{{inPasted .Label}} {{if .Long}}&lt;textarea name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;&lt;/textarea&gt;{{else}}&lt;input type="{{.Type}}" name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;{{end}}&lt;/label&gt;{{end}}{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
@@ -154,7 +155,7 @@
 {{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{inPasted .Redirect}}"&gt;
 {{end}}
   &lt;button type="submit"&gt;{{if .Signup}}Join{{else}}Send{{end}}&lt;/button&gt;
-&lt;/form&gt;{{else}}{{.Text}}{{end}}</pre>
+&lt;/form&gt;{{else}}{{.Text}}{{with .Now}}<span class="code-now">{{.}}</span>{{end}}{{.Then}}{{end}}</pre>
   {{if .Copy}}<button class="btn btn-quiet" type="button" data-copy="#{{.ID}}" data-js hidden>
     <svg class="i" aria-hidden="true"><use href="#ph-copy"/></svg><span data-copy-label>{{.Copy}}</span>
   </button>{{end}}
@@ -221,6 +222,18 @@
 
 {{/* change-waits: a change that is being confirmed, in the words that are its dot */}}
 {{define "change-waits"}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
+
+{{/* plan-head: the name of a plan and what it costs. It is given Name, Price ("" shows none),
+     Per, which stands under the price, and Tag, the word beside the name, "" for none. */}}
+{{define "plan-head"}}
+<div class="plan-head">
+  <div class="card-head">
+    <h2 class="card-title" dir="auto">{{.Name}}</h2>
+    {{with .Tag}}<span class="tag tag-blue">{{.}}</span>{{end}}
+  </div>
+  {{with .Price}}<p><span class="price">{{.}}</span> <span class="muted nowrap">{{$.Per}}</span></p>{{end}}
+</div>
+{{end}}
 
 {{/* plan-has: what a plan has and has not, from its lines */}}
 {{define "plan-has"}}
@@ -436,6 +449,15 @@
 </ul>
 {{end}}
 
+{{/* extras-box: the box of the extras, with its rows */}}
+{{define "extras-box"}}
+<div class="card extras-box">
+  <h2 class="card-title">Extras</h2>
+  <p class="card-meta">Added to any plan. Add or stop one at any time.</p>
+  {{template "extra-rows" .}}
+</div>
+{{end}}
+
 {{/* styles: the stylesheet, its files in their order. It is given the version
      that they are cached by. */}}
 {{define "styles"}}
@@ -486,19 +508,91 @@
 <main class="bare">
 <div class="bare-box stack{{if .Wide}} bare-box-wide{{end}}">
   {{if .Brand}}
-  {{template "bare-brand"}}
-  {{end}}
-{{end}}
-
-{{define "bare-brand"}}<div class="bare-brand cluster">
+  <div class="bare-brand cluster">
     <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
     <span class="brand-word">Formward</span>
-  </div>{{end}}
+  </div>
+  {{end}}
+{{end}}
 
 {{define "bare-end"}}
 </div>
 </main>
 {{with .}}{{.}}{{else}}{{template "icons"}}{{end}}
+</body>
+</html>
+{{end}}
+
+{{/* web-start and web-end: the frame of every page of the website. web-start is given AssetVer,
+     Site (the address of the service), Path, Title and Description. web-end is given CTA where
+     the page ends with the box that asks to begin. */}}
+{{define "web-start"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>{{.Title}} — Formward</title>
+  <meta name="description" content="{{.Description}}">
+  <link rel="canonical" href="{{.Site}}{{.Path}}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{.Title}}">
+  <meta property="og:description" content="{{.Description}}">
+  <meta property="og:url" content="{{.Site}}{{.Path}}">
+  <meta property="og:image" content="{{.Site}}/static/web/share.jpg?v={{.AssetVer}}">
+  <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
+  {{template "styles" .AssetVer}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">
+  <link rel="stylesheet" href="/static/website.css?v={{.AssetVer}}">
+</head>
+<body>
+<div class="web">
+<header class="web-nav">
+  <a class="web-brand" href="/">
+    <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
+    <span class="brand-word">Formward</span>
+  </a>
+  {{/* The way in stands twice, so that the keyboard goes as the eye does: beside the name on a
+       phone, at the end on a computer. The sheet shows one of them. */}}
+  <div class="web-way-in web-way-in-phone">
+    <a class="web-link" href="/admin/login">Sign in</a>
+    <a class="btn btn-primary" href="/signup">Start free</a>
+  </div>
+  <nav class="web-links" aria-label="Website">
+    <a class="web-link" href="/">How it works</a>
+    <a class="web-link" href="/pricing"{{if eq .Path "/pricing"}} aria-current="page"{{end}}>Prices</a>
+    <a class="web-link" href="/self-hosting"{{if eq .Path "/self-hosting"}} aria-current="page"{{end}}>Host it yourself</a>
+  </nav>
+  <div class="web-way-in web-way-in-wide">
+    <a class="web-link" href="/admin/login">Sign in</a>
+    <a class="btn btn-primary" href="/signup">Start free</a>
+  </div>
+</header>
+<main>
+{{end}}
+
+{{define "web-end"}}
+  {{if .CTA}}
+  <section class="web-cta">
+    <h2>Put your first form to work</h2>
+    <div class="cluster">
+      <a class="btn btn-primary" href="/signup">Start free</a>
+      <a class="btn web-btn-line" href="/self-hosting">Host it yourself</a>
+    </div>
+  </section>
+  {{end}}
+</main>
+<footer class="web-foot">
+  <span>Formward is open source, AGPL-3.0.</span>
+  <a href="/terms">Terms</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/acceptable-use">Acceptable use</a>
+  <a href="/data">Who is responsible</a>
+  <a href="https://github.com/barancezayirli/formward">Source code</a>
+</footer>
+</div>
+{{template "icons"}}
 </body>
 </html>
 {{end}}

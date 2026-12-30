@@ -19,8 +19,11 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// inviteLife is how long an invite works.
-const inviteLife = 7 * 24 * time.Hour
+// InviteDays is how long an invite works, and inviteLife the same as a time.
+const (
+	InviteDays = 7
+	inviteLife = InviteDays * 24 * time.Hour
+)
 
 const chooseARole = "Choose a role."
 

@@ -57,13 +57,14 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
   download: go through the spam, tag messages, build a form
   ([the guide](docs/mcp.md#agent-skills)).
 - **CLI** for user management, API tokens and snapshots from inside the container.
-- **~20MB image**, health check included.
+- **~45MB image**, health check included.
 
 ![The quarantine queue, showing why a submission was held](docs/screenshots/quarantine.png)
 ## Quick start
 
 ```bash
-docker run -d --name formward -p 8080:8080 \
+docker run -d --name formward \
+  -p 8080:8080 \
   -e SECRET_KEY="$(openssl rand -base64 32)" \
   -v dsforms_data:/data \
   ghcr.io/barancezayirli/formward:latest

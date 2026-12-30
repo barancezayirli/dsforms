@@ -100,7 +100,12 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
     env: {
       HOSTED_DIR: 'hosted', // below its own folder, where it is started
       DB_PATH: undefined, BACKUP_LOCAL_DIR: undefined, MCP_OAUTH: undefined,
-      TERMS_URL: 'https://example.com/terms', PRIVACY_URL: 'https://example.com/privacy', TERMS_VERSION: '2027-04', OWN_ADDRESSES: '203.0.113.7',
+      // Who runs it, with names and places that are nobody's, some of them long: the legal pages have them.
+      SERVICE_NAME: 'Ada Example-Musterfrauenhausen', SERVICE_KIND: 'person', SERVICE_ADDRESS: '1 Sample Street, 00000 Exampletown, Nowhereland',
+      SERVICE_LAW: 'Nowhereland', SERVICE_CURRENCY: 'XTS', HELPER_SERVER: 'Sample Servers | Farland | the computer it all runs on | messages',
+      HELPER_EMAIL: 'Example Mail | Otherland | sending our emails | messages', HELPER_OTHERS: 'Made-up Payments | Thirdland | taking payments | no messages',
+      KEEP_BACKUPS_DAYS: '30', KEEP_LOGS_DAYS: '14', KEEP_VISITS_DAYS: '400', TERMS_URL: undefined, PRIVACY_URL: undefined, TERMS_VERSION: undefined,
+      OWN_ADDRESSES: '203.0.113.7',
       CONTACT_EMAIL: 'hello@forms.example',
       // Nobody listens there: an email that is due is not sent, and holds up no page.
       ...(!options.mail && { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com' }),
@@ -302,7 +307,7 @@ export const ofExtras: OnlyThere = {
   pages: ['/admin/plan/extras/{extra}'],
   posts: ['/admin/plan/extras/{extra}', '/admin/plan/extras/{extra}/card', '/admin/plan/extras/{extra}/stop', '/admin/plan/extras/{extra}/keep'],
   templates: ['plan_extra.html'],
-  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.'] }, 'parts.html': { says: ['Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
+  partsOf: { 'parts.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.', 'Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 
@@ -329,8 +334,18 @@ export const ofRemoving = {
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
 };
 
+/**
+ * The website: the states of every-service-page.spec.ts come to each, and website.spec.ts goes its ways. Its home page is at
+ * "/", which an install answers too, so that address is not on the list.
+ */
+export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
+  pages: ['/self-hosting', '/pricing', '/terms', '/privacy', '/acceptable-use', '/data', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html', 'web_pricing.html', 'web_legal.html'],
+  // The header and the footer of each of its pages.
+  partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free', 'Put your first form to work', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
+};
+
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
-const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving];
+const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofTheWebsite];
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {

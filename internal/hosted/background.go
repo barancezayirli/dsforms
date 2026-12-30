@@ -194,6 +194,8 @@ type dueNote struct {
 	writing int
 	// counted is how often something of the steps began or ended to be coming.
 	counted int
+	// came is how often of those it was one that is coming: its data is read anew after that.
+	came int
 }
 
 // noteOf is the dueNote of an organization in notes, held: whoever asks for it lets go of it.
@@ -766,8 +768,12 @@ func (b *Background) notesSteps(l *Limits) {
 func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over func()) {
 	note := b.noteOf(b.stepNotes, organization)
 	defer note.letGo()
-	*of(note)++
+	n := of(note)
+	*n++
 	note.counted++
+	if n == &note.coming {
+		note.came++
+	}
 	note.none = false
 	return func() {
 		note := b.noteOf(b.stepNotes, organization)
@@ -775,6 +781,9 @@ func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over
 		*of(note)--
 		// A look that read before this was stored is worth nothing either.
 		note.counted++
+		if of(note) == &note.coming {
+			note.came++
+		}
 		b.takeStepsNote(organization, note)
 	}
 }
@@ -809,12 +818,12 @@ func (b *Background) noteNext(due service.DueNote, next time.Time, seen int) err
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
 // note of its steps away where nothing does, so that nobody opens it for nothing. It opens
 // none: the caller has it open. Where something was counted while it looked, the look is
-// worth nothing. Whoever is coming then looks after; else it looks again, as nobody else
-// does: the end of the write of a note looks at nothing.
+// worth nothing. Where one came or was coming, that one looks after. Where a note alone was
+// written it looks again, as nobody else does: the end of that write looks at nothing.
 func (b *Background) stepsOver(organization string, s *store.Store) {
 	for {
 		of := b.noteOf(b.stepNotes, organization)
-		counted := of.counted
+		counted, came := of.counted, of.came
 		of.letGo()
 		_, waits, err := s.NextRun()
 		if err != nil {
@@ -822,14 +831,14 @@ func (b *Background) stepsOver(organization string, s *store.Store) {
 			return
 		}
 		of = b.noteOf(b.stepNotes, organization)
-		same, coming := of.counted == counted, of.coming > 0
+		same, another := of.counted == counted, of.came != came || of.coming > 0
 		if same {
 			// One that is coming may be stored after this look.
-			of.none = !waits && !coming
+			of.none = !waits && !another
 			b.takeStepsNote(organization, of)
 		}
 		of.letGo()
-		if same || coming {
+		if same || another {
 			return
 		}
 	}

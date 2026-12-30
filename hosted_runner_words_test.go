@@ -129,7 +129,12 @@ var whatever = map[string]struct {
 // the service is set up, as an owner, who is offered the most.
 func TestNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC29
 	t.Parallel()
+	// As many as there were in phase 6.
+	opens := map[string]int{"as it is meant to run": 80, "with no emails, no agents": 76, "with emails that are refused": 80, "with emails that reach nobody": 80, "with everything full": 77}
 	for when, state := range whatever {
+		if opens[when] == 0 {
+			t.Errorf("nobody says how many pages there are %s", when)
+		}
 		t.Run(when, func(t *testing.T) {
 			t.Parallel()
 			h := theService(t, func(d *hostedDeps) { state.change(t, d) })
@@ -162,7 +167,7 @@ func TestNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC29
 			for path, fields := range map[string]string{"/f/zz-nothing": "message=zz", "/f/zz-acme-f": "", "/w/zz-acme-w": "email=nobody"} {
 				look(path+", sent", writes(t, h, 9, path, chrome, fields))
 			}
-			if pages < 25 {
+			if pages < opens[when] {
 				t.Errorf("%d pages were opened, so this looks at little", pages)
 			}
 		})
@@ -299,7 +304,7 @@ func TestTheDaysInTheQuarantineAreThePlans(t *testing.T) { // ORG-AC29
 	for _, one := range toolsOf(t, h, token) {
 		look("the answer of "+one.Name, h.asks(token, one.Name, one.args()))
 	}
-	if pages < 25 || theirs == 0 {
+	if pages < 82 || theirs == 0 { // as many as there were in phase 6
 		t.Errorf("%d pages were opened and the days of the plan said %d times, so this looks at little", pages, theirs)
 	}
 }

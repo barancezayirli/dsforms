@@ -14,10 +14,6 @@ import (
 var ErrNoPlace = errors.New("the place for what goes on long is another's")
 
 const (
-	// closeWithin is how long one that was left is watched, to be closed as soon as what it
-	// did has ended. After that the closing from time to time does it.
-	closeWithin = time.Minute
-	closeLook   = 10 * time.Millisecond
 	// wishAgain is how often whoever waits in the line says so anew: less than wishStands.
 	// It is woken when anything changes.
 	wishAgain = 30 * time.Second
@@ -206,7 +202,7 @@ func (o *Org) Piece() (one, aside bool) {
 	}
 	a.takeBack(aList, o.ID)
 	a.line.ask(wisher{aList, o.ID})
-	a.leave(o.ID, h)
+	a.leave(h)
 	return false, true
 }
 
@@ -216,52 +212,16 @@ func (o *Org) Leave() {
 	o.of.mu.Lock()
 	defer o.of.mu.Unlock()
 	if o.in.behind && o.in.stays {
-		o.of.leave(o.ID, o.in)
+		o.of.leave(o.in)
 	}
 }
 
-// leave watches h until it can be closed. mu is held.
-func (a *Orgs) leave(id string, h *held) {
+// leave has h closed as soon as nobody uses it and nothing goes on in it: whoever leaves it
+// last sees to that (letGo), or the end of its work (look). mu is held.
+func (a *Orgs) leave(h *held) {
 	if h.leaving {
 		return
 	}
 	h.leaving = true
-	a.closeWhenIdle(id, h)
-}
-
-// closeWhenIdle watches h until it can be closed. mu is held.
-func (a *Orgs) closeWhenIdle(id string, h *held) {
-	a.own.Go("", func() {
-		end := time.After(closeWithin)
-		for {
-			select {
-			case <-a.own.Stopping():
-				return
-			case <-end:
-				return
-			case <-time.After(closeLook):
-			}
-			if shut, over := a.closeIfIdle(id, h); shut {
-				a.shut(id, h)
-				return
-			} else if over {
-				return
-			}
-		}
-	})
-}
-
-// closeIfIdle marks h as being closed where nothing goes on in it. over says that it is no
-// longer what is held for id.
-func (a *Orgs) closeIfIdle(id string, h *held) (shut, over bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.held[id] != h || h.closing != nil {
-		return false, true
-	}
-	if h.behind && h.users == 0 && h.org != nil && h.org.Work.Idle() {
-		h.closing = make(chan struct{})
-		return true, false
-	}
-	return false, false
+	a.lookNow()
 }

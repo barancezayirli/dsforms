@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
 import { comes } from './comes.ts';
+import { desk } from './expect.ts';
 import { emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
 import { getsOne, gives } from './made.ts';
@@ -48,6 +49,8 @@ export interface ServiceState extends Pick<State, 'widths' | 'frame' | 'again'> 
   act?: (here: Here) => Promise<unknown>;
   /** What lies under something open, as a selector. */
   except?: string;
+  /** The size of a computer that it is drawn at, where that is not 1280 px. */
+  largest?: typeof desk;
 }
 
 const sixty = (name: string) => `${name}${'vonhohenlohelangenburgschillingsfuerst'.repeat(2)}`.slice(0, 48) + '@example.com';
@@ -69,6 +72,13 @@ export const world: Holds = {
 };
 /** What is sold, with a first plan of one form. */
 const oneForm: Sold = { ...sold, Start: { ...sold.Start, settings: { ...sold.Start.settings, forms: '1' } } };
+/** What is sold, with a fourth and a fifth plan and a second extra: names of 60 letters without a blank, and the highest price there is. */
+const longNames: Sold = {
+  ...sold,
+  [first]: { cents: 99_999_999, settings: { ...sold.Large.settings, place: '4', forms: '1000000', submissions: '1000000000', emails: '1000000000', twenty: 'yes', freebie: 'yes', own_name: 'yes' } },
+  [second]: { cents: 1_234_567, settings: { ...sold.Large.settings, place: '5' } },
+  [`${second.slice(0, 59)}x`]: { cents: 99_999_999, settings: { ...sold.Email.settings, place: '2', forms: '1000000', users: '1000000', submissions: '1000000000' } },
+};
 /** The one way to more on the page is the plans. */
 const leadsToThePlans = async ({ page }: Here) => {
   await expect(main(page).getByRole('link', { name: 'See plans' })).toHaveCount(1);
@@ -456,6 +466,17 @@ const like = (what: string) => ({ not: `the box or line of "${what}" on another 
 const words = (what: string) => ({ not: `the page of "${what}" with another sentence` });
 
 export const ofTheService: ServiceState[] = [
+  // The website, for whoever is not signed in (LCH-AC1).
+  { name: 'the website, home', template: 'web_home.html', path: '/', drawn: 'web.home.page', frame: true, largest: desk },
+  { name: 'the website, your own server', template: 'web_selfhost.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
+  { name: 'the website, the prices', template: 'web_pricing.html', path: '/pricing', sells: sold, drawn: 'web.pricing.month', frame: true, largest: desk },
+  { name: 'the website, the prices of many plans with long names', template: 'web_pricing.html', path: '/pricing', sells: longNames, drawn: like('web.pricing.month'), frame: true, largest: desk },
+  { name: 'the website, the price of one plan alone', template: 'web_pricing.html', path: '/pricing', sells: { Start: sold.Start }, drawn: like('web.pricing.month'), frame: true, largest: desk },
+  { name: 'the website, before there are plans', template: 'web_pricing.html', path: '/pricing', drawn: words('web.pricing.month'), frame: true, largest: desk },
+  ...([['terms', '/terms'], ['privacy', '/privacy'], ['use', '/acceptable-use'], ['data', '/data']] as const).map(([name, path]) => (
+    { name: `the website, a legal page: ${name}`, template: 'web_legal.html', path, drawn: `web.legal.${name}`, frame: true, largest: desk })),
+  { name: 'the website, its header and its footer', template: 'parts.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
+
   // Signing up, and the link of its email.
   { name: 'sign up', template: 'signup.html', path: '/signup', drawn: 'auth.signup.empty' },
   { name: 'sign up, with mistakes', template: 'signup.html', path: '/signup', drawn: 'auth.signup.errors', act: async ({ page }) => {

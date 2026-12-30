@@ -27,7 +27,7 @@ import (
 func (h *hosted) beside() (p *program, backups string) {
 	h.t.Helper()
 	p = newProgram(h.t, forAnyFolder(h.t))
-	p.last = []string{"HOSTED_DIR=" + h.dir}
+	p.last = []string{"HOSTED_DIR=" + h.dir, "KEEP_BACKUPS_DAYS=31"}
 	return p, filepath.Join(p.dir, "backups")
 }
 

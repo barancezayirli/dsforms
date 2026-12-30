@@ -225,7 +225,7 @@ func addsUntilCutOff(t *testing.T, at string, killed bool) (p *program, box *pos
 	asks(1, "first@example.com") // the mail server keeps the second email
 	p.until(t, "the first confirmation", func() (bool, string) { return len(box.Got()) == 1, fmt.Sprint(len(box.Got())) })
 	asks(2, "ada@example.com")
-	p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached.Load(), "not yet" })
+	p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached(), "not yet" })
 	if killed {
 		p.stop()
 		p.sql(t, "UPDATE runs SET claimed_until = datetime('now', '-1 second') WHERE claimed_until <> ''") // the ten minutes are over

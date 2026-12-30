@@ -18,7 +18,9 @@ import (
 
 const (
 	// doneCookie is what the page after a link is shown to: the browser that used it.
-	doneCookie, doneFor = "formward_done", 10 * time.Minute
+	doneCookie, doneFor = "formward_done", UsedLinkMinutes * time.Minute
+	// UsedLinkMinutes is how long that lasts.
+	UsedLinkMinutes = 10
 
 	notThePassword = "This is not the password."
 )

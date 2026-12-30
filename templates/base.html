@@ -1,4 +1,5 @@
 {{define "base"}}
+{{if .ByItself}}{{template "by-itself" .}}{{else}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -35,16 +36,6 @@
 
   {{template "icons"}}{{if .Hosted}}{{template "icons-hosted"}}{{end}}
 
-  {{if .ByItself}}
-  <!-- Of a suspended organization: everything that the menu leads to is closed. -->
-  <main class="bare">
-    <div class="bare-box bare-box-wide stack">
-      {{template "bare-brand"}}
-      {{with .Shut}}<p class="card-body bare-foot"><bdi>{{.}}</bdi> is suspended. <a class="link" href="{{$.Root}}/admin">Go back</a></p>{{end}}
-      {{template "page-body" .}}
-    </div>
-  </main>
-  {{else}}
   <div class="app">
     <aside class="sidebar" id="menu"{{if .Behind}} inert{{end}}>
       <div class="sidebar-top">
@@ -217,7 +208,6 @@
       </main>
     </div>
   </div>
-  {{end}}
 
   <div id="drawer-root" class="side-panel"></div>
   {{template "question" (dict)}}
@@ -228,6 +218,22 @@
   <script src="/static/start.js?v={{.AssetVer}}" defer></script>
 </body>
 </html>
+{{end}}{{end}}
+
+{{/* by-itself: a page of a suspended organization, in the frame of a bare page, as everything that
+     the menu leads to is closed. */}}
+{{define "by-itself"}}
+{{template "bare-start" (dict "Title" (print .Title " — Formward") "AssetVer" .AssetVer "Brand" true "Wide" true "Hosted" true)}}
+  <script>document.body.classList.add('js');</script>
+  {{with .Shut}}<p class="card-body bare-foot"><bdi>{{.}}</bdi> is suspended. <a class="link" href="{{$.Root}}/admin">Go back</a></p>{{end}}
+  {{template "page-body" .}}
+  <div id="drawer-root" class="side-panel"></div>
+  {{template "question" (dict)}}
+  <script src="/static/app.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+  <script src="/static/question.js?v={{.AssetVer}}" defer></script>
+  {{template "icons-hosted"}}
+{{template "bare-end"}}
 {{end}}
 
 {{define "page-body"}}

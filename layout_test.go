@@ -301,7 +301,7 @@ func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
 // install runs imports it. The commands do, which say nothing of it on an install.
 func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
-	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout"}
+	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout", "internal/website", "internal/legal"}
 	may := func(file string) bool {
 		// The helper of the browser tests makes the folder they run on, and is in no program.
 		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
@@ -334,6 +334,21 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	for _, dep := range ourImports(t, ".", "internal/orgs") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("ORG-AC30 internal/orgs imports %s, and may import only %q", dep, known)
+		}
+	}
+	// The website is given what it shows, the plans too, and asks nobody: no database and no Stripe
+	// (LCH-R1, §3 of the design of phase 6).
+	known = []string{"internal/handler", "internal/legal", "internal/pay", "internal/plan"}
+	for _, dep := range ourImports(t, ".", "internal/website") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("LCH-R1 internal/website imports %s, and may import only %q", dep, known)
+		}
+	}
+	// The legal texts are given who runs the service and each number, and know nobody who has them (T63):
+	// of ours only how a day is written, which itself imports nothing of ours.
+	for _, dep := range append(ourImports(t, ".", "internal/legal"), ourImports(t, ".", "internal/date")...) {
+		if dep != "internal/date" {
+			t.Errorf("LCH-R3 internal/legal, or internal/date, imports %s: of ours it may only be internal/date", dep)
 		}
 	}
 }

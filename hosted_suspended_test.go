@@ -60,6 +60,7 @@ var whatGoesOn = map[string][]string{
 		"GET /verify", "GET /verify/", "POST /verify/", "GET /verify/{secret}", "POST /verify/{secret}", "POST /verify/again", "GET /verify/done",
 		"GET /reset/", "POST /reset/", "GET /reset/{secret}", "POST /reset/{secret}", "GET /reset/done", "GET /address/", "POST /address/", "GET /address/{secret}", "POST /address/{secret}", "GET /address/done",
 		"GET /account/deleted", "GET /organization/deleted", "GET /notify/done"},
+	"a page of the website, which is of no organization":                  {"GET /pricing", "GET /self-hosting", "GET /terms", "GET /privacy", "GET /acceptable-use", "GET /data", "GET /robots.txt", "GET /sitemap.xml"},
 	"somebody ends the emails that they get, or says that they want none": {"GET /notify/{secret}", "POST /notify/{secret}", "GET /notify/end/{key}", "POST /notify/end/{key}"},
 	"an invite is of a person, who sees the closed page then":             {"GET /invite", "POST /invite", "GET /invite/{secret}"},
 	"an app is refused where it asks for something":                       {"* /.well-known/oauth-protected-resource", "* /.well-known/oauth-protected-resource/mcp", "* /.well-known/oauth-authorization-server", "* /oauth/register", "* /oauth/token"},

@@ -29,6 +29,7 @@ import (
 	accounts "github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/internal/website"
 )
 
 // site is where the visits happen: https, so that a browser sends the cookies.
@@ -330,16 +331,30 @@ func menu(a answer) (places []string, counts map[string]string) {
 	counts = map[string]string{}
 	_, nav, _ := strings.Cut(a.body, "<nav")
 	nav, _, _ = strings.Cut(nav, "</nav>")
-	for _, link := range strings.Split("<nav"+nav, "<a ")[1:] {
-		link, _, _ = strings.Cut("<a "+link, "</a>")
-		els, words := readHTML(link)
-		name := strings.TrimSpace(strings.TrimRight(words, "0123456789 "))
-		if n := strings.TrimSpace(strings.TrimPrefix(words, name)); n != "" {
+	for _, link := range linksIn("<nav" + nav) {
+		name := strings.TrimSpace(strings.TrimRight(link.words, "0123456789 "))
+		if n := strings.TrimSpace(strings.TrimPrefix(link.words, name)); n != "" {
 			counts[name] = n
 		}
-		places = append(places, name+" "+els[0].attr("href"))
+		places = append(places, name+" "+link.attr("href"))
 	}
 	return places, counts
+}
+
+// linkOn is a link with the words in it.
+type linkOn struct {
+	element
+	words string
+}
+
+// linksIn are the links of a page or a part of one, in its order.
+func linksIn(text string) (all []linkOn) {
+	for _, link := range strings.Split(text, "<a ")[1:] {
+		link, _, _ = strings.Cut("<a "+link, "</a>")
+		els, words := readHTML(link)
+		all = append(all, linkOn{els[0], words})
+	}
+	return all
 }
 
 // eachPage opens the whole app from the first page, as a person who follows every
@@ -351,8 +366,15 @@ func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a ans
 	return pages
 }
 
+// isOfTheWebsite says that an address is one of the hosted service's website, which speaks to whoever reads it and not to
+// whoever is signed in. "/" is the app's for them, and leads there.
+func isOfTheWebsite(path string) bool {
+	return slices.ContainsFunc(website.Pages, func(page website.Page) bool { return page.Path == withoutQuery(path) })
+}
+
 // eachPageOf is eachPage for the addresses that open wants. linked are all that some page
-// it opened links to, opened or not.
+// it opened links to, opened or not. The website begins where the app links to it: such a
+// page has to answer, and is neither handed over nor counted, nor are its links followed.
 func eachPageOf(t *testing.T, v *visitor, open func(path string) bool, look func(path, linkedFrom string, a answer)) (pages int, linked []string) {
 	t.Helper()
 	from := map[string]string{v.root + "/admin": "the start", v.root + "/admin/login": "the start", "/success": "the start"}
@@ -372,6 +394,10 @@ func eachPageOf(t *testing.T, v *visitor, open func(path string) bool, look func
 		a := v.get(path)
 		if a.status >= 400 {
 			t.Errorf("GRD-R15 %s, linked from %s, answers %d", path, from[path], a.status)
+			continue
+		}
+		if a.to == "" && isOfTheWebsite(path) {
+			pages--
 			continue
 		}
 		look(path, from[path], a)
@@ -733,6 +759,10 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"forgot.html":            {page(service + "/forgot")},
 		"reset.html":             {page(service + reset)},
 		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
+		"web_home.html":          {page(service + "/")},
+		"web_selfhost.html":      {page(service + selfHosting)},
+		"web_pricing.html":       {page(service + thePrices)},
+		"web_legal.html":         {page(service + "/terms")},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 		"branding.html":          {page("/admin/settings/branding")},

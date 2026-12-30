@@ -576,10 +576,14 @@ var ownPeoplesPages = map[string]string{
 	"templates/account_state.html":     "whoever has an account of the service",
 	"templates/organization_name.html": "whoever has an account of the service",
 	"templates/invite.html":            "whoever is invited to an organization",
+	"templates/web_home.html":          "whoever reads our own website",
+	"templates/web_selfhost.html":      "whoever reads our own website",
+	"templates/web_pricing.html":       "whoever reads our own website",
+	"templates/web_legal.html":         "whoever reads our own website",
 }
 
 var (
-	beginsAPage = regexp.MustCompile(`(?i)\{\{-?\s*template\s+"bare-start"|<html\b`) // it begins a page, below no menu
+	beginsAPage = regexp.MustCompile(`(?i)\{\{-?\s*template\s+"(?:bare|web)-start"|<html\b`) // it begins a page, below no menu
 	noIcon      = regexp.MustCompile(`\{\{-?\s*template\s+"bare-start"\s[^}]*"NoIcon"\s+true`)
 	itsMark     = regexp.MustCompile(`"Brand"`)
 	asksPart    = regexp.MustCompile(`\{\{-?\s*template\s+"made-with"[\s}]`)
@@ -664,7 +668,7 @@ func TestEveryPlaceForVisitorsAsksTheOnePart(t *testing.T) { // ACT-AC41
 		!asksPart.MatchString(`{{template "made-with" .}}`) || asksPart.MatchString(`{{template "made-without" .}}`) {
 		t.Fatal("a page for visitors, or one that asks the part, is not known")
 	}
-	for source, is := range map[string]bool{`{{template "bare-start" (dict "Title" "New — Formward" "Brand" true)}}`: true, `{{- template "bare-start" .}}`: true, `<!doctype html><HTML lang="en">`: true, `{{define "content"}}<p>Formward</p>{{end}}`: false} {
+	for source, is := range map[string]bool{`{{template "bare-start" (dict "Title" "New — Formward" "Brand" true)}}`: true, `{{- template "bare-start" .}}`: true, `{{template "web-start" .}}`: true, `<!doctype html><HTML lang="en">`: true, `{{define "content"}}<p>Formward</p>{{end}}`: false} {
 		if beginsAPage.MatchString(source) != is {
 			t.Fatalf("%s is a page without the menu: %v, want %v", source, !is, is)
 		}

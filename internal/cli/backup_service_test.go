@@ -620,7 +620,7 @@ func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 			folder := filepath.Join(o.backups, left[0])
 			o.isWhole(folder, []string{o.acme, o.pub})
 			o.hasOnly(folder, o.acme, o.pub)
-			// It was told to the owner, so it stays until they take it away.
+			// It was told to the owner, so it stays until they take it away or it is too old (backup_age_test.go).
 			old := time.Now().Add(-48 * time.Hour)
 			o.must(os.Chtimes(folder, old, old))
 			if _, _, code := run("backup", "create"); code != 1 {

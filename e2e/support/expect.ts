@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { Frame, Locator, Page } from '@playwright/test';
 import { expect } from './test.ts';
 
 export const phone = { width: 390, height: 844 };
 export const tablet = { width: 768, height: 1024 };
 export const wide = { width: 1280, height: 800 };
+/** What the website is drawn at. */
+export const desk = { width: 1440, height: 900 };
 export const narrow = { width: 320, height: 640 };
 
 /** Fails when the page can be scrolled sideways in its window, naming both widths and what sticks out. */
@@ -105,6 +107,13 @@ export const headApart = (page: Page) =>
  * as drawn). It has to scroll, not to be cut. That each tag can be reached is in tags.spec.ts.
  */
 export const slides = 'nav[aria-label="Filter by tag"]';
+
+/** Makes all letters of a page, or of a frame in it, twice as large and nothing else, as a browser does whose letters alone are made larger. */
+export const twiceTheLetters = (page: Page | Frame) =>
+  page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('body, body *')].map((el) => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
+    for (const [el, size] of all) el.style.fontSize = `${size * 2}px`;
+  });
 
 /** What scrolls sideways inside a part of the page, or is cut at its edge without "…". A field moves its own text along. */
 export const pushedSideways = (part: Locator) =>
