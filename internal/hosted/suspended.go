@@ -426,11 +426,12 @@ func (b *Background) chargeAgain(ctx context.Context, organization string, d dee
 }
 
 // stale says that the last try of a waiting step was due in a suspension that is over, after which it is not
-// done any more (design E7). Where that can't be read it is done: late, and not lost.
-func (b *Background) stale(organization string, last time.Time) bool {
+// done any more (design E7). Of what was never tried and goes to a visitor it is enough that one ended after
+// that time, also one that began later still. Where that can't be read it is done: late, and not lost.
+func (b *Background) stale(organization string, last time.Time, never bool) bool {
 	d, err := b.deedsOf(organization)
 	b.say("the steps of before a suspension", organization, err)
-	return slices.ContainsFunc(d.spans, func(s span) bool { return !s.to.IsZero() && s.from.Before(last) && s.to.After(last) })
+	return slices.ContainsFunc(d.spans, func(s span) bool { return !s.to.IsZero() && (never || s.from.Before(last)) && s.to.After(last) })
 }
 
 // ---- the email of each deed ----

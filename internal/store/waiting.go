@@ -126,6 +126,14 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			if err := give(tx, a, sub.FormID, sub.ID, sub.RawData, !sub.LandsElsewhere); err != nil {
 				return err
 			}
+			// Where there are limits, as on the hosted service, a run that was begun as its message came and
+			// goes to the visitor says when: one that a person begins later has no such time (steps.Stale).
+			if !a.unlimited {
+				if _, err := tx.Exec("UPDATE runs SET not_before = ? WHERE submission_id = ? AND state = 'waits' AND kind IN (?, ?)",
+					dbconn.Timestamp(createdAt), sub.ID, StepFreebie, StepWaitlist); err != nil {
+					return err
+				}
+			}
 		}
 		return countRuleHit(tx, ruleID)
 	})
