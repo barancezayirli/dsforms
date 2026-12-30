@@ -33,7 +33,7 @@ type tryRuleIn struct {
 type tryRuleOut struct {
 	LookedAt    int             `json:"looked_at" jsonschema:"how many of the newest accepted and held messages were tried"`
 	Accepted    int             `json:"accepted" jsonschema:"how many in the inbox the rule would have held"`
-	Held        int             `json:"held" jsonschema:"how many held ones it matches"`
+	Held        int             `json:"held" jsonschema:"how many held ones it would have held too"`
 	Submissions []submissionOut `json:"submissions" jsonschema:"the newest accepted ones that it would have held, ten at most"`
 	Message     string          `json:"message"`
 }
@@ -129,5 +129,8 @@ func (s *Server) tryRule(ctx context.Context, req *mcp.CallToolRequest, rule scr
 	}
 	out.Message = fmt.Sprintf("Tried on the last %d accepted and held messages. No rule was added. "+
 		"A field that holds several values is tried whole and piece by piece, so the numbers may be slightly too high.", out.LookedAt)
+	if screen.CountsAlready(rule) {
+		out.Message += " The filter counts this word by itself already, so a rule for it would change nothing."
+	}
 	return out, nil
 }

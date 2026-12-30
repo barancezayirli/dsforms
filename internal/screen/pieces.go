@@ -40,3 +40,6 @@ func Caught(r Rule, allow []Rule, fields map[string]string, sender, ip string, s
 	_, hit := rules.MatchFrom([]Rule{r}, fields, "", apart, "")
 	return hit
 }
+
+// CountsAlready says whether a rule is for a word that the filter counts by itself, so that the rule changes nothing.
+func CountsAlready(r Rule) bool { return r.Type == TypeKeyword && score.CountsAlready(r.Value) }

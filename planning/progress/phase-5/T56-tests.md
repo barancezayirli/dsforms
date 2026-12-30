@@ -36,5 +36,5 @@ No red test: all of AC18 passed as soon as it was written. Each new test was sho
 
 ## To know
 - A step added in the same second as a message runs for it when it is tagged: times are whole seconds.
-- Three guards of the root were red on the branch before this: old columns, a cut text, a letter that is not sent. Each
-  was a missing reason or line in a list of the tests, and is written now.
+- A test may look at a database, or sleep, in the callbacks of dbfail and of `life`: `dbfail.Turn` has the others wait.
+- `try_block_rule` says when the filter counts a word by itself (`screen.CountsAlready`): found by a real agent.

@@ -96,6 +96,37 @@ func TestARuleForAWordCatchesWhatItWouldHold(t *testing.T) { // E22
 	}
 }
 
+// TestAWordThatTheFilterCountsAlreadyIsSaidToBeOne: messages are held that have the word, and a rule for it would have
+// held none of them. An agent that reads the number alone takes that for "nobody wrote it".
+func TestAWordThatTheFilterCountsAlreadyIsSaidToBeOne(t *testing.T) { // TAG-R5, E22, T56
+	t.Parallel()
+	const already = "The filter counts this word by itself already, so a rule for it would change nothing."
+	b := buildsAtHome(t)
+	b.form("f1")
+	b.in(func(s *store.Store) {
+		for _, id := range []string{"a", "b", "c"} {
+			held(t, s, "f1", id, time.Hour, map[string]string{"message": "Cheap backlinks for zz-tea and zz-pots"})
+		}
+	})
+	for _, tt := range []struct {
+		kind, value, held string
+		says              bool
+	}{
+		{screen.TypeKeyword, "backlinks", "0", true},
+		{screen.TypeKeyword, " BackLinks ", "0", true},
+		{screen.TypeKeyword, "cheap backlinks", "3", false},
+		{screen.TypeKeyword, "zz-tea", "3", false}, // a word of their own
+		{screen.TypeKeyword, "zz-nobody-says", "0", false},
+		{screen.TypeDomain, "backlinks.example", "0", false},
+	} {
+		said := b.does("try_block_rule", map[string]any{"type": tt.kind, "value": tt.value})
+		if got := strings.Contains(said.at("message"), already); got != tt.says || said.at("held") != tt.held {
+			t.Errorf("E22 a rule for the %s %q: held %s, and it says that the filter counts it: %v; want %s and %v: %.400s",
+				tt.kind, tt.value, said.at("held"), got, tt.held, tt.says, said.at("message"))
+		}
+	}
+}
+
 // TestARuleIsTriedOnTheLastThousand alone, accepted and held together, and names the ten newest.
 func TestARuleIsTriedOnTheLastThousand(t *testing.T) { // E22
 	t.Parallel()

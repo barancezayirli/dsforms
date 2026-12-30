@@ -350,7 +350,8 @@ action that is there, and one that a person switched off stays off. The same
 
 `try_block_rule` takes an email address, a domain or a keyword, and counts what
 such a rule would have caught among the newest 1000 messages. It adds no rule,
-and it does not try IP or network rules.
+and it does not try IP or network rules. Some words the filter counts by itself:
+for one of those it says that a rule would change nothing.
 
 A form whose messages were all deleted before this version was installed counts
 as one that never had any.
