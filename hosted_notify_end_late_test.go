@@ -65,7 +65,8 @@ func TestNoEmailGoesAfterTheNoWasAnswered(t *testing.T) { // ACT-R22, ACT-AC47, 
 			w, says := answersMail(t)
 			w.t = t
 			ada := w.as(w.ada, w.acme)
-			w.agreed(ada, stranger, "f1")
+			w.agreed(ada, stranger, "f1") // by the clock of the computer, as is when a message came
+			w.staysInMonth(2 * 24 * time.Hour)
 			tc.before(w, ada, says)
 			w.settled()
 			used, err := w.main.EmailsUsed(w.acme)
