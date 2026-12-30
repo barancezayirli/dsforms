@@ -342,7 +342,7 @@ func TestLettingAnAppInShowsWhereItGoesAndWhatEachPermissionCosts(t *testing.T) 
 				t.Errorf("GRD-D21 the page does not say %q: %q", says, a.words)
 			}
 		}
-		if scope != "" && !regexp.MustCompile(`asked for read, write, delete\b`).MatchString(a.words) {
+		if scope != "" && !regexp.MustCompile(`asked for Read, Write, Delete\b`).MatchString(a.words) {
 			t.Errorf("GRD-D21 the page does not say what the app asked for: %q", a.words)
 		}
 		for _, may := range mcpserver.AllScopes {
