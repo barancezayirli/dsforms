@@ -8,8 +8,8 @@ First what everything stands on: the tags with their steps, and the rules for se
 
 ## Waves
 - W1: T47 ∥ T48 ∥ T49      (T47 owns the store's tables and the runs; T48 the rules in the form handlers; T49 the submit path)
-- W2: T50, T57 ∥ T51 ∥ T52 ∥ T53 ∥ T58      (T50 the person's address; T51 inbox and message; T52 After a submit; T53 scopes, tokens and the tag tools)
-- W3: T54      (the tools that set up)
+- W2: T50 ∥ T51 ∥ T52 ∥ T53 ∥ T58      (T50 the person's address; T51 inbox and message; T52 After a submit; T53 scopes, tokens and the tag tools)
+- W3: T54 ∥ T57      (T54 the tools that set up; T57 every ticked box)
 - W4: T55      (the skills and their page)
 - W5: T56
 
@@ -211,8 +211,9 @@ Builder: logic-builder · strict review
 
 ### T58 · Every test counts for coverage, wherever it stands
 Status: done
-Covers: none (owner, 2026-12-29)
+Covers: none
 Depends on: none
+Asked for by the owner, 2026-12-29
 Touches: scripts (go-part.sh, go-test.sh, cover.sh), .github/workflows/test.yml, .claude/workflow.conf (tooling), AGENTS.md §2
 Builder: logic-builder
 #### Cases
