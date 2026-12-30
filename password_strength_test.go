@@ -192,21 +192,14 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 	t.Helper()
 	site, printed, ended := p.runs(t, args...)
 
-	client := &http.Client{Timeout: 5 * time.Second}
 	over := false
-	if err := support.Until(site+"/healthz to answer 200 or the program to end", func() (bool, string, error) {
+	if err := support.UntilServes(site, func() bool {
 		select {
 		case <-ended:
 			over = true
-			return true, "", nil
 		default:
 		}
-		resp, err := client.Get(site + "/healthz")
-		if err != nil {
-			return false, err.Error(), nil
-		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK, resp.Status, nil
+		return over
 	}); err != nil {
 		p.stop()
 		t.Fatalf("%v\n%s", err, p.logged())

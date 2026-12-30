@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,7 +21,9 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/pprof"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/plan"
@@ -328,19 +331,62 @@ func Ask(do func(*http.Request) (*http.Response, error), site, token, tool strin
 	return resp.StatusCode, answer.Result.Data, nil
 }
 
+// The ports of FreeAddr are below those that a system hands out by itself, to a
+// listener on port 0 as to an outgoing connection: Linux from 32768 on, macOS from
+// 49152 on.
+const firstPort, portsOfTests = 20000, 12000
+
+// nextPort is where FreeAddr goes on, a random place to begin with.
+var nextPort = struct {
+	sync.Mutex
+	at int
+}{at: rand.IntN(portsOfTests)}
+
 // FreeAddr is a place on this computer for a program to listen on. It was free a
-// moment ago, and an outgoing connection can take it before the program does: see
-// AgainIfTaken.
+// moment ago, and one process does not give it again until it has given all the
+// others. Another process can still take it before the program does: see
+// AgainIfTaken and UntilServes.
 func FreeAddr() (string, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
+	nextPort.Lock()
+	defer nextPort.Unlock()
+	var last error
+	for range portsOfTests {
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(firstPort+nextPort.at))
+		nextPort.at = (nextPort.at + 1) % portsOfTests
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			last = err
+			continue
+		}
+		return addr, l.Close()
 	}
-	return l.Addr().String(), l.Close()
+	return "", fmt.Errorf("no port from %d to %d is free, the last tried: %w", firstPort, firstPort+portsOfTests-1, last)
+}
+
+// UntilServes waits until the program at site, a "http://host:port", answers
+// /healthz as ours does, with 200 and "ok", or ended says that it has ended.
+// Whatever else listens there can answer 200 as well.
+func UntilServes(site string, ended func() bool) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	return Until(site+"/healthz to answer ok or the program to end", func() (bool, string, error) {
+		if ended() {
+			return true, "", nil
+		}
+		resp, err := client.Get(site + "/healthz")
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 100))
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		return resp.StatusCode == http.StatusOK && string(body) == "ok", fmt.Sprintf("%s %q", resp.Status, body), nil
+	})
 }
 
 // AgainIfTaken starts a program at a FreeAddr, with start, and once more when
-// something else took the port before the program could: five times at most. start
+// another process took the port before the program could: five times at most. start
 // returns what the program said if it ended instead of serving, or else nothing.
 // AgainIfTaken returns the same, of the last time.
 func AgainIfTaken(start func() (said string)) (said string) {
