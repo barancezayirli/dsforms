@@ -72,6 +72,42 @@ func TestAPausedSubscriptionSaysSo(t *testing.T) { // LCH-R14, design E8d
 	}
 }
 
+// TestAPauseSaysOfWhichSuspensionItIs, wherever it is read: by the moment that it was set for. The mark of an earlier
+// program says none, and is ours all the same. One without a mark is somebody else's.
+func TestAPauseSaysOfWhichSuspensionItIs(t *testing.T) { // LCH-R14, LCH-R15, design E8c, E19
+	t.Parallel()
+	since := time.Date(2027, time.March, 28, 14, 5, 9, 0, time.FixedZone("zz", 2*60*60))
+	for name, one := range map[string]struct {
+		mark   []string // set at Stripe with the pause, nil where the client pauses it
+		since  time.Time
+		byHand bool
+	}{
+		"of ours":               {nil, since, false},
+		"of an earlier program": {[]string{"metadata[formward_pause]", "yes"}, time.Time{}, false},
+		"set by hand at Stripe": {[]string{}, time.Time{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(stripetest.Good, s.small)
+			if one.mark != nil {
+				s.Does("POST", "subscriptions/"+s.subscription, append([]string{"pause_collection[behavior]", "void"}, one.mark...)...)
+			} else if err := s.client.Pause(t.Context(), s.subscription, since); err != nil {
+				t.Fatal(err)
+			}
+			all, err := s.subscriptions(t.Context(), "")
+			if err != nil || len(all) != 1 {
+				t.Fatalf("the list is %+v, %v", all, err)
+			}
+			for where, got := range map[string]pay.Subscription{"alone": s.stands(t), "in the list": all[0]} {
+				if !got.Paused || !got.PausedFor.Equal(one.since) || got.PausedByHand != one.byHand {
+					t.Errorf("design E8c read %s it is paused %v for %v, by hand %v, want for %v, by hand %v", where, got.Paused, got.PausedFor, got.PausedByHand, one.since, one.byHand)
+				}
+			}
+		})
+	}
+}
+
 // TestThePauseIsOfTheMonthsAlone: one month after another is void, and after it the next one is paid.
 func TestThePauseIsOfTheMonthsAlone(t *testing.T) { // LCH-R14, design E8
 	t.Parallel()
