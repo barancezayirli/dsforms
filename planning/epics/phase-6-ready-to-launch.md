@@ -100,6 +100,7 @@ Builder: screen-builder · strict review; the texts by the lead
 - LCH-R3: who helps run the service → a setting with name, place, what for and whether they come near messages; the page lists those; none for the server or for email → does not start
 - LCH-R3: how long copies, logs and visits are kept → settings that the page shows; `backup create` of the hosted service removes its own copies that are older, only after the new one is whole, and nothing else in that folder (default)
 - LCH-AC3: the four pages at three widths, light and dark; links from website, sign-up, invite, app and emails → as drawn, no dead link
+- LCH-R3: the hosted service with a BASE_URL of http:// → does not start and names it, but for this computer's own address (localhost, 127.0.0.1, [::1]); the browser is told to stay with https; an install is as before
 - LCH-R3: today's settings TERMS_URL and PRIVACY_URL → no longer needed; set, they are said to be unused (default)
 
 #### Criteria
@@ -206,6 +207,10 @@ Builder: adapter-builder · strict review
 - LCH-R6: away, slow, answers 500, a flood of visits, the service stops → nobody waits, nothing is sent twice, memory stays small (E16)
 - LCH-R7: asks not to be tracked, pressed "Don't count my visits", known crawlers → not sent (E17)
 - LCH-R7: addresses of both kinds, browsers → cut as E14 says; two visitors of one day are still two in most cases, measured
+- LCH-R6: the number at a visit, a sign-up, an invite, a second account with the same number, a visit before midnight and the sign-up after it, an account from before → as E15 says; never over 64 characters, never as `profileId`
+- LCH-R7: signed up while not to be counted → nothing of the account is ever sent
+- LCH-R7: an account is deleted → its number goes with it; the guide says how its visits are removed from OpenPanel
+- LCH-R6: OpenPanel says 200 with plain text, or that the number was not used → no error; said in the log
 
 #### Criteria
 - [ ] LCH-AC7
