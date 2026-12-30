@@ -520,11 +520,17 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 		"internal/takeout/steps.go"} // the file with everything has what came of each step (P10)
 	// And why a kind of step can't be added, which its card says.
 	ofAKind := []string{"internal/handler/form_step_edit.go"}
+	// And why an organization is suspended, which its owners are told. That file could have an exception too, so it is
+	// held to that one use.
+	const ofASuspension = "internal/hosted/suspended.go"
+	if source := contentOf(t, ofASuspension); strings.Count(source, ".Why") != 1 || !strings.Contains(source, "is, err := b.o.Main.Suspended(l.About)") || strings.Contains(source, "Exception") {
+		t.Errorf("ORG-AC17 %s uses more than the one reason of a suspension", ofASuspension)
+	}
 	met := false
 	found := whereFound(t, reads)
 	for _, file := range found {
 		met = met || file == ofAMistake
-		if file != ofAMistake && !slices.Contains(ofAKind, file) && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+		if file != ofAMistake && file != ofASuspension && !slices.Contains(ofAKind, file) && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
