@@ -41,16 +41,17 @@ func TestATagIsOneInEverySpelling(t *testing.T) { // TAG-AC5, E2
 
 // takenApart are the letters that can be typed as a letter and a mark behind it, by that mark: the
 // letter, and then the two as one. They are all that Unicode 17 takes apart so of U+00C0 to U+017F,
-// and Ș ș Ț ț, and the Greek ones with a tonos alone.
+// and Ș ș Ț ț, the Greek ones with a tonos alone, and the Cyrillic ones that a language writes as
+// a letter of its own: Ѐ Ё Ѓ Ї Ќ Ѝ Ў Й.
 var takenApart = map[string]string{
-	"\u0300": "AÀEÈIÌOÒUÙaàeèiìoòuù",
-	"\u0301": "AÁEÉIÍOÓUÚYÝaáeéiíoóuúyýCĆcćLĹlĺNŃnńRŔrŕSŚsśZŹzźΑΆΕΈΗΉΙΊΟΌΥΎΩΏαάεέηήιίοόυύωώ",
+	"\u0300": "AÀEÈIÌOÒUÙaàeèiìoòuùЕЀИЍеѐиѝ",
+	"\u0301": "AÁEÉIÍOÓUÚYÝaáeéiíoóuúyýCĆcćLĹlĺNŃnńRŔrŕSŚsśZŹzźΑΆΕΈΗΉΙΊΟΌΥΎΩΏαάεέηήιίοόυύωώГЃКЌгѓкќ",
 	"\u0302": "AÂEÊIÎOÔUÛaâeêiîoôuûCĈcĉGĜgĝHĤhĥJĴjĵSŜsŝWŴwŵYŶyŷ",
 	"\u0303": "AÃNÑOÕaãnñoõIĨiĩUŨuũ",
 	"\u0304": "AĀaāEĒeēIĪiīOŌoōUŪuū",
-	"\u0306": "AĂaăEĔeĕGĞgğIĬiĭOŎoŏUŬuŭ",
+	"\u0306": "AĂaăEĔeĕGĞgğIĬiĭOŎoŏUŬuŭИЙУЎийуў",
 	"\u0307": "CĊcċEĖeėGĠgġIİZŻzż",
-	"\u0308": "AÄEËIÏOÖUÜaäeëiïoöuüyÿYŸ",
+	"\u0308": "AÄEËIÏOÖUÜaäeëiïoöuüyÿYŸЕЁІЇеёії",
 	"\u030a": "AÅaåUŮuů",
 	"\u030b": "OŐoőUŰuű",
 	"\u030c": "CČcčDĎdďEĚeěLĽlľNŇnňRŘrřSŠsšTŤtťZŽzž",
@@ -81,13 +82,13 @@ func TestATagIsOneHoweverItsLettersAreTyped(t *testing.T) { // TAG-AC5, E2, I4
 			}
 		}
 	}
-	if of != 179 {
-		t.Fatalf("there are %d letters, want 179", of)
+	if of != 195 {
+		t.Fatalf("there are %d letters, want 195", of)
 	}
 	// With more marks, or of another list of letters, it is the same one or none: never a second.
 	for apart, one := range map[string]string{
 		"e\u0302\u0301": "ế", "ê\u0301": "ế", "u\u0308\u0304": "ǖ", "c\u0327\u0301": "ḉ", "s\u0323\u0307": "ṩ", "o\u031b": "ơ", "a\u030c": "ǎ",
-		"ι\u0308\u0301": "ΐ", "ϊ\u0301": "ΐ", "ι\u0308": "ϊ", "α\u0313": "ἀ", "α\u0345": "ᾳ", "и\u0306": "й", "Е\u0308": "Ё", "і\u0308": "ї",
+		"ι\u0308\u0301": "ΐ", "ϊ\u0301": "ΐ", "ι\u0308": "ϊ", "α\u0313": "ἀ", "α\u0345": "ᾳ", "ж\u0306": "ӂ", "и\u0304": "ӣ",
 	} {
 		want, err := tags.Clean(one)
 		if err != nil || want.Name != one {
@@ -144,7 +145,7 @@ var refused = map[string]string{
 	"a second mark":                    "e\u0301\u0323",
 	"many marks on a letter":           "a" + strings.Repeat("\u0301", 30),
 	"a mark on a Greek letter":         "κ\u0301",
-	"a mark on a Cyrillic letter":      "и\u0306",
+	"a mark on a Cyrillic letter":      "б\u0306",
 	"a line through a Cyrillic letter": "а\u0336",
 	"a third mark in another script":   "ก\u0e35\u0e48\u0e48",
 	"41 letters with marks":            strings.Repeat("हि", 41),

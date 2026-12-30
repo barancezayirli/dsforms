@@ -472,6 +472,8 @@ func TestAStepWithAnotherTagIsANewRule(t *testing.T) { // TAG-R3, E4, E9
 
 			saved("with a new tag", Step{On: true, OnlyTag: "Sales  Lead"}, forLead, true)
 			b.want("TAG-R3 what the old rule had left", b.due(), "")
+			b.want("TAG-R3 its run", b.ran("before"), "email left_out other_tag 0")
+			b.want("TAG-R3 it says", b.runOf("before", StepEmail).Said, "The step is for another tag now")
 			b.now = time.Now().UTC().Truncate(time.Second).Add(time.Minute)
 			b.tags("before", forLead)
 			b.want("TAG-R3 one from before that gets the new tag", b.due(), "")
@@ -481,4 +483,124 @@ func TestAStepWithAnotherTagIsANewRule(t *testing.T) { // TAG-R3, E4, E9
 			b.want("TAG-R3 and with it", b.due(), "after email")
 		})
 	}
+}
+
+// TestNoRunOfAnOldRuleGoesByTheNewOne: the message has the new tag as well, so only the time of the
+// rule says that it is none of its own. What was under way ends as it ends, and is not tried again.
+func TestNoRunOfAnOldRuleGoesByTheNewOne(t *testing.T) { // TAG-R3, TAG-AC5, E5, E9
+	t.Parallel()
+	ends := map[string]func(b *box, run string) error{
+		"it fails":                func(b *box, run string) error { return b.RunFailed(run, "", "It did not answer", b.now, b.now) },
+		"it is put off":           func(b *box, run string) error { return b.RunFailed(run, WhyPutOff, "", b.now, b.now) },
+		"its claim is given back": func(b *box, run string) error { return b.RunPutBack(run, time.Time{}) },
+		"its claim is over": func(b *box, run string) error {
+			b.now = b.now.Add(ClaimedFor + time.Minute)
+			_, _, mine, err := b.ClaimRun(run, b.now)
+			if mine {
+				return errors.New("a worker has it once more")
+			}
+			return err
+		},
+	}
+	for was, had := range map[string]string{"for every message": "", "for another tag": "big order"} {
+		begins := func(t *testing.T) (b *box, run string, changes func()) {
+			t.Parallel()
+			b = inMemoryBox(t)
+			b.now = time.Now().UTC().Truncate(time.Second).Add(-2 * time.Minute) // by which a step is changed
+			id := b.hasFor(had, "f1", mailTo)[0]
+			b.must(second(b.TakeSubmission(b.typed("m1", "f1"), NoLimit())))
+			for _, tag := range []string{forLead, had} {
+				if tag != "" {
+					b.must(second(b.Tag("m1", tag, false, b.now)))
+				}
+			}
+			return b, b.runOf("m1", StepEmail).ID, func() {
+				b.must(b.SaveStep(Step{ID: id, Kind: StepEmail, On: true, Target: "new@example.com", OnlyTag: forLead}))
+			}
+		}
+		stays := func(b *box, run string) {
+			b.t.Helper()
+			for _, when := range []string{"now", "with the new tag put there once more"} {
+				if _, _, mine, err := b.ClaimRun(run, b.later()); mine || err != nil {
+					b.t.Errorf("TAG-R3 %s, it goes to the new address: %v, %v", when, mine, err)
+				}
+				b.want("TAG-R3 "+when+", to be done", b.due(), "")
+				b.untags("m1", forLead)
+				b.tags("m1", forLead)
+			}
+		}
+		t.Run(was+", it waits and is spam", func(t *testing.T) {
+			b, run, changes := begins(t)
+			b.marked("m1")
+			changes()
+			b.release(99, "m1")
+			stays(b, run)
+		})
+		for how, end := range ends {
+			t.Run(was+", under way, "+how, func(t *testing.T) {
+				b, run, changes := begins(t)
+				b.claims("m1", StepEmail)
+				changes()
+				b.must(end(b, run))
+				all, err := b.Runs("m1")
+				b.must(err)
+				if all[0].State != RunIsOut || all[0].Why != "other_tag" || all[0].Said != "The step is for another tag now" {
+					t.Errorf("TAG-R3 its run is %+v, want it left out, since the step is for another tag", all[0])
+				}
+				stays(b, run)
+			})
+			t.Run(was+", under way, then spam, "+how, func(t *testing.T) {
+				b, run, changes := begins(t)
+				b.claims("m1", StepEmail)
+				changes()
+				b.must(second(b.HoldByHand("m1", "ada", b.limits(99, 99))))
+				b.must(end(b, run))
+				b.release(99, "m1")
+				stays(b, run)
+			})
+			t.Run(was+", under way, spam before, "+how, func(t *testing.T) {
+				b, run, changes := begins(t)
+				b.claims("m1", StepEmail)
+				b.must(second(b.HoldByHand("m1", "ada", b.limits(99, 99))))
+				changes()
+				b.must(end(b, run))
+				b.release(99, "m1")
+				stays(b, run)
+			})
+			// To switch it off and on says nothing of its rule, and must not hide that it is another.
+			t.Run(was+", under way, switched off and on, spam, "+how, func(t *testing.T) {
+				b, run, changes := begins(t)
+				b.claims("m1", StepEmail)
+				changes()
+				step := b.stepIDs("f1")[0]
+				b.must(b.SwitchOffStep(step))
+				b.must(b.SwitchOnStep(step))
+				b.must(second(b.HoldByHand("m1", "ada", b.limits(99, 99))))
+				b.must(end(b, run))
+				b.release(99, "m1")
+				stays(b, run)
+			})
+		}
+		t.Run(was+", under way, spam once its claim is over", func(t *testing.T) {
+			b, run, changes := begins(t)
+			b.claims("m1", StepEmail)
+			changes()
+			b.now = b.now.Add(ClaimedFor + time.Minute)
+			b.marked("m1")
+			b.release(99, "m1")
+			stays(b, run)
+		})
+	}
+	// The mark of spam alone takes nothing from a rule that is the same.
+	t.Run("another address alone", func(t *testing.T) {
+		t.Parallel()
+		b := inMemoryBox(t)
+		id := b.hasFor(forLead, "f1", mailTo)[0]
+		b.comes("m1", 9)
+		b.tags("m1", forLead)
+		b.marked("m1")
+		b.must(b.SaveStep(Step{ID: id, Kind: StepEmail, On: true, Target: "new@example.com", OnlyTag: forLead}))
+		b.release(99, "m1")
+		b.want("TAG-R3 it goes to", b.claims("m1", StepEmail).Target, "new@example.com")
+	})
 }

@@ -150,18 +150,7 @@ type inUse struct {
 }
 
 func tagCounts(s *Store, form string) (c inUse, err error) {
-	switch s := any(s).(type) {
-	case interface {
-		TagCounts(form string) ([]TagCount, bool, error)
-	}:
-		c.Tags, c.More, err = s.TagCounts(form)
-	case interface { // before it said whether there are more
-		TagCounts(form string) ([]TagCount, error)
-	}:
-		c.Tags, err = s.TagCounts(form)
-	default:
-		err = errors.New("there is no TagCounts")
-	}
+	c.Tags, c.More, err = s.TagCounts(form)
 	return c, err
 }
 

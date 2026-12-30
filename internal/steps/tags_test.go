@@ -90,13 +90,16 @@ func TestATagIsGoneWhileItsStepIsTried(t *testing.T) { // TAG-AC5, E3
 	})
 }
 
-// TestWhatIsSaidOfAStepWhoseTagIsGone, on an install and on the hosted service.
+// TestWhatIsSaidOfAStepWhoseTagIsGone, or that is for another one by now, on an install and on the
+// hosted service.
 func TestWhatIsSaidOfAStepWhoseTagIsGone(t *testing.T) { // TAG-R3, E3
 	t.Parallel()
 	for _, hosted := range []bool{false, true} {
-		run := store.Run{Kind: store.StepEmail, State: store.RunIsOut, Why: store.WhyUntagged}
-		if got, want := steps.Reason(run, hosted), "The tag was removed"; got != want {
-			t.Errorf("TAG-R3 hosted %v: it says %q, want %q", hosted, got, want)
+		for why, want := range map[store.Why]string{store.WhyUntagged: "The tag was removed", "other_tag": "The step is for another tag now"} {
+			run := store.Run{Kind: store.StepEmail, State: store.RunIsOut, Why: why}
+			if got := steps.Reason(run, hosted); got != want {
+				t.Errorf("TAG-R3 %s, hosted %v: it says %q, want %q", why, hosted, got, want)
+			}
 		}
 	}
 }

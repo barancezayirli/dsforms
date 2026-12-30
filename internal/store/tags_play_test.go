@@ -25,15 +25,18 @@ type played struct {
 	cut         bool      // its last try was cut off, and nobody has noted that yet
 	failed      bool      // it failed for good
 	until       time.Time // the other program asked for a pause until then
+	old         bool      // its message is from before what the step is for now
+	moved       bool      // its step got another tag while somebody was at it
+	asked       bool      // somebody asked for it again, though it is old
 }
 
-// ofTags are the steps of a play, by their tag: "" is for every message, and that for "w" waits for
-// a person at first.
+// ofTags are the steps of a play, by the tag they have at first: "" is for every message, and that
+// for "w" waits for a person. Each can get another tag, and keeps its name.
 var ofTags = []string{"", "a", "b", "w"}
 
 // TestWhateverHappensAStepForATagRunsOnce, in 800 steps of every kind, by chance, with programs
 // that end in between: no step is done twice for a message, or for one that has not its tag, is
-// spam, came while the step waited, or was never tagged while it was on; none comes in a pause or
+// spam, came while the step waited or had another tag, or was never tagged while it was on; none comes in a pause or
 // after its last try. At the end each that was owed was done.
 func TestWhateverHappensAStepForATagRunsOnce(t *testing.T) { // TAG-R3, TAG-AC5, E1 to E5, E9
 	t.Parallel()
@@ -61,7 +64,8 @@ func TestWhateverHappensAStepForATagRunsOnce(t *testing.T) { // TAG-R3, TAG-AC5,
 		return true
 	})
 	t.Log(saw)
-	for _, what := range []string{"sent because of a tag", "tried again", "not tried again", "paused", "in a pause without its tag", "failed for good", "cut off at the last try", "tagged since it was turned on"} {
+	for _, what := range []string{"sent because of a tag", "tried again", "not tried again", "paused", "in a pause without its tag", "failed for good", "cut off at the last try", "tagged since it was turned on",
+		"under way as its step got another tag", "spam as its step got another tag"} {
 		if saw[what] < 3 && !t.Failed() {
 			t.Errorf("%s: %d times over all plays, so this tests little", what, saw[what])
 		}
@@ -74,9 +78,9 @@ type play struct {
 	path   string
 	chance *rand.Rand
 	log    []string
-	on     map[string]bool     // the steps, by their tag
+	on     map[string]bool     // the steps, by their name
+	tag    map[string]string   // what each is for now
 	waits  bool                // nobody has turned on the one for "w"
-	old    map[string]bool     // the messages that came while it waited
 	step   map[string]string   // their ids
 	ids    []string            // the messages
 	held   map[string]bool     // those that are spam now
@@ -88,7 +92,7 @@ type play struct {
 
 func newPlay(t *testing.T, seed uint64) *play {
 	path := filepath.Join(t.TempDir(), "work.db")
-	p := &play{t: t, b: newBox(t, path), path: path, chance: rand.New(rand.NewPCG(seed, 47)), waits: true, old: map[string]bool{},
+	p := &play{t: t, b: newBox(t, path), path: path, chance: rand.New(rand.NewPCG(seed, 47)), waits: true, tag: map[string]string{"": "", "a": "a", "b": "b", "w": "w"},
 		on: map[string]bool{"": true, "a": true, "b": true}, step: map[string]string{}, held: map[string]bool{},
 		tags: map[string][]string{}, of: map[string]map[string]*played{}, saw: map[string]int{}}
 	// Some writes go by the clock of the computer, and a claim that is a year off holds for none.
@@ -111,9 +115,9 @@ func (p *play) does(n int) string {
 	if pick == 0 || len(p.ids) == 0 {
 		id := fmt.Sprint("m", n)
 		p.b.must(second(b.TakeSubmission(b.typed(id, "f1"), NoLimit())))
-		p.ids, p.old[id], p.of[id] = append(p.ids, id), p.waits, map[string]*played{}
+		p.ids, p.of[id] = append(p.ids, id), map[string]*played{}
 		for _, tag := range ofTags {
-			p.of[id][tag] = &played{owed: tag == "", most: RunTries}
+			p.of[id][tag] = &played{owed: p.on[tag] && p.tag[tag] == "", most: RunTries}
 		}
 		return "comes " + id
 	}
@@ -121,7 +125,9 @@ func (p *play) does(n int) string {
 	id := p.ids[max(0, len(p.ids)-1-p.chance.IntN(4))]
 	tag := ofTags[1+p.chance.IntN(3)]
 	if pick < 10 && p.chance.IntN(2) == 0 { // rather one in a pause
-		id, tag = p.rather(id, tag, func(tag string, one *played) bool { return tag != "" && one.until.After(b.now) })
+		var step string
+		id, step = p.rather(id, tag, func(step string, one *played) bool { return p.tag[step] != "" && one.until.After(b.now) })
+		tag = p.tag[step]
 	}
 	has := slices.Contains(p.tags[id], tag)
 	switch {
@@ -138,12 +144,16 @@ func (p *play) does(n int) string {
 		}
 		if added {
 			p.tags[id] = append(p.tags[id], tag)
-			if tag == "w" && p.old[id] && !p.waits {
-				p.saw["tagged since it was turned on"]++
-			}
-			one := p.of[id][tag]
-			if p.on[tag] && !(tag == "w" && p.old[id]) && one.sent == 0 && !one.failed && !one.cut {
-				one.owed, one.had = true, true
+			for step, one := range p.of[id] {
+				if p.tag[step] != tag {
+					continue
+				}
+				if step == "w" && one.old {
+					p.saw["tagged since it was turned on"]++
+				}
+				if p.on[step] && !one.old && one.sent == 0 && !one.failed && !one.cut {
+					one.owed, one.had = true, true
+				}
 			}
 		}
 		return fmt.Sprint("tag ", tag, " on ", id, ", new: ", added)
@@ -159,13 +169,17 @@ func (p *play) does(n int) string {
 			p.fails("the tag %s off %s, which has it: %v; gone: %v, %v", tag, id, has, gone, err)
 		}
 		p.tags[id] = slices.DeleteFunc(p.tags[id], func(one string) bool { return one == tag })
-		one := p.of[id][tag]
-		one.owed = false
-		if gone && one.cut {
-			p.isOver(id, tag, one)
-		}
-		if gone && one.until.After(b.now) {
-			p.saw["in a pause without its tag"]++
+		for step, one := range p.of[id] {
+			if p.tag[step] != tag {
+				continue
+			}
+			one.owed = false
+			if gone && one.cut {
+				p.isOver(id, step, one)
+			}
+			if gone && one.until.After(b.now) {
+				p.saw["in a pause without its tag"]++
+			}
 		}
 		return fmt.Sprint("untag ", tag, " of ", id, ", gone: ", gone)
 	case pick < 12:
@@ -179,6 +193,8 @@ func (p *play) does(n int) string {
 		for _, one := range p.of[id] {
 			// Whoever says "Not spam" has it sent at once, a last try that was cut off as well.
 			one.until = time.Time{}
+			// One that is old goes by "Try again" alone, and not by that.
+			one.unsure = one.unsure || one.old
 			if one.cut {
 				one.cut, one.unsure, one.most = false, true, one.tries+1
 			}
@@ -191,7 +207,7 @@ func (p *play) does(n int) string {
 		p.b = &box{Store: openWork(p.t, p.path), t: p.t, now: b.now}
 		p.each(func(id, tag string, one *played) bool {
 			if one.begun {
-				one.begun, one.cut = false, one.tries >= RunTries
+				one.begun, one.cut = false, one.tries >= RunTries && !one.moved
 				one.owed = one.owed && !one.cut
 				if one.cut {
 					p.saw["cut off at the last try"]++
@@ -201,6 +217,8 @@ func (p *play) does(n int) string {
 		})
 		p.b.now = p.b.now.Add(ClaimedFor + time.Minute) // the claims of the one that ended are over
 		return "the program ends, and starts"
+	case pick == 14 && p.chance.IntN(5) == 0:
+		return p.changes(ofTags[p.chance.IntN(len(ofTags))], ofTags[1+p.chance.IntN(3)])
 	case pick < 16:
 		return p.again(p.rather(id, ofTags[p.chance.IntN(len(ofTags))], func(_ string, one *played) bool { return one.failed }))
 	default:
@@ -232,7 +250,14 @@ func (p *play) presses(tag string) string {
 		if p.chance.IntN(2) > 0 {
 			return "nobody turns it on"
 		}
-		p.turnsOn()
+		p.anew("w", func(shown Step) error {
+			turned, err := b.TurnOn(shown)
+			if !turned {
+				p.fails("w is not turned on: %v", err)
+			}
+			return err
+		})
+		p.on["w"], p.waits = true, false
 		return "turned on w"
 	case !p.on[tag]:
 		b.must(b.SwitchOnStep(p.step[tag]))
@@ -251,24 +276,53 @@ func (p *play) presses(tag string) string {
 	return "off " + tag
 }
 
-// turnsOn has a person turn on the step that waits. That holds from the moment of the computer's
-// clock, which is put to that of the play once it is seen to be so.
-func (p *play) turnsOn() {
+// changes has somebody give a step another tag, and with it another address.
+func (p *play) changes(step, tag string) string {
+	p.t.Helper()
+	if step == "w" && p.waits || p.tag[step] == tag {
+		return "no other tag for " + step
+	}
+	p.anew(step, func(shown Step) error {
+		shown.OnlyTag, shown.Target = tag, shown.Target+"x"
+		return p.b.SaveStep(shown)
+	})
+	for id, of := range p.of {
+		one := of[step]
+		if one.had = false; one.begun {
+			one.moved = true
+			p.saw["under way as its step got another tag"]++
+		} else if one.owed && p.held[id] {
+			p.saw["spam as its step got another tag"]++
+		}
+		one.owed, one.cut, one.asked = false, false, false
+	}
+	p.tag[step] = tag
+	return fmt.Sprintf("%q is for %s now", step, tag)
+}
+
+// anew has a person do what makes a step a new rule: every message there is came before it. That
+// holds from the moment of the computer's clock, which is put to that of the play once it is seen.
+func (p *play) anew(step string, do func(shown Step) error) {
 	p.t.Helper()
 	b, from := p.b, time.Now().Truncate(time.Second)
 	shown := func() Step {
 		all, err := b.Steps("f1")
 		b.must(err)
-		return all[slices.IndexFunc(all, func(o Step) bool { return o.ID == p.step["w"] })]
+		return all[slices.IndexFunc(all, func(o Step) bool { return o.ID == p.step[step] })]
 	}
-	if turned, err := b.TurnOn(shown()); err != nil || !turned {
-		p.fails("w is not turned on: %v, %v", turned, err)
-	}
+	b.must(do(shown()))
 	if at := shown().AddedAt; at.Before(from) || at.After(time.Now()) {
-		p.fails("w was turned on at %v, and is from %v", from, at)
+		p.fails("%q was changed at %v, and is from %v", step, from, at)
 	}
-	b.must(second(b.DB().Exec("UPDATE steps SET added_at = ? WHERE id = ?", stamp(b.now), p.step["w"])))
-	p.on["w"], p.waits = true, false
+	b.must(second(b.DB().Exec("UPDATE steps SET added_at = ? WHERE id = ?", stamp(b.now), p.step[step])))
+	for _, of := range p.of {
+		of[step].old = true
+	}
+}
+
+// has says whether a step is for a message, by the tags that it has.
+func (p *play) has(id, step string) bool {
+	return p.tag[step] == "" || slices.Contains(p.tags[id], p.tag[step])
 }
 
 // again has somebody press "Try again" on a step of a message, which is for one that failed, is on,
@@ -284,7 +338,7 @@ func (p *play) again(id, tag string) string {
 	}
 	mine, err := p.b.AgainRun(all[at].ID, p.b.now)
 	p.b.must(err)
-	if want := one.failed && p.on[tag] && !p.held[id] && (tag == "" || slices.Contains(p.tags[id], tag)); mine != want {
+	if want := one.failed && p.on[tag] && !p.held[id] && p.has(id, tag); mine != want {
 		p.fails("%q of %s is tried again: %v, want %v; it was %+v", tag, id, mine, want, all[at])
 	}
 	if !mine {
@@ -295,7 +349,7 @@ func (p *play) again(id, tag string) string {
 	}
 	p.saw["tried again"]++
 	one.failed, one.owed, one.had, one.unsure, one.until, one.most = false, true, true, false, time.Time{}, max(one.tries, RunTries)+1
-	one.tries = one.most - 1
+	one.tries, one.asked, one.moved = one.most-1, one.old, false
 	return fmt.Sprintf("tried again: %q of %s", tag, id)
 }
 
@@ -323,9 +377,15 @@ func (p *play) works(ends bool) string {
 			one.begun = false
 			run := p.run(id, tag).ID
 			// Without its tag it is over, and with the mark of spam it waits for "Not spam".
-			spam := p.held[id] && (tag == "" || slices.Contains(p.tags[id], tag))
+			spam := p.held[id] && p.has(id, tag)
 			if spam { // and is sent once more then, whatever its tries
 				one.most = max(one.most, one.tries+1)
+			}
+			if one.moved { // it is noted by its old rule, and never goes again by itself
+				defer func() {
+					one.moved, one.owed, one.until = false, false, time.Time{}
+					one.failed = p.run(id, tag).State == RunFails
+				}()
 			}
 			switch {
 			case p.chance.IntN(5) == 0:
@@ -344,6 +404,9 @@ func (p *play) works(ends bool) string {
 				if !spam {
 					one.failed, one.owed = true, false
 					p.saw["failed for good"]++
+				}
+				if one.unsure && p.run(id, tag).State == RunIsOut { // its step was off, so the mark of spam counts
+					one.failed, one.most = false, max(one.most, one.tries+1)
 				}
 				did = fmt.Sprintf("failed for good %q of %s", tag, id)
 			default:
@@ -378,7 +441,7 @@ func (p *play) isDone(id, tag string, one *played) {
 	p.t.Helper()
 	p.b.must(p.b.RunDone(p.run(id, tag).ID, "Sent", p.b.now))
 	one.begun, one.owed, one.sent = false, false, one.sent+1
-	if tag != "" {
+	if p.tag[tag] != "" {
 		p.sent++
 	}
 }
@@ -425,10 +488,10 @@ func (p *play) claims(run Run) string {
 		p.fails("%q of %s is sent, which is spam", tag, id)
 	case !p.on[tag]:
 		p.fails("%q of %s is sent, and the step is off", tag, id)
-	case tag != "" && !slices.Contains(p.tags[id], tag):
+	case !p.has(id, tag):
 		p.fails("%q of %s is sent, which has the tags %q", tag, id, p.tags[id])
-	case tag == "w" && p.old[id]:
-		p.fails("%q of %s is sent, which came while the step waited", tag, id)
+	case one.old && !one.asked:
+		p.fails("%q of %s is sent, which came before what the step is for now", tag, id)
 	case one.failed || one.cut:
 		p.fails("%q of %s is sent, and had failed for good", tag, id)
 	case p.b.now.Before(one.until):
