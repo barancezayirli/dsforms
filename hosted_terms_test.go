@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,12 +43,26 @@ const (
 type otherTerms struct {
 	from    time.Time
 	changed string // what is new in it, as its file says
+
+	with []string // the pages that are part of the terms and changed with them, by their addresses
 }
 
 func (o otherTerms) version() string { return o.from.Format("2006-01-02") }
 
-// sentence stands in this version alone.
-func (o otherTerms) sentence() string { return "This sentence is of the version " + o.version() + "." }
+// sentence stands in this version of a page alone.
+func (o otherTerms) sentence(path string) string {
+	return "This sentence of " + path + " is of the version " + o.version() + "."
+}
+
+// gave are the pages that a version gave a new text: the terms, and what changed with them.
+func (o otherTerms) gave(pages []legal.Page) (all []legal.Page) {
+	for _, one := range pages {
+		if one.Path == "/terms" || slices.Contains(o.with, one.Path) {
+			all = append(all, one)
+		}
+	}
+	return all
+}
 
 // gives has the service start with them in the place of those of the program.
 func (o otherTerms) gives(d *hostedDeps) {
@@ -55,16 +71,37 @@ func (o otherTerms) gives(d *hostedDeps) {
 		if err != nil {
 			return nil, err
 		}
-		p := &pages[0]
-		p.Version, p.From, p.Day, p.Changed = o.version(), o.from, date.WithYear(o.from), o.changed
-		p.Text = strings.Replace(p.Text, "\n\nFrom ", "\n\n"+o.sentence()+"\n\nFrom ", 1)
+		o.puts(pages)
 		return pages, nil
 	}
 }
 
+// puts writes this version into the pages that it changed.
+func (o otherTerms) puts(pages []legal.Page) {
+	for i := range pages {
+		p := &pages[i]
+		if p.Path != "/terms" && !slices.Contains(o.with, p.Path) {
+			continue
+		}
+		p.Version, p.From, p.Day, p.Changed = o.version(), o.from, date.WithYear(o.from), o.changed
+		p.Text = strings.Replace(p.Text, "\n\nFrom ", "\n\n"+o.sentence(p.Path)+"\n\nFrom ", 1)
+		p.HTML = template.HTML("<p>"+o.sentence(p.Path)+"</p>\n") + p.HTML
+	}
+}
+
+// legalWords are the words of a page as somebody reads them, a line for each block.
+func legalWords(t *testing.T, page legal.Page) string {
+	t.Helper()
+	read, err := postbox.Parse("<body>" + string(page.HTML) + "</body>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return read.Text()
+}
+
 // termsIn are terms that hold from the day that many days ahead.
 func (h *hosted) termsIn(days int, changed string) otherTerms {
-	return otherTerms{h.now().UTC().AddDate(0, 0, days).Truncate(24 * time.Hour), changed}
+	return otherTerms{from: h.now().UTC().AddDate(0, 0, days).Truncate(24 * time.Hour), changed: changed}
 }
 
 // getsTerms is a start of the service with other terms, and the first minute after it, in which it tells.
@@ -119,7 +156,14 @@ func (v *visitor) acceptsTerms(page answer) answer {
 	if !asksTerms(page) {
 		v.t.Fatalf("LCH-AC5 %s is answered %d, to %q: %.300q; want to be asked for the new terms", page.path, page.status, page.to, page.reads())
 	}
-	return v.press(page, onwards, typing{newTick: "on"})
+	// Its words begin so, and may go on with the other pages that changed.
+	for words := range page.buttonOf(onwards).fields {
+		if strings.HasPrefix(words, newTick) {
+			return v.press(page, onwards, typing{words: "on"})
+		}
+	}
+	v.t.Fatalf("LCH-R5 the page that asks has no box %q: %.300q", newTick, page.reads())
+	return answer{}
 }
 
 // acceptedBy is every version that somebody accepted, in the order of the alphabet: one twice stands there twice.
@@ -297,6 +341,16 @@ func TestTheNewTermsNeedATick(t *testing.T) { // LCH-R5
 	}
 	if a := v.get(wanted); !asksTerms(a) {
 		t.Errorf("LCH-R5 without a tick the app is open: %d", a.status)
+	}
+	// The browser is where the mistake is, as at sign-up, and nowhere before there was one.
+	theBox := regexp.MustCompile(`<input\b[^>]*\bname="terms"[^>]*>`)
+	for when, one := range map[string]struct {
+		page answer
+		is   bool
+	}{"at first": {v.get(wanted), false}, "after the mistake": {again, true}} {
+		if tag := theBox.FindString(one.page.body); tag == "" || strings.Contains(tag, "autofocus") != one.is {
+			t.Errorf("LCH-R5 %s the box is %q; want the focus on it: %v", when, tag, one.is)
+		}
 	}
 	if end := v.lands(v.press(again, onwards, typing{newTick: "on"})); end.path != wanted || end.status != http.StatusOK {
 		t.Errorf("LCH-R5 after the mistake she lands at %s (%d), want %s", end.path, end.status, wanted)
@@ -641,7 +695,7 @@ func TestAnInviteIsReadBeforeTheNewTermsAreAccepted(t *testing.T) { // LCH-AC5
 func TestWhoPaysEndsThePlanBeforeTheNewTermsAreAccepted(t *testing.T) { // LCH-R5, LCH-R3, E5
 	t.Parallel()
 	box := postbox.Open(t)
-	o := otherTerms{at(2027, 3, 25, 0, 0), "What you pay is said in fewer words."}
+	o := otherTerms{from: at(2027, 3, 25, 0, 0), changed: "What you pay is said in fewer words."}
 	c := aCounter(t, at(2027, 2, 20, 12, 0), func(d *hostedDeps) { d.sendsTo(box); o.gives(d) })
 	c.aMinute()
 	c.paysFor(stripetest.Good, "small")
@@ -714,33 +768,182 @@ func TestWhatTheEmailAboutTheNewTermsSays(t *testing.T) { // LCH-R5, LCH-R3, E5
 	}
 }
 
-// saysInFull fails unless both versions of an email have every line of the terms, one after another. Whoever has to confirm
-// their address finds the button for it before the long text, and not at its end.
+// saysInFull fails unless both versions of an email have every line of the terms, and of each page that changed with them,
+// one after another: the styled one as the page has it, and the plain one as its plain text. Whoever has to confirm their
+// address finds the button for it before the long text, and not at its end.
 func saysInFull(t *testing.T, mail postbox.Email, o otherTerms) {
 	t.Helper()
-	d := hostedDeps{cfg: config.Config{Hosted: runBySomebody(""), BaseURL: site}, texts: legalPages}
-	if !o.from.IsZero() {
-		o.gives(&d)
-	}
-	pages, err := d.texts(d.cfg)
+	pages, err := legalPages(config.Config{Hosted: runBySomebody(""), BaseURL: site})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var lines []string
-	for _, one := range strings.Split(pages[0].Text, "\n") {
-		if one = strings.TrimSpace(strings.TrimPrefix(one, "- ")); len(one) > 30 {
-			lines = append(lines, one)
-		}
+	if !o.from.IsZero() {
+		o.puts(pages)
 	}
-	if len(lines) < 40 {
-		t.Fatalf("the terms have %d lines, so this reads something else", len(lines))
+	// Where a link leads stands behind its words in the plain text, and in the link itself in the styled one.
+	bare := func(s string) string {
+		return strings.Join(strings.Fields(whereItLeads.ReplaceAllString(s, "")), " ")
 	}
-	mail.Says(t, lines...)
 	const button = "Verify my email"
-	for version, one := range map[string]struct{ all, button string }{"styled": {mail.Page.Text(), button}, "plain": {mail.Text, site + "/verify/"}} {
-		if at := strings.Index(one.all, one.button); mail.Subject == "Verify your email" && (at < 0 || at > strings.Index(one.all, lines[0])) {
+	for version, one := range map[string]struct {
+		all, button string
+		of          func(legal.Page) string
+	}{
+		"styled": {mail.Page.Text(), button, func(p legal.Page) string { return legalWords(t, p) }},
+		"plain":  {mail.Text, site + "/verify/", func(p legal.Page) string { return p.Text }},
+	} {
+		if at := strings.Index(one.all, one.button); mail.Subject == "Verify your email" && (at < 0 || at > strings.Index(one.all, beginsWith(one.of(pages[0])))) {
 			t.Errorf("E20 in the %s version what confirms the address stands at %d, want it before the terms", version, at)
 		}
+		rest, whole := bare(one.all), 0
+		for _, page := range o.gave(pages) {
+			after, lines := rest, 0
+			for _, line := range strings.Split(one.of(page), "\n") {
+				line = bare(strings.TrimPrefix(strings.TrimSpace(line), "- "))
+				if len(line) <= 30 {
+					continue
+				}
+				lines++
+				_, next, found := strings.Cut(after, line)
+				if !found {
+					t.Errorf("LCH-R5 the %s version of the email %q does not have this of %s, after what comes before it: %.200q", version, mail.Subject, page.Path, line)
+					break
+				}
+				after = next
+			}
+			whole += lines
+		}
+		if whole < 40 {
+			t.Fatalf("the texts have %d lines, so this reads something else", whole)
+		}
+	}
+}
+
+// whereItLeads is what the plain text has behind the words of a link.
+var whereItLeads = regexp.MustCompile(`\s*\(https?://[^\s()]*\)`)
+
+// beginsWith is the first long line of a text.
+func beginsWith(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if len(line) > 30 {
+			return line
+		}
+	}
+	return text
+}
+
+// TestWhatChangedWithTheTermsIsToldAndAskedForToo: "Acceptable use" and "Who is responsible for the data" are part of the
+// terms. The email has the new text in full of each that changed, and the page that asks leads to it; what stayed as it was
+// is in neither. Who skipped a version is told of what that one changed too.
+func TestWhatChangedWithTheTermsIsToldAndAskedForToo(t *testing.T) { // LCH-R5, LCH-R3
+	t.Parallel()
+	const use, data, privacy = "/acceptable-use", "/data", "/privacy"
+	for what, with := range map[string][]string{"the terms alone": nil, "what is not acceptable": {use}, "who is responsible for the data": {data}, "all three": {use, data}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h, box := withMail(t)
+			o := h.termsIn(40, "Something is new.")
+			o.with = with
+			h.getsTerms(box, o)
+			mail := mailTo(t, box, h.ada.Username, 1)
+			saysInFull(t, mail, o)
+			h.itIsTheDay(o)
+			page := h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin")
+			if !asksTerms(page) {
+				t.Fatalf("LCH-AC5 she is not asked: %d", page.status)
+			}
+			links := hrefs(mainOrAll(page), "")
+			for _, path := range []string{use, data, privacy} {
+				is := slices.Contains(with, path)
+				if slices.Contains(links, path) != is {
+					t.Errorf("LCH-R5 the page that asks leads to %q; %s among them: want %v", links, path, is)
+				}
+				if said := o.sentence(path); !is && strings.Contains(mail.Text, said) {
+					t.Errorf("LCH-R5 the email has %q, which did not change", said)
+				}
+			}
+			if !slices.Contains(links, "/terms") {
+				t.Errorf("LCH-R5 the page that asks leads to %q, want the terms among them", links)
+			}
+		})
+	}
+	t.Run("a version was skipped", func(t *testing.T) {
+		t.Parallel()
+		h, box := withMail(t)
+		first := h.termsIn(40, "What may not be sent is said more clearly.")
+		first.with = []string{use}
+		h.getsTerms(box, first)
+		h.itIsTheDay(first)
+		if mia := h.as(h.mia, h.acme); mia.lands(mia.acceptsTerms(mia.get(mia.root+"/admin"))).status != http.StatusOK {
+			t.Fatal("LCH-AC5 the member can't go on")
+		}
+		// The newest text of the use is still that of the first change.
+		next := h.termsIn(40, "What you pay is said in fewer words.")
+		h.getsTerms(box, next, func(d *hostedDeps) {
+			d.texts = func(cfg config.Config) ([]legal.Page, error) {
+				pages, err := legalPages(cfg)
+				if err == nil {
+					first.puts(pages)
+					next.puts(pages)
+				}
+				return pages, err
+			}
+		})
+		h.itIsTheDay(next)
+		for who, one := range map[string]struct {
+			user access.User
+			is   bool
+		}{"who accepted neither": {h.ada, true}, "who accepted the first": {h.mia, false}} {
+			mail := mailTo(t, box, one.user.Username, 2)
+			if has := strings.Contains(mail.Text, first.sentence(use)); has != one.is {
+				t.Errorf("LCH-R5 the second email to %s has the other page: %v, want %v", who, has, one.is)
+			}
+			page := h.as(one.user, h.acme).get(rootOf(h.acme) + "/admin")
+			if has := slices.Contains(hrefs(mainOrAll(page), ""), use); !asksTerms(page) || has != one.is {
+				t.Errorf("LCH-R5 %s is asked %v and led to the other page %v, want %v", who, asksTerms(page), has, one.is)
+			}
+		}
+	})
+}
+
+// TestThePageNamesTheDayThatTheEmailNamed to this person: the day of the text, or a later one for whoever was told late,
+// also where the email was on its way as a day ended.
+func TestThePageNamesTheDayThatTheEmailNamed(t *testing.T) { // LCH-R5, LCH-AC5
+	t.Parallel()
+	for what, one := range map[string]struct {
+		ahead int           // days, from the start to the day of the text
+		takes time.Duration // the mail server, beginning a minute before midnight
+	}{"in time": {40, 0}, "too late": {-365, 0}, "too late, over midnight": {-365, 2 * time.Minute}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			var passes atomic.Pointer[func()]
+			h, box := withMail(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+				if goes := passes.Load(); goes != nil && slices.Contains(m.To, "ada@people.example") {
+					(*goes)()
+				}
+				return ""
+			}})
+			h.hasOnly(h.ada, "2019-01-01")
+			h.clock.Store(h.now().UTC().Truncate(24 * time.Hour).Add(24*time.Hour - time.Minute).UnixNano())
+			slow := func() { h.clock.Add(int64(one.takes)) }
+			passes.Store(&slow)
+			h.getsTerms(box, h.termsIn(one.ahead, "Less is said."))
+			mail := mailTo(t, box, h.ada.Username, 1)
+			from, ok := dayIn(mail.Text)
+			if !ok {
+				t.Fatalf("LCH-R5 the email names no day: %.300s", mail.Text)
+			}
+			passes.Store(nil)
+			v, wanted := h.as(h.ada, h.acme), rootOf(h.acme)+"/admin/forms"
+			h.clock.Store(from.Add(-2 * time.Hour).UnixNano())
+			must(t, v.get(wanted), http.StatusOK)
+			h.clock.Store(from.Add(2 * time.Hour).UnixNano())
+			page := v.get(wanted)
+			if !asksTerms(page) {
+				t.Fatalf("LCH-AC5 the email said %s, and on that day she is answered %d", date.WithYear(from), page.status)
+			}
+			page.saysAll(t, "LCH-R5", "They hold from "+date.Day(from))
+		})
 	}
 }
 
@@ -755,6 +958,7 @@ var openBefore = []string{
 	"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file",
 	"GET /admin/organization/delete", "POST /admin/organization/delete", "POST /admin/organization/leave",
 	"GET /admin/members", "POST /admin/members/{id}/role",
+	"GET /admin/organization", // where "Leave" stands
 }
 
 // TestEveryPageAsksForTheNewTermsButThoseToLeave, asked for by an owner who gives the ids of what is there: each that asks
@@ -897,6 +1101,35 @@ func TestSomebodyLeavesWithoutAcceptingTheNewTerms(t *testing.T) { // LCH-R5, LC
 		v.root = ""
 		gone(t, h, v, h.ada)
 	})
+	t.Run("a member leaves the organization first", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := haveChanged(t)
+		v := h.as(h.mia, h.acme)
+		if a := v.get(v.root + "/admin"); !asksTerms(a) {
+			t.Fatalf("LCH-AC5 she is not asked: %d", a.status)
+		}
+		must(t, v.get(v.root+"/admin/organization"), http.StatusOK)
+		_ = v.leaves()
+		areNow(t, "LCH-R5 the people", h.peopleOf(h.acme), "ada=owner")
+		if got := h.acceptedBy(h.mia); got != termsNow {
+			t.Errorf("LCH-R5 by leaving she accepted %q", got)
+		}
+	})
+	t.Run("somebody signs out", func(t *testing.T) { // who may be in with another account
+		t.Parallel()
+		h, _, _ := haveChanged(t)
+		for who, v := range map[string]*visitor{"an owner": h.as(h.ada, h.acme), "a member": h.as(h.mia, h.acme)} {
+			page := v.get(v.root + "/admin")
+			if !asksTerms(page) || page.buttonOf("Sign out") == nil {
+				t.Errorf("LCH-AC5 %s is asked: %v, on a page without \"Sign out\"", who, asksTerms(page))
+				continue
+			}
+			_ = v.lands(v.press(page, "Sign out", nil))
+			if a := v.lands(v.get(v.root + "/admin")); a.buttonOf("Sign in") == nil {
+				t.Errorf("LCH-AC5 %s is at %s (%d) after signing out, want to sign in", who, a.path, a.status)
+			}
+		}
+	})
 	t.Run("an owner hands it over first", func(t *testing.T) {
 		t.Parallel()
 		h, _, _ := haveChanged(t)
@@ -1030,6 +1263,149 @@ func TestWhoeverIsNewHasTheTermsInFull(t *testing.T) { // LCH-R5, E20
 	}
 }
 
+// drawn is a piece of the words of an email, with the style that it has by itself or by what it stands in.
+type drawn struct {
+	words, size, colour, weight string
+	dark                        string // the class of what gives the colour, which the dark one goes by
+	inside                      []*postbox.Page
+}
+
+// drawnIn are the pieces below an element, in reading order.
+func drawnIn(p *postbox.Page, as drawn) (all []drawn) {
+	if p.Name == "" {
+		if as.words = strings.Join(strings.Fields(p.Data), " "); as.words != "" {
+			all = append(all, as)
+		}
+		return all
+	}
+	switch p.Name {
+	case "head", "style":
+		return nil
+	case "h1", "h2", "h3", "strong", "b":
+		as.weight = "bold"
+	}
+	for _, one := range strings.Split(p.Attrs["style"], ";") {
+		name, value, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(one), " ", ""), ":")
+		switch name {
+		case "font-size":
+			as.size = value
+		case "font":
+			as.size, _, _ = strings.Cut(value, "/")
+		case "font-weight":
+			as.weight = value
+		case "color":
+			as.colour, as.dark = value, p.Attrs["class"]
+		}
+	}
+	as.inside = append(slices.Clip(as.inside), p)
+	for _, kid := range p.Kids {
+		all = append(all, drawnIn(kid, as)...)
+	}
+	return all
+}
+
+// TestTheTermsInAnEmailAreDrawnAsAText, as the page has them, in the email that tells of a change, in the one that confirms
+// an address and in the copy after an invite: apart from what the email says itself by a rule above them, in the size and
+// colour of a text to read, with headings, lists and links. The plain version has the text as a file would.
+func TestTheTermsInAnEmailAreDrawnAsAText(t *testing.T) { // LCH-R5, E20
+	t.Parallel()
+	h, box := withMail(t)
+	pages, err := legalPages(config.Config{Hosted: runBySomebody(""), BaseURL: site})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite := h.browser()
+	_ = invite.lands(invite.joinsBy(invite.opens(h.linkInto(h.acme, ivy))))
+	h.waiting(box, "new@people.example", hers)
+	o := h.termsIn(40, "What you pay is said in fewer words.")
+	h.getsTerms(box, o)
+	changed := slices.Clone(pages)
+	o.puts(changed)
+	asPage, err := postbox.Parse("<body>" + string(pages[0].HTML) + "</body>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headings, items := asPage.All("h2"), asPage.All("li")
+	if len(headings) < 5 || len(items) < 3 {
+		t.Fatalf("the terms have %d headings and %d points, so this reads something else", len(headings), len(items))
+	}
+	for what, one := range map[string]struct {
+		mail postbox.Email
+		text string
+	}{
+		"the change":    {mailTo(t, box, h.ada.Username, 1), changed[0].Text},
+		"a new address": {mailTo(t, box, "new@people.example", 1), pages[0].Text},
+		"an invite":     {mailTo(t, box, ivy, 1), pages[0].Text},
+	} {
+		if !strings.Contains(one.mail.Text, strings.TrimSpace(one.text)) {
+			t.Errorf("LCH-R5 in the plain version of %s the terms are not the text, line for line", what)
+		}
+		all := drawnIn(one.mail.Page, drawn{})
+		is := func(words string) (found []drawn) {
+			for _, piece := range all {
+				if piece.words == words {
+					found = append(found, piece)
+				}
+			}
+			return found
+		}
+		var missing []string
+		for _, heading := range headings {
+			found := is(heading.Text())
+			if len(found) != 1 || !slices.Contains([]string{"bold", "600", "650", "700"}, found[0].weight) || !slices.Contains([]string{"h2", "h3"}, lastBlock(found[0])) {
+				missing = append(missing, heading.Text())
+			}
+		}
+		if len(missing) > 0 {
+			t.Errorf("LCH-R5 in the email of %s these are no headings in bold, once each: %q", what, missing)
+		}
+		if n := len(one.mail.Page.All("li")); n != len(items) {
+			t.Errorf("LCH-R5 the email of %s has %d points of a list, and the terms %d", what, n, len(items))
+		}
+		// Every word of a paragraph and of a point.
+		texts := 0
+		for _, piece := range all {
+			if at := lastBlock(piece); len(piece.words) < 30 || at != "li" && !strings.Contains(strings.Join(strings.Fields(one.text), " "), piece.words) {
+				continue
+			}
+			texts++
+			link := piece.inside[len(piece.inside)-1].Name == "a"
+			if piece.size != "15px" || !link && (piece.colour != "#102a3b" || !slices.Contains(strings.Fields(piece.dark), "i")) {
+				t.Errorf("LCH-R5 in the email of %s %.60q is drawn in %s and %s (dark by the class %q), want 15px in the colour of the text", what, piece.words, piece.size, piece.colour, piece.dark)
+				break
+			}
+		}
+		if texts < 20 {
+			t.Errorf("LCH-R5 the email of %s has %d pieces of the terms, so this looks at little", what, texts)
+		}
+		// The rule stands above the terms, and all else that the email says before it.
+		ruled := false
+		for _, el := range one.mail.Page.All() {
+			if words := el.Text(); strings.Contains(strings.ReplaceAll(strings.ToLower(el.Attrs["style"]), " ", ""), "border-top:") || el.Name == "hr" {
+				ruled = ruled || el.Name == "hr" || strings.Contains(words, headings[0].Text()) && strings.Contains(words, headings[len(headings)-1].Text()) && !strings.Contains(words, one.mail.Page.All("h1")[0].Text()+"\n")
+			}
+		}
+		if !ruled {
+			t.Errorf("LCH-R5 in the email of %s no rule stands above the terms", what)
+		}
+		for _, to := range one.mail.Page.Links() {
+			if !strings.HasPrefix(to, "https://") && !strings.HasPrefix(to, "mailto:") {
+				t.Errorf("LCH-R5 the email of %s has a link to %q, which leads nowhere from an email", what, to)
+			}
+		}
+	}
+}
+
+// lastBlock is the name of the innermost block that a piece stands in.
+func lastBlock(piece drawn) string {
+	for _, el := range slices.Backward(piece.inside) {
+		if slices.Contains([]string{"h1", "h2", "h3", "li", "p", "div", "td"}, el.Name) {
+			return el.Name
+		}
+	}
+	return ""
+}
+
 // TestWhoeverSignsUpMeanwhileAcceptsTheNewestTerms: they read those, are told of nothing and never asked.
 func TestWhoeverSignsUpMeanwhileAcceptsTheNewestTerms(t *testing.T) { // LCH-R5
 	t.Parallel()
@@ -1087,8 +1463,11 @@ func TestTheOwnersAreToldOfANewHelper(t *testing.T) { // LCH-R3, E22
 		mail.Says(t, added.Place)
 		mail.Says(t, added.For)
 		mail.NeverSays(t, "Sample Servers")
-		if day, ok := dayIn(mail.Text); !ok || day.Before(h.now().AddDate(0, 0, 29)) || day.After(h.now().AddDate(0, 0, 61)) {
-			t.Errorf("LCH-R3 on %s the email says that it begins on %s, want 30 days ahead", date.WithYear(h.now()), date.WithYear(day))
+		if day, ok := dayIn(mail.Text); !ok || day.Before(h.now().AddDate(0, 0, 34)) || day.After(h.now().AddDate(0, 0, 36)) {
+			t.Errorf("LCH-R3 on %s the email says that it begins on %s, want 35 days ahead", date.WithYear(h.now()), date.WithYear(day))
+		}
+		if found := speaksOfTheRunner(allOf(mail)); len(found) > 0 {
+			t.Errorf("ORG-R1 the email %q says %s", mail.Subject, found)
 		}
 		if links := mail.Page.Links(); !slices.Contains(links, site+"/data") {
 			t.Errorf("E22 the email leads to %q, want the page with the list among them", links)

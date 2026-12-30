@@ -184,8 +184,11 @@ We don't answer for what a place does that you send your messages to.
 Formward changes, so these terms sometimes have to. We may change the parts "What you get", "Your account", "What you pay", "When you reach a limit", "What you may not do", "When we may stop the service for you" and the two pages that belong to them: when the law, the product, its cost or the companies that help us change, or to make something clearer. "Cancelling, and money back" we change only in your favour.
 	promise what is changed and why
 	test TestThePartsThatTheTermsNameAreThere
+	test TestNoPartOfTheTermsIsNewerThanTheTerms
+	guide needs a new version of the terms
 We email you the new text and what changes, **at least {{.NoticeDays}} days and at most 60 days before.**
 	test TestWhatTheEmailAboutTheNewTermsSays
+	test TestWhatChangedWithTheTermsIsToldAndAskedForToo
 	test TestNobodyIsAskedSoonerThanTheyWereTold
 	test TestNobodyIsToldOfNewTermsMoreThan60DaysAhead
 	constant internal/legal.NoticeDays
@@ -195,6 +198,7 @@ If you don't agree, you can leave before that day or after it, free of charge, a
 The new terms hold for you once you agreed to them in Formward.
 	test TestTheNewTermsAreAskedForOnceAndThenLeadOn
 	test TestNobodyIsAskedWhoWasNotTold
+	test TestWhoCouldNotBeToldIsAskedAllTheSame
 If a limit of your plan goes down, we tell you in the same way and as long before.
 	test TestATextIsForThoseOfAPlan
 	promise it is sent before the limit is changed in Stripe

@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { desk, narrow, phone } from './support/expect.ts';
 import { expect, navigations, ofNewTerms, passphrase, test as ofTheService, type Holds } from './support/hosted.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { button, heading, main, says } from './support/parts.ts';
-import { acceptsTheTerms } from './support/people.ts';
+import { acceptsTheTerms, sentAsItIs } from './support/people.ts';
 import { notComeTo } from './support/seen.ts';
 
 // New terms, as somebody goes through them in a browser (T65 of phase 6: LCH-AC5, LCH-R5, E5, E20), drawn in
@@ -94,8 +94,7 @@ for (const javaScriptEnabled of [true, false]) {
   });
 }
 
-// Drawn at 430 px. The app has one width for such a page, 380, and a wider one for much more than this.
-test('terms.changed: the card is a narrow one in the middle of a computer, and fills a phone', async ({ as, hosted, post, allowStatus }) => {
+test('terms.changed: the card is as wide as it is drawn in the middle of a computer, and fills a phone', async ({ as, hosted, post, allowStatus }) => {
   allowStatus(403);
   await hosted.areToAccept(post);
   const page = await as(ada);
@@ -105,12 +104,66 @@ test('terms.changed: the card is a narrow one in the middle of a computer, and f
     await page.setViewportSize(size);
     const [card, press] = [(await page.locator('.card').boundingBox())!, (await button(page, 'Go on').boundingBox())!];
     if (onAComputer) {
-      expect(card.width, `the card at ${size.width} px`).toBeGreaterThanOrEqual(378);
-      expect(card.width, `the card at ${size.width} px`).toBeLessThanOrEqual(432);
+      expect(Math.abs(card.width - 430), `the card is ${card.width} wide at ${size.width} px, and drawn at 430`).toBeLessThanOrEqual(1);
     } else expect(card.width, `the card at ${size.width} px`).toBeGreaterThan(size.width - 60);
     expect(press.width, `the button at ${size.width} px`).toBeGreaterThan(card.width - 80);
     expect(Math.abs(card.x + card.width / 2 - size.width / 2), `the middle at ${size.width} px`).toBeLessThanOrEqual(2);
   }
+});
+
+test('terms.changed: what belongs together stands together', async ({ as, hosted, post, allowStatus }) => {
+  allowStatus(403);
+  await hosted.areToAccept(post);
+  const page = await as(ada);
+  await page.goto(hosted.at('Acme'));
+  await asks(page);
+  const card = page.locator('.card');
+  const at = async (what: Locator) => {
+    const { y, height } = (await what.boundingBox())!;
+    return { top: y, end: y + height };
+  };
+  const [title, lead, list, tick, words, press] = [
+    await at(card.locator('h1')), await at(card.getByText('They hold from')), await at(card.getByRole('list')),
+    await at(card.locator('label')), await at(card.locator('label > span')), await at(button(page, 'Go on')),
+  ];
+  for (const [what, is, drawn] of [
+    ['under the heading', lead.top - title.end, 4], ['above the list', list.top - lead.end, 6], ['below the list', tick.top - list.end, 14],
+    ['from the words of the box to the button', press.top - words.top, 41],
+  ] as const) expect.soft(Math.abs(is - drawn), `${what} it is ${is}, and drawn ${drawn}`).toBeLessThanOrEqual(1);
+  await expect.soft(card.getByRole('listitem').first()).toHaveCSS('font-size', '14.5px');
+});
+
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(javaScriptEnabled ? 'and with a script' : 'and without a script', () => {
+    test.use({ javaScriptEnabled });
+    test('LCH-R5: after "Accept the terms to go on." the box has the focus', async ({ as, hosted, post, allowStatus }) => {
+      allowStatus(403);
+      await hosted.areToAccept(post);
+      const page = await as(ada);
+      await page.goto(hosted.at('Acme'));
+      await asks(page);
+      await expect(box(page), 'nothing has the focus before').not.toBeFocused();
+      await sentAsItIs(page);
+      await button(page, 'Go on').click();
+      await says(page, 'Accept the terms to go on.');
+      await expect(box(page)).toBeFocused();
+    });
+  });
+}
+
+test('LCH-AC5: somebody who is in with another account signs out from the page that asks', async ({ as, hosted, post, allowStatus }) => {
+  allowStatus(403);
+  await hosted.areToAccept(post);
+  const page = await as(ada);
+  await page.goto(hosted.at('Acme'));
+  await asks(page);
+  await expect(button(page, 'Sign out')).toBeVisible();
+  const [card, out] = [(await page.locator('.card').boundingBox())!, (await button(page, 'Sign out').boundingBox())!];
+  expect(out.y, 'it stands below the card').toBeGreaterThanOrEqual(card.y + card.height);
+  await button(page, 'Sign out').click();
+  await expect(page).toHaveURL(/\/admin\/login/);
+  await page.goto(hosted.at('Acme'));
+  await expect(button(page, 'Sign in')).toBeVisible();
 });
 
 test('LCH-R5, E20: the box of a sign-up is for the terms alone, and nobody ticked it', async ({ page }) => {

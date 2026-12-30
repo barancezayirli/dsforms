@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ func theTexts(terms, privacy time.Time) []legal.Page {
 	page := func(path, title string, from time.Time) legal.Page {
 		version := from.Format("2006-01-02")
 		return legal.Page{Path: path, Title: title, Version: version, From: from, Day: date.WithYear(from), Changed: "zz-changed " + title + " " + version,
+			HTML: template.HTML("<p>zz-text " + title + " " + version + "</p>"),
 			Text: title + "\n\nFrom " + date.WithYear(from) + "\n\nzz-text " + title + " " + version + "\n"}
 	}
 	return []legal.Page{page("/terms", "Terms", terms), page("/privacy", "Privacy", privacy), page("/acceptable-use", "Acceptable use", before), page("/data", "Who is responsible for the data", before)}
@@ -319,28 +321,165 @@ func TestNobodyIsToldOfNewTermsMoreThan60DaysAhead(t *testing.T) { // LCH-R3, E5
 	}
 }
 
-// TestANewCompanyBeginsNoSoonerThan30DaysAfterTheEmail, also for an owner whose email went out some nights later, because
-// the mail server refused it first.
-func TestANewCompanyBeginsNoSoonerThan30DaysAfterTheEmail(t *testing.T) { // LCH-R3, E22
+// daysNamed are the days that the emails so far name, each with whom it was told to.
+func (f *folder) daysNamed() map[string][]string {
+	f.t.Helper()
+	all := map[string][]string{}
+	f.outside.mu.Lock()
+	defer f.outside.mu.Unlock()
+	for _, one := range f.letters {
+		name, _, _ := strings.Cut(one.to, "@")
+		day := regexp.MustCompile(`[A-Z][a-z]+ \d{1,2}, \d{4}`).FindString(fmt.Sprintf("%+v", one.Letter))
+		all[day] = append(all[day], name)
+	}
+	return all
+}
+
+// TestAllOwnersReadTheSameDayOfANewCompany, 35 days after it is noted, so that whoever is told some nights later, since the
+// mail server refused it first, is still told 30 days before.
+func TestAllOwnersReadTheSameDayOfANewCompany(t *testing.T) { // LCH-R3, E22
 	t.Parallel()
+	const slack = 35
 	f := ofTexts(t, 1)
 	f.helpers = append(slices.Clip(usual), added)
 	f.refuses("zz-ada")
 	r := f.starts(setup{})
 	r.looks()
 	r.nights(1)
+	r.stops()
 	f.answers(nil)
-	sent := map[string]time.Time{"zz-ben": night}
+	r = f.starts(setup{}) // which finds it noted
+	r.looks()
 	r.nights(1)
-	sent["zz-ada"] = f.now()
 	f.toldThese("of the new company", "zz-ada", "zz-ben")
-	for _, one := range f.letters {
-		name, _, _ := strings.Cut(one.to, "@")
-		words := regexp.MustCompile(`[A-Z][a-z]+ \d{1,2}, \d{4}`).FindString(fmt.Sprintf("%+v", one.Letter))
-		says, err := time.Parse("January 2, 2006", words)
-		if soonest := sent[name].Add(legal.NoticeDays * day); err != nil || says.Before(soonest) {
-			t.Errorf("LCH-R3 %s, told on %s, reads that it begins on %q, want %s or later", name, date.WithYear(sent[name]), words, date.WithYear(soonest))
+	named := f.daysNamed()
+	if len(named) != 1 {
+		t.Fatalf("LCH-R3 the emails name these days: %v, want the same in all", named)
+	}
+	for day := range named {
+		from, err := time.Parse("January 2, 2006", day)
+		if err != nil || from.Before(night.AddDate(0, 0, slack-1)) || from.After(night.AddDate(0, 0, slack+1)) {
+			t.Errorf("LCH-R3 noted on %s it begins on %q, want %d days later", date.WithYear(night), day, slack)
 		}
+	}
+}
+
+// TestWhoIsToldTooLateIsToldAllTheSame: the service stood still, or the mail server did, until less than 30 days are left.
+// They are told, and one line of the log says how many. For new terms that can't be: their day is 30 days after the email.
+func TestWhoIsToldTooLateIsToldAllTheSame(t *testing.T) { // LCH-R3
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	late := regexp.MustCompile(`(?m)^.*\b30 days\b.*$`)
+	for _, one := range []struct {
+		what string
+		days int // that nothing goes out
+		to   []string
+		many string // in the line of the log, "" for no line
+	}{
+		{"a new company that helps", 1, []string{"zz-ada", "zz-ben"}, ""},
+		{"a new company that helps", 10, []string{"zz-ada", "zz-ben"}, `\b2\b`},
+		{"another text on privacy", 1, []string{"zz-ada", "zz-ben", "zz-cleo", "zz-dan"}, ""},
+		{"another text on privacy", 20, []string{"zz-ada", "zz-ben", "zz-cleo", "zz-dan"}, `\b4\b`},
+		{"new terms", 20, []string{"zz-ada", "zz-ben", "zz-cleo", "zz-dan"}, ""},
+	} {
+		f := ofTexts(t, 1)
+		theMany[one.what].happens(f)
+		f.refuses(one.to...)
+		r := f.starts(setup{})
+		what := fmt.Sprintf("LCH-R3 %s, %d days later", one.what, one.days)
+		if said := ownprocess.Logged(r.looks); late.MatchString(said) {
+			t.Errorf("%s: nobody was told yet, and the log says %q", what, said)
+		}
+		r.stops()
+		f.toldThese(what + ", before")
+		f.answers(nil)
+		f.later(f.now().Add(time.Duration(one.days-1) * day))
+		r = f.starts(setup{})
+		said := ownprocess.Logged(func() { r.looks(); r.nights(1) })
+		f.toldThese(what, one.to...)
+		lines := late.FindAllString(said, -1)
+		if one.many == "" && len(lines) != 0 || one.many != "" && (len(lines) != 1 || !regexp.MustCompile(one.many).MatchString(lines[0])) || strings.Contains(said, "@") {
+			t.Errorf("%s: of 30 days the log says %q, want one line with %q, and nobody's address", what, lines, one.many)
+		}
+		r.stops()
+	}
+}
+
+// TestTheLogSaysThatAPrivacyTextComesTooSoon, at the start with it: its day has to be 30 days ahead, or nobody is told in time.
+func TestTheLogSaysThatAPrivacyTextComesTooSoon(t *testing.T) { // LCH-R3
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	tooSoon := regexp.MustCompile(`(?mi)^.*privacy.*\b30 days\b.*$`)
+	for what, one := range map[string]struct {
+		ahead int
+		is    bool
+	}{"20 days ahead": {20, true}, "29 days ahead": {29, true}, "40 days ahead": {40, false}, "already in force, as at any start": {-365, false}} {
+		f := ofTexts(t, 1)
+		f.texts = theTexts(before, night.AddDate(0, 0, one.ahead).Truncate(day))
+		var r *running
+		said := ownprocess.Logged(func() { r = f.starts(setup{}); r.looks() })
+		if tooSoon.MatchString(said) != one.is {
+			t.Errorf("LCH-R3 with a text %s the log says at the start %q; want a line on privacy and its 30 days: %v", what, said, one.is)
+		}
+		r.stops()
+		// Everybody was told by then, in time or not.
+		f.later(f.now().Add(15 * day))
+		if said = ownprocess.Logged(func() { r = f.starts(setup{}); r.looks() }); tooSoon.MatchString(said) {
+			t.Errorf("LCH-R3 with a text %s, 15 days later, the log says %q; it was told", what, said)
+		}
+		r.stops()
+	}
+}
+
+// TestWhoConfirmsAfterAPrivacyChangeIsToldToo: they read the text of before as they signed up. Until they have confirmed
+// they may be anybody and are told nothing; whoever signs up after the change has read the new text.
+func TestWhoConfirmsAfterAPrivacyChangeIsToldToo(t *testing.T) { // LCH-R3
+	t.Parallel()
+	f := ofTexts(t, 1)
+	signsUp := func(name string) (link string) {
+		f.by(func(m *service.Main) (err error) {
+			_, link, err = m.SignUp(name+"@people.example", "a long passphrase", f.texts[0].Version, f.now().Add(4*day))
+			return err
+		})
+		return link
+	}
+	confirms := func(link string) {
+		f.by(func(m *service.Main) error { _, err := m.Verify(link); return err })
+	}
+	waits, _ := signsUp("zz-waits"), signsUp("zz-never")
+	f.texts = theTexts(before, soon)
+	r := f.starts(setup{})
+	r.looks()
+	r.nights(2)
+	all := []string{"zz-ada", "zz-ben", "zz-cleo", "zz-dan"}
+	f.toldThese("before they confirmed", all...)
+	later := signsUp("zz-later")
+	confirms(waits)
+	confirms(later)
+	r.looks()
+	f.toldThese("once they confirmed", append(all, "zz-waits")...)
+	r.looks()
+	r.nights(3)
+	f.toldThese("some nights later", append(all, "zz-waits")...)
+}
+
+// TestAnAnnouncementOfNoKnownKindIsSentToNobody: a later version may have noted it. It is done with, and no email goes out
+// that nobody wrote.
+func TestAnAnnouncementOfNoKnownKindIsSentToNobody(t *testing.T) { // LCH-R3
+	t.Parallel()
+	f := ofTexts(t, 1)
+	f.sql(-1, "PRAGMA ignore_check_constraints = ON; INSERT INTO announcements (id, kind, subject, text) VALUES ('zz-kind-1', 'zz-kind', 'zz-subject', 'zz-words'); "+
+		"INSERT INTO announced_to (announcement, user_id) SELECT 'zz-kind-1', id FROM users")
+	r := f.starts(setup{})
+	r.looks()
+	r.nights(1)
+	f.toldThese("of no known kind")
+	if left := f.list(-1, "SELECT count(*) FROM announced_to WHERE announcement = 'zz-kind-1' AND (settled = 0 OR sent = 1)"); left != "0" {
+		t.Errorf("LCH-R3 %s of them are not done with, or stand there as sent", left)
 	}
 }
 
