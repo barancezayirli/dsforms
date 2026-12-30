@@ -302,6 +302,9 @@ func (s *Server) Handler() http.Handler {
 		Stateless:           true,
 		JSONResponse:        true,
 		MaxRequestBodyBytes: MaxRequestBody,
+		// A tool's context ends when the client hangs up. The SDK does so only for protocol
+		// 2026-07-28 and later: with an older client a long call ends at longestTagging.
+		PropagateRequestCancellation: true,
 		// DNS-rebinding protection is deliberately left at the SDK default (on).
 	})
 }
