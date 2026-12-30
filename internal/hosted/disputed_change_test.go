@@ -206,26 +206,35 @@ func (w aWish) overAWish(chosen bool) func(t *testing.T) ready {
 // same where the program is stopped at each request of it.
 func TestTheMonthTurnsWithinTheTwoWeeks(t *testing.T) { // PAY-D10, PAY-R13, PAY-AC14, PAY-AC32, design E9, E28, E30, E32, N6
 	t.Parallel()
+	turnsWithinTheTwoWeeks(t, true)
+}
+
+// TestNothingIsChosenAsTheMonthTurnsWithinTheTwoWeeks is the half of it that can stand in another part on GitHub.
+func TestNothingIsChosenAsTheMonthTurnsWithinTheTwoWeeks(t *testing.T) { // PAY-D10, PAY-R13, PAY-AC14, PAY-AC32, design E9, E28, E30, E32, N6
+	t.Parallel()
+	turnsWithinTheTwoWeeks(t, false)
+}
+
+func turnsWithinTheTwoWeeks(t *testing.T, chosen bool) {
+	t.Helper()
 	for name, w := range wishes {
-		for _, chosen := range []bool{true, false} {
-			may, what := w.may, name
-			if !chosen {
-				may, what = w.came, "nothing chosen, of "+strings.Join(w.came, " and ")
-			}
-			t.Run(what, func(t *testing.T) {
-				t.Parallel()
-				x := w.overAWish(chosen)(t)
-				x.r.minute()
-				x.is("PAY-D10 with the two weeks over it has", x.gets(0), has(w.came))
-				x.isMended(x.r, "N6", w.came, may, costOf(w.came))
-			})
-			t.Run(what+", stopped", func(t *testing.T) {
-				t.Parallel()
-				atEachStop(t, w.overAWish(chosen), func(_ *testing.T, stopped string, r *running, x ready) {
-					x.isMended(r, "N6 "+stopped, w.came, may, costOf(w.came))
-				})
-			})
+		may, what := w.may, name
+		if !chosen {
+			may, what = w.came, "nothing chosen, of "+strings.Join(w.came, " and ")
 		}
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			x := w.overAWish(chosen)(t)
+			x.r.minute()
+			x.is("PAY-D10 with the two weeks over it has", x.gets(0), has(w.came))
+			x.isMended(x.r, "N6", w.came, may, costOf(w.came))
+		})
+		t.Run(what+", stopped", func(t *testing.T) {
+			t.Parallel()
+			atEachStop(t, w.overAWish(chosen), func(_ *testing.T, stopped string, r *running, x ready) {
+				x.isMended(r, "N6 "+stopped, w.came, may, costOf(w.came))
+			})
+		})
 	}
 }
 

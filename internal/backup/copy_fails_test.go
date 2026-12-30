@@ -101,9 +101,9 @@ func standsIn(t *testing.T, folder string) (names []string) {
 	return names
 }
 
-// TestACopyOnAFullDiskLeavesNothing, whenever the disk is full: page by page while the content is written, and
-// in small steps from there on until it is enough, as what lets somebody in is taken out. What is copied stays
-// as it is.
+// TestACopyOnAFullDiskLeavesNothing, whenever the disk is full: page by page while the content is written, of the
+// main database every four pages, and in small steps from there on until it is enough, as what lets somebody in is
+// taken out. What is copied stays as it is.
 func TestACopyOnAFullDiskLeavesNothing(t *testing.T) { // T32, ORG-AC31
 	t.Parallel()
 	const page = 4096

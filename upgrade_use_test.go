@@ -77,6 +77,11 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 				was.Stored = slices.Clone(was.Stored)
 				was.Stored[0].Score -= 3
 			}
+			if was.What == "more than one value for a field" {
+				// The first alone was kept then, and all are now (TAG-R14).
+				was.Stored = slices.Clone(was.Stored)
+				was.Stored[0].Fields = map[string]string{"message": "first, second"}
+			}
 			if was.Status >= 400 && was.Accept != "application/json" {
 				// A few bare words then, a page that a browser can show now (T14-4). What each
 				// says is in visitor_pages_test.go.

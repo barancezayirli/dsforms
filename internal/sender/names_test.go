@@ -1,6 +1,7 @@
 package sender_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/sender"
@@ -104,6 +105,57 @@ func TestAPersonIsCalledByTheNameTheyTyped(t *testing.T) { // GRD-AC20
 	} {
 		if got := sender.NameTyped(tt.data); got != tt.want {
 			t.Errorf("GRD-AC20 with %s they are called %q, want %q", what, got, tt.want)
+		}
+	}
+}
+
+// TestTheFirstLettersAreWholeOnes: what stands for a person in a circle is so many of what a reader sees.
+func TestTheFirstLettersAreWholeOnes(t *testing.T) { // T58
+	t.Parallel()
+	for what, tt := range map[string]struct {
+		in      string
+		letters int
+		want    string
+	}{
+		"nothing":                      {"", 1, ""},
+		"fewer than asked for":         {"A", 2, "A"},
+		"none":                         {"Ada", 0, ""},
+		"plain":                        {"Ada", 2, "Ad"},
+		"an accent beside the letter":  {"e\u0301te\u0301", 1, "e\u0301"},
+		"a family and a letter":        {"\U0001F469\u200D\U0001F469\u200D\U0001F467ab", 2, "\U0001F469\u200D\U0001F469\u200D\U0001F467a"},
+		"two flags":                    {"\U0001F1F3\U0001F1F4\U0001F1F9\U0001F1F7", 1, "\U0001F1F3\U0001F1F4"},
+		"one letter with marks no end": {"a" + strings.Repeat("\u0301", 1000), 1, "a" + strings.Repeat("\u0301", 31)},
+	} {
+		if got := sender.First(tt.in, tt.letters); got != tt.want {
+			t.Errorf("T58 %s: the first %d of %.40q are %+q, want %+q", what, tt.letters, tt.in, got, tt.want)
+		}
+	}
+}
+
+// TestANameThatIsTooLongEndsAtAWholeLetter, in bytes and in the units of Windows alike.
+func TestANameThatIsTooLongEndsAtAWholeLetter(t *testing.T) { // T58
+	t.Parallel()
+	const family = "\U0001F469\u200D\U0001F469\u200D\U0001F467" // 18 bytes, 8 units
+	for what, tt := range map[string]struct {
+		in           string
+		bytes, units int
+		want         string
+	}{
+		"it fits":                 {"abc", 3, 3, "abc"},
+		"too many bytes":          {"abc", 2, 9, "ab"},
+		"too many units":          {"abc", 9, 2, "ab"},
+		"no half of a letter":     {"a\u4f60", 3, 9, "a"},
+		"an accent, by bytes":     {"ae\u0301b", 3, 9, "a"},
+		"an accent, by units":     {"ae\u0301b", 9, 2, "a"},
+		"an accent that fits":     {"ae\u0301b", 4, 9, "ae\u0301"},
+		"a family, by units":      {"a" + family + "b", 99, 8, "a"},
+		"a family, by bytes":      {"a" + family + "b", 18, 99, "a"},
+		"a family that fits":      {"a" + family + "b", 19, 9, "a" + family},
+		"a flag":                  {"a\U0001F1F3\U0001F1F4b", 99, 4, "a"},
+		"what is broken stays so": {"a\xffbc", 4, 3, "a\xffb"},
+	} {
+		if got := sender.Fit(tt.in, tt.bytes, tt.units); got != tt.want {
+			t.Errorf("T58 %s: of %+q this keeps %+q, want %+q", what, tt.in, got, tt.want)
 		}
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The table of hosted_change_sweep_test.go for the choices beside a bigger or a smaller plan: to
@@ -227,42 +229,50 @@ func (w aSideCell) run(t *testing.T) {
 	c.saysTheSame("in April", ada).saysNone(t, "PAY-AC25 in April", beingAsked, couldNotBe)
 }
 
-// sideTable runs a part of the table, and says how many cells there were. The thin one has each wish
-// at each moment, and any two of the four sides meet in it.
-func sideTable(t *testing.T, thin bool) (ran int) {
-	t.Helper()
+// sideCells is a part of the table. The thin one has each wish at each moment, and any two of the four sides meet in it.
+func sideCells(thin bool) (its []aSideCell) {
 	for i, wish := range sideWishes {
 		for j, moment := range sweepMoments {
 			for k, noted := range sideNoted {
 				for l, back := range sweepBack {
-					if thin != (k == (i+j)%5%4 && l == (i+2*j)%5%3) {
-						continue
+					if thin == (k == (i+j)%5%4 && l == (i+2*j)%5%3) {
+						its = append(its, aSideCell{wish, noted, atTheTurn{moment, back}})
 					}
-					ran++
-					one := aSideCell{wish, noted, atTheTurn{moment, back}}
-					t.Run(one.called(wish, noted), func(t *testing.T) {
-						t.Parallel()
-						one.run(t)
-					})
 				}
 			}
 		}
 	}
-	return ran
+	return its
+}
+
+func sideTable(t *testing.T, cells []aSideCell) {
+	t.Helper()
+	for _, one := range cells {
+		t.Run(one.called(one.wish, one.noted), func(t *testing.T) {
+			t.Parallel()
+			one.run(t)
+		})
+	}
 }
 
 // TestWhatIsChosenBesideThePlanHoldsAroundTheTurn is a twelfth of the table.
 func TestWhatIsChosenBesideThePlanHoldsAroundTheTurn(t *testing.T) { // PAY-AC16, PAY-AC25, PAY-R8, PAY-R16, design E7, E9, E22, E30
 	t.Parallel()
-	if ran := sideTable(t, true); ran != 25 {
-		t.Errorf("%d cells ran, want 25", ran)
+	few := sideCells(true)
+	if len(few) != 25 {
+		t.Errorf("%d cells run, want 25", len(few))
 	}
+	sideTable(t, few)
 }
 
-// TestSlow_WhatIsChosenBesideThePlanHoldsAroundTheTurn is the rest of it.
-func TestSlow_WhatIsChosenBesideThePlanHoldsAroundTheTurn(t *testing.T) { // PAY-AC16, PAY-AC25, PAY-R8, PAY-R16, design E7, E9, E22, E30
+// The rest of it, in even shares: each has a part of its own on GitHub (.github/workflows/test.yml).
+
+func TestSlow_WhatIsChosenBesideThePlanHoldsAroundTheTurn_1(t *testing.T) { // PAY-AC16, PAY-AC25, PAY-R8, PAY-R16, design E7, E9, E22, E30
 	t.Parallel()
-	if ran := sideTable(t, false); ran != 275 {
-		t.Errorf("%d cells ran, want 275", ran)
-	}
+	sideTable(t, support.Share(sideCells(false), 1, 2))
+}
+
+func TestSlow_WhatIsChosenBesideThePlanHoldsAroundTheTurn_2(t *testing.T) { // PAY-AC16, PAY-AC25, PAY-R8, PAY-R16, design E7, E9, E22, E30
+	t.Parallel()
+	sideTable(t, support.Share(sideCells(false), 2, 2))
 }

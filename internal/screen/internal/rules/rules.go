@@ -136,26 +136,27 @@ func isHostname(s string) bool {
 // keyword weight instead, preserving the rule that a single keyword hit never
 // holds a submission on its own.
 func Match(rules []Rule, data map[string]string, ip string) (Rule, bool) {
-	return MatchFrom(rules, data, "", ip)
+	return MatchFrom(rules, data, "", nil, ip)
 }
 
-// MatchFrom is Match, where at is the field that addr.SenderAt takes for the sender's.
-func MatchFrom(rules []Rule, data map[string]string, at, ip string) (Rule, bool) {
+// MatchFrom is Match, where at is the field that addr.SenderAt takes for the sender's, and apart
+// are values that a block rule sees besides: those of a field that holds several, each by itself.
+func MatchFrom(rules []Rule, data map[string]string, at string, apart []string, ip string) (Rule, bool) {
 	// Which addresses a rule may consider depends on its kind: an allow rule sees
 	// only the sender field, a block rule sees every field. See senderAddresses.
-	senderOnly := senderValues(data, at)
-	anyField := allValues(data)
+	senderOnly := &values{all: senderValues(data, at)}
+	anyField := &values{all: append(allValues(data), apart...)}
 
 	for _, kind := range []string{KindAllow, KindBlock} {
-		values := anyField
+		seen := anyField
 		if kind == KindAllow {
-			values = senderOnly
+			seen = senderOnly
 		}
 		for _, r := range rules {
 			if r.Kind != kind || r.Type == TypeKeyword {
 				continue
 			}
-			if matches(r, values, ip) {
+			if matches(r, seen, ip) {
 				return r, true
 			}
 		}
@@ -163,25 +164,52 @@ func MatchFrom(rules []Rule, data map[string]string, at, ip string) (Rule, bool)
 	return Rule{}, false
 }
 
+// values are what a rule looks through. Each is read once for all the rules, and only where a
+// rule asks: a message can have thousands.
+type values struct {
+	all     []string
+	emails  map[string]bool // the addresses, as they are compared
+	domains map[string]bool // the hosts of the addresses
+}
+
+func (v *values) hasEmail(address string) bool {
+	if v.emails == nil {
+		v.emails = map[string]bool{}
+		for _, one := range v.all {
+			if a, ok := addr.Canonical(one); ok {
+				v.emails[a] = true
+			}
+		}
+	}
+	return v.emails[address]
+}
+
+func (v *values) hasDomain(domain string) bool {
+	if v.domains == nil {
+		v.domains = map[string]bool{}
+		for _, one := range v.all {
+			for _, host := range addr.Hosts(one) {
+				v.domains[host] = true
+			}
+		}
+	}
+	for host := range v.domains {
+		if addr.Below(host, domain) {
+			return true
+		}
+	}
+	return false
+}
+
 // matches says whether a rule applies to a message with these field values and
 // this address of a client.
-func matches(r Rule, values []string, ip string) bool {
+func matches(r Rule, seen *values, ip string) bool {
 	switch r.Type {
 	case TypeEmail:
-		for _, v := range values {
-			if a, ok := addr.Canonical(v); ok && a == addr.Dotless(r.Value) {
-				return true
-			}
-		}
-		return false
+		return seen.hasEmail(addr.Dotless(r.Value))
 
 	case TypeDomain:
-		for _, v := range values {
-			if addr.InDomain(v, r.Value) {
-				return true
-			}
-		}
-		return false
+		return seen.hasDomain(r.Value)
 
 	case TypeIP:
 		if ip == "" {

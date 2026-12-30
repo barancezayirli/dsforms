@@ -11,6 +11,8 @@ func TestNamesForPeopleAndForms(t *testing.T) { // T15-AC2
 	t.Parallel()
 	for name, want := range map[string]string{
 		"ada": "AD", "a": "A", "ada lovelace": "AL", "ada.lovelace.king": "AL", "\u00e9mile": "\u00c9M", "\u4f60": "\u4f60", "": "?", " . ": "?",
+		// T58: a sign is what a reader sees as one, however many it is made of.
+		"e\u0301mile": "E\u0301M", "e\u0301mile zola": "E\u0301Z", "👩\u200d👩\u200d👧 ada": "👩\u200d👩\u200d👧A", "🇩🇪 🇩🇪": "🇩🇪🇩🇪", "🇩🇪ada": "🇩🇪A", "e\u0301": "E\u0301",
 	} {
 		if got := (User{Username: name}).Initials(); got != want {
 			t.Errorf("T15-AC2 the initials of %q are %q, want %q", name, got, want)

@@ -113,6 +113,21 @@ func TestANameIsNeverMoreThanAName(t *testing.T) { // ACT-AC32
 	}
 }
 
+// TestALongNameIsCutBetweenSigns: the last letter that fits keeps its accent, or is left out with it.
+func TestALongNameIsCutBetweenSigns(t *testing.T) { // T58, ACT-AC32
+	t.Parallel()
+	for what, tt := range map[string]struct{ sent, want string }{
+		"an accent":            {strings.Repeat("a", 95) + "e\u0301 and more.pdf", strings.Repeat("a", 95) + ".pdf"},
+		"a hand with its skin": {strings.Repeat("a", 94) + "👍🏽 and more.pdf", strings.Repeat("a", 94) + ".pdf"},
+		"a flag":               {strings.Repeat("a", 94) + "🇩🇪 and more.pdf", strings.Repeat("a", 94) + ".pdf"},
+		"one that fits":        {strings.Repeat("a", 92) + "🇩🇪.pdf", strings.Repeat("a", 92) + "🇩🇪.pdf"},
+	} {
+		if got := freebie.Name(tt.sent); got != tt.want {
+			t.Errorf("T58 %s: the name is %+q, want %+q", what, got, tt.want)
+		}
+	}
+}
+
 func TestAProgramIsKnownByItsNameOrItsFirstBytes(t *testing.T) { // ACT-AC32, design E34
 	t.Parallel()
 	const (

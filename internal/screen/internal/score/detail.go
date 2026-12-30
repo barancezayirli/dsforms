@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // maxMatchRunes bounds Signal.Match. The matched text is attacker-controlled: it
@@ -227,12 +229,12 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 	return score, signals
 }
 
-// truncateMatch bounds submitter-supplied text at maxMatchRunes, counting runes
-// rather than bytes so a multi-byte value is never cut mid-character.
+// truncateMatch bounds submitter-supplied text at maxMatchRunes, and never cuts
+// within what a reader sees as one character.
 func truncateMatch(s string) string {
 	runes := []rune(s)
 	if len(runes) <= maxMatchRunes {
 		return s
 	}
-	return string(runes[:maxMatchRunes])
+	return string(runes[:sender.WholeSigns(runes, maxMatchRunes)])
 }

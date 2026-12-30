@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -180,14 +181,14 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, files := got.data, got.files
+	data := got.data
 
 	// Both rejections below are logged for the same reason the honeypot drop is:
 	// a site posting via fetch and checking only for a network error shows the
 	// visitor a success message while the submission is gone. Without a log line
 	// "I submitted and never heard back" has nothing to correlate against.
 	// Field values are not logged, only the reason.
-	if !h.Screener.SenderOK(data, files) || !h.Screener.DropEmptyAddress(data, got.posted) {
+	if !h.Screener.SenderOK(data, got.files) || !h.Screener.DropEmptyAddress(data, got.posted) {
 		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, logline.Address(ExtractIP(r)))
 		h.Pages.refuse(w, r, aMessage, badAddress)
 		return
@@ -239,7 +240,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		Try:       tryOf(key, data),
 		FormID:    formID,
 		Fields:    data,
-		Files:     files,
+		Files:     got.named,
+		Apart:     got.apart,
 		Sender:    got.at,
 		IP:        ip,
 		Rules:     rules,
@@ -421,7 +423,8 @@ func (h *SubmitHandler) runner() *runs.Runner {
 // is judged, counted or stored. It leaves a trace, under ctx: password managers
 // are known to fill such a field, and then somebody never hears back.
 func trapped(r *http.Request, trap, ctx string) bool {
-	if r.FormValue(trap) == "" {
+	// Any value of it springs it.
+	if !slices.ContainsFunc(sentAs(r, trap), func(value string) bool { return value != "" }) {
 		return false
 	}
 	log.Printf("%s from %s (honeypot)", ctx, logline.Address(ExtractIP(r)))

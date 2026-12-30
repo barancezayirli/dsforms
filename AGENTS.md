@@ -108,6 +108,9 @@ first.
   coverage minimums (90% for sensitive packages, 80% elsewhere), and an upgrade
   of an install made with the last release.
 
+A line counts as covered whichever package's test runs it, so a package is held to
+its minimum by the tests of all packages together, never by its own alone.
+
 There is no mutation testing until the first version is ready; then it is decided
 again. §7's "break the code and watch the test fail" still applies by hand.
 
