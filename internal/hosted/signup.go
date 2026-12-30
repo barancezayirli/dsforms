@@ -136,7 +136,7 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, link, err := a.Store.SignUp(email, password, a.Terms, a.Now().Add(verifyFor))
+	u, link, err := a.Store.SignUp(email, password, a.Terms, a.Now().Add(verifyFor), a.visitCounted(r)...)
 	taken := errors.Is(err, service.ErrEmailTaken)
 	switch {
 	case taken:
@@ -144,14 +144,6 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.broke(w, err)
 		return
-	}
-	if !taken {
-		for _, one := range a.visitCounted(r) {
-			// The account is there all the same; of it nothing is told.
-			if err := a.Store.KeepCounted(u.ID, one); err != nil {
-				log.Printf("user %s: %v", u.ID, err)
-			}
-		}
 	}
 	token := a.waits(w, u.ID, email)
 	a.send(token, func() error {

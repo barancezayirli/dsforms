@@ -47,17 +47,6 @@ func keepCounted(tx *sql.Tx, userID string, as []Counted) error {
 	return nil
 }
 
-// KeepCounted keeps what is known of whoever has just signed up, while that isn't over.
-func (m *Main) KeepCounted(userID string, c Counted) error {
-	_, err := m.db.Exec("UPDATE counted_accounts SET refused = ?3, number = "+
-		"CASE WHEN EXISTS (SELECT 1 FROM counted_accounts WHERE number = ?2 AND number <> '') THEN '' ELSE ?2 END "+
-		"WHERE user_id = ?1 AND signed_up = 0", userID, c.Number, c.Refused)
-	if err != nil {
-		return fmt.Errorf("keep what is counted of a sign-up: %w", err)
-	}
-	return nil
-}
-
 // numberOf is the number by which the steps of an account are told: the one it has, or one made
 // by chance, which it keeps. It is "" for one that is not to be counted, and for one that is no more.
 func numberOf(tx *sql.Tx, userID string) (number string, err error) {

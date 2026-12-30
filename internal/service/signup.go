@@ -41,8 +41,9 @@ func makesRoom(tx *sql.Tx, email, keep string) error {
 // link it gives, or by a new password through a link. All of it is made or nothing. An
 // account that waits with this email already is replaced, with everything of it; one that is
 // verified stays as it is: ErrEmailTaken. One that is never verified lives as long as a
-// link that was sent for it, and then its email is free, as if nobody had signed up.
-func (m *Main) SignUp(email, password, terms string, until time.Time) (u access.User, link string, err error) {
+// link that was sent for it, and then its email is free, as if nobody had signed up. as has
+// what is known of whoever signs up for the count of use, one or none, kept in the same write.
+func (m *Main) SignUp(email, password, terms string, until time.Time, as ...Counted) (u access.User, link string, err error) {
 	if sender.TrimBlank(terms) == "" {
 		return access.User{}, "", ErrNoTerms
 	}
@@ -80,9 +81,7 @@ func (m *Main) SignUp(email, password, terms string, until time.Time) (u access.
 		if err := access.InsertUser(tx, u); err != nil {
 			return err
 		}
-		// Not to be counted until KeepCounted says who signed up: a stop in between leaves
-		// an account of which nothing is told.
-		if err := keepCounted(tx, u.ID, []Counted{{Refused: true}}); err != nil {
+		if err := keepCounted(tx, u.ID, as); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE users SET waits = 1 WHERE id = ?", u.ID); err != nil {

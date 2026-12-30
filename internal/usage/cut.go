@@ -7,6 +7,11 @@ import (
 	"strings"
 )
 
+// sixToFour carries an old address right behind its first two bytes, where a cut to three groups
+// would keep all of it. The other networks of the new style that carry one (internal/config,
+// wrapped) have it further on, where it is cut off with the rest.
+var sixToFour = netip.MustParsePrefix("2002::/16")
+
 // CutAddress is an address without its last part: of an old one the last number, of a new one all but
 // the first three groups. It is "" for what is no address.
 func CutAddress(address string) string {
@@ -16,7 +21,10 @@ func CutAddress(address string) string {
 	}
 	a = a.Unmap()
 	bits := 24
-	if a.Is6() {
+	switch {
+	case sixToFour.Contains(a):
+		bits = sixToFour.Bits() + 24 // all of the old one but its last number
+	case a.Is6():
 		bits = 48
 	}
 	cut, err := a.Prefix(bits)
@@ -48,10 +56,13 @@ func plain(name string) string {
 // aCrawler is what a crawler says of itself.
 var aCrawler = regexp.MustCompile(`bot(?:\b|_)|spider|crawl|headless|externalhit|\+https?://`)
 
+// mostReadOfABrowser is how much of a browser's name is looked through for a crawler's.
+const mostReadOfABrowser = 4 << 10
+
 // IsRobot says that a browser's name is that of a known crawler, or of no browser.
 func IsRobot(name string) bool {
 	// Phones of one maker are called like a robot.
-	name = strings.ReplaceAll(strings.ToLower(name), "cubot", "")
+	name = strings.ReplaceAll(strings.ToLower(name[:min(len(name), mostReadOfABrowser)]), "cubot", "")
 	// A browser says "Mozilla/" and then, in brackets, what it runs on. A program says neither.
 	return !strings.HasPrefix(name, "mozilla/") || !strings.Contains(name, "(") || aCrawler.MatchString(name)
 }

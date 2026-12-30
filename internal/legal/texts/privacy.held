@@ -58,7 +58,7 @@ We need this for the contract with you, and the law asks for some of it.
 	test TestALockThatHasEndedBeginsAnew
 This is in our interest and yours: without it anybody could try passwords without end.
 	rule why it is done
-We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country, and what kind of browser and device you have.
+We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country and often the region or city, and what kind of browser and device you have.
 	test TestEachPageOfTheWebsiteIsOneVisit
 	test TestNoVisitSaysWhatStoodInAnAddress
 To tell two visitors of one day apart, we make a number out of your internet address, **with its last part cut off,** and the kind of browser. The next day it is another number.

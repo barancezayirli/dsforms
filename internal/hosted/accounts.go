@@ -36,8 +36,7 @@ import (
 type Store interface {
 	FreeOneOwned(userID string) (string, error)
 	WithEachPlan(organization string) (plan.InForce, []plan.InForce, error)
-	SignUp(email, password, terms string, until time.Time) (access.User, string, error)
-	KeepCounted(userID string, c service.Counted) error
+	SignUp(email, password, terms string, until time.Time, as ...service.Counted) (access.User, string, error)
 	Verify(link string) (access.User, error)
 	SetPasswordByLink(link, password string) (access.User, error)
 	SetEmailByLink(link string) (access.User, string, error)

@@ -98,22 +98,15 @@ func (l *Limits) StepsDue(at time.Time) {
 	// The write is counted too: it may end after the message it is for, and nobody else
 	// would then take the note away.
 	written := held(l.writing)
-	l.aside(func() {
+	noted := make(chan struct{})
+	l.notes.Go("", func() {
+		defer close(noted)
 		defer written()
 		if err := l.main.StepsDue(l.id, at); err != nil {
 			log.Printf("organization %s: %v", l.id, err)
 		}
 	})
-}
-
-// aside writes to the main database for a message of a visitor, who waits for it noteWithin at
-// most: another may have the turn to write there for long.
-func (l *Limits) aside(write func()) {
-	noted := make(chan struct{})
-	l.notes.Go("", func() {
-		defer close(noted)
-		write()
-	})
+	// Another may have the turn to write to the main database for long.
 	select {
 	case <-noted:
 	case <-time.After(noteWithin):

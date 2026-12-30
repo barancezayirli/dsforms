@@ -304,7 +304,7 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout", "internal/website", "internal/legal", "internal/usage"}
 	may := func(file string) bool {
 		// The helper of the browser tests makes the folder they run on, and is in no program.
-		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
+		return file == "hosted.go" || file == "hosted_usage.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
 			slices.ContainsFunc(ofTheService, func(dir string) bool { return strings.HasPrefix(file, dir+"/") })
 	}
 	commands := false
@@ -345,7 +345,7 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 		}
 	}
 	// What tells OpenPanel is given a number and a word, and can read nothing of an account, a message or a form (LCH-AC7).
-	known = []string{"internal/logline", "internal/redact", "internal/underway"}
+	known = []string{"internal/logline", "internal/reach", "internal/redact", "internal/underway"}
 	for _, dep := range ourImports(t, ".", "internal/usage") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("LCH-AC7 internal/usage imports %s, and may import only %q", dep, known)

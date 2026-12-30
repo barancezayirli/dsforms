@@ -42,7 +42,7 @@ func refuses(r *http.Request) bool {
 // Visit is a page of the website that somebody opened. site is the address of the service, and
 // nothing of the request but its path goes with it.
 func (c Counting) Visit(r *http.Request, site string) {
-	if !refuses(r) {
+	if !usage.AsksNotToBeCounted(r) { // the counter leaves a crawler out itself
 		c.counter.Visit(visitorOf(r), site+r.URL.Path, r.Referer())
 	}
 }
@@ -108,11 +108,18 @@ func (l *Limits) Arrived(id string) {
 	if taken {
 		return
 	}
+	// A message that comes while another is being noted leaves it at that one. Noting it too, it
+	// would take the other for one from before anything was counted, and neither would be told.
+	if _, noting := l.main.Noting.LoadOrStore(l.id, true); noting {
+		return
+	}
+	done := func() { l.main.Noting.Delete(l.id) }
 	// Of an organization from before anything was counted, the messages say whether it had one.
 	note := l.main.FirstMessageCame
 	if !noted {
 		there, err := l.store.AcceptedBefore(id)
 		if err != nil {
+			done()
 			l.counts(err)
 			return
 		}
@@ -120,7 +127,11 @@ func (l *Limits) Arrived(id string) {
 			note = l.main.HadMessages
 		}
 	}
-	l.aside(func() { l.counts(note(l.id)) })
+	// Behind the answer: the visitor waits for no count, however long another has the turn to write.
+	l.notes.Go("", func() {
+		defer done()
+		l.counts(note(l.id))
+	})
 }
 
 // counts says in the log where something of the count could not be noted.

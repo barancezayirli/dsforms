@@ -135,10 +135,22 @@ Read the funnel (visit, `signed_up`, `first_form`, `first_message`, `plan_starte
 by profile, with a window of 720 hours and no breakdown. Grouped by session, or split by a
 property, the way from a visit to a plan breaks off.
 
+A visit carries the visitor's address without its last part, and OpenPanel makes a place of
+it: the country, and often the region or city.
+
 A visitor is told apart for one day by a number made of the address with its last part cut
 off and the browser's name. An account keeps that number, or one made by chance, for the
 later steps. Nobody is counted whose browser asks not to be tracked, who pressed "Don't
 count my visits" on the page about privacy, or who is a known crawler.
+
+To stop counting an account that says no later, run this in the main database, with their
+address. It works whether or not anything was noted of them, and twice does no harm:
+
+```sql
+INSERT INTO counted_accounts (user_id, refused, signed_up)
+SELECT id, 1, 1 FROM users WHERE username = 'ada@people.example' COLLATE NOCASE
+ON CONFLICT (user_id) DO UPDATE SET refused = 1;
+```
 
 OpenPanel has no setting for how long it keeps visits: it is set in its database, as
 `KEEP_VISITS_DAYS` says for the page about privacy, and it has to be set again after each

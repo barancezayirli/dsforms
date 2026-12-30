@@ -7,17 +7,16 @@ package usage
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/reach"
 )
 
 const (
@@ -121,7 +120,7 @@ func (c *Counter) drain() {
 		failed = true // until it is known to have arrived
 		c.o.Work.Do("usage event", func() {
 			if err := c.post(e); err != nil {
-				log.Printf("usage: an event was not counted: %v", nameless(err))
+				log.Printf("usage: an event was not counted: %v", err)
 				return
 			}
 			failed = false
@@ -129,27 +128,8 @@ func (c *Counter) drain() {
 	}
 }
 
-// nameless is why an event was not sent, without the address of OpenPanel: no setting stands
-// in a log.
-func nameless(err error) error {
-	var asked *url.Error
-	var dialled *net.OpError
-	var named *net.DNSError
-	var certified *tls.CertificateVerificationError
-	switch {
-	case errors.As(err, &named):
-		return errors.New("the name of OpenPanel could not be looked up")
-	case errors.As(err, &certified):
-		return errors.New("the certificate of OpenPanel was not accepted")
-	case errors.As(err, &dialled):
-		return fmt.Errorf("%s: %w", dialled.Op, dialled.Err)
-	case errors.As(err, &asked):
-		return asked.Err
-	}
-	return err
-}
-
-// post sends one event. Its error names nobody and says nothing of what OpenPanel wrote.
+// post sends one event. Its error is words of ours alone: it names no setting, nobody, and nothing
+// that was answered. The errors of net and net/http repeat all of that, so reach.Reason words them.
 func (c *Counter) post(e event) error {
 	properties := map[string]string{"__deviceId": e.number}
 	for key, value := range map[string]string{"__path": e.page, "__referrer": e.from, "plan": e.plan} {
@@ -165,7 +145,7 @@ func (c *Counter) post(e event) error {
 	defer done()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.o.Address+"/api/track", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return errors.New(reach.Reason(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("openpanel-client-id", c.o.ID)
@@ -176,7 +156,7 @@ func (c *Counter) post(e event) error {
 	}
 	res, err := c.client.Do(req)
 	if err != nil {
-		return err
+		return errors.New(reach.Reason(err))
 	}
 	defer func() { _ = res.Body.Close() }() // what was to be read is read
 	if res.StatusCode != http.StatusOK {
@@ -184,7 +164,7 @@ func (c *Counter) post(e event) error {
 	}
 	answer, err := io.ReadAll(io.LimitReader(res.Body, mostOfAnAnswer))
 	if err != nil {
-		return fmt.Errorf("the answer of OpenPanel broke off: %w", err)
+		return errors.New("the answer of OpenPanel broke off")
 	}
 	// It says 200 in plain text too, for what it leaves out.
 	var took struct {

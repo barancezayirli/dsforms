@@ -53,17 +53,16 @@ import (
 
 // What the main database is to the handlers and the route tables.
 var (
-	_ handler.AuthStore     = (*service.Main)(nil)
-	_ auth.SessionStore     = (*access.Accounts)(nil)
-	_ handler.TokensStore   = organizationStore{}
-	_ mcpserver.Store       = organizationStore{}
-	_ handler.Limits        = (*ofservice.Limits)(nil)
-	_ handler.NotesTries    = (*ofservice.Limits)(nil)
-	_ handler.FirstMessages = (*ofservice.Limits)(nil)
-	_ handler.Featured      = (*ofservice.Limits)(nil) // or every plan would have Twenty
-	_ organizationMember    = hostedMember{}
-	_ ofservice.Till        = (*stripepay.Client)(nil)
-	_ handler.OAuthStore    = organizationStore{}
+	_ handler.AuthStore   = (*service.Main)(nil)
+	_ auth.SessionStore   = (*access.Accounts)(nil)
+	_ handler.TokensStore = organizationStore{}
+	_ mcpserver.Store     = organizationStore{}
+	_ handler.Limits      = (*ofservice.Limits)(nil)
+	_ handler.NotesTries  = (*ofservice.Limits)(nil)
+	_ handler.Featured    = (*ofservice.Limits)(nil) // or every plan would have Twenty
+	_ organizationMember  = hostedMember{}
+	_ ofservice.Till      = (*stripepay.Client)(nil)
+	_ handler.OAuthStore  = organizationStore{}
 )
 
 // hostedMember is inOrganization with what is asked about its agents.
@@ -417,12 +416,10 @@ func newDoor(d hostedDeps) *door {
 		clock = time.Now
 	}
 	// What OpenPanel is told: from here on, so that no step of this start is missed.
-	counting := ofservice.NewCounting(d.cfg.Hosted.OpenPanelURL, d.cfg.Hosted.OpenPanelID, d.cfg.Hosted.OpenPanelSecret, d.work, clock)
-	d.main.Stepped = counting.Stepped
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Terms: pages[0].Version, Texts: pages, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
-	options.Counted = counting.Account
+	counting := countsSteps(d, clock, &options)
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
 	options.Open = func(ctx context.Context, id string, do func(*orgs.Org) error) error { return h.orgs.Use(ctx, id, do) }
@@ -504,8 +501,7 @@ func newDoor(d hostedDeps) *door {
 	if d.till != nil {
 		site.ForSale = func() (handler.ForSale, error) { return ofservice.ForSale(d.main) }
 	}
-	site.Pause = ofservice.PauseCookie
-	site.Seen = func(r *http.Request) { counting.Visit(r, strings.TrimRight(d.cfg.BaseURL, "/")) }
+	countsVisits(&site, counting, d.cfg.BaseURL)
 	site.Routes(r)
 	r.Group(func(r chi.Router) {
 		gate := h.gate(h.leadOn)

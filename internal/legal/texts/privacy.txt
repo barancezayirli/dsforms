@@ -28,7 +28,7 @@ We need this to give you what you signed up for. Without an email address and a 
 **To keep the service safe:** internet addresses, counted for a short time in memory, for limits on wrong passwords and on too many requests. This is in our interest and yours: without it anybody could try passwords without end.
 
 ## How we count visits
-We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country, and what kind of browser and device you have.
+We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country and often the region or city, and what kind of browser and device you have.
 
 To tell two visitors of one day apart, we make a number out of your internet address, **with its last part cut off,** and the kind of browser. The next day it is another number. We set no cookie for it, load no script for it, and follow nobody to other websites. What happens inside a form, a message or the pages of your organization isn't counted.
 

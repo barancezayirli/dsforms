@@ -60,7 +60,23 @@ type Counter struct {
 
 // New is a Counter that begins to send with the first event. The secret of its day is in memory alone.
 func New(o Options) *Counter {
-	return &Counter{o: o, queue: newQueue()}
+	c := &Counter{o: o, queue: newQueue()}
+	// At midnight also where nobody comes then: with the secret and an address it could be found
+	// out who was here.
+	o.Work.At("usage midnight", nextMidnight, c.forget)
+	return c
+}
+
+// nextMidnight is the first midnight in UTC after a moment.
+func nextMidnight(after time.Time) time.Time {
+	return after.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+}
+
+// forget throws away the secret of the day and whom it has seen.
+func (c *Counter) forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.day, c.secret, c.seen = "", nil, nil
 }
 
 // visitor is who Visit and NumberOf are about, cut. number is theirs today, and short stands for it
