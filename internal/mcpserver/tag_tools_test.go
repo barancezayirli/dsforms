@@ -3,15 +3,18 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -298,6 +301,129 @@ func TestWhatCanNotBeSavedIsNamedAndTheRestIsDone(t *testing.T) { // TAG-AC7, TA
 	}
 }
 
+// afterEach is a store that has this done after each message that gets a tag or loses one.
+type afterEach struct {
+	*store.Store
+	then func(done int32)
+	done *atomic.Int32
+}
+
+func (s afterEach) Tag(id, tag string, byAgent bool, at time.Time) (bool, error) {
+	changed, err := s.Store.Tag(id, tag, byAgent, at)
+	s.then(s.done.Add(1))
+	return changed, err
+}
+
+func (s afterEach) Untag(id, tag string, at time.Time) (bool, error) {
+	changed, err := s.Store.Untag(id, tag, at)
+	s.then(s.done.Add(1))
+	return changed, err
+}
+
+// runnerTold is a runner that keeps what it is told.
+type runnerTold struct{ ids []string }
+
+func (r *runnerTold) Tagged(ids []string) { r.ids = append(r.ids, ids...) }
+
+// TestACallToTagEndsWhereItIsGivenUpOrTakesLong: the agent hangs up after two of five, or each save takes
+// twelve seconds, so that the fourth would begin after more than thirty. What was done stays, and its
+// steps start; of the others it says that they were not tried.
+func TestACallToTagEndsWhereItIsGivenUpOrTakesLong(t *testing.T) { // TAG-AC7, C1 of the review
+	t.Parallel()
+	const notTried = "Not tried. Call again for this one."
+	for why, c := range map[string]struct {
+		hangsUp bool
+		takes   time.Duration // each save, by the clock of the limits
+		done    int
+	}{
+		"the agent hangs up": {hangsUp: true, done: 2},
+		"it takes long":      {takes: 12 * time.Second, done: 3},
+	} {
+		for _, remove := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, taken off %v", why, remove), func(t *testing.T) {
+				t.Parallel()
+				h := twoForms(t, "tag")
+				ids, began := numbered(5), time.Now()
+				h.takes(t, "mine", began, ids...)
+				if remove {
+					h.tags(t, "Lead", ids...)
+				}
+				ctx, hangUp := context.WithCancel(context.Background())
+				defer hangUp()
+				// What the tool is called with and answers, seen from inside: nobody answers one who hung up.
+				var within context.Context
+				answered := make(chan mcp.Result, 1)
+				h.server.byScope[serverKey(ParseScopes([]string{"tag"}), true)]().AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+					return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+						if method != "tools/call" {
+							return next(ctx, method, req)
+						}
+						within = ctx
+						res, err := next(ctx, method, req)
+						answered <- res
+						return res, err
+					}
+				})
+				told, saves := new(runnerTold), new(atomic.Int32)
+				h.server.opts.Runner = told
+				h.server.opts.Now = func() time.Time { return began.Add(time.Duration(saves.Load()) * c.takes) }
+				h.server.store = afterEach{h.store, func(done int32) {
+					if !c.hangsUp || done != 2 {
+						return
+					}
+					hangUp()
+					select {
+					case <-within.Done():
+					case <-time.After(time.Minute):
+						t.Error("TAG-AC7 the tool is not told within a minute that the agent hung up")
+					}
+				}, saves}
+				session := h.connect(t)
+				args := map[string]any{"submission_ids": ids, "tag": "Lead", "remove": remove}
+				if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "tag_submissions", Arguments: args}); (err != nil) != c.hangsUp {
+					t.Fatalf("TAG-AC7 the call ends with %v", err)
+				}
+				var res *mcp.CallToolResult
+				select {
+				case one := <-answered:
+					res, _ = one.(*mcp.CallToolResult)
+				case <-time.After(support.Hangs):
+				}
+				if res == nil {
+					t.Fatalf("TAG-AC7 the tool gave no answer within %v", support.Hangs)
+				}
+				got := answersOf(t, res)
+				if !res.IsError || got.Changed != c.done || len(got.Results) != len(ids) {
+					t.Fatalf("TAG-AC7 it answers (an error: %v) %+v, want an error with a row for each, and %d changed", res.IsError, got, c.done)
+				}
+				for i, one := range got.Results {
+					done := i < c.done
+					if one.ID != ids[i] || one.OK != done || (one.Message == notTried) == done {
+						t.Errorf("TAG-AC7 of %s it says ok %v, %q; it was reached: %v", one.ID, one.OK, one.Message, done)
+					}
+					if changed := (len(h.tagsOn(t, ids[i])) == 1) != remove; changed != done {
+						t.Errorf("TAG-AC7 %s was changed: %v, want %v", ids[i], changed, done)
+					}
+				}
+				want := ids[:c.done]
+				if remove {
+					want = nil // no step starts from a tag that is taken off
+				}
+				if !slices.Equal(told.ids, want) {
+					t.Errorf("TAG-R3 the runner is told of %q, want %q", told.ids, want)
+				}
+
+				// Asked again as it says, it does those that were left.
+				h.server.store, h.server.opts.Now = h.store, time.Now
+				args["submission_ids"] = ids[c.done:]
+				if again := decode[taggedAnswer](t, call(t, session, "tag_submissions", args)); again.Changed != len(ids)-c.done {
+					t.Errorf("TAG-AC7 asked again it changes %d, want the %d that were left", again.Changed, len(ids)-c.done)
+				}
+			})
+		}
+	}
+}
+
 // TestTwoAgentsWhoTagAtOncePutOneTagThere.
 func TestTwoAgentsWhoTagAtOncePutOneTagThere(t *testing.T) { // TAG-AC7, E2
 	t.Parallel()
@@ -479,6 +605,19 @@ func TestNoWordOfAMessageTagsIt(t *testing.T) { // TAG-R5, E21
 	}
 }
 
+// cannotRead is a store that fails to read one message.
+type cannotRead struct {
+	*store.Store
+	id string
+}
+
+func (s cannotRead) GetSubmission(id string) (store.Submission, error) {
+	if id == s.id {
+		return store.Submission{}, errors.New("zz-unread")
+	}
+	return s.Store.GetSubmission(id)
+}
+
 // TestNoTagReachesTheLog, nor an id as an agent wrote it: both may be the words of a stranger. It
 // stands alone, since it reads what the whole process logs.
 func TestNoTagReachesTheLog(t *testing.T) { // TAG-R5, TAG-R4
@@ -487,9 +626,10 @@ func TestNoTagReachesTheLog(t *testing.T) { // TAG-R5, TAG-R4
 	h.takes(t, "mine", time.Now(), "m1", "breaks")
 	h.sql(t, "CREATE TRIGGER zz_breaks BEFORE INSERT ON tags WHEN NEW.submission_id = 'breaks' BEGIN SELECT RAISE(ABORT, 'zz-broke'); END")
 	session := h.connect(t)
-	const typed = "Zz typed by them"
+	const typed, odd = "Zz typed by them", "zz-id\nzz-second-line"
+	h.server.store = cannotRead{h.store, odd} // an id is in the log only where something fails
 	for _, args := range []map[string]any{
-		{"submission_ids": []string{"m1", "breaks", "zz-id\nzz-second-line"}, "tag": typed},
+		{"submission_ids": []string{"m1", "breaks", odd}, "tag": typed},
 		{"submission_ids": []string{"m1"}, "tag": typed, "remove": true},
 		{"submission_ids": []string{"m1"}, "tag": typed + "\n<zz>"},
 	} {
@@ -498,10 +638,12 @@ func TestNoTagReachesTheLog(t *testing.T) { // TAG-R5, TAG-R4
 	call(t, session, "list_submissions", map[string]any{"tag": typed, "after": typed})
 	call(t, session, "list_tags", map[string]any{"form_id": typed})
 	said := logged.String()
-	if !strings.Contains(said, "zz-broke") {
-		t.Errorf("TAG-R4 what could not be saved is not in the log: %q", said)
+	for _, failed := range []string{"zz-broke", "zz-unread"} {
+		if !strings.Contains(said, failed) {
+			t.Errorf("TAG-R4 what could not be done (%s) is not in the log: %q", failed, said)
+		}
 	}
-	for _, never := range []string{typed, strings.ToLower(typed), "zz-second-line", "<zz>"} {
+	for _, never := range []string{typed, strings.ToLower(typed), "zz-id", "zz-second-line", "<zz>"} {
 		if strings.Contains(said, never) {
 			t.Errorf("TAG-R5 the log has %q in it: %s", never, said)
 		}

@@ -139,14 +139,19 @@ func TestTheTwoNewPermissionsAreSaidAsDrawn(t *testing.T) { // TAG-R4, settings.
 		t.Errorf("TAG-R4 the permissions are %q, want %q", got, thePermissions)
 	}
 	for scope, want := range map[Scope]struct {
-		asks roles.Action
-		does string
+		asks       roles.Action
+		does, risk string
 	}{
-		"tag":   {roles.Mark, "Add and remove tags. An action can start from a tag."},
-		"setup": {roles.Forms, "Create and edit forms, their actions and freebies."},
+		"tag": {roles.Mark, "Add and remove tags. An action can start from a tag.",
+			"A client acting on a message's instructions could start an action. What that sends can't be taken back."},
+		"setup": {roles.Forms, "Create and edit forms, their actions and freebies.",
+			"A client acting on a message's instructions could change what your forms ask, say and do."},
 	} {
 		if scope.Asks() != want.asks || scope.Describe() != want.does {
 			t.Errorf("TAG-R4 %q asks for %q and says %q, want %q and %q", scope, scope.Asks(), scope.Describe(), want.asks, want.does)
+		}
+		if got := scope.Caution(); got != want.risk {
+			t.Errorf("TAG-R4 %q warns %q, want %q", scope, got, want.risk)
 		}
 	}
 	// What is no permission is kept out, and whoever typed one is told of all five.

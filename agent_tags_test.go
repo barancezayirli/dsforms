@@ -168,6 +168,35 @@ func TestATagOfAnAgentStartsItsStepOnce(t *testing.T) { // TAG-R3, TAG-AC7, E1, 
 	}
 }
 
+// TestAStepStartsAtOnceBesideATagThatWasNotSaved: of three messages one can't be saved, so the call is
+// an error. The steps of the other two start all the same, and nothing here looks for steps that are due.
+func TestAStepStartsAtOnceBesideATagThatWasNotSaved(t *testing.T) { // TAG-R3, TAG-AC7
+	t.Parallel()
+	for where, made := range map[string]func(*testing.T) *startsFrom{
+		"an install":  onAnInstall,
+		"the service": func(t *testing.T) *startsFrom { f, _ := onTheService(t); return f },
+	} {
+		t.Run(where, func(t *testing.T) {
+			t.Parallel()
+			f := made(t)
+			f.has("m1", "m2", "m3")
+			f.in(func(s *store.Store) {
+				if _, err := s.DB().Exec("CREATE TRIGGER zz_breaks BEFORE INSERT ON tags WHEN NEW.submission_id = 'm2' BEGIN SELECT RAISE(ABORT, 'zz-broke'); END"); err != nil {
+					t.Fatal(err)
+				}
+			})
+			said := f.tag(map[string]any{"submission_ids": []string{"m1", "m2", "m3"}, "tag": "Lead"})
+			support.Comes(t, "the chat to be told of the two that have the tag", func() (any, bool) { return fmt.Sprint(f.told(), " after ", said), f.told() == 2 })
+			f.settled()
+			for id, want := range map[string][]string{"m1": {"done 1"}, "m2": nil, "m3": {"done 1"}} {
+				if got := f.runs(id); !slices.Equal(got, want) {
+					t.Errorf("TAG-R3 the step for the tag stands so for %s: %q, want %q", id, got, want)
+				}
+			}
+		})
+	}
+}
+
 // TestATagOfAnAgentIsNotedBeforeItIsKept: at each write to the database of the organization the main
 // one says that steps are due, so whenever the program ends somebody opens it for them. Of many
 // messages that is written once or twice and not for each, and it is gone once all is done.

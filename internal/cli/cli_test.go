@@ -269,6 +269,7 @@ func TestTheTokenCommands(t *testing.T) {
 		{[]string{"quarter", "read,write", "90"}, `Token "quarter" created for ada with scopes read,write, reaching all forms, expires WHEN UTC.`, nil, 90},
 		{[]string{"narrow", "read", "1", " contact ,contact"}, `Token "narrow" created for ada with scopes read, reaching contact, expires WHEN UTC.`, []string{"contact"}, 1},
 		{[]string{"sorter", "read,tag,setup"}, `Token "sorter" created for ada with scopes read,tag,setup, reaching all forms, never expires.`, nil, 0}, // TAG-R4
+		{[]string{"all", "read,write,delete,tag,setup"}, `Token "all" created for ada with scopes read,write,delete,tag,setup, reaching all forms, never expires.`, nil, 0},
 	} {
 		t.Run("GRD-R6 "+tc.args[0], func(t *testing.T) {
 			from := time.Now().UTC().Truncate(time.Second)
@@ -310,19 +311,26 @@ func TestTheTokenCommands(t *testing.T) {
 	}
 
 	list := strings.Split(works(t, "token", "list", "ada"), "\n")
-	if list[0] != "ID                                     NAME                 SCOPES             REACH                  LAST USED" || len(list) != 7 {
+	if list[0] != "ID                                     NAME                 SCOPES                      REACH                  LAST USED" || len(list) != 8 {
 		t.Errorf("GRD-R6 the list is:\n%s", strings.Join(list, "\n"))
 	}
 	tokens := in.tokens(t, "ada")
+	reach, used := strings.Index(list[0], "REACH"), strings.Index(list[0], "LAST USED")
 	for _, tok := range tokens {
+		// Also where a token has every scope, each column stands under its header.
+		if want := strings.Join(tok.Scopes, ",") + " "; !slices.ContainsFunc(list, func(line string) bool {
+			return strings.HasPrefix(line, tok.ID) && len(line) == used+len("never") && strings.HasPrefix(line[strings.Index(list[0], "SCOPES"):], want) && line[reach-1] == ' ' && line[reach] != ' '
+		}) {
+			t.Errorf("TAG-R4 the columns of %s do not stand under their headers:\n%s", tok.Name, strings.Join(list, "\n"))
+		}
 		if !slices.ContainsFunc(list, func(line string) bool {
 			return strings.HasPrefix(line, tok.ID+"   "+tok.Name+" ") && strings.HasSuffix(line, " never")
 		}) {
 			t.Errorf("GRD-R6 %s is not in the list:\n%s", tok.Name, strings.Join(list, "\n"))
 		}
 	}
-	if len(tokens) != 5 {
-		t.Fatalf("GRD-R6 there are %d tokens, want 5", len(tokens))
+	if len(tokens) != 6 {
+		t.Fatalf("GRD-R6 there are %d tokens, want 6", len(tokens))
 	}
 
 	// Another person's token is not hers to revoke, and that is no failure.
@@ -330,13 +338,13 @@ func TestTheTokenCommands(t *testing.T) {
 	if got := works(t, "token", "revoke", "admin", id); got != "No token "+id+" belongs to \"admin\" — nothing was revoked.\n" {
 		t.Errorf("GRD-R6 revoking somebody else's said %q", got)
 	}
-	if got := len(in.tokens(t, "ada")); got != 5 {
-		t.Fatalf("GRD-R6 there are %d tokens after another person's revoke, want 5", got)
+	if got := len(in.tokens(t, "ada")); got != 6 {
+		t.Fatalf("GRD-R6 there are %d tokens after another person's revoke, want 6", got)
 	}
 	if got := works(t, "token", "revoke", "ada", id); got != "Token "+id+" revoked. Any client using it is refused from now on.\n" {
 		t.Errorf("GRD-R6 revoke said %q", got)
 	}
-	if left := in.tokens(t, "ada"); len(left) != 4 || slices.ContainsFunc(left, func(tok access.APIToken) bool { return tok.ID == id }) {
+	if left := in.tokens(t, "ada"); len(left) != 5 || slices.ContainsFunc(left, func(tok access.APIToken) bool { return tok.ID == id }) {
 		t.Errorf("GRD-R6 after revoke these are left: %+v", left)
 	}
 }
