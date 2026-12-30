@@ -284,6 +284,13 @@ var toolArgs = map[string]map[string]any{
 	"empty_quarantine": {"expected_count": 999},
 	"list_tags":        {"form_id": "contact"},
 	"tag_submissions":  {"submission_ids": []any{"clean"}, "tag": "Lead"},
+	// Of these the last one alone names messages.
+	"get_form":       {"form_id": "contact"},
+	"create_form":    {"name": "Orders"},
+	"change_form":    {"form_id": "contact", "title": "Ask us"},
+	"add_action":     {"form_id": "contact", "kind": "webhook", "to": "https://hooks.example.com/orders"},
+	"set_freebie":    {"form_id": "contact", "link": "https://boxworks.example/prices", "subject": "Your price list", "text": "Here it is."},
+	"try_block_rule": {"type": "email", "value": "ada@example.com"},
 }
 
 // aTagOfOthers is on one of them: whoever may tag wrote it, and an agent can be made to (TAG-R5).

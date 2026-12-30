@@ -24,7 +24,8 @@ import (
 // each call, and never more, whatever the scopes of the token say.
 
 // theirTools is §5a for the tools: those that a member's agent may not use.
-var theirTools = map[string]bool{"delete_submission": true, "delete_quarantined": true, "empty_quarantine": true, "list_filter_rules": true, "add_block_rule": true}
+var theirTools = map[string]bool{"delete_submission": true, "delete_quarantined": true, "empty_quarantine": true, "list_filter_rules": true, "add_block_rule": true,
+	"get_form": true, "create_form": true, "change_form": true, "add_action": true, "set_freebie": true, "try_block_rule": true}
 
 // couldDo is in what an agent is told whose person may not do something: who could.
 var couldDo = regexp.MustCompile(`(?i)\bowners?\b.*\badmins?\b`)
@@ -69,10 +70,14 @@ func namesOf(all []tool) (names []string) {
 // args is something of Acme's for each argument that a tool takes.
 func (o tool) args() map[string]any {
 	have := map[string]any{"form_id": "zz-acme-f", "submission_id": "zz-acme-1", "submission_ids": []string{"zz-acme-h1", "zz-acme-h2"}, "expected_count": 3,
-		"query": "zz-acme", "status": "all", "type": "keyword", "value": "zz-new", "note": "zz-new"}
+		"query": "zz-acme", "status": "all", "type": "keyword", "value": "zz-new", "note": "zz-new",
+		"name": "zz-new", "title": "zz-new", "kind": "webhook", "to": "https://93.184.215.14/zz-new", "link": "https://93.184.215.14/zz-new", "subject": "zz-new", "text": "zz-new"}
 	// Those that go together, and no filter that finds nothing or that another one rules out.
 	if o.Name == "tag_submissions" {
 		have["submission_ids"], have["tag"] = []string{"zz-acme-1", "zz-acme-2"}, "Lead"
+	}
+	if o.Name == "change_form" {
+		delete(have, "name")
 	}
 	args := map[string]any{}
 	for name := range o.Input.Properties {
@@ -96,8 +101,9 @@ func TestEachRoleWithEveryTool(t *testing.T) { // ORG-AC12, ORG-R9
 	h := withForms(t)
 	token := h.token(h.mia, h.acme)
 	h.becomes(h.mia, h.acme, roles.Owner)
+	h.hasFreebies(true)
 	tools := toolsOf(t, h, token)
-	if len(tools) < 16 {
+	if len(tools) < 22 {
 		t.Fatalf("an owner's agent is told of %q, so this tests little", namesOf(tools))
 	}
 	for name := range theirTools {
@@ -124,7 +130,7 @@ func TestEachRoleWithEveryTool(t *testing.T) { // ORG-AC12, ORG-R9
 				if !strings.HasPrefix(said, "200") || strings.Contains(said, `"refused"`) {
 					t.Errorf("ORG-AC12 the agent of %s may %s, and %s says %.300s", role, action, one.Name, said)
 				}
-				if (action != roles.Read && action != roles.Rules && one.Name != "list_tags" || one.Name == "add_block_rule") && changed == "" {
+				if (action != roles.Read && action != roles.Rules && !slices.Contains([]string{"list_tags", "get_form", "try_block_rule"}, one.Name) || one.Name == "add_block_rule") && changed == "" {
 					t.Errorf("ORG-AC12 with %s the agent of %s changed nothing: %.300s", one.Name, role, said)
 				}
 			} else {
@@ -137,7 +143,7 @@ func TestEachRoleWithEveryTool(t *testing.T) { // ORG-AC12, ORG-R9
 			}
 			// Whoever may change a form sees where it writes to, and nobody else does. The
 			// address of a chat no agent is told.
-			if shows := strings.Contains(said, notifies); shows != (one.Name == "list_forms" && role != roles.Member) || strings.Contains(said, "zz-secret-chat") {
+			if shows := strings.Contains(said, notifies); shows != ((one.Name == "list_forms" || one.Name == "get_form") && role != roles.Member) || strings.Contains(said, "zz-secret-chat") {
 				t.Errorf("ORG-AC12 %s says to the agent of %s: %.500s", one.Name, role, said)
 			}
 			kept.Back()

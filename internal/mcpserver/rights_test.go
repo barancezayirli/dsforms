@@ -30,10 +30,13 @@ var theTools = map[string]struct {
 	"mark_read": {scope: "write"}, "mark_all_read": {scope: "write"}, "mark_spam": {scope: "write"}, "add_block_rule": {"write", true, true},
 	"delete_submission": {scope: "delete", leaders: true}, "delete_quarantined": {scope: "delete", leaders: true}, "empty_quarantine": {scope: "delete", leaders: true},
 	"list_tags": {scope: "tag"}, "tag_submissions": {scope: "tag"},
+	// What a token for some forms can't do: make one, and try a rule, which is for every form (T54, E13, E22).
+	"get_form": {scope: "setup", leaders: true}, "change_form": {scope: "setup", leaders: true}, "add_action": {scope: "setup", leaders: true},
+	"set_freebie": {scope: "setup", leaders: true}, "create_form": {"setup", true, true}, "try_block_rule": {"setup", true, true},
 }
 
 // thePermissions are all that a token may have, as they are kept and in the order in which they are
-// offered. "setup" opens no tool until there are some that set a form up.
+// offered.
 var thePermissions = []string{"read", "write", "delete", "tag", "setup"}
 
 // asked is the same endpoint for another token, with these permissions and extra.

@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,9 @@ type toolCall struct {
 }
 
 // changes says whether the tool does more than ask.
-func (c toolCall) changes() bool { return c.scope != "read" && c.tool != "list_tags" }
+func (c toolCall) changes() bool {
+	return c.scope != "read" && !slices.Contains([]string{"list_tags", "get_form", "try_block_rule"}, c.tool)
+}
 
 // toolCalls is one of every tool, or some.
 var toolCalls = []toolCall{
@@ -46,6 +49,12 @@ var toolCalls = []toolCall{
 	{"list_tags", "tag", map[string]any{"form_id": "contact"}, false},
 	{"tag_submissions", "tag", map[string]any{"submission_ids": []string{"s2"}, "tag": "Lead"}, false},
 	{"tag_submissions", "tag", map[string]any{"submission_ids": []string{"s1"}, "tag": "Hot", "remove": true}, false},
+	{"get_form", "setup", map[string]any{"form_id": "contact"}, false},
+	{"create_form", "setup", map[string]any{"name": "Orders", "fields": []map[string]any{{"name": "email", "kind": "email", "required": true}}}, true},
+	{"change_form", "setup", map[string]any{"form_id": "contact", "title": "Ask us"}, false},
+	{"add_action", "setup", map[string]any{"form_id": "contact", "kind": "webhook", "to": "https://hooks.example.com/orders"}, false},
+	{"set_freebie", "setup", map[string]any{"form_id": "contact", "link": "https://boxworks.example/prices", "subject": "Your price list", "text": "Here it is."}, false},
+	{"try_block_rule", "setup", map[string]any{"type": "email", "value": "eve@example.com"}, true},
 }
 
 // kept is what the tools can change, as the database has it.
@@ -57,6 +66,12 @@ func (h *harness) kept(t *testing.T) string {
 		_, held := h.store.GetHeldSubmission(id)
 		fmt.Fprintf(&b, "%s there:%v read:%v held:%v tags:%q\n", id, err == nil, sub.Read, held == nil, h.tagsOn(t, id))
 	}
+	var set string // what the tools of "setup" change
+	if err := h.store.DB().QueryRow(`SELECT (SELECT group_concat(name || ' ' || ready_title, ', ') FROM forms) || ', with ' || (SELECT count(*) FROM steps) || ' actions and ' ||
+		(SELECT count(*) FROM freebies) || ' freebies'`).Scan(&set); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(&b, set)
 	rules, err := h.store.ListFilterRules()
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +195,7 @@ func TestEachToolRefusesATokenThatMayNotUseIt(t *testing.T) { // T15-AC2
 			h.server.byScope[key] = every
 		}
 	}
-	for _, scope := range []string{"read", "write", "delete", "tag"} {
+	for _, scope := range thePermissions {
 		var others []string
 		for _, s := range thePermissions {
 			if s != scope {
