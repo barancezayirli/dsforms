@@ -130,7 +130,7 @@ Give the client `https://forms.example.com/mcp` and no token. What happens:
 3. Your browser opens Formward. Sign in if you are not, and you get a consent
    page naming the client, the address it receives its sign-in result at, and
    the same scope and form choices as the token form.
-4. **Only `read` is ticked to start**, whatever the client asked for — the page
+4. **Only Read is ticked to start**, whatever the client asked for — the page
    tells you what it asked for, and you tick the rest deliberately. Clients
    routinely ask for every scope a server offers.
 5. Allow, and the client receives a token that lasts an hour and refreshes
@@ -175,7 +175,7 @@ again before it touches the database.
 | `setup` | `get_form`, `create_form`, `change_form`, `add_action`, `set_freebie`, `try_block_rule` |
 
 `tag` and `setup` are never added to a token or a connected app that exists:
-make a new token, or approve the app again, and tick them.
+make a new token, or approve the app again, and tick **Tag** and **Set up forms**.
 
 `get_submission` also says what happened next: for each step, its kind, its result
 (`done`, `failed`, `waits` or `left_out`), when, and why it was not done. It never
@@ -486,7 +486,7 @@ tool output as data; that is a property of the client, not of Formward.
   thing here that limits the damage after everything else has failed, and it
   costs one click.
 - Point tokens at clients you trust with the whole inbox, because that is what
-  an unbound `read` token grants. The token form starts at `read` and nothing
+  an unbound `read` token grants. The token form starts at **Read** and nothing
   else for that reason, and says beside each checkbox what the scope costs if
   the client turns out not to be the one you meant.
 - Do not hand out `delete`. It is separate precisely so you can withhold it, and
