@@ -38,7 +38,10 @@ type Columns struct {
 	// come again: a column can go to another field than it should. It is for the file with
 	// everything of an organization alone, which is made beside everybody's requests and of
 	// records that are not in memory. A download counts every name.
-	Sparing   bool
+	Sparing bool
+	// Theirs says that a field of this name has the address of whoever wrote, which keeps a
+	// column as the usual names do (fields.Rules.Theirs). nil is none.
+	Theirs    func(name string) bool
 	has       map[string]int // how many records have each field
 	bytes     int            // of the names in has
 	most      int            // bytes before the next forgetting
@@ -71,12 +74,21 @@ func (c *Columns) first() []string {
 		// The usual names, then other spellings of them, then those that most have, and of as
 		// many the first by their names.
 		slices.SortStableFunc(keys, func(x, y string) int {
-			return cmp.Or(sender.Nearness(x)-sender.Nearness(y), c.has[y]-c.has[x])
+			return cmp.Or(c.nearness(x)-c.nearness(y), c.has[y]-c.has[x])
 		})
 		keys = keys[:columnsForFields]
 		slices.Sort(keys)
 	}
 	return keys
+}
+
+// nearness is sender.Nearness, and the field of the address is as another spelling of a usual
+// name at least.
+func (c *Columns) nearness(name string) int {
+	if c.Theirs != nil && c.Theirs(name) {
+		return min(sender.Nearness(name), 1)
+	}
+	return sender.Nearness(name)
 }
 
 // forget keeps the names that would get a column now. Nothing is lost by it: what has no

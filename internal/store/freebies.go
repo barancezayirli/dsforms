@@ -456,18 +456,23 @@ func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage boo
 	if a.noFreebie {
 		return noteFreebieRun(tx, formID, submissionID, RunIsOut, WhyPlan, "", dbconn.Timestamp(orNow(a.now)))
 	}
-	var fields map[string]string
-	if err := json.Unmarshal([]byte(data), &fields); err != nil {
+	var typed map[string]string
+	if err := json.Unmarshal([]byte(data), &typed); err != nil {
 		// It is let in all the same, as one with nothing to read.
-		fields = nil
+		typed = nil
+	}
+	// Read on this connection, and what can't be read is never "no address".
+	rules, err := addressRules(tx, []string{formID})
+	if err != nil {
+		return fmt.Errorf("whose address it has: %w", err)
 	}
 	key, err := randomKey()
 	if err != nil {
 		return err
 	}
-	email := sender.Email(fields)
+	email := rules[formID].Writer(typed).Email()
 	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+", person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
-		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
+		submissionID, formID, freebieID, sender.NameTyped(typed), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
 	if err != nil {
 		return fmt.Errorf("write its gift: %w", err)
 	}

@@ -24,6 +24,7 @@ import (
 // only GetForm. Splitting it is a separate change; naming the surface is the
 // precondition for seeing that it wants splitting.
 type AdminStore interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	LinksAtWork(ids []string, now time.Time) (map[string]bool, error)
 	reasoned

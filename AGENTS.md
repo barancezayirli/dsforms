@@ -231,15 +231,15 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
-- `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
+- `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, plan, reach, sender, store, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, plan, redact, roles, screen, steps, store
-- `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
+- `mcpserver` → access, fields, plan, redact, roles, screen, steps, store
+- `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → fields, letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
@@ -278,7 +278,8 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   cut a person's name as a list does, and nothing else of ours. A colour of the look stands
   in `internal/letter/letter.html` too, because an email can't use `app.css`.
   Which field names the sender, which is the text and how a list cuts it are
-  `sender`'s, for pages and emails alike. So is reading an email address: who takes
+  `sender`'s, for pages and emails alike. Which field has their address is
+  `fields.Rules.Address`'s, and every place asks it (`person_address_guard_test.go`). So is reading an email address: who takes
   one and who sends to it ask `sender.ReadAddress`.
 
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at

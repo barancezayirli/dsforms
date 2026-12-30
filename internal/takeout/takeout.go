@@ -128,8 +128,8 @@ func rowsOf[T any](all []T, line func(T) []string) func(func([]string) error) er
 // the names of the columns, in no order, and each reads them again for the rows, so that they
 // are never held.
 func records[T any](f *file, name string, fixed []string, all, each func(do func(T) error) error,
-	data func(T) map[string]string, line func(T) ([]string, error)) error {
-	columns := sheet.Columns{Sparing: true}
+	data func(T) map[string]string, theirs func(string) bool, line func(T) ([]string, error)) error {
+	columns := sheet.Columns{Sparing: true, Theirs: theirs}
 	if err := all(func(one T) error {
 		columns.Add(data(one))
 		return f.ctx.Err()
@@ -281,9 +281,13 @@ func (f *file) forms() error {
 	}
 	data := func(s store.Submission) map[string]string { return s.Data }
 	for i, form := range forms {
+		rules, err := f.from.FieldRules(form.ID)
+		if err != nil {
+			return err
+		}
 		if err := records(f, "messages/"+files[i], []string{"form", "id", "submitted_at", "ip", "read", "score"},
 			func(do func(store.Submission) error) error { return f.from.MessagesAsTheyCome(form.ID, do) },
-			func(do func(store.Submission) error) error { return f.from.Messages(form.ID, do) }, data,
+			func(do func(store.Submission) error) error { return f.from.Messages(form.ID, do) }, data, rules.Theirs,
 			func(s store.Submission) ([]string, error) {
 				return []string{form.Name, s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read), strconv.Itoa(s.SpamScore)}, nil
 			}); err != nil {
@@ -291,7 +295,7 @@ func (f *file) forms() error {
 		}
 		if err := records(f, "held/"+files[i], []string{"form", "id", "submitted_at", "ip", "held_since", "score", "threshold", "reasons"},
 			func(do func(store.Submission) error) error { return f.from.HeldAsTheyCome(form.ID, do) },
-			func(do func(store.Submission) error) error { return f.from.Held(form.ID, do) }, data,
+			func(do func(store.Submission) error) error { return f.from.Held(form.ID, do) }, data, rules.Theirs,
 			func(s store.Submission) ([]string, error) {
 				why, err := f.from.Reasons(s.ID)
 				if err != nil {
@@ -418,7 +422,7 @@ func (f *file) waitlists(lists []store.Waitlist) error {
 		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "left_at", "ip"},
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUpsAsTheyCome(list.ID, do) },
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUps(list.ID, do) },
-			func(e store.WaitlistEntry) map[string]string { return e.Data },
+			func(e store.WaitlistEntry) map[string]string { return e.Data }, nil,
 			func(e store.WaitlistEntry) ([]string, error) {
 				left := "" // for who is on the list
 				if !e.LeftAt.IsZero() {

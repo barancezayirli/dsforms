@@ -46,10 +46,9 @@ func (d WaitlistDoer) Do(ctx context.Context, run store.Run, m runs.Message) run
 		return d.failedAt(run.Target, err)
 	}
 	email := ""
-	if key, ok := sender.EmailField(m.Data); ok {
-		email, ok = listAddress(strings.TrimSpace(m.Data[key]))
-		if !ok {
-			email = ""
+	if m.AddressField != "" {
+		if typed, ok := listAddress(strings.TrimSpace(m.Data[m.AddressField])); ok {
+			email = typed
 		}
 	}
 	if email == "" {

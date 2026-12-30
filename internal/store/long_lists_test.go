@@ -24,6 +24,7 @@ func manyMore(ids ...string) []string {
 
 // byIDs is every method that takes a list of ids.
 var byIDs = map[string]func(w *world, ids []string) (any, error){
+	"AddressRules":      func(w *world, ids []string) (any, error) { return w.AddressRules(append([]string{"f1"}, ids...)) },
 	"DeleteSubmissions": func(w *world, ids []string) (any, error) { return w.DeleteSubmissions("f1", ids) },
 	"DeleteHeld":        func(w *world, ids []string) (any, error) { return w.DeleteHeld(ids, access.AllForms()) },
 	"LinksAtWork":       func(w *world, ids []string) (any, error) { return w.Store.LinksAtWork(ids, noon) },

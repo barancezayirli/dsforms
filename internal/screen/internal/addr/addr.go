@@ -77,6 +77,18 @@ func SenderAddress(data map[string]string) (string, SenderState) {
 	}
 }
 
+// SenderAt is SenderAddress, where the form says that the address of a message without the
+// field "email" stands in the field at.
+func SenderAt(data map[string]string, at string) (string, SenderState) {
+	value, state := SenderAddress(data)
+	if state == SenderNone && at != "" {
+		if value, ok := data[at]; ok {
+			return value, SenderOne
+		}
+	}
+	return value, state
+}
+
 // Canonical reduces a value to the one form addresses are compared in,
 // or reports that it is not an address.
 //

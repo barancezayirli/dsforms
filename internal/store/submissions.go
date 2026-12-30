@@ -43,6 +43,11 @@ type Submission struct {
 	// own: what the form gives is then for its email alone. No read fills it in.
 	LandsElsewhere bool
 
+	// AddressField is the field of Data that has the address of whoever wrote, as
+	// fields.Rules.Address found it, "" where that was not asked or nobody gave one. No read
+	// fills it in: the runner of the steps does, for who sends about the message.
+	AddressField string
+
 	// Quarantine state. Always populated *on a read*: every read path selects
 	// heldColumns and scans through scanHeld, so these mean the same thing
 	// whichever function returned the value. Guarded by

@@ -35,6 +35,13 @@ func (d fieldsData) Unnamed() bool {
 	return !slices.ContainsFunc(d.Rows, func(row fieldRow) bool { return sender.NamedAddress(row.Name) })
 }
 
+// Noted says that the row holds an address that is not the one of whoever wrote: no field is
+// named as theirs, and another one of the kind stands before it.
+func (d fieldsData) Noted(row fieldRow) bool {
+	first := slices.IndexFunc(d.Rows, fieldRow.Address)
+	return d.Unnamed() && row.Address() && d.Rows[first].Key != row.Key
+}
+
 // AddressName is that name, for the script.
 func (fieldsData) AddressName() string { return sender.AddressName }
 

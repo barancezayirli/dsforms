@@ -27,6 +27,9 @@ thank-you page, as `thanks`, next to `"success": true`.
 The email needs a mail server ([Configuration](configuration.md)) and an email
 address in the message. Without them the visitor can still get it on the page.
 
+The address is the field named `email`. A form that takes only the fields you
+chose and has none of that name uses the first field of the kind Email.
+
 A held message gets nothing until you click **Not spam**.
 
 ## The link

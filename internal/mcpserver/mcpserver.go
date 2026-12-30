@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -44,6 +45,7 @@ import (
 // is not a handler and main.go's assertion block is read by a test that requires
 // every handler field to be wired.
 type Store interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	// Reads. Every one that can span forms takes a access.FormScope, so that
 	// bounding a token to a form is a property of the statement rather than of
 	// whoever remembered to filter the rows afterwards.

@@ -34,6 +34,43 @@ func (w *Whole) FieldRules(form string) (fields.Rules, error) {
 	return rules, err
 }
 
+// AddressRules are, for each of these forms, the rules that say whose address its messages have.
+// The list of a form that accepts any field is not read. A form whose rules can't be read has
+// none here, and err says so: the zero value still finds a field called "email", so who goes on
+// with it may miss an address and never takes another one. Such a caller does not say that there
+// is none.
+func (s *Store) AddressRules(forms []string) (map[string]fields.Rules, error) {
+	return addressRules(s.conn(), forms)
+}
+
+func addressRules(q dbconn.Querier, forms []string) (map[string]fields.Rules, error) {
+	type one struct {
+		id     string
+		chosen bool
+	}
+	out := map[string]fields.Rules{}
+	all, err := dbconn.All(q, func(sc dbconn.RowScanner) (f one, err error) {
+		return f, sc.Scan(&f.id, &f.chosen)
+	}, "SELECT id, chosen_fields FROM forms WHERE id"+dbconn.InList, dbconn.List(forms))
+	if err != nil {
+		return out, fmt.Errorf("fields of forms: %w", err)
+	}
+	var failed []error
+	for _, f := range all { // one that was deleted since its messages were read is not among them
+		if !f.chosen {
+			out[f.id] = fields.Rules{Any: true}
+			continue
+		}
+		rules, _, err := accepting(q, f.id)
+		if err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		out[f.id] = rules
+	}
+	return out, errors.Join(failed...)
+}
+
 // fieldRow is a form beside one of its chosen fields, or beside none.
 type fieldRow struct {
 	chosen   bool
