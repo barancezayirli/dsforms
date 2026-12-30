@@ -156,7 +156,10 @@
     if (state.drawer) openDrawer(state.drawer, 'none', state.behind);
     else if (state.held) showHeld(state.held);
     else if (state.list) showList(state.row);
-    else closeDrawer(true);
+    else {
+      closeDrawer(true);
+      history.scrollRestoration = 'auto';
+    }
   });
 
   // Leaving a phone's width with the menu open would otherwise strand the
@@ -333,6 +336,7 @@
 
   // Initial pass so a server-rendered page with pre-checked rows is consistent.
   $$('[data-bulk]').forEach(refreshBulk);
+  showChosen();
   adoptHeld();
   markRows();
   $$(OVER).forEach(showOver);

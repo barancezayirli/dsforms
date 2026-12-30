@@ -77,6 +77,14 @@ func tagNames(all []store.Tagged) string {
 	return strings.Join(names, ", ")
 }
 
+const (
+	// refusedTag is the kind of the notice of a tag that is refused: the sentence, and after a
+	// new line what was typed.
+	refusedTag = "tag-refused"
+	// typedKept is how much of it a cookie takes along.
+	typedKept = 200
+)
+
 // TagSubmission handles POST to put a tag on a message, "add", or to take one off, "remove", and
 // leads back to the message, at the place in the list that it was opened from. A tag that is
 // refused is said there.
@@ -85,13 +93,14 @@ func (h *AdminHandler) TagSubmission(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Noted before a step can wait for the tag, so that a start after a stop finds it.
-	defer noteTries(h.Limits)()
 	var err error
-	if r.PostFormValue("remove") != "" {
-		_, err = h.Store.Untag(sub.ID, r.PostForm.Get("remove"), h.Limits.Now())
-	} else {
+	adds := r.PostFormValue("remove") == ""
+	if adds {
+		// Noted before a step can wait for the tag, so that a start after a stop finds it.
+		defer noteTries(h.Limits)()
 		_, err = h.Store.Tag(sub.ID, r.PostFormValue("add"), false, h.Limits.Now())
+	} else {
+		_, err = h.Store.Untag(sub.ID, r.PostForm.Get("remove"), h.Limits.Now())
 	}
 	var refused tags.Refusal
 	switch {
@@ -99,11 +108,12 @@ func (h *AdminHandler) TagSubmission(w http.ResponseWriter, r *http.Request) {
 		h.NotFound(w, r)
 		return
 	case errors.As(err, &refused):
-		h.tell(w, "error", refused.Error())
+		// What was typed goes along, so that the field has it again.
+		h.tell(w, refusedTag, refused.Error()+"\n"+sender.Cut(r.PostFormValue("add"), typedKept))
 	case err != nil:
 		h.Broke(w, fmt.Errorf("tag submission %s: %w", logline.ID(sub.ID), err))
 		return
-	default:
+	case adds:
 		h.Runner.Message(sub.ID) // for what now waits, and nothing where nothing does
 	}
 	http.Redirect(w, r, h.Root+"/admin/forms/"+sub.FormID+"/submissions/"+sub.ID+placeOf(r, fromPage).Query(fromPage), http.StatusSeeOther)

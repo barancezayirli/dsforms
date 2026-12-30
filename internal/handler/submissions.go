@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -219,9 +220,10 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	if totalErr != nil {
 		log.Printf("admin: count submissions for %s: %v", formID, totalErr)
 	}
+	counts, more, countsErr := h.Store.TagCounts(formID)
 	listed, listedErr := total, totalErr // how many the list has
 	if tag != "" {
-		listed, listedErr = h.Store.CountFiltered(formID, filter)
+		listed, listedErr = h.countTag(formID, filter, counts, more, countsErr)
 		if listedErr != nil {
 			log.Printf("admin: count the messages of a tag for %s: %v", formID, listedErr)
 		}
@@ -282,7 +284,6 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		ids[i] = sub.ID
 	}
 	tagsOf, tagsErr := h.Store.TagsOf(ids)
-	counts, more, countsErr := h.Store.TagCounts(formID)
 	data.Tags, data.MoreTags = tagsOf, more
 	data.Pills = data.pills(counts, filter, listed)
 	data.Degraded = logged("admin: the tags of "+formID, tagsErr) || data.Degraded
@@ -338,6 +339,21 @@ func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, h.Root+"/admin/forms/"+id+Place{Tag: tag}.Query("page"), http.StatusFound)
+}
+
+// countTag is how many messages of a form's inbox have the tag of a filter. The counts of its tags
+// say it, and only a tag that is not among the most used is counted by itself.
+func (h *AdminHandler) countTag(formID string, filter store.TagFilter, counts []store.TagCount, more bool, countsErr error) (int, error) {
+	if countsErr != nil {
+		return 0, countsErr
+	}
+	if i := slices.IndexFunc(counts, func(one store.TagCount) bool { return one.Key == filter.Key }); i >= 0 {
+		return counts[i].Count, nil
+	}
+	if !more {
+		return 0, nil
+	}
+	return h.Store.CountFiltered(formID, filter)
 }
 
 // listed is the page of a form's inbox, all of it or those of one tag.

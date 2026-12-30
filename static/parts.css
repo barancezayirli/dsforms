@@ -450,6 +450,12 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .tabs-counted bdi { min-width: 0; overflow-wrap: anywhere; }
 .tabs-counted a > span { color: var(--quiet); }
 .tabs-counted a[aria-current] > span { color: inherit; }
+/* Three lines of them at most, and the rest is moved to within. The room is for the ring of
+   the focus. */
+.tabs-counted { max-height: 126px; overflow-y: auto; margin: -4px; padding: 4px; scroll-padding: 4px; }
 @media (max-width: 640px) {
   .tabs a { min-height: 44px; }
+  /* On a phone one line, moved sideways, as drawn. */
+  .tabs-counted { flex-wrap: nowrap; max-height: none; overflow-x: auto; }
+  .tabs-counted > * { flex: none; }
 }

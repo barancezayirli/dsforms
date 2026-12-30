@@ -87,8 +87,15 @@
 .btn-back { max-width: 100%; }
 .drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 22px; scroll-padding-top: 80px; }
 .drawer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; position: sticky; top: 0; z-index: 2; background: var(--sheet); border-radius: inherit; }
-/* On a page of its own the header stays, and the toolbar would stand under it. */
-.card-message .drawer-toolbar { position: static; }
+/* On a page of its own the toolbar would stand under a header that stays (app.css), so there it
+   scrolls away with the page. */
+@container main (min-width: 700px) {
+  .card-message .drawer-toolbar { position: static; }
+}
+/* Where it stays, what is scrolled to stops under it. */
+@media (max-width: 640px) {
+  html:has(.card-message) { scroll-padding-top: 80px; }
+}
 .drawer-steps { gap: 4px; }
 @media (min-width: 641px) {
   /* As in the picture: round buttons, the two steps a size smaller. */

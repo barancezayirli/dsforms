@@ -73,9 +73,16 @@
     askPiece(url, function (html) {
       root.innerHTML = html;
       root.removeAttribute('aria-busy');
+      shown = messageOf(url);
+      var ids = rowIds();
+      if (ids.indexOf(shown) >= 0) order = ids;
       document.body.classList.add('locked');
       var state = { drawer: url, behind: behind };
-      if (history_ === 'push') history.pushState(state, '', url);
+      if (history_ === 'push') {
+        // "Back" from here leaves the list where it is, so that its row can have the focus.
+        history.scrollRestoration = 'manual';
+        history.pushState(state, '', url);
+      }
       else if (history_ === 'replace') history.replaceState(state, '', url);
       var panel = $('.drawer', root);
       var over = $(OVER, root);
@@ -104,7 +111,7 @@
     if (button && button.name) body.append(button.name, button.value);
     var crosses = $$('button[name="remove"]', form);
     var at = crosses.indexOf(button);
-    var typed = body.get('add');
+    var sent = body.get('add');
     askPiece(form.getAttribute('action'), function (html) {
       var fresh = document.createElement('div');
       fresh.innerHTML = html;
@@ -112,12 +119,14 @@
       var now = $('.drawer', fresh);
       if (!panel || !now) return;
       var scrolled = $('.drawer-scroll', panel).scrollTop;
+      var half = $('input[name="add"]', panel);
       panel.innerHTML = now.innerHTML;
       $('.drawer-scroll', panel).scrollTop = scrolled;
       var left = at >= 0 ? $$('button[name="remove"]', panel) : [];
       var field = $('input[name="add"]', panel);
-      // What was refused is there to be put right.
-      if (typed && field && $('.notice-error', panel)) field.value = typed;
+      // What is half typed stays, also where a cross was pressed or more was typed while it was
+      // sent. Only what was added is done with.
+      if (half && field && (half.value !== sent || $('.notice-error', panel))) field.value = half.value;
       var next = left[Math.min(at, left.length - 1)] || field;
       if (next) focusOn(next, 'nearest');
     }, function () {
@@ -135,8 +144,39 @@
     root.innerHTML = '';
     document.body.classList.remove('locked');
     if (!pop && history.state && history.state.drawer) history.back();
-    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    var id = shown;
+    shown = '';
+    if (!focusRow(id) && lastFocus && document.contains(lastFocus)) lastFocus.focus();
     lastFocus = null;
+  }
+
+  /* — the rows of a list ——————————————————————————————————————————————————
+     A row is known by the id of its message, wherever the list has it now. */
+
+  var shown = ''; // the message in the panel
+  var order = []; // the ids that the list had, to find the one after a row that is gone
+
+  function messageOf(address) {
+    var path = new URL(address, location.href).pathname.split('/');
+    return path[path.length - 2] === 'submissions' ? path[path.length - 1] : '';
+  }
+
+  function rowOf(id) { return $('[data-live="row-' + CSS.escape(id) + '"]'); }
+
+  function rowIds() {
+    return $$('[data-live^="row-"]').map(function (row) { return row.getAttribute('data-live').slice(4); });
+  }
+
+  // focusRow puts the focus on the row of a message, and where that is gone on the next one that
+  // the list had, or the one before. It says whether there was one.
+  function focusRow(id) {
+    if (!id) return false;
+    var at = order.indexOf(id);
+    var near = at < 0 ? [] : order.slice(at + 1).concat(order.slice(0, at).reverse());
+    var row = [id].concat(near).map(rowOf).filter(Boolean)[0];
+    var link = row && (row.matches('a') ? row : $('[data-drawer]', row));
+    if (link) focusOn(link, 'nearest');
+    return !!link;
   }
 
   /* — what a reload would show ———————————————————————————————————————————
@@ -156,14 +196,23 @@
         var fresh = new DOMParser().parseFromString(html, 'text/html');
         var ticked = $$('[data-bulk-item]').filter(function (box) { return box.checked; })
           .map(function (box) { return box.value; });
+        var had = document.activeElement;
+        var row = closest(had, '[data-live^="row-"]');
         $$('[data-live]').forEach(function (old) {
           var now = $('[data-live="' + old.getAttribute('data-live') + '"]', fresh);
           if (now) bring(old, now);
         });
-        // A part that was put there anew is as the server draws it.
-        $$('[data-bulk-item]').forEach(function (box) { if (ticked.indexOf(box.value) >= 0) box.checked = true; });
+        // A part that was put there anew is as the server draws it, and exactly the messages that
+        // were ticked are ticked.
+        $$('[data-bulk-item]').forEach(function (box) { box.checked = ticked.indexOf(box.value) >= 0; });
         forScript();
         $$('[data-bulk]').forEach(refreshBulk);
+        showChosen();
+        // A row that was moved lost the focus, and one that is gone took it along.
+        if (row && document.activeElement !== had) {
+          if (document.contains(had)) had.focus({ preventScroll: true });
+          else focusRow(row.getAttribute('data-live').slice(4));
+        }
       })
       .catch(function () { /* the page stays as it was loaded */ });
   }
@@ -176,18 +225,56 @@
 
   function bring(old, now) {
     if (old.isEqualNode(now)) return;
+    // What the page no longer says of a part is taken from it, so that nothing of before stays.
+    Array.prototype.slice.call(old.attributes).forEach(function (a) {
+      if (!now.hasAttribute(a.name)) old.removeAttribute(a.name);
+    });
     Array.prototype.forEach.call(now.attributes, function (a) {
       if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
     });
-    // The chosen one of a line may be another now, as the tags of an inbox change places.
-    if (!now.hasAttribute('aria-current')) old.removeAttribute('aria-current');
-    var a = old.children;
-    var b = now.children;
-    if (!a.length || a.length !== b.length || ownWords(old) !== ownWords(now)) {
+    var a = Array.prototype.slice.call(old.children);
+    var b = Array.prototype.slice.call(now.children);
+    var named = a.concat(b).some(function (el) { return el.hasAttribute('data-live'); });
+    if (ownWords(old) !== ownWords(now) || !named && (!a.length || a.length !== b.length)) {
       if (old.innerHTML !== now.innerHTML) old.innerHTML = now.innerHTML;
       return;
     }
-    for (var i = 0; i < a.length; i++) bring(a[i], b[i]);
+    if (named) match(old, a, b);
+    else for (var i = 0; i < a.length; i++) bring(a[i], b[i]);
+  }
+
+  // match has an element's children be the new ones, where some have a name, such as the rows of
+  // a list. One with a name is kept for the same name alone, and is moved where that stands now.
+  // One without is kept for another of its kind, in their order.
+  function match(parent, old, now) {
+    var kind = function (el) { return el.getAttribute('data-live') || '<' + el.tagName; };
+    var keeps = now.map(function (el) {
+      for (var i = 0; i < old.length; i++) {
+        if (old[i] && kind(old[i]) === kind(el)) {
+          var kept = old[i];
+          old[i] = null;
+          return kept;
+        }
+      }
+      return null;
+    });
+    old.forEach(function (el) { if (el) parent.removeChild(el); });
+    now.forEach(function (el, i) {
+      var put = keeps[i] || document.importNode(el, true);
+      if (parent.children[i] !== put) parent.insertBefore(put, parent.children[i] || null);
+      if (keeps[i]) bring(put, el);
+    });
+  }
+
+  // showChosen moves a line of tags within itself, so that the chosen one is in sight.
+  function showChosen() {
+    var chosen = $('.tabs-counted [aria-current]');
+    if (!chosen) return;
+    var line = chosen.parentNode;
+    var out = line.getBoundingClientRect();
+    var at = chosen.getBoundingClientRect();
+    if (at.left < out.left || at.right > out.right) line.scrollLeft += at.left - out.left - (out.width - at.width) / 2;
+    if (at.top < out.top || at.bottom > out.bottom) line.scrollTop += at.top - out.top - (out.height - at.height) / 2;
   }
 
   /* Keep focus inside what lies over the page, the open drawer or the phone's
