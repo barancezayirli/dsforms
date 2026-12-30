@@ -94,12 +94,17 @@ func (r *running) meetsWith(n int, path string, form url.Values, by func(*orgs.O
 		}
 		held := &handler.QuarantineHandler{Store: data, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits}
 		held.Hosted = true
+		// As the program has it (routes.go): one that knows each kind of step, or what a press does is left out by it while
+		// the service's own does the same (nobody_does, no_server).
+		does := handler.NewStepRunner(mail, chats{r.outside}, handler.Doing{Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: mail, Site: "https://forms.example"}}, data, limits, o.Work, true)
+		handler.SendsFreebies(does, mail, o.Store, "https://forms.example", true)
+		held.Runner = does
 		all := chi.NewRouter()
 		all.Post("/f/{formID}", (&handler.SubmitHandler{Store: data, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits,
 			Screener: screen.New(100), BaseURL: "https://forms.example"}).Handle)
 		all.Post("/w/{waitlistID}", (&handler.WaitlistSubmitHandler{Store: data, Mailer: mail, Work: o.Work, Limits: limits, BaseURL: "https://forms.example"}).Handle)
 		all.Post("/picked", held.Picked)
-		read := &handler.AdminHandler{Store: data, Runner: handler.NewRunner(mail, chats{r.outside}, data, limits, o.Work, true)}
+		read := &handler.AdminHandler{Store: data, Runner: does}
 		read.Limits, read.Hosted = limits, true
 		all.Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", read.TryAgain)
 		all.Post("/admin/submissions/{id}/tag", read.TagSubmission)

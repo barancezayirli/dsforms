@@ -425,7 +425,8 @@ func TestThePrivacyPageNamesEveryCookie(t *testing.T) { // LCH-R3
 	}); err != nil {
 		t.Fatal(err)
 	}
-	delete(found, "formward_copy") // a table in a copy (internal/store/label.go)
+	delete(found, "formward_copy")  // a table in a copy (internal/store/label.go)
+	delete(found, "formward_pause") // of a subscription at Stripe, and in no browser (internal/stripepay/pause.go)
 	for name := range found {
 		says := saidOfCookies[name]
 		if says == "" {
