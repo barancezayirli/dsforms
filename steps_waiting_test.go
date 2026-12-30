@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -178,10 +179,12 @@ var foreign = []struct{ step, reads, host string }{
 	{"email аda@example.com", "аda@example.com", ""},
 	{"email Zoё.аdaё+а1@example.com", "Zoё.аdaё+а1@example.com", ""},
 	{"email größe.жаwаn.рсд@example.com", "größe.жаwаn.рсд@example.com", ""},
+	{`email "аda://"@example.com`, `"аda://"@example.com`, ""}, // no web address, whatever stands in it
+	{`email "https://ada"@exаmple.com`, `"https://ada"@xn--exmple-4nf.com`, ""},
 }
 
 // lookLike are the letters before the "@" of those that are none of a to z: each once, and five at most.
-var lookLike = map[string]string{"аda@example.com": "а", "Zoё.аdaё+а1@example.com": "ёа", "größe.жаwаn.рсд@example.com": "ößжар"}
+var lookLike = map[string]string{"аda@example.com": "а", "Zoё.аdaё+а1@example.com": "ёа", "größe.жаwаn.рсд@example.com": "ößжар", `"аda://"@example.com`: "а"}
 
 const otherLetters = "It has letters other than a to z: "
 
@@ -272,6 +275,39 @@ func TestAnEmailAddressThatOnlyLooksLikeAnotherIsNotReadAsIt(t *testing.T) { // 
 				t.Errorf("E9 %s says %.300q of %+q, as if it was ada1@example.com", where, says, address)
 			}
 		}
+	}
+}
+
+// TestAFalseEmailAddressIsReadAsOneWhereverAPageNamesIt: in the list of the forms, once a test was sent, and where
+// somebody else changed it meanwhile.
+func TestAFalseEmailAddressIsReadAsOneWhereverAPageNamesIt(t *testing.T) { // TAG-AC9, E9, T58
+	t.Parallel()
+	for _, tc := range foreign {
+		_, address, _ := strings.Cut(tc.step, " ")
+		if tc.host != "" {
+			continue
+		}
+		t.Run(tc.reads, func(t *testing.T) {
+			t.Parallel()
+			r, s, _, _ := mailRouter(t, &postbox.Box{UTF8: true})
+			v := admin(t, r)
+			aForm(t, s, "f1", "Quote request")
+			before := v.at("/forms/f1/edit")
+			ofSteps(t, s, "f1", "email "+address)
+			names := func(where, says string) {
+				t.Helper()
+				if !strings.Contains(says, tc.reads) {
+					t.Errorf("E9 %s says %.500q, want %q in it", where, says, tc.reads)
+				}
+			}
+			names("the list of the forms", mainOf(plainly(v.at("/forms"))).reads())
+			tested := v.triesStep("f1", 1)
+			names("the notice of a test", notices(tested))
+			tellsLetters(t, "the notice of a test", address, piece(tested, "", notices(tested)))
+			told := plainly(v.lands(v.press(before, "Save changes", typing{basicsTo: "theirs@example.com"})))
+			names("a save after somebody else's", reasonAt(told))
+			tellsLetters(t, "a save after somebody else's", address, piece(told, "", reasonAt(told)))
+		})
 	}
 }
 

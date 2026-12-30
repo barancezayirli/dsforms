@@ -7,6 +7,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/setup"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // An address that somebody else chose, as it is read by whoever is asked about it: as it is
@@ -14,8 +15,14 @@ import (
 // as one, its path and query are escaped as they are sent, and no sign turns a text round or
 // takes no room.
 
-// readableAddress is a web or email address as it is shown (setup.Readable).
-var readableAddress, escaped = setup.Readable, setup.Escaped
+// readableAddress is a web address as it is shown, and readableEmail an email address
+// (setup.ReadableAddress, setup.ReadableEmail).
+func readableAddress(address string) string { return setup.ReadableAddress(address) }
+
+func readableEmail(address string) string { return setup.ReadableEmail(address) }
+
+// readableTarget is where a step leads, by its kind.
+func readableTarget(step store.Step) string { return setup.ReadableTarget(step) }
 
 // mostLetters is how many foreign signs of an address are named.
 const mostLetters = 5
@@ -26,7 +33,7 @@ const mostLetters = 5
 // sign can pass for another, or for none.
 func otherLetters(address string) string {
 	at := strings.LastIndex(address, "@")
-	if at < 0 || strings.Contains(address, "://") {
+	if at < 0 {
 		return ""
 	}
 	var found []string
@@ -36,7 +43,7 @@ func otherLetters(address string) string {
 		}
 		sign := string(r)
 		if !unicode.IsGraphic(r) || unicode.IsSpace(r) || unicode.IsMark(r) || sender.Unseen(r) {
-			sign = escaped(sign)
+			sign = setup.Escaped(sign)
 		}
 		if !slices.Contains(found, sign) && len(found) < mostLetters {
 			found = append(found, sign)
@@ -48,7 +55,7 @@ func otherLetters(address string) string {
 	return hasOtherLetters + strings.Join(found, ", ")
 }
 
-// withLetters is a sentence about an address, with that line after it.
+// withLetters is a sentence about an email address, with that line after it.
 func withLetters(said, address string) string {
 	if line := otherLetters(address); line != "" {
 		return said + " " + line + "."

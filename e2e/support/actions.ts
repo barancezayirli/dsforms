@@ -279,11 +279,15 @@ export const actions: Record<string, Action[]> = {
       await page.goto(await getsOne(page, d.form.id));
       await expect(page.getByRole('link', { name: 'Open' })).toHaveAttribute('href', 'https://files.example.net/new-guide');
     } },
-    { name: 'say no to a link that an agent set', post: '/admin/forms/{id}/freebie/turn-down', run: async ({ page, app, d, sure }) => {
+    { name: 'say no to a link that an agent set', post: '/admin/forms/{id}/freebie/turn-down', run: async ({ page, app, d, sure, scripts }) => {
       await gives(page, d.form.id, { link: 'https://boxworks.example/guide', called: 'The box guide' });
       linkWaits(join(app.folder, 'app.db'), d.form.id, 'https://files.example.net/new-guide');
       await page.goto(`${inbox(d)}/freebie`);
       await sure(button(page, 'Remove this link'));
+      if (!scripts) {
+        await says(page, 'What the form gives now stays.');
+        await main(page).getByRole('button').click(); // yes, on the page that asks
+      }
       await expect(button(page, 'Turn it on')).toHaveCount(0);
       await expect(field(page, 'Link')).toHaveValue('https://boxworks.example/guide');
       await expect(main(page)).not.toContainText('files.example.net');

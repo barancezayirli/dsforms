@@ -73,9 +73,9 @@
     askPiece(url, function (html) {
       root.innerHTML = html;
       root.removeAttribute('aria-busy');
-      shown = messageOf(url);
-      var ids = rowIds();
-      if (ids.indexOf(shown) >= 0) order = ids;
+      shown = rowKeyOf(url);
+      var now = rowKeys();
+      if (now.indexOf(shown) >= 0) order = now;
       document.body.classList.add('locked');
       var state = { drawer: url, behind: behind };
       if (history_ === 'push') {
@@ -128,7 +128,7 @@
       // sent. Only what was added is done with.
       if (half && field && (half.value !== sent || $('.notice-error', panel))) field.value = half.value;
       var next = left[Math.min(at, left.length - 1)] || field;
-      if (next) focusOn(next, 'nearest');
+      if (next && !asking()) focusOn(next, 'nearest');
     }, function () {
       form.removeAttribute('data-stays-in-panel');
       form.requestSubmit(button || undefined);
@@ -144,39 +144,40 @@
     root.innerHTML = '';
     document.body.classList.remove('locked');
     if (!pop && history.state && history.state.drawer) history.back();
-    var id = shown;
+    var key = shown;
     shown = '';
-    if (!focusRow(id) && lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    if (!focusRow(key) && lastFocus && document.contains(lastFocus)) lastFocus.focus();
     lastFocus = null;
   }
 
   /* — the rows of a list ——————————————————————————————————————————————————
-     A row is known by the id of its message, wherever the list has it now. */
+     A row is known by the id of its message, wherever the list has it now: its key is
+     "row-" and the id, which is its data-live. */
 
-  var shown = ''; // the message in the panel
-  var order = []; // the ids that the list had, to find the one after a row that is gone
+  var shown = ''; // the row of the message in the panel
+  var order = []; // the rows that the list had, to find the one after a row that is gone
 
-  function messageOf(address) {
+  function rowKeyOf(address) {
     var path = new URL(address, location.href).pathname.split('/');
-    return path[path.length - 2] === 'submissions' ? path[path.length - 1] : '';
+    return path[path.length - 2] === 'submissions' ? 'row-' + path[path.length - 1] : '';
   }
 
-  function rowOf(id) { return $('[data-live="row-' + CSS.escape(id) + '"]'); }
+  function rowOf(key) { return $('[data-live="' + CSS.escape(key) + '"]'); }
 
-  function rowIds() {
-    return $$('[data-live^="row-"]').map(function (row) { return row.getAttribute('data-live').slice(4); });
+  function rowKeys() {
+    return $$('[data-live^="row-"]').map(function (row) { return row.getAttribute('data-live'); });
   }
 
   // focusRow puts the focus on the row of a message, and where that is gone on the next one that
   // the list had, or the one before. With no row left it goes to what the list says in their place.
   // It says whether it found somewhere.
-  function focusRow(id) {
-    if (!id) return false;
-    var at = order.indexOf(id);
-    var near = at < 0 ? [] : order.slice(at + 1).concat(order.slice(0, at).reverse());
-    var row = [id].concat(near).map(rowOf).filter(Boolean)[0];
+  function focusRow(key) {
+    if (!key) return false;
+    var at = order.indexOf(key);
+    var near = at < 0 ? [] : order.filter(function (_, i) { return i > at; }).concat(order.filter(function (_, i) { return i < at; }).reverse());
+    var row = [key].concat(near).map(rowOf).filter(Boolean)[0];
     var link = row && (row.matches('a') ? row : $('[data-drawer]', row));
-    if (!link && !rowIds().length) {
+    if (!link && !rowKeys().length) {
       link = $('[data-live="list"] .empty a') || $('[data-live="list"] .empty h2');
       if (link && !link.matches('a')) link.setAttribute('tabindex', '-1');
     }
@@ -216,7 +217,7 @@
         // A row that was moved lost the focus, and one that is gone took it along.
         if (row && document.activeElement !== had) {
           if (document.contains(had)) had.focus({ preventScroll: true });
-          else focusRow(row.getAttribute('data-live').slice(4));
+          else focusRow(row.getAttribute('data-live'));
         }
       })
       .catch(function () { /* the page stays as it was loaded */ });

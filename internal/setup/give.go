@@ -60,8 +60,11 @@ func (r Rules) Link(link, name string) (to, called string, wrong []Mistake) {
 	case r.inside(to, true):
 		wrong = append(wrong, Mistake{"link", InsideAddress})
 	}
-	if utf8.RuneCountInString(called) > mostOfAName {
+	switch {
+	case utf8.RuneCountInString(called) > mostOfAName:
 		wrong = append(wrong, Mistake{"link_name", "That name is too long."})
+	case strings.ContainsFunc(called, sender.BreaksOrTurns):
+		wrong = append(wrong, Mistake{"link_name", "A name has no line breaks and no hidden signs."})
 	}
 	return to, called, wrong
 }

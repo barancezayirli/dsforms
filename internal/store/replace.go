@@ -76,6 +76,7 @@ var states = map[string][]int{
 	"steps.is_on":                   {0, 1},
 	"steps.on_for_tag":              {0, 1},
 	"steps.waits":                   {0, 1},
+	"runs.for_tag":                  {0, 1},
 	"tags.by_agent":                 {0, 1},
 	"gifts.on_page":                 {0, 1},
 	"submissions.read":              {0, 1},
