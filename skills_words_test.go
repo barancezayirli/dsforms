@@ -300,7 +300,7 @@ var (
 	aCall       = regexp.MustCompile(`^(\w+)\(([^)]*)\)$`)
 	aPair       = regexp.MustCompile(`"?(\w+)"?\s*[:=]\s*"?([\w-]+)"?`)
 	toItsValue  = regexp.MustCompile(`^(?:\s*[:=]|,? such as|,? one of|\s+(?:set to|as|is|to|of))?\s*`)
-	aValue      = regexp.MustCompile("^(?:`\"?([\\w-]+)\"?`|\"([\\w-]+)\"|(\\d+|true\\b|false\\b))")
+	aValue      = regexp.MustCompile("^(?:`\"?([\\w-]+)\"?`|\"([\\w-]+)\"|(\\d+|true\\b|false\\b|yes\\b))")
 	toTheNext   = regexp.MustCompile(`^(?:,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+)`)
 	likeATool   = regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)+\b`)
 	anAddressIn = regexp.MustCompile(`(?i)://|\bwww\.|/admin\b|/mcp\b|/oauth\b|(?:^|\s)/[fwo]/|\b[a-z0-9-]+\.(?:com|net|org|dev|app|io|pro|cloud|eu)\b`)
@@ -644,6 +644,7 @@ func TestTheCheckOfASkillFindsAnotherName(t *testing.T) { // TAG-AC12
 		{"`dust_id`", "`dust_id` and `ashes`", "a word in ticks: `ashes`"},
 		{"`next`", "`more`", "a word in ticks: `more`"},
 		{"`limit` 50", "`limit` 500", "a value: `limit` of list_dust"},
+		{"`limit` 50", "`limit` yes", "a value: `limit` of list_dust"},
 		{"`limit` 50", "`limit=0`", "a value: `limit` of list_dust"},
 		{"`wet`", "`steam`", "a value: `way` of sweep_dust"},
 		{"a `way`: `dry` or `wet`", "`way` \"steam\"", "a value: `way` of sweep_dust"},
