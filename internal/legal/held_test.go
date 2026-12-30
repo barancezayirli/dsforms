@@ -32,7 +32,6 @@ import (
 // waiting are the tasks that sentences may wait for, each with what it brings. It has to be empty at the end of
 // phase 6: a task that is done and still stands here fails, and so does one that no list names.
 var waiting = map[string]string{
-	"T62": "a suspended organization: what is closed, that nothing is sent or charged, the emails and the export",
 	"T66": "suspending with a reason, by a person or by the owner's agent",
 	"T69": `visits, and "Don't count my visits"`,
 	"T72": "the postal address in every email to a waitlist",

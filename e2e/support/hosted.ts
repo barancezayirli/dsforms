@@ -76,18 +76,18 @@ export interface Hosted extends App {
    */
   neverEndsItsFile(organization: string): void;
   /**
-   * Waits until these, who are all of `earlier`, were told of the terms of now by email, and turns the clock of the service to
+   * Waits until these, who are all of `earlier`, were told of the terms of now by email and the service has kept that, and turns the clock of the service to
    * the day from which they are asked: 30 days after that, and never before the day from which the terms hold. A second call
    * changes nothing.
    */
   areToAccept(mail: KeptMail): Promise<void>;
 }
 
-/** The version of the terms that the program has. */
-function termsNow(): string {
-  const [, version] = /^version: (\S+)$/m.exec(readFileSync(new URL('../../internal/legal/texts/terms.txt', import.meta.url), 'utf8')) ?? [];
-  if (!version) throw new Error('internal/legal/texts/terms.txt has no version');
-  return version;
+/** The version of the terms that the program has, or the day from which they hold. */
+function termsNow(line: 'version' | 'from'): string {
+  const [, is] = new RegExp(`^${line}: (\\S+)$`, 'm').exec(readFileSync(new URL('../../internal/legal/texts/terms.txt', import.meta.url), 'utf8')) ?? [];
+  if (!is) throw new Error(`internal/legal/texts/terms.txt has no ${line}`);
+  return is;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -96,7 +96,7 @@ function fill(folder: string, holds: Holds, env: Record<string, string>): { orga
   if (!program) throw new Error('nothing to fill the folder with: playwright.config.ts builds it before the run (support/build.ts)');
   mkdirSync(folder, { mode: 0o700 });
   const want = {
-    passphrase, limits: { ...plenty, ...holds.limits }, alone: holds.alone ?? [], terms: termsNow(), earlier: holds.earlier ?? [],
+    passphrase, limits: { ...plenty, ...holds.limits }, alone: holds.alone ?? [], terms: termsNow('version'), earlier: holds.earlier ?? [],
     organizations: holds.organizations.map((o) => ({ ...o, forms: o.forms ?? [], waitlists: o.waitlists ?? [] })),
   };
   return JSON.parse(execFileSync(program, [folder], { input: JSON.stringify(want), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } }));
@@ -114,7 +114,7 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
   let made: ReturnType<typeof fill>;
   // Only where somebody is to accept new terms is there a clock without a Stripe.
-  const ownClock = holds.earlier && !stripe ? startClock(new Date(Date.now() + 1_000)) : undefined;
+  const ownClock = holds.earlier && !stripe ? startClock() : undefined;
   const itsClock = stripe?.clock ?? ownClock?.file;
   const clock: Record<string, string> = itsClock ? { E2E_CLOCK: itsClock } : {};
   const app = await startApp({
@@ -178,7 +178,17 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
     areToAccept: async (mail: KeptMail) => {
       if (!ownClock) throw new Error('nobody is to accept anything: `holds` has no `earlier`, or there is a Stripe with a clock of its own');
       for (const email of holds.earlier!) await mail.letter(email);
-      day ??= new Date(ownClock.now().getTime() + asked);
+      // An email is there a moment before the service has kept that it went, and until then nobody was told.
+      await until(() => `the service to keep that ${holds.earlier!.join(', ')} were told. It wrote:\n${app.output()}`, () => {
+        const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+        try {
+          const told = db.prepare('SELECT DISTINCT username FROM announced_to JOIN users ON users.id = user_id WHERE told_at IS NOT NULL').all().map((row) => row.username);
+          return holds.earlier!.every((email) => told.includes(email)) || undefined;
+        } finally {
+          db.close();
+        }
+      }, 20_000);
+      day ??= new Date(Math.max(ownClock.now().getTime() + asked, Date.parse(termsNow('from'))));
       if (ownClock.now() < day) ownClock.turnsTo(day);
     },
     id,

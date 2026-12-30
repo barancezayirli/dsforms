@@ -125,6 +125,12 @@ const toASuspended = async ({ page, hosted, allowStatus }: Here, path: string) =
   await heading(page, `${first} is suspended`);
 };
 
+/** The same, to its "Leave". */
+const toItsLeave = async (here: Here) => {
+  await toASuspended(here, '/admin');
+  await expect(button(here.page, /^Leave/)).toBeVisible();
+};
+
 /** To the page before the payment, of the first plan that costs something. */
 const toThePlan = async ({ page, hosted }: Here) => {
   await page.goto(at('/admin/plan/choose')(hosted));
@@ -818,10 +824,25 @@ export const ofTheService: ServiceState[] = [
       await says(here.page, 'Its forms do not accept messages for now. Nothing is deleted.');
       await expect(here.page.getByText('A reason for its owner alone')).toHaveCount(0);
       for (const its of ['Write to us', 'Export everything', 'Delete organization']) await expect(here.page.getByRole('link', { name: its, exact: true }), its).toHaveCount(who === owner ? 1 : 0);
+      await expect(button(here.page, /^Leave/), 'the way to leave, which only an only owner has not').toHaveCount(who === owner ? 0 : 1);
       await expect(here.page.getByRole('link', { name: 'Change organization', exact: true })).toBeVisible();
       await expect(here.page.getByRole('link', { name: 'Sign out', exact: true }).or(here.page.getByRole('button', { name: 'Sign out', exact: true }))).toBeVisible();
     },
   })),
+  { name: 'the organization is suspended, for one of its owners', template: 'account_state.html', who: admin, drawn: { not: '"org.suspended.owner" with the button of "org.leave.admin"' }, act: async (here) => {
+    here.hosted.becomes(admin, first, 'owner');
+    await toItsLeave(here);
+    await expect(here.page.getByRole('link', { name: 'Delete organization', exact: true })).toBeVisible();
+  } },
+  { name: 'the question before leaving a suspended organization', template: 'account_state.html', who: member, drawn: { not: '"org.leave.admin" over "org.suspended.member"' }, act: async (here) => {
+    await toItsLeave(here);
+    await button(here.page, /^Leave/).click();
+    await question(here.page);
+  } },
+  { name: 'the page that asks before leaving a suspended organization', template: 'ask.html', who: member, drawn: { not: 'the words of "org.leave.admin" on a page, for a browser without a script' }, act: async (here) => {
+    await toItsLeave(here);
+    await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), `Leave ${first}?`);
+  } },
   { name: 'the export of a suspended organization, in a frame without the menu', template: 'base.html', who: owner, frame: true, drawn: { not: '"org.suspended", whose frame it has' }, act: async (here) => {
     await toASuspended(here, '/admin');
     await here.page.getByRole('link', { name: 'Export everything', exact: true }).click();

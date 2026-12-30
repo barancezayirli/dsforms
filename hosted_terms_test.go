@@ -912,8 +912,16 @@ func TestThePageNamesTheDayThatTheEmailNamed(t *testing.T) { // LCH-R5, LCH-AC5
 	t.Parallel()
 	for what, one := range map[string]struct {
 		ahead int           // days, from the start to the day of the text
-		takes time.Duration // the mail server, beginning a minute before midnight
-	}{"in time": {40, 0}, "too late": {-365, 0}, "too late, over midnight": {-365, 2 * time.Minute}} {
+		at    time.Duration // the email is written so long after midnight
+		takes time.Duration // the mail server
+	}{
+		"in time": {40, 0, 0}, "in time, right after midnight": {40, time.Second / 2, 0},
+		"too late, over midnight":            {-365, -time.Minute, 2 * time.Minute},
+		"too late, a second before midnight": {-365, -time.Second, 0}, "too late, half a second before it": {-365, -time.Second / 2, 0},
+		"too late, at midnight": {-365, 0, 0}, "too late, a nanosecond after it": {-365, 1, 0},
+		"too late, half a second after it": {-365, time.Second / 2, 0}, "too late, nearly a second after it": {-365, time.Second - 1, 0}, "too late, a second after it": {-365, time.Second, 0},
+		"too late, at noon": {-365, 12 * time.Hour, 0},
+	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			var passes atomic.Pointer[func()]
@@ -924,7 +932,7 @@ func TestThePageNamesTheDayThatTheEmailNamed(t *testing.T) { // LCH-R5, LCH-AC5
 				return ""
 			}})
 			h.hasOnly(h.ada, "2019-01-01")
-			h.clock.Store(h.now().UTC().Truncate(24 * time.Hour).Add(24*time.Hour - time.Minute).UnixNano())
+			h.clock.Store(h.now().UTC().Truncate(24 * time.Hour).Add(24*time.Hour + one.at).UnixNano())
 			slow := func() { h.clock.Add(int64(one.takes)) }
 			passes.Store(&slow)
 			h.getsTerms(box, h.termsIn(one.ahead, "Less is said."))
@@ -935,9 +943,11 @@ func TestThePageNamesTheDayThatTheEmailNamed(t *testing.T) { // LCH-R5, LCH-AC5
 			}
 			passes.Store(nil)
 			v, wanted := h.as(h.ada, h.acme), rootOf(h.acme)+"/admin/forms"
-			h.clock.Store(from.Add(-2 * time.Hour).UnixNano())
-			must(t, v.get(wanted), http.StatusOK)
-			h.clock.Store(from.Add(2 * time.Hour).UnixNano())
+			h.clock.Store(from.Add(-time.Second).UnixNano())
+			if early := v.get(wanted); early.status != http.StatusOK {
+				t.Errorf("LCH-R5 the email said %s, and a second before that day she is answered %d, on a page that says %.120q", date.WithYear(from), early.status, plainly(early).reads())
+			}
+			h.clock.Store(from.UnixNano())
 			page := v.get(wanted)
 			if !asksTerms(page) {
 				t.Fatalf("LCH-AC5 the email said %s, and on that day she is answered %d", date.WithYear(from), page.status)
@@ -965,6 +975,18 @@ var openBefore = []string{
 // changes nothing, and each that is open answers as it does to one who has accepted them.
 func TestEveryPageAsksForTheNewTermsButThoseToLeave(t *testing.T) { // LCH-AC5, LCH-R5, E5
 	t.Parallel()
+	everyPageAsks(t, false)
+}
+
+// TestEveryPageOfASuspendedOrganizationAsksForTheNewTermsFirst: only who has accepted them reads that it is suspended,
+// but for the pages to leave, which answer as they do to one who has.
+func TestEveryPageOfASuspendedOrganizationAsksForTheNewTermsFirst(t *testing.T) { // LCH-AC5, LCH-R14, E5, E6
+	t.Parallel()
+	everyPageAsks(t, true)
+}
+
+func everyPageAsks(t *testing.T, suspended bool) {
+	t.Helper()
 	inTime := func(accepted bool) func(w *twins) {
 		return func(w *twins) {
 			box := postbox.Open(t)
@@ -980,6 +1002,9 @@ func TestEveryPageAsksForTheNewTermsButThoseToLeave(t *testing.T) { // LCH-AC5, 
 				t.Fatal(err)
 			}
 			w.session = session
+			if suspended {
+				w.suspends(w.acme)
+			}
 		}
 	}
 	open, w := twoApart(t, false, inTime(true)), twoApart(t, false, inTime(false))
@@ -1023,6 +1048,180 @@ func TestEveryPageAsksForTheNewTermsButThoseToLeave(t *testing.T) { // LCH-AC5, 
 	if asked < 80 || went < 40 {
 		t.Errorf("only %d calls were to ask and %d to go on, so this tests little", asked, went)
 	}
+}
+
+// TestInASuspendedOrganizationTheNewTermsComeFirst, once, for who is in another one too; then she reads that it is
+// suspended, and the other one is open.
+func TestInASuspendedOrganizationTheNewTermsComeFirst(t *testing.T) { // LCH-AC5, LCH-AC11, LCH-R14
+	t.Parallel()
+	for _, first := range []string{"the suspended one", "the open one"} {
+		t.Run("at "+first+" first", func(t *testing.T) {
+			t.Parallel()
+			h, _, o := haveChanged(t)
+			h.suspends(h.acme)
+			name := h.nameOf(h.acme)
+			mia := h.as(h.mia, h.acme)
+			there, other := rootOf(h.acme)+"/admin/forms", rootOf(h.box)+"/admin/forms"
+			if first == "the open one" {
+				there, other = other, there
+			}
+			isAsItIs := func(when, path string, a answer) {
+				t.Helper()
+				suspended := strings.HasPrefix(path, rootOf(h.acme))
+				if isSuspendedPage(a, name) != suspended || !suspended && a.status != http.StatusOK {
+					t.Errorf("LCH-AC11 %s %s is answered %d: %.200q", when, path, a.status, saidBy(a))
+				}
+			}
+			for _, path := range []string{there, other} {
+				if a := mia.get(path); !asksTerms(a) || strings.Contains(saidBy(a), "suspended") {
+					t.Errorf("LCH-AC5 before she accepted, %s is answered %d: %.200q", path, a.status, saidBy(a))
+				}
+			}
+			isAsItIs("where she wanted to go,", there, mia.lands(mia.acceptsTerms(mia.get(there))))
+			isAsItIs("after that", other, mia.get(other))
+			isAsItIs("in another browser", there, h.as(h.mia, h.acme).get(there))
+			if got, want := h.acceptedBy(h.mia), areBoth(termsNow, o.version()); got != want {
+				t.Errorf("LCH-R5 she accepted %q, want %q", got, want)
+			}
+			h.restores(h.acme)
+			for _, path := range []string{there, other} {
+				must(t, mia.get(path), http.StatusOK)
+			}
+		})
+	}
+}
+
+// TestSomebodyLeavesASuspendedOrganizationWithoutAcceptingTheNewTerms: neither page stands in the way of the other, until
+// they are out with what is theirs and their account is deleted.
+func TestSomebodyLeavesASuspendedOrganizationWithoutAcceptingTheNewTerms(t *testing.T) { // LCH-R5, LCH-R14, E5, E6
+	t.Parallel()
+	begins := func(t *testing.T, who func(h *hosted) access.User) (h *hosted, v *visitor, asks answer) {
+		t.Helper()
+		h, _, _ = haveChanged(t)
+		h.suspends(h.acme)
+		v = h.as(who(h), h.acme)
+		if asks = v.get(v.root + "/admin"); !asksTerms(asks) {
+			t.Fatalf("LCH-AC5 they are not asked: %d", asks.status)
+		}
+		return h, v, asks
+	}
+	deletes := func(t *testing.T, h *hosted, v *visitor, who access.User, at string) {
+		t.Helper()
+		if got := h.acceptedBy(who); got != termsNow {
+			t.Errorf("LCH-R5 on the way out they accepted %q", got)
+		}
+		page := plainly(must(t, v.lands(v.get(at)), http.StatusOK))
+		plainly(v.lands(v.press(page, deleteMine, typing{herPassword: theirPassphrase}))).saysAll(t, "LCH-R5", isDeleted)
+		h.isGone("LCH-R5", who.Username)
+	}
+	t.Run("the owner", func(t *testing.T) {
+		t.Parallel()
+		h, v, asks := begins(t, func(h *hosted) access.User { return h.ada })
+		must(t, v.lands(v.get(asks.link(t, "Export everything"))), http.StatusOK)
+		if file := v.loads(v.makesFile(nil)); !strings.HasPrefix(file.body, "PK") || len(file.body) < 200 {
+			t.Errorf("LCH-R14 the file of everything is %d bytes, beginning %.20q", len(file.body), file.body)
+		}
+		_ = v.removesIt(h.nameOf(h.acme))
+		h.settled()
+		h.isLeft(t, "LCH-R14 deleted by its owner", h.acme, false)
+		v.root = ""
+		deletes(t, h, v, h.ada, "/admin/account/delete")
+	})
+	t.Run("a member leaves it, and deletes the account", func(t *testing.T) {
+		t.Parallel()
+		h, v, _ := begins(t, func(h *hosted) access.User { return h.mia })
+		closed := plainly(v.get(v.root + "/admin/organization")) // where "Leave" stands
+		if !isSuspendedPage(closed, acmeName) {
+			t.Fatalf("LCH-R14 the page to leave from is answered %d: %.200q", closed.status, saidBy(closed))
+		}
+		if closed.buttonOf("Leave "+acmeName) == nil {
+			t.Fatalf("LCH-R14 the closed page has no way to leave: %.300q", saidBy(closed))
+		}
+		question := plainly(must(t, v.press(closed, "Leave "+acmeName, nil), http.StatusOK))
+		led := v.press(question, "Leave", nil)
+		areNow(t, "LCH-R14 the people", h.peopleOf(h.acme), "ada=owner")
+		if a := v.lands(led); !asksTerms(a) { // in the other one, which is open
+			t.Errorf("LCH-AC5 out of it she is at %s (%d), want to be asked in the other one", a.path, a.status)
+		}
+		deletes(t, h, v, h.mia, rootOf(h.box)+"/admin/account/delete")
+	})
+	t.Run("a member deletes the account at once", func(t *testing.T) {
+		t.Parallel()
+		h, v, asks := begins(t, func(h *hosted) access.User { return h.mia })
+		deletes(t, h, v, h.mia, asks.link(t, "delete your account"))
+		areNow(t, "LCH-R14 the people", h.peopleOf(h.acme), "ada=owner")
+	})
+}
+
+// TestTheOwnersOfASuspendedOrganizationAreTold of new terms as everybody with an account, and of a text of the operator's.
+func TestTheOwnersOfASuspendedOrganizationAreTold(t *testing.T) { // LCH-R5, LCH-R3, LCH-R14
+	t.Parallel()
+	h, box := withMail(t)
+	h.suspends(h.acme)
+	h.aMinute()
+	o := h.termsIn(40, "Something is new.")
+	h.getsTerms(box, o)
+	if n, already, err := h.main.Tell(service.Telling{Subject: "zz-Fewer forms", Text: "zz-words"}); n != 2 || already || err != nil {
+		t.Fatalf("LCH-R3 the text is for %d people, %v, %v; want the two owners", n, already, err)
+	}
+	h.aMinute()
+	for name, one := range map[string]struct {
+		who   access.User
+		texts int
+	}{"its owner": {h.ada, 1}, "its member": {h.mia, 0}, "the owner of another": {h.ben, 1}} {
+		terms, texts := 0, 0
+		for _, mail := range lettersTo(box, one.who.Username) {
+			switch subject := mail.Open(t).Subject; {
+			case strings.HasPrefix(subject, "Our terms change"):
+				terms++
+			case subject == "zz-Fewer forms":
+				texts++
+			}
+		}
+		if terms != 1 || texts != one.texts {
+			t.Errorf("LCH-R14 %s has %d emails of the terms and %d of the text, want 1 and %d", name, terms, texts, one.texts)
+		}
+	}
+}
+
+// TestWhatIsKnownOfAnAcceptanceIsNeverTooOld: the service reads once that somebody accepted, and goes by it. It is of one
+// account, and a start with a copy from before knows only what is in that. The rest is in internal/hosted/terms_kept_test.go.
+func TestWhatIsKnownOfAnAcceptanceIsNeverTooOld(t *testing.T) { // LCH-R5, LCH-AC5
+	t.Parallel()
+	t.Run("a copy from before is put back", func(t *testing.T) {
+		t.Parallel()
+		h, box, o := haveChanged(t)
+		before := dbfail.Keep(t, h.main.DB())
+		v := h.as(h.ada, h.acme)
+		must(t, v.lands(v.acceptsTerms(v.get(v.root+"/admin"))), http.StatusOK)
+		must(t, v.get(v.root+"/admin"), http.StatusOK) // by now it is known
+		h.settled()
+		before.Back() // which a restore does while the service stands still
+		h.hasTerms(box, o)
+		if a := h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin"); !asksTerms(a) {
+			t.Errorf("LCH-R5 by the copy she accepted %q, and she is answered %d, want to be asked", h.acceptedBy(h.ada), a.status)
+		}
+	})
+	t.Run("the account is made again", func(t *testing.T) {
+		t.Parallel()
+		h, _, o := haveChanged(t)
+		email := h.jon.Username
+		v := h.as(h.jon, h.acme)
+		_ = v.lands(v.acceptsTerms(v.get("/admin")))
+		_ = v.get("/admin")
+		if err := h.main.DeleteUser(h.jon.ID); err != nil {
+			t.Fatal(err)
+		}
+		again, err := h.main.CreateAccount(email, theirPassphrase, termsNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.aMinute() // tells whoever has not accepted them
+		h.later(32 * 24 * time.Hour)
+		if a := h.as(again, h.acme).get("/admin"); !asksTerms(a) {
+			t.Errorf("LCH-R5 the new account with the address of one that had accepted %s has %q, and is answered %d, want to be asked", o.version(), h.acceptedBy(again), a.status)
+		}
+	})
 }
 
 // read is an answer whose page can be asked for its buttons and words.

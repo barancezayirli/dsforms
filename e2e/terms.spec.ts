@@ -47,7 +47,10 @@ for (const javaScriptEnabled of [true, false]) {
       await page.goto(wanted);
       await asks(page);
       await expect(page).toHaveTitle('New terms — Formward');
-      await says(page, 'They hold from January 15. In short:');
+      const { text } = await post.letter(ada);
+      const day = /hold for you from (\w+ \d+), \d{4}/.exec(text)?.[1];
+      expect(day, `the day in the email: ${text.slice(0, 200)}`).toBeTruthy();
+      await says(page, `They hold from ${day}. In short:`);
       await expect(main(page).getByRole('listitem')).toHaveText(['The first version.']);
       await expect(box(page), 'LCH-R5: nobody ticks it for her').not.toBeChecked();
       await expect(main(page).getByRole('link', { name: 'terms', exact: true })).toHaveAttribute('href', '/terms');

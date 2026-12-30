@@ -134,7 +134,7 @@ An owner can export what the organization has in Formward, as files that a sprea
 also after cancelling
 	test TestTheFileIsForOwnersAlone
 and also when we have suspended the organization.
-	waits T62 the export of a suspended organization
+	test TestAnOwnerExportsAndLeavesASuspendedOrganization
 What waits over a limit, and what was held as spam over your plan's number, is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
 	test TestNothingInTheFileOpensAnything
 	guide it has the numbers alone
@@ -147,13 +147,19 @@ We may suspend an organization when it breaks the rules of acceptable use, when 
 	waits T66 suspending, with a reason
 	promise when it is done, and what comes before it
 While an organization is suspended, its forms are closed, nothing is sent, **and you are not charged.**
-	waits T62 all three
+	test TestTheVisitorsOfASuspendedOrganization
+	test TestNoKindOfStepIsDone
+	test TestAConfirmationWaits
+	test TestAShortListStopsAsItIsSuspended
+	test TestTheNightsOfASuspendedOrganization
+	test TestASuspendedOrganizationIsNotCharged
 What was already paid isn't paid back by that.
-	waits T62 what stays paid
+	test TestWhatWasPaidBeforeStays
 The owners are told by email what happened and why.
-	waits T62 the email with the reason
+	test TestTheOwnersAreToldOfEachDeedOnce
 An owner can still export the organization, or delete it.
-	waits T62 exporting and deleting a suspended organization
+	test TestAnOwnerExportsAndLeavesASuspendedOrganization
+	test TestAnOwnerDeletesASuspendedOrganization
 **If you think we are wrong, answer that email.** We will look at it again and tell you what we decided and why. You can also go to a court or an authority.
 	promise the answer is read, and answered
 	rule what a law says
@@ -168,7 +174,7 @@ If you are the only owner of an organization, first make somebody else an owner 
 A paid plan has to be cancelled first, so that nothing is charged by mistake.
 	test TestAPaidPlanIsCancelledFirst
 If we have suspended the organization, deleting it ends the plan too.
-	waits T62 deleting a suspended organization
+	test TestASuspendedOrganizationIsDeletedWithItsPlan
 Deleted is deleted: take what you need along before.
 	test TestNothingOfItIsLeft
 	test TestADeletedOneIsAsOneThatNeverWas
