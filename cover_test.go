@@ -287,17 +287,20 @@ func TestAPackageTheSavedOutputHasNoFigureOfFailsTheCheck(t *testing.T) { // T15
 // end of the line, so that the next package stands behind it.
 func TestAPackageWithoutAStatementIsNotShort(t *testing.T) { // T15-AC1, C2
 	t.Parallel()
-	const lamp = "\tshop.example/app/internal/lamp\t\t"
+	const lamp, vault = "\tshop.example/app/internal/lamp\t\t", "\tshop.example/app/internal/vault\t\t"
 	before := measured("", "95.0") + measured("/internal/desk", "95.0")
 	for _, tt := range []struct{ name, saved, short string }{
 		{"by go test", before + "ok  \tshop.example/app/internal/lamp\t0.012s\tcoverage: [no statements]\n" + measured("/internal/vault", "95.0"), ""},
 		{"by covdata", before + lamp + measured("/internal/vault", "95.0"), ""},
 		{"by covdata, the last one", before + measured("/internal/vault", "95.0") + lamp, ""},
 		{"by covdata, before one that is short", before + lamp + measured("/internal/vault", "89.9"), "internal/vault"},
+		{"and one that has some, cut off after its name", before + lamp + vault, "internal/vault"},
+		{"and one that has some, cut off in the blanks", before + lamp + strings.TrimRight(vault, "\t"), "internal/vault"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			said, passed := judged(t, coverConf, tt.saved)
+			dir := coverProject(t, coverConf, map[string]string{"internal/vault/vault.go": aVault, "saved.txt": tt.saved})
+			said, passed := cover(t, dir, "saved.txt")
 			if passed != (tt.short == "") || names(said, "internal/vault") != (tt.short != "") || names(said, "internal/lamp") {
 				t.Errorf("T15-AC1 it passes %v, want %q alone as short\n%s", passed, tt.short, said)
 			}
@@ -364,6 +367,51 @@ func TestALineCountsWhicheverPackagesTestRunsIt(t *testing.T) { // T58, T15-AC1
 				t.Errorf("T15-AC1 a failing test passes the check, or it does not say which\n%s", said)
 			}
 		})
+	}
+}
+
+// TestAPackageWhoseTestsNeverRanIsRefused: go test says that it is ok, with no figure and no word of its test that
+// fails. That the others run all of its lines is no excuse.
+func TestAPackageWhoseTestsNeverRanIsRefused(t *testing.T) { // T58, T15-AC1
+	t.Parallel()
+	for name, run := range map[string][]string{
+		"every package by cover.sh":   {"scripts/cover.sh"},
+		"every package by go-test.sh": {"scripts/go-test.sh", "./..."},
+		"some packages by go-test.sh": {"scripts/go-test.sh", "./internal/lamp", "./internal/vault"},
+		"a part on GitHub":            {"scripts/go-part.sh", "-run=^Test"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := aWholeProject(t)
+			if said, passed := script(t, dir, run[0], run[1:]...); !passed {
+				t.Fatalf("T58 with nothing wrong it fails\n%s", said)
+			}
+			// It says something without the end of the line too, behind which go test sets its own word.
+			change(t, dir, "internal/vault/vault_test.go", "package vault\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
+				"func TestMain(*testing.M) {\n\tos.Stdout.WriteString(\"zz\")\n\tos.Exit(0)\n}\n\nfunc TestDark(t *testing.T) { t.Fatal(\"it stays dark\") }\n")
+			said, passed := script(t, dir, run[0], run[1:]...)
+			if passed || !names(said, "internal/vault") || names(said, "internal/lamp") {
+				t.Errorf("T58 no test of the vault ran, and it passes %v, or the vault is not named alone\n%s", passed, said)
+			}
+		})
+	}
+}
+
+// TestAPackageOfWhichNoTestIsChosenIsNotRefused: most parts on GitHub choose none of most packages.
+func TestAPackageOfWhichNoTestIsChosenIsNotRefused(t *testing.T) { // T58, T2-AC2
+	t.Parallel()
+	dir := aWholeProject(t)
+	change(t, dir, "internal/types/types.go", "package types\n\ntype Lamp struct{}\n")
+	change(t, dir, "internal/words/words.go", "package words\n\nconst Lamp = 1\n")
+	change(t, dir, "internal/words/words_test.go", "package words\n\nimport \"testing\"\n\nfunc TestWords(*testing.T) {}\n")
+	for _, run := range [][]string{
+		{"scripts/go-part.sh", "-run=^TestDesk$"},
+		{"scripts/go-part.sh", "-run=^TestNobodyHasIt$"},
+		{"scripts/go-test.sh", "-skip", "^Test", "./internal/lamp", "./internal/types", "./internal/words"},
+	} {
+		if said, passed := script(t, dir, run[0], run[1:]...); !passed {
+			t.Errorf("T58 %q fails\n%s", run, said)
+		}
 	}
 }
 

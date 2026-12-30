@@ -12,4 +12,5 @@ packages=$(scripts/cover.sh --packages) || exit 1
 go test -race -cover -coverpkg="$packages" -count=1 -timeout 15m -json "$@" ./... -args -test.gocoverdir="$RUNNER_TEMP/counts" > "$RUNNER_TEMP/go.jsonl"
 status=$?
 scripts/test-log.sh --times "$RUNNER_TEMP/go.jsonl" || exit 1
-exit $status
+[ $status -eq 0 ] || exit $status
+exec scripts/cover.sh --ran "$RUNNER_TEMP/go.jsonl"

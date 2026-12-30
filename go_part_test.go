@@ -38,7 +38,7 @@ func TestSlow_Lamps(t *testing.T) { t.Log("zz-files: 512"); time.Sleep(3 * time.
 `
 
 // TestAPartSaysWhatTookLong: a table by what its cells take together, a slow test with what it says itself,
-// and nothing of what went well and fast. The rest is not run, and what ran is counted.
+// and nothing of what went well and fast. The rest is not run.
 func TestAPartSaysWhatTookLong(t *testing.T) { // T2-AC2, F5
 	t.Parallel()
 	dir := coverProject(t, coverConf, map[string]string{
