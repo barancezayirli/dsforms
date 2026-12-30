@@ -173,7 +173,7 @@ Builder: screen-builder
 - [x] TAG-AC12
 
 ### T56 · The whole way, with a real agent
-Status: todo
+Status: done
 Covers: TAG-R12, TAG-AC13, TAG-AC14, TAG-AC15, TAG-AC18
 Depends on: T50, T51, T54, T55
 Touches: root tests, e2e, docs, AGENTS.md
@@ -188,10 +188,10 @@ Builder: adapter-builder · strict review
 - TAG-R12: every page and guide of an install → no word about plans
 
 #### Criteria
-- [ ] TAG-AC13
-- [ ] TAG-AC14
-- [ ] TAG-AC15
-- [ ] TAG-AC18
+- [x] TAG-AC13
+- [x] TAG-AC14
+- [x] TAG-AC15
+- [x] TAG-AC18
 
 ### T57 · Every ticked box is kept
 Status: done
