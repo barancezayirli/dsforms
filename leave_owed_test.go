@@ -190,7 +190,7 @@ func TestNobodyGetsAnOwedConfirmationTwiceHoweverTheProgramEnds(t *testing.T) { 
 				box, reached := silentFrom(t, at)
 				p.last = mailingBy(box)
 				site := p.start(t)
-				p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached.Load(), fmt.Sprint(len(box.Got()), " arrived") })
+				p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached(), fmt.Sprint(len(box.Got()), " arrived") })
 				if killed {
 					p.stop()
 					// Whoever was at it when it was killed has it for some time, which is over.
