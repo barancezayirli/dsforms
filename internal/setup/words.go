@@ -25,4 +25,6 @@ const (
 
 	notALink = "That isn't a full web address. Start it with https:// or http://."
 	tooLong  = "That is too long."
+
+	noTagTyped = `Type a tag, or choose "Every message".`
 )

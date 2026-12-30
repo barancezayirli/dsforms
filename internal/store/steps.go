@@ -208,10 +208,13 @@ func (s *Store) SaveStep(one Step) error {
 				return err
 			}
 			if clean.Key != tag {
-				tag, added = clean.Key, dbconn.Timestamp(time.Now())
-				if err := leaveOutOfStep(tx, one.ID, WhyOtherTag, time.Now()); err != nil {
-					return err
+				// What waits of a step for every message still goes out (ChangeStep).
+				if tag != "" {
+					if err := leaveOutOfStep(tx, one.ID, WhyOtherTag, time.Now()); err != nil {
+						return err
+					}
 				}
+				tag, added = clean.Key, dbconn.Timestamp(time.Now())
 			}
 		}
 		switch {
@@ -220,8 +223,8 @@ func (s *Store) SaveStep(one Step) error {
 		case one.Kind == StepPage && tag != "":
 			return ErrPageForTag
 		}
-		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, on_for_tag = ?, target = ?, fields = ?, only_tag = ?, added_at = ? WHERE id = ?",
-			one.Kind, one.On && tag == "", one.On && tag != "", kept(one.Kind, one.Target), one.Fields.column(), tag, added, one.ID); err != nil {
+		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, on_for_tag = CASE ? WHEN '' THEN on_for_tag ELSE ? END, target = ?, fields = ?, only_tag = ?, added_at = ? WHERE id = ?",
+			one.Kind, one.On && tag == "", tag, one.On, kept(one.Kind, one.Target), one.Fields.column(), tag, added, one.ID); err != nil {
 			return err
 		}
 		if !one.On {

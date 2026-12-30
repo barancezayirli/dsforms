@@ -49,6 +49,8 @@
 .step small, .step-kind small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; font-weight: 400; }
 .step.off .step-i { background: var(--wash); color: var(--quiet); }
 .step.off strong { color: var(--quiet); }
+.step-waits { display: block; margin-top: 5px; }
+.step small .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .step.start .step-i { background: var(--button); color: var(--on-button); }
 .step-acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .step-moves { display: flex; gap: 2px; }

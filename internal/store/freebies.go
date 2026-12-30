@@ -38,6 +38,9 @@ type Freebie struct {
 	file string
 }
 
+// Empty says that nothing is given: there is but a link that waits.
+func (f Freebie) Empty() bool { return f.Link == "" && f.file == "" }
+
 // Gives says whether the key of a gift still gives this, the freebie that the form has now: not
 // one that came after a removed one, and no program, which nobody is given.
 func (f Freebie) Gives(g Gift) bool {
@@ -172,7 +175,7 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 			return err
 		}
 		if f.Link == "" && put == nil {
-			if was.ID == "" || was.Link != "" {
+			if was.Empty() || was.Link != "" {
 				return ErrNoFile
 			}
 			_, err := tx.Exec("UPDATE freebies SET subject = ?, body = ? WHERE form_id = ?", f.Subject, f.Text, f.FormID)
@@ -522,11 +525,52 @@ var ErrLinkChanged = errors.New("the link was changed in the meantime")
 // waits any more, and nothing changes. The words of its email stay, and a file that was given
 // before is gone. ErrNotFound says that the form gives nothing and has none that waits.
 func (s *Store) TurnOnLink(shown Freebie) (turned bool, err error) {
-	return false, fmt.Errorf("turn on the link of %s: %w", shown.FormID, errNotBuilt)
+	err = s.write("turn link on", func(tx *sql.Tx) error {
+		now, err := scanFreebie(tx.QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", shown.FormID))
+		if err != nil || now.LinkWaits == "" {
+			return err
+		}
+		if now.LinkWaits != shown.LinkWaits {
+			return ErrLinkChanged
+		}
+		// The name is that of a link: that of a file is not.
+		if _, err := tx.Exec("UPDATE freebies SET link = link_waits, name = CASE link WHEN '' THEN '' ELSE name END, "+
+			"size = 0, file = '', since = ?, link_waits = '', link_by = '' WHERE form_id = ?",
+			dbconn.Timestamp(time.Now()), shown.FormID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM freebie_files WHERE freebie_id = ?", now.ID); err != nil {
+			return err
+		}
+		turned = true
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("turn on the link of %s: %w", shown.FormID, err)
+	}
+	return turned, nil
 }
 
 // DropLink is a person who says no to the link that waits. What the form gives stays; where it
 // gives nothing yet, nothing is left. ErrNotFound says that none waits.
 func (s *Store) DropLink(form string) error {
-	return fmt.Errorf("drop the link of %s: %w", form, errNotBuilt)
+	err := s.write("drop link", func(tx *sql.Tx) error {
+		now, err := scanFreebie(tx.QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", form))
+		if err != nil {
+			return err
+		}
+		if now.LinkWaits == "" {
+			return ErrNotFound
+		}
+		drop := "UPDATE freebies SET link_waits = '', link_by = '' WHERE form_id = ?"
+		if now.Empty() {
+			drop = "DELETE FROM freebies WHERE form_id = ?"
+		}
+		_, err = tx.Exec(drop, form)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("drop the link of %s: %w", form, err)
+	}
+	return nil
 }

@@ -19,6 +19,7 @@ var Pages = []Page{
 	{File: "form_step.html"},
 	{File: "form_step_new.html"},
 	{File: "form_step_twenty.html"},
+	{File: "form_step_waits.html"},
 	{File: "twenty.html"},
 	{File: "form_detail.html"},
 	{File: "submission_detail.html"},

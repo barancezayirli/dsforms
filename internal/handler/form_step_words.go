@@ -60,6 +60,39 @@ const (
 	oursPage     = "Our thank-you page"
 )
 
+// The words of a step that waits for a person (form_step_waits.go, form_freebie_waits.go). Those
+// that no drawing has are marked "not drawn".
+const (
+	agentAdded = "An agent added an action that sends messages to a new place. Nothing goes there until you turn it on."
+	lookAtIt   = "Look at it"
+
+	waitsEvery        = "Do you know this address? Whoever owns it gets every new message."
+	waitsForOthers    = "Nothing goes there yet. An owner or an admin of your organization can turn it on."
+	waitsTagged       = "Do you know this address? Whoever owns it gets each message that is given the tag." // not drawn
+	waitsPage         = "Do you know this page? Visitors are sent there after a submit."                     // not drawn
+	waitsList         = "Nobody is added to it until you turn it on."                                        // not drawn
+	waitsTwenty       = "Nothing is saved in Twenty until you turn it on."                                   // not drawn
+	sendsEvery        = "Every new message, with all its fields"
+	sendsTagged       = "Each message that is given the tag %s, with all its fields"   // not drawn
+	sendsVisitors     = "Nothing. Visitors are sent there."                            // not drawn
+	sendsPerson       = "The person who wrote, to the list"                            // not drawn
+	sendsRowsTagged   = "%s, of each message that is given the tag %s"                 // not drawn
+	sendsPersonTagged = "The person who wrote, once their message is given the tag %s" // not drawn
+
+	onEvery     = "It is on. New messages go to %s from now on."
+	onTagged    = "It is on. A message goes to %s when it is given the tag %s."              // not drawn
+	onNow       = "It is on."                                                                // not drawn alone
+	onPage      = "It is on. Visitors are sent there from now on."                           // not drawn
+	stepChanged = "This action was changed in the meantime. Check it before you turn it on." // not drawn
+
+	linkWaitsSays = "Do you know this link? Nobody gets it until you turn it on."            // not drawn
+	linkIsOn      = "It is on. Visitors get this link from now on."                          // not drawn
+	linkChanged   = "This link was changed in the meantime. Check it before you turn it on." // not drawn
+	linkDropped   = "Link removed."                                                          // not drawn
+	dropTitle     = "Remove this link?"                                                      // not drawn
+	dropAsks      = "The link that waits is taken away. What the form gives now stays."      // not drawn
+)
+
 // The words of the pages of Twenty (twenty_page.go, twenty_step.go). Those that no drawing has
 // are marked "not drawn".
 const (

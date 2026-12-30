@@ -460,12 +460,15 @@ const newRunID = "lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||subst
 
 // addRuns writes a run of each step of a form that is on, for a message that is let in: of
 // those that send an email where email says so, and of the others where others does. It is
-// part of the write that lets the message in.
+// part of the write that lets the message in. A step for every message that was for a tag, or
+// waited for a person, runs for no message from before that changed, by "Not spam" neither: its
+// on_for_tag says so.
 func addRuns(tx *sql.Tx, formID, submissionID string, email, others bool) error {
 	_, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place) "+
 		"SELECT "+newRunID+", ?, id, kind, place FROM steps "+
-		"WHERE form_id = ? AND "+forEvery+" AND kind <> 'page' AND CASE kind WHEN 'email' THEN ? ELSE ? END"+stepOrder,
-		submissionID, formID, email, others)
+		"WHERE form_id = ? AND "+forEvery+" AND kind <> 'page' AND CASE kind WHEN 'email' THEN ? ELSE ? END "+
+		"AND (on_for_tag = 0 OR added_at <= (SELECT created_at FROM submissions WHERE id = ?))"+stepOrder,
+		submissionID, formID, email, others, submissionID)
 	if err != nil {
 		return fmt.Errorf("write its runs: %w", err)
 	}
@@ -483,8 +486,15 @@ func leaveOutRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 	return err
 }
 
+// owedBefore is true of a run of a step for a tag whose message came before the step was for
+// that tag: it is of the time when the step was for every message, as a run for a tag is made
+// of no older one (addTagRuns).
+const owedBefore = "EXISTS (SELECT 1 FROM steps s, submissions m WHERE s.id = runs.step_id AND m.id = runs.submission_id " +
+	"AND m.created_at < s.added_at)"
+
 // takeUpRuns has the runs that were left out because of the mark wait again, due at once, but
-// for those of a step for a tag that the message has not, and
+// for those of a step for a tag that the message has not, unless they waited before the step
+// got it, and
 // so those of a message that was too old to be sent at the update: somebody asks for it now.
 // What it was given works from now on, where its email was one of those.
 func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
@@ -499,7 +509,7 @@ func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 		}
 	}
 	_, err := tx.Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '' "+
-		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?) AND "+tagThere,
+		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?) AND ("+tagThere+" OR "+owedBefore+")",
 		submissionID, WhySpam, WhyOld)
 	return err
 }

@@ -333,15 +333,39 @@
 </dialog>{{end}}
 {{end}}
 
+{{/* run-for: for which messages a step runs, on the page of a kind that sends something
+     (handler.runFor). */}}
+{{define "run-for"}}
+<hr class="hr">
+<div class="field-picks" role="radiogroup" aria-labelledby="run-for-label">
+  <span id="run-for-label">Run it for</span>
+  <label class="field-pick">
+    <input type="radio" name="run_for" value="every" {{if not .Tagged}}checked{{end}}>
+    <span><strong>Every message</strong></span>
+  </label>
+  <label class="field-pick">
+    <input type="radio" name="run_for" value="tag" {{if .Tagged}}checked{{end}}>
+    <span><strong>Only messages with a tag</strong><small>It runs when the tag is added.</small></span>
+  </label>
+</div>
+{{template "field" (dict "Name" "tag" "Label" "Tag" "Value" .Tag "Placeholder" "sales lead" "Hint" .Used "Autofocus" .Autofocus "Error" .Error)}}
+{{end}}
+
 {{/* step: one row of the list of what happens after a submit. Icon of the sprite, Title and Says.
      Start is the row that everything starts from. Any other has Href, where its words lead, Off, and
-     Row (handler.stepRow) with what can be done with it, for which Root and Form (its id). */}}
+     Row (handler.stepRow) with what can be done with it, for which Root and Form (its id). One
+     that waits for a person has a link to its page and nothing else. */}}
 {{define "step"}}
 <li class="step{{if .Start}} start{{end}}{{if .Off}} off{{end}}"{{if .Start}} data-sorted-fixed{{end}}>
   <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
-  {{if .Href}}<a class="step-t" href="{{.Href}}"><strong>{{.Title}}</strong>{{with .Says}}<small dir="auto">{{breakable .}}</small>{{end}}</a>
+  {{if .Href}}<a class="step-t" href="{{.Href}}"><strong>{{.Title}}</strong>{{with .Says}}<small dir="auto">{{breakable .}}{{with $.Row}}{{with .OnlyTag}}, only with the tag <span class="tag">{{.}}</span>{{end}}{{end}}</small>{{end}}{{with .Row}}{{if .Waits}}<span class="step-waits"><span class="tag tag-blue">waits for you</span></span>{{end}}{{end}}</a>
   {{- else}}<span class="step-t"><strong>{{.Title}}</strong>{{with .Says}}<small>{{.}}</small>{{end}}</span>{{end}}
   {{with .Row}}
+  {{if .Waits}}
+  <span class="step-acts">
+    <a class="btn btn-secondary" href="{{.LookAt}}" aria-label="{{.Look}}">Look at it</a>
+  </span>
+  {{else}}
   <span class="step-acts">
     {{if .Failing}}<span class="tag"><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>failing</span>{{end}}
     {{if not .On}}<span class="tag">off</span>{{end}}
@@ -356,6 +380,7 @@
     </form>
   </span>
   <div class="line-handle" data-sorted-handle data-js hidden aria-hidden="true"><svg class="i"><use href="#ph-dots-six-vertical"/></svg></div>
+  {{end}}
   {{end}}
 </li>
 {{end}}

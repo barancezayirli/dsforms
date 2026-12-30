@@ -2,12 +2,11 @@ package store
 
 import (
 	"database/sql"
-	"errors"
-	"fmt"
 	"slices"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/tags"
 )
 
 // What the pages of a list of steps press, each a change of its own to the list as it is now,
@@ -37,7 +36,7 @@ func (s *Store) SwitchOnStep(id string) error {
 		if waits {
 			return ErrStepWaits
 		}
-		_, err := tx.Exec("UPDATE steps SET is_on = (only_tag = ''), on_for_tag = (only_tag <> '') WHERE id = ?", id)
+		_, err := tx.Exec("UPDATE steps SET is_on = (only_tag = ''), on_for_tag = CASE only_tag WHEN '' THEN on_for_tag ELSE 1 END WHERE id = ?", id)
 		return err
 	})
 }
@@ -45,15 +44,12 @@ func (s *Store) SwitchOnStep(id string) error {
 // SwitchOffStep switches a step off. What waited of it is left out for good.
 func (s *Store) SwitchOffStep(id string) error {
 	return s.changeStep("switch step off", id, func(tx *sql.Tx, _ string) error {
-		if _, err := tx.Exec("UPDATE steps SET is_on = 0, on_for_tag = 0 WHERE id = ?", id); err != nil {
+		if _, err := tx.Exec("UPDATE steps SET is_on = 0, on_for_tag = CASE only_tag WHEN '' THEN on_for_tag ELSE 0 END WHERE id = ?", id); err != nil {
 			return err
 		}
 		return leaveOutOfStep(tx, id, WhyOff, time.Now())
 	})
 }
-
-// errNotBuilt is what a stub of T52 answers.
-var errNotBuilt = errors.New("not built yet")
 
 // ChangeStep is a person who saves the page of a step: where it goes, what goes where, and for
 // which messages it runs, in one write. An OnlyTag of "" is every message. Its kind, its place,
@@ -64,7 +60,47 @@ var errNotBuilt = errors.New("not built yet")
 // from before now. What waits of a step for every message still goes out, whatever tag the step
 // gets, and so does what waits as a step for a tag becomes one for every message.
 func (s *Store) ChangeStep(one Step) error {
-	return fmt.Errorf("change step %s: %w", one.ID, errNotBuilt)
+	return s.changeStep("save step", one.ID, func(tx *sql.Tx, _ string) error {
+		was, err := scanStep(tx.QueryRow("SELECT "+stepColumns+" FROM steps WHERE id = ?", one.ID))
+		switch {
+		case err != nil:
+			return err
+		case was.Waits:
+			return ErrStepWaits
+		}
+		tag := ""
+		if one.OnlyTag != "" {
+			clean, err := tags.Clean(one.OnlyTag)
+			if err != nil {
+				return err
+			}
+			if was.Kind == StepPage {
+				return ErrPageForTag
+			}
+			tag = clean.Key
+		}
+		// What goes where is of a step to Twenty, which has no address.
+		target, fields := kept(was.Kind, one.Target), was.Fields
+		if was.Kind == StepTwenty {
+			target, fields = was.Target, one.Fields
+		}
+		if _, err := tx.Exec("UPDATE steps SET target = ?, fields = ? WHERE id = ?", target, fields.column(), one.ID); err != nil {
+			return err
+		}
+		if tag == was.OnlyTag {
+			return nil
+		}
+		now := time.Now()
+		if was.OnlyTag != "" && tag != "" {
+			if err := leaveOutOfStep(tx, one.ID, WhyOtherTag, now); err != nil {
+				return err
+			}
+		}
+		// For every message since it was for a tag, on_for_tag says that added_at holds (addRuns).
+		_, err = tx.Exec("UPDATE steps SET only_tag = ?, added_at = ?, is_on = ?, on_for_tag = ? WHERE id = ?",
+			tag, dbconn.Timestamp(now), was.On && tag == "", was.On || tag == "", one.ID)
+		return err
+	})
 }
 
 // RetargetStep changes where a step goes, and nothing else of it.
