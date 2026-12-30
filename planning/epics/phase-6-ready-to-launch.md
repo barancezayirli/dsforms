@@ -205,6 +205,10 @@ Builder: adapter-builder · strict review
 - LCH-R6: away, slow, answers 500, a flood of visits, the service stops → nobody waits, nothing is sent twice, memory stays small (E16)
 - LCH-R7: asks not to be tracked, pressed "Don't count my visits", known crawlers → not sent (E17)
 - LCH-R7: addresses of both kinds, browsers → cut as E14 says; two visitors of one day are still two in most cases, measured
+- LCH-R6: the number at a visit, a sign-up, an invite, a second account with the same number, a visit before midnight and the sign-up after it, an account from before → as E15 says; never over 64 characters, never as `profileId`
+- LCH-R7: signed up while not to be counted → nothing of the account is ever sent
+- LCH-R7: an account is deleted → its number goes with it; the guide says how its visits are removed from OpenPanel
+- LCH-R6: OpenPanel says 200 with plain text, or that the number was not used → no error; said in the log
 
 #### Criteria
 - [ ] LCH-AC7
