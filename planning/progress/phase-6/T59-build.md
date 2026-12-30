@@ -37,7 +37,7 @@ run on both.
 
 | Change | Do we meet it | What anyone notices | Done |
 |---|---|---|---|
-| `net/url`: more than one colon in the host of an `http(s)` URL is refused (`http://::1/`, `a:1:2`) (tried) | Yes: redirect, webhook, freebie, Twenty, OAuth redirect and base addresses are parsed | Such an address is now refused when saved or called. A browser never took one. IPv6 in brackets is as before | Kept |
+| `net/url`: more than one colon in the host of an `http(s)` URL is refused (`http://::1/`, `a:1:2`) (tried) | Yes: redirect, webhook, freebie, Twenty, OAuth redirect and base addresses are parsed | Such an address is now refused when saved or called. A browser never took one. One that was saved before as a redirect leads to our own page of thanks, and the message is kept (`stored_address_test.go`). IPv6 in brackets is as before | Kept |
 | `net/http` server: an absolute request line with such a host answers 400 (tried) | Only by a hand-made request | Nothing | - |
 | `net/http` server: more than 500 header values answer 431 (tried) | Every request | No browser or proxy comes near | Kept |
 | `net/http` server: closes after a CONNECT (tried) | Only by a hand-made request | Nothing | See above |
@@ -47,7 +47,7 @@ run on both.
 | HTTP client: closing an unread answer reads up to 256 KB for 50 ms first | Calls to typed addresses | Nothing; deadlines hold | - |
 | `mime/multipart` `FormName`/`FileName`: `name*=`, `name*0=`, `filename*0=` are not read any more; differing doubles of other parameters are accepted (tried) | A visitor's post: no, its parts are read by `disposition` with `mime.ParseMediaType`, unchanged. Admin uploads use them | Nothing: browsers send neither | - |
 | `Request.ParseForm`/`MultipartReader`: a `boundary*0=` is not read; differing doubles of other parameters are accepted (tried) | As above; visitors' boundary comes from `mime.ParseMediaType` | Nothing | - |
-| `net/mail`: `a@[::1]` without `IPv6:` is refused, `a@[IPv6:...]` accepted (tried) | Fields of kind Email, waitlist sign-up, the screen | An address nobody types; a message is held or a sign-up refused, not lost | Kept |
+| `net/mail`: `a@[::1]` without `IPv6:` is refused, `a@[IPv6:...]` accepted (tried) | Fields of kind Email, waitlist sign-up, the screen | An address nobody types; it is refused and the visitor is told so | Kept |
 | `encoding/json` runs on v2: same results, other error texts; invalid UTF-8 is written as the character U+FFFD instead of `\ufffd` (tried) | Messages are stored as JSON | The same text read back. Our answers name no parser error | - |
 | `html/template`: JavaScript contexts | No value is put into a script | Nothing | - |
 | `net/textproto`, `mime.ParseMediaType`, `archive/zip`, `time` | Read and written | Nothing found. Zip bytes may differ (compress/flate) | - |
