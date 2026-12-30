@@ -31,7 +31,7 @@ const answers: Record<string, string[]> = {
   '/self-hosting': ['web_selfhost.html'], '/pricing': ['web_pricing.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
   '/robots.txt': [], '/sitemap.xml': [], // two files: hosted_website_test.go
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
-  '/service/oauth/authorize': ['service_approve.html'], ...Object.fromEntries(ofTheOwner.forAgents.map((route) => [route, []])),
+  '/service/oauth/authorize': ['service_approve.html'], '/service/deletions/{id}': ['service_delete.html'], ...Object.fromEntries(ofTheOwner.forAgents.map((route) => [route, []])),
 };
 
 /** Words that no state on the list can show, each with why. */
@@ -55,6 +55,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'reset.html': { 'New password': 'a new password', 'The same password again': 'a new password' },
   'account_state.html': { Password: 'my password' },
   'service_approve.html': { 'Your password': 'my password' },
+  'service_delete.html': { 'Your password': 'my password' },
   'account.html': { Email: 'my email', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'invite.html': { Email: 'my email', Password: 'a new password' },
   'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
@@ -147,7 +148,8 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| (?:hosted|website) \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'service.delete': 'T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion',
+  'service.delete.org-dark': 'service.delete.org in the dark, in which every state is looked at',
+  'email.service': 'emails: internal/hosted/suspended_work_test.go, and hosted_owner_deleted_test.go for the ones of a deletion',
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'settings.domain': 'phase 4',

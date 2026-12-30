@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
-import { appThatAsks } from './asks.ts';
+import { appThatAsks, fetchesAccess, usesTool } from './asks.ts';
 import { comes } from './comes.ts';
 import { desk } from './expect.ts';
 import { emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
@@ -342,16 +342,30 @@ const allows = async (page: Page, password = passphrase) => {
   await fills(page, { 'Your password': password });
   await button(page, 'Allow').click();
 };
-/** Lets such an agent in, which is connected once it has fetched its token. */
-const letsRunIt = async ({ page, hosted }: Here, client: string) => {
-  const { path, verifier } = await appThatAsks(hosted.url, client, { at: '/service', redirect: `${hosted.url}/success` });
-  await page.goto(path);
+/** Lets such an agent in, which is connected once it has fetched its token, and gives that. */
+const letsRunIt = async ({ page, hosted }: Pick<Here, 'page' | 'hosted'>, client: string, more?: string) => {
+  const app = await appThatAsks(hosted.url, client, { at: '/service', redirect: `${hosted.url}/success` });
+  await page.goto(app.path);
+  if (more) await main(page).getByRole('checkbox', { name: new RegExp(`^${more}`) }).check();
   await allows(page);
   await page.waitForURL('**/success?*');
-  const asks = new URLSearchParams(path.split('?')[1]);
-  const got = await fetch(`${hosted.url}/service/oauth/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code',
-    code: new URL(page.url()).searchParams.get('code')!, client_id: asks.get('client_id')!, redirect_uri: asks.get('redirect_uri')!, code_verifier: verifier }) });
-  expect(got.status, 'the agent gets a token').toBe(200);
+  return fetchesAccess(hosted.url, app, new URL(page.url()).searchParams.get('code')!, '/service');
+};
+/** Has an agent of whoever is signed in ask for a deletion, of an organization by its name or of an account by its email, and opens the page of the question. */
+export const asksToDelete = async (here: Pick<Here, 'page' | 'hosted'>, whom: string, reason = 'They asked for it by email.') => {
+  const { page, hosted } = here;
+  const token = await letsRunIt(here, 'Claude', 'Ask to delete');
+  const uses = <T>(name: string, args: Record<string, unknown>) => usesTool<T>(hosted.url, token, name, args, '/service');
+  const what = whom.includes('@') ? 'account' : 'organization';
+  const id = what === 'account' ? (await uses<{ accounts: { id: string }[] }>('find_accounts', { find: whom })).accounts[0]!.id : hosted.id(whom);
+  const { page: link } = await uses<{ page: string }>('ask_to_delete', { what, id, reason });
+  await page.goto(link);
+  return link;
+};
+/** Says yes on that page, which takes the password. */
+export const deletesIt = async (page: Page, password = passphrase) => {
+  await fills(page, { 'Your password': password });
+  await button(page, /^Delete (everything|the account)$/).click();
 };
 /** An invite from the owner, and the page of its link in this browser. */
 const invited = async ({ as, hosted, mail, page }: Here, email: string, role?: string) => {
@@ -1645,6 +1659,72 @@ export const ofTheService: ServiceState[] = [
     await asksToRunIt(here);
     await allows(here.page);
     await says(here.page, 'Too many failed attempts.');
+  } },
+  // It asks for a deletion, and whoever runs the service says yes or no (T68 of phase 6).
+  { name: 'a deletion that an agent asks for, of an organization', template: 'service_delete.html', who: owner, drawn: 'service.delete.org', act: async (here) => {
+    await asksToDelete(here, first);
+    await heading(here.page, `Delete ${first}?`);
+  } },
+  { name: 'a deletion that an agent asks for, of a suspended organization, with a long reason', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.org" with since when it is suspended' }, act: async (here) => {
+    here.hosted.suspends(second);
+    await asksToDelete(here, second, `${'It sent spam to people who never asked. '.repeat(11)}${'x'.repeat(60)}`);
+    await says(here.page, /Since [A-Z][a-z]+ \d/);
+  } },
+  { name: 'a deletion that an agent asks for, and the password is wrong', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.org" with what is wrong at its field, as "org.create.first-error" says it' }, act: async (here) => {
+    await asksToDelete(here, first);
+    await deletesIt(here.page, 'another');
+    await says(here.page, 'This is not your current password.');
+  } },
+  { name: 'a deletion that an agent asks for, after too many wrong passwords', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.org" under the line of "auth.login.locked"' }, act: async (here) => {
+    here.allowStatus(429);
+    await asksToDelete(here, first);
+    await untilTooMany(here.page, '/admin/login', { username: owner, password: 'a passphrase that is wrong' });
+    await deletesIt(here.page);
+    await says(here.page, 'Too many failed attempts.');
+  } },
+  { name: 'a deletion that an agent asks for, of an account', template: 'service_delete.html', who: owner, drawn: 'service.delete.account', act: async (here) => {
+    await asksToDelete(here, member);
+    await heading(here.page, `Delete the account of ${member}?`);
+  } },
+  { name: 'a deletion that an agent asks for, of an only owner', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.paid" with the words of "account.delete.owner"' }, act: async (here) => {
+    await asksToDelete(here, admin);
+    await heading(here.page, `${second} needs an owner first`);
+  } },
+  { name: 'a deletion that an agent asks for, while a plan is paid', template: 'service_delete.html', who: owner, sells: sold, drawn: 'service.delete.paid', act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    await asksToDelete(here, first);
+    await heading(here.page, 'Cancel the plan first');
+  } },
+  { name: 'a deletion that an agent asked for, done', template: 'service_delete.html', who: owner, drawn: 'service.delete.done', act: async (here) => {
+    await asksToDelete(here, second);
+    await deletesIt(here.page);
+    await heading(here.page, `${second} is deleted`);
+  } },
+  { name: 'a deletion that an agent asked for, done, of an account', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.done" without the words of its forms' }, act: async (here) => {
+    await asksToDelete(here, member);
+    await deletesIt(here.page);
+    await heading(here.page, `The account of ${member} is deleted`);
+  } },
+  { name: 'a deletion that an agent asked for, and nothing goes', template: 'service_delete.html', who: owner, drawn: 'service.delete.kept', act: async (here) => {
+    await asksToDelete(here, first);
+    await button(here.page, 'Keep it').click();
+    await heading(here.page, 'Nothing was deleted');
+  } },
+  { name: 'a deletion that an agent asked for, answered already', template: 'service_delete.html', who: owner, drawn: 'service.delete.old', act: async (here) => {
+    const link = await asksToDelete(here, first);
+    await button(here.page, 'Keep it').click();
+    await heading(here.page, 'Nothing was deleted');
+    await here.page.goto(link);
+    await heading(here.page, 'This question is closed');
+  } },
+  { name: 'a deletion that an agent asked for, and its owner was first', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.old" with what happened instead' }, act: async (here) => {
+    const link = await asksToDelete(here, second);
+    const theirs = await here.as(admin);
+    await theirs.goto(here.hosted.at(second, '/admin/organization/delete'));
+    await goes(theirs, second);
+    await here.page.goto(link);
+    await heading(here.page, 'There is nothing left to delete');
   } },
 
   // Who may not.

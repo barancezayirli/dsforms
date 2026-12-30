@@ -7,14 +7,28 @@ FULL='style="width:100%"'
 def pg(n,l,b,**k): page(10,n,l,b,where='hosted',**{**dict(layout='bare'),**k})
 CLOSE=lambda t: big('check-circle',*t)
 # ---- the owner's agent asks to delete, a person decides
-def ask(what,text,rows,go,keep='Keep it'):
-    return bare(f'<h4>Delete {what}?</h4><p class="muted">{text}</p><div style="height:14px"></div>',facts(*rows),acts(btn(go,'danger','trash'),btn(keep,href=P('service.delete.kept'))),w=520,foot='This can\'t be undone. The question is open until December 31, 11:20.')
-pg('service.delete.org','An organization',ask('Boxworks','Your agent asks for this. Nothing is deleted until you say so.',(('Owner','Ada Lind<br>ada@boxworks.example'),('Goes with it','2 forms and 157 messages<br>2 waitlists and 81 people<br>Access for 3 members'),('Plan','Free'),('Reason','They asked for it by email'),('Asked','December 30, 11:20')),'Delete everything'),title='Delete an organization')
-pg('service.delete.account','An account',ask('the account of Ada Lind','Your agent asks for this. Nothing is deleted until you say so.',(('Email','ada@boxworks.example'),('Leaves','North Studio, as a member'),('Reason','They asked for it by email'),('Asked','December 30, 11:20')),'Delete the account'),title='Delete an account')
+ASKS='Your agent asks for this. Nothing is deleted until you say so.'
+NOTICE='<p class="muted">Our terms promise its owners at least 14 days\' notice, unless the law forbids it or others would be harmed. Write to them first.</p>'
+def ask(what,rows,go,more='',p='',e=''):
+    return bare((note(e) if e else '')+f'<h4>Delete {what}?</h4><p class="muted">{ASKS}</p><div style="height:14px"></div>',facts(*rows),more,field('Your password',inp(t='password'),err=p),acts(btn(go,'danger','trash'),btn('Keep it',href=P('service.delete.kept'))),w=520,foot='This can\'t be undone. The question is open until December 31, 11:20.')
+WHY=(('Reason','They asked for it by email.'),('Asked','December 30, 11:20'))
+GOES='2 forms and 157 messages<br>2 waitlists and 81 people on them<br>Access for 3 members'
+OPEN=(('Owners','ada@boxworks.example<br>sales@boxworks.example'),('Goes with it',GOES),('Plan','Free'),('Suspended','No'))+WHY
+ACCOUNT=(('Email','ada@boxworks.example'),('Leaves','North Studio, as a member'))+WHY
+def org(rows=OPEN,**k): return ask('Boxworks',rows,'Delete everything',NOTICE,**k)
+def person(**k): return ask('the account of ada@boxworks.example',ACCOUNT,'Delete the account',**k)
+pg('service.delete.org','An organization',org(),title='Delete an organization')
+pg('service.delete.suspended','Suspended, with a plan that is paid',org((('Owner','ada@boxworks.example'),('Goes with it',GOES),('Plan','Plus<br>The rest of the month they paid for is not paid back.'),('Suspended','Since December 14'))+WHY),title='Delete an organization')
+pg('service.delete.errors','A wrong password',org(p='This is not your current password.'),title='Delete an organization')
+pg('service.delete.locked','Too many wrong passwords',org(e='Too many failed attempts. Try again in 15 minutes.'),title='Delete an organization')
+pg('service.delete.account','An account',person(),title='Delete an account')
 pg('service.delete.paid','It still pays',bare(big('credit-card','Cancel the plan first','Boxworks pays for a plan until December 31. Cancel it in Stripe, then open this page again.'),btn('Back',x=FULL)),title='Delete an organization')
+pg('service.delete.owner','The account is the only owner of an organization',bare(big('users','Boxworks needs an owner first','ada@boxworks.example is its only owner. Somebody else has to become an owner, or the organization is deleted first.'),btn('Back',x=FULL)),title='Delete an account')
 pg('service.delete.done','Deleted',bare(CLOSE(('Boxworks is deleted','Its forms no longer accept messages. You can close this page.'))),title='Deleted')
+pg('service.delete.done.account','An account is deleted',bare(CLOSE(('The account of ada@boxworks.example is deleted','You can close this page.'))),title='Deleted')
 pg('service.delete.kept','Kept',bare(CLOSE(('Nothing was deleted','Boxworks stays as it is. You can close this page.'))),title='Kept')
 pg('service.delete.old','Too old, or answered already',bare(big('hourglass-medium','This question is closed','It was answered already, or it is older than a day. Ask your agent to prepare it again.')),title='Closed')
+pg('service.delete.gone','Its owner deleted it meanwhile',bare(CLOSE(('There is nothing left to delete','It was deleted by its owner. You can close this page.'))),title='Closed')
 # ---- letting the agent in
 CAN=''.join(check(*x) for x in (('Look things up','Organizations, accounts, plans, usage and how the service is doing. Never what is in a message.',True),('Stop and start','Suspend an organization and restore it, and give it other limits until a day.',True),('Ask to delete','It prepares a deletion. You say yes or no on a page of your own.',False)))
 def approve(e='',p=''): return bare('<h4>Let <strong>Claude</strong> run the service?</h4><p>It acts as <strong>you</strong>, for all organizations. Everything it does is written down.</p>',(note(e) if e else '')+CAN,field('Your password',inp(t='password'),err=p),acts(btn('Allow','primary'),btn('Don\'t allow')),w=520,foot='You can disconnect it at any time on your account page.')
@@ -27,6 +41,7 @@ em('suspended','An organization is suspended','Boxworks is suspended','Its forms
 em('restored','It is open again','Boxworks is open again','Its forms accept messages again. Everything is as it was before.',('Open Boxworks','#'))
 em('agent','An agent was let in','An agent was let in','“Claude” can run the service from now on, as you. This is what it may do:',('Open your account','#'),body='<ul class="plain"><li>Look things up</li><li>Stop and start</li></ul>',after='It was not you? Disconnect it on your account page, and choose a new password.')
 em('deleted','It was deleted by us','Boxworks is deleted','We deleted its forms, messages, waitlists and members on December 30.',body='<div class="m">You asked us to, by email.</div>',after='You did not ask for this? Answer this email.')
+em('deleted.account','An account was deleted by us','Your account is deleted','We deleted it on December 30.',body='<div class="m">You asked us to, by email.</div>',after='You did not ask for this? Answer this email.')
 # ---- the postal address that stands in every email to a waitlist
 def wr(v='',e=''): return head('Write to everyone','Early access')+narrow(card(field('Subject',inp('Places open on Monday'))+field('Text',area('Hello, the first places open on Monday at nine.',5))),card(field('Postal address',area(v,3),'' if e else 'A PO box is fine. We keep it for the next time.',e),'Where can people write to you?','It stands at the end of every email to a waitlist, next to the link to leave it. The law asks for it.'),acts(btn('Send to 51 people','primary','paper-plane-tilt'),btn('Cancel')))
 pg('waitlist.write.address','The first time',wr(),layout='app',title='Early access',active='waitlists')

@@ -401,14 +401,14 @@ export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
 };
 
 /**
- * Of an agent of whoever runs the service (T66 of phase 6): owner.spec.ts goes its ways, and the states of
+ * Of an agent of whoever runs the service (T66 and T68 of phase 6): owner.spec.ts and owner-delete.spec.ts go its ways, and the states of
  * every-service-page.spec.ts come to the page. Each answers every method, as an address that isn't there does.
  */
 export const ofTheOwner: Omit<OnlyThere, 'sentences'> & { forAgents: string[] } = {
-  pages: ['/service/oauth/authorize'], posts: ['/service/oauth/authorize'],
+  pages: ['/service/oauth/authorize', '/service/deletions/{id}'], posts: ['/service/oauth/authorize', '/service/deletions/{id}'],
   /** What an agent asks, and no person: hosted_owner_*_test.go. */
   forAgents: ['/service/mcp', '/service/oauth/register', '/service/oauth/token', '/service/apps/{id}/disconnect', '/.well-known/oauth-protected-resource/service/mcp', '/.well-known/oauth-authorization-server/service'],
-  templates: ['service_approve.html'], partsOf: { 'account.html': { says: ['Agents that run the service'] } },
+  templates: ['service_approve.html', 'service_delete.html'], partsOf: { 'account.html': { says: ['Agents that run the service'] } },
 };
 
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
