@@ -79,10 +79,12 @@ func TestAFieldForAFile(t *testing.T) { // GRD-D25, GRD-AC51, T17-3, T17-7
 		{"a file with nothing in it", "/f/f2", []entry{chosen("cv", "cv.pdf", "")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
 		{"nothing chosen", "/f/f2", []entry{hello, none}, "/f/f2/thanks", fields{"message": "hello"}},
 		{"nothing chosen, and nothing else", "/f/f2", []entry{none, chosen("photo", "", "")}, nothing, nil},
-		{"several files of one field", "/f/f2", []entry{cv, chosen("cv", "second.pdf", "%PDF")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
+		{"several files of one field", "/f/f2", []entry{cv, chosen("cv", "second.pdf", "%PDF")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept), second.pdf (file not kept)"}},
+		{"the same file twice, and none", "/f/f2", []entry{cv, none, cv}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
 		{"nothing chosen, and a text of the same name", "/f/f2", []entry{none, text("cv", "I have none")}, "/f/f2/thanks", fields{"cv": "I have none"}},
-		{"a text, and a file of the same name", "/f/f2", []entry{text("cv", "see the file"), cv}, "/f/f2/thanks", fields{"cv": "see the file"}},
-		{"a file, and a text of the same name", "/f/f2", []entry{cv, text("cv", "see the file")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
+		{"a text, and a file of the same name", "/f/f2", []entry{text("cv", "see the file"), cv}, "/f/f2/thanks", fields{"cv": "see the file, cv.pdf (file not kept)"}},
+		{"a file, and a text of the same name", "/f/f2", []entry{cv, text("cv", "see the file")}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept), see the file"}},
+		{"an empty text, and a file of the same name", "/f/f2", []entry{text("cv", ""), cv}, "/f/f2/thanks", fields{"cv": "cv.pdf (file not kept)"}},
 		{"a file without a field's name", "/f/f2", []entry{hello, chosen("", "cv.pdf", "%PDF")}, "/f/f2/thanks", fields{"message": "hello", "": "cv.pdf (file not kept)"}},
 		{"text that looks like a file", "/f/f2", []entry{text("cv", "paper.pdf (file not kept)")}, "/f/f2/thanks", fields{"cv": "paper.pdf (file not kept)"}},
 
@@ -92,16 +94,22 @@ func TestAFieldForAFile(t *testing.T) { // GRD-D25, GRD-AC51, T17-3, T17-7
 		{"one named like an address", "/f/f2", []entry{chosen("email", "ada@example.org", "%PDF"), hello}, address, nil},
 		{"one named like an address with a name", "/f/f2", []entry{chosen("Email", "Ada <ada@example.org>", "%PDF"), hello}, address, nil},
 		{"a file and then an address", "/f/f2", []entry{chosen("email", "eve@example.org", "%PDF"), email}, address, nil},
-		{"an address and then a file", "/f/f2", []entry{email, chosen("email", "eve@example.org", "%PDF")}, "/f/f2/thanks", fields{"email": "ada@example.org"}},
+		{"an address and then a file", "/f/f2", []entry{email, chosen("email", "eve@example.org", "%PDF")}, address, nil},
+		{"an address and then a file named like it", "/f/f2", []entry{email, chosen("email", "ada@example.org", "%PDF")}, address, nil},
+		{"no address and then a file named like one", "/f/f2", []entry{text("email", ""), chosen("email", "eve@example.org", "%PDF"), hello}, address, nil},
+		{"an address and then no file", "/f/f2", []entry{email, chosen("email", "", "")}, "/f/f2/thanks", fields{"email": "ada@example.org"}},
 		{"no file in the place of the address", "/f/f2", []entry{chosen("email", "", ""), hello}, "/f/f2/thanks", fields{"message": "hello"}},
 		{"a sign-up with a file in the place of the address", "/w/w2", []entry{chosen("email", "cv.pdf", "%PDF"), text("name", "Ada")}, address, nil},
 		{"a sign-up with one named like an address", "/w/w2", []entry{chosen("email", "ada@example.org", "%PDF")}, address, nil},
+		{"a sign-up with an address and then a file named like it", "/w/w2", []entry{email, chosen("email", "ada@example.org", "%PDF")}, address, nil},
+		{"a sign-up with no address and then a file named like one", "/w/w2", []entry{text("email", ""), chosen("email", "ada@example.org", "%PDF")}, address, nil},
 		{"a sign-up with no file in the place of the address", "/w/w2", []entry{chosen("email", "", ""), text("name", "Ada")}, needed, nil},
 		{"a sign-up with nothing chosen", "/w/w2", []entry{chosen("email", "", "")}, nothing, nil},
 
 		// What is for us alone.
 		{"a file as the page to go to", "/f/f3", []entry{hello, chosen("_redirect", "other", "x")}, "https://shop.example/thanks", fields{"message": "hello"}},
 		{"a file as the hidden field", "/f/f2", []entry{hello, chosen("_honeypot", "x", "x")}, "/f/f2/thanks", nil},
+		{"nothing, and then a file as the hidden field", "/f/f2", []entry{text("_honeypot", ""), hello, chosen("_honeypot", "x", "x")}, "/f/f2/thanks", nil},
 		{"no file as the hidden field", "/f/f2", []entry{hello, chosen("_honeypot", "", "")}, "/f/f2/thanks", fields{"message": "hello"}},
 		{"only a file that is for us", "/f/f2", []entry{chosen("_subject", "x", "x")}, nothing, nil},
 	} {
@@ -212,6 +220,13 @@ func TestAFileMakesNoMessageLookLikeSpam(t *testing.T) { // GRD-AC51, T17-3
 	photos := []entry{chosen("photo1", "IMG_4711.JPG", "x"), chosen("photo2", "IMG_4712.JPG", "x"), chosen("photo3", "DSC_0042.JPG", "x")}
 	scans := []entry{chosen("a", "XKQWRTPL-2291.pdf", "x"), chosen("b", "aGVsbG8gV29ybGQ.png", "x"), chosen("name", "bcdfghjk.pdf", "x"), chosen("c", "WhatsApp Image 2026-12-22 at 10.14.03.jpeg", "x"), chosen("d", "mtlg_dwg_rvt.dwg", "x")}
 	odd := text("message", "XKQWRTPL")
+	ofOne := func(field string, files ...entry) (out []entry) { // as from a field that takes several
+		for _, f := range files {
+			f.name = field
+			out = append(out, f)
+		}
+		return out
+	}
 	for i, tt := range []struct {
 		what  string
 		sent  []entry
@@ -221,6 +236,11 @@ func TestAFileMakesNoMessageLookLikeSpam(t *testing.T) { // GRD-AC51, T17-3
 		{"photos", append([]entry{hello}, photos...), 0, false},
 		{"only photos", photos, 0, false},
 		{"scans", append([]entry{hello}, scans...), 0, false},
+		{"photos in one field", append([]entry{hello}, ofOne("photos", photos...)...), 0, false},
+		{"scans in one field", append([]entry{hello}, ofOne("scans", scans...)...), 0, false},
+		{"photos and odd words in one field", append(ofOne("photos", photos...), text("photos", "XKQWRTPL")), 3, false},
+		{"odd words and photos in one field", append([]entry{text("photos", "XKQWRTPL")}, ofOne("photos", photos...)...), 3, false},
+		{"photos and a link in code in one field", append(ofOne("photos", photos...), text("photos", `<a href="http://example.org/offer">look</a>`)), 6, true},
 		{"photos and odd words", append([]entry{odd}, photos...), 3, false},
 		{"a photo and a link in code", append([]entry{text("message", `<a href="http://example.org/offer">look</a>`)}, photos...), 6, true},
 		{"a photo from somebody blocked", append([]entry{text("email", "blocked@example.org")}, photos...), 6, true},

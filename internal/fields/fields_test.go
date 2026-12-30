@@ -54,13 +54,14 @@ func TestOnlyTheChosenFieldsAreKept(t *testing.T) { // ACT-AC24, ACT-R12
 		"a name with brackets":         {only(Field{"interests[]", Text, true}), sent("interests[]", "boxes"), values{"interests[]": "boxes"}},
 		"not without the brackets":     {only(Field{"interests[]", Text, false}), sent("interests", "boxes"), values{}},
 		"names of a language":          {only(Field{"__proto__", Text, true}, Field{"<b>", Text, true}, Field{"How many", Number, true}), sent("__proto__", "a", "<b>", "b", "How many", "3"), values{"__proto__": "a", "<b>": "b", "How many": "3"}},
-		"sent twice":                   {list, sent("name", "Ada", "name", "Eve"), values{"name": "Ada"}},
+		"twice, empty first":           {list, sent("name", "", "name", "Ada"), values{"name": "Ada"}},
+		"sent twice":                   {list, sent("name", "Ada", "name", "Eve"), values{"name": "Ada, Eve"}},
 		"others in two spellings":      {list, sent("name", "Ada", "Phone", "1", "phone", "2"), values{"name": "Ada"}},
 		"an optional one is empty":     {list, sent("name", "Ada", "message", ""), values{"name": "Ada", "message": ""}},
 		"only others":                  {only(Field{"name", Text, false}), sent("company", "Boxworks"), values{}},
 		"as it was typed":              {only(Field{"n", Number, true}, Field{"e", Email, true}, Field{"t", Text, true}, Field{"l", Long, true}), sent("n", " +1,5 ", "e", " Ada <ada@b.example> ", "t", " hello ", "l", " a\r\nb "), values{"n": " +1,5 ", "e": " Ada <ada@b.example> ", "t": " hello ", "l": " a\r\nb "}},
 		"nothing was ever chosen":      {Rules{}, sent("name", "Ada"), values{}},
-		"any":                          {Rules{Any: true}, sent("name", "Ada", "Name", "Eve", " x ", "1", "name", "Ida"), values{"name": "Ada", "Name": "Eve", " x ": "1"}},
+		"any":                          {Rules{Any: true}, sent("name", "Ada", "Name", "Eve", " x ", "1", "name", "Ida"), values{"name": "Ada, Ida", "Name": "Eve", " x ": "1"}},
 		"any, with a list from before": {Rules{Any: true, List: []Field{{"phone", Number, true}}}, sent("name", "Ada", "Phone", "none"), values{"name": "Ada", "Phone": "none"}},
 	} {
 		t.Run(what, func(t *testing.T) {
@@ -130,7 +131,7 @@ func TestEveryReasonIsGivenAtOnceInTheOwnersOrder(t *testing.T) { // ACT-AC25, d
 		"in two, one with blanks":  {sent("name", "Ada", " name", "Eve", "email", "ada@b.example", "about", "hello"), []Problem{{"name", SentTwice}}},
 		"in two, one empty":        {sent("name", "Ada", "Name", "", "email", "ada@b.example", "about", "hello"), []Problem{{"name", SentTwice}}},
 		"an optional one in two":   {sent("name", "Ada", "city", "", "City", "", "email", "ada@b.example", "about", "hello"), []Problem{{"city", SentTwice}}},
-		"twice, empty first":       {sent("name", "", "name", "Ada", "email", "ada@b.example", "about", "hello"), []Problem{{"name", Missing}}},
+		"twice, both empty":        {sent("name", "", "name", " ", "email", "ada@b.example", "about", "hello"), []Problem{{"name", Missing}}},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -191,6 +192,24 @@ func TestAFileInAChosenField(t *testing.T) { // ACT-AC25 (default)
 	}
 }
 
+// keeps says whether value is what is kept of a field that was sent with these values (TAG-R14, design
+// E23), worked out one by one.
+func keeps(value string, sent []string) bool {
+	var want []string
+	for _, one := range sent {
+		if !sender.Blank(one) && !slices.Contains(want, one) {
+			want = append(want, one)
+		}
+	}
+	if want == nil && len(sent) > 1 {
+		return sender.Blank(value)
+	}
+	if want == nil {
+		return value == sent[0]
+	}
+	return value == strings.Join(want, ", ")
+}
+
 // TestAMessageIsWholeOrRefused is what holds for any rules and any post: either every chosen field
 // is as its rule says and nothing else is there, or each reason names a field of the list, once and
 // in its order, and says nothing that was sent.
@@ -245,7 +264,7 @@ func TestAMessageIsWholeOrRefused(t *testing.T) { // ACT-AC24, ACT-AC25
 			switch {
 			case len(spelled) > 1:
 				t.Fatalf("ACT-AC25 %s: %q came in two spellings, and one was picked", where, f.Name)
-			case has != (len(spelled) == 1), has && value != post.Values[spelled[0]][0]:
+			case has != (len(spelled) == 1), has && !keeps(value, post.Values[spelled[0]]):
 				t.Fatalf("ACT-AC24 %s: %q is kept as %q", where, f.Name, value)
 			case f.Required && sender.Blank(value):
 				t.Fatalf("ACT-AC25 %s: %q is needed, and was not there", where, f.Name)

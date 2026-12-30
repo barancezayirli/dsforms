@@ -206,6 +206,7 @@ type anInstall struct {
 	s        *store.Store
 	owner    *visitor
 	token    string
+	asked    int // how often an agent asked, each time from a computer of its own
 	box      *postbox.Box
 	passedOn noted
 }
@@ -248,6 +249,8 @@ func (in *anInstall) agentSees(id string) string {
 	in.t.Helper()
 	req := mcpRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_submission","arguments":{"submission_id":"`+id+`"}}}`, in.token)
 	req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+	in.asked++
+	req.Header.Set("X-Forwarded-For", fmt.Sprintf("2001:db8:a::%x", in.asked))
 	a := must(in.t, newVisitor(in.t, in.r).send(req), 200)
 	_, text, _ := strings.Cut(a.body, "{")
 	var said struct {
@@ -407,8 +410,17 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 		{"code", "/f/f2", []entry{text(`<b onclick="x">`, `<script>alert("1")</script>{{.}}`)}, "/f/f2/thanks", "", &row{fields: fields{`<b onclick="x">`: `<script>alert("1")</script>{{.}}`}}},
 		{"an empty field", "/f/f2", []entry{text("name", ""), hello}, "/f/f2/thanks", "", &row{fields: fields{"name": "", "message": "hello"}}},
 		{"nothing but an empty field", "/f/f2", []entry{text("message", "")}, "/f/f2/thanks", "", &row{fields: fields{"message": ""}}},
-		{"a field sent twice", "/f/f2", []entry{text("message", "first"), text("x", "y"), text("message", "second")}, "/f/f2/thanks", "", &row{fields: fields{"message": "first", "x": "y"}}},
-		{"a field sent twice, empty first", "/f/f2", []entry{text("message", ""), text("message", "second")}, "/f/f2/thanks", "", &row{fields: fields{"message": ""}}},
+		{"a field sent twice", "/f/f2", []entry{text("message", "first"), text("x", "y"), text("message", "second")}, "/f/f2/thanks", "", &row{fields: fields{"message": "first, second", "x": "y"}}},
+		{"a field sent twice, empty first", "/f/f2", []entry{text("message", ""), text("message", "second")}, "/f/f2/thanks", "", &row{fields: fields{"message": "second"}}},
+		{"three boxes of one name", "/f/f2", []entry{text("tools", "Design"), text("name", "Ada"), text("tools", "Hosting"), text("tools", "Support")}, "/f/f2/thanks", "", &row{fields: fields{"tools": "Design, Hosting, Support", "name": "Ada"}}},
+		{"boxes, some empty and some the same", "/f/f2", []entry{text("tools", ""), text("tools", "Hosting"), text("tools", " \t"), text("tools", "Design"), text("tools", "Hosting"), text("tools", "")}, "/f/f2/thanks", "", &row{fields: fields{"tools": "Hosting, Design"}}},
+		{"one box, with blanks around it", "/f/f2", []entry{text("tools", " Design "), hello}, "/f/f2/thanks", "", &row{fields: fields{"tools": " Design ", "message": "hello"}}},
+		{"boxes with commas", "/f/f2", []entry{text("tools", "Design, print"), text("tools", "Design"), text("tools", ",")}, "/f/f2/thanks", "", &row{fields: fields{"tools": "Design, print, Design, ,"}}},
+		{"a hidden field before its box", "/f/f2", []entry{text("news", "0"), text("news", "1")}, "/f/f2/thanks", "", &row{fields: fields{"news": "0, 1"}}},
+		{"boxes with nothing in them", "/f/f2", []entry{text("tools", ""), text("tools", ""), hello}, "/f/f2/thanks", "", &row{fields: fields{"tools": "", "message": "hello"}}},
+		{"boxes whose names only look alike", "/f/f2", []entry{text("tools", "a"), text("Tools", "b"), text("tools[]", "c"), text("tools", "d"), text("tools[]", "e")}, "/f/f2/thanks", "", &row{fields: fields{"tools": "a, d", "Tools": "b", "tools[]": "c, e"}}},
+		{"boxes with lines, and in any script", "/f/f2", []entry{text("名前", "one\r\ntwo"), text("名前", "你好")}, "/f/f2/thanks", "", &row{fields: fields{"名前": "one\r\ntwo, 你好"}}},
+		{"a field without a name, twice", "/f/f2", []entry{text("", "a"), text("", "b")}, "/f/f2/thanks", "", &row{fields: fields{"": "a, b"}}},
 		{"a field without a name", "/f/f2", []entry{text("", "nameless"), hello}, "/f/f2/thanks", "", &row{fields: fields{"": "nameless", "message": "hello"}}},
 
 		{"a page to go to", "/f/f2", []entry{text("_redirect", "/other"), hello, text("_subject", "x")}, "/other", "", &row{fields: fields{"message": "hello"}}},
@@ -416,6 +428,9 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 		{"a page it does not allow", "/f/f3", []entry{hello, text("_redirect", "https://else.example/")}, "https://shop.example/thanks", "", &row{fields: fields{"message": "hello"}}},
 		{"a page to go to in the address", "/f/f2?_redirect=/other", []entry{hello}, "/other", "", &row{fields: fields{"message": "hello"}}},
 		{"a page in both places", "/f/f2?_redirect=/other", []entry{hello, text("_redirect", "/mine")}, "/mine", "", &row{fields: fields{"message": "hello"}}},
+		{"two pages to go to", "/f/f2", []entry{text("_redirect", "/other"), hello, text("_redirect", "/second")}, "/other", "", &row{fields: fields{"message": "hello"}}},
+		{"two pages, the first not allowed", "/f/f3", []entry{text("_redirect", "https://else.example/"), text("_redirect", "https://shop.example/other"), hello}, "https://shop.example/thanks", "", &row{fields: fields{"message": "hello"}}},
+		{"two pages, the second not allowed", "/f/f3", []entry{text("_redirect", "https://shop.example/other"), text("_redirect", "https://else.example/"), hello}, "https://shop.example/other", "", &row{fields: fields{"message": "hello"}}},
 		{"a field in the address", "/f/f2?message=hello", []entry{text("name", "Ada")}, "/f/f2/thanks", "", &row{fields: fields{"name": "Ada"}}},
 
 		{"nothing", "/f/f2", nil, nothing, "no form data\n", nil},
@@ -423,9 +438,20 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 		{"only a field in the address", "/f/f2?message=hello", nil, nothing, "no form data\n", nil},
 		{"an address that is none", "/f/f2", []entry{text("email", "ada"), hello}, address, "invalid email\n", nil},
 		{"two addresses", "/f/f2", []entry{text("email", "ada@example.org"), text("Email", "eve@example.org")}, address, "invalid email\n", nil},
+		{"an address twice", "/f/f2", []entry{text("email", "ada@example.org"), hello, text("email", "ada@example.org")}, "/f/f2/thanks", "", &row{fields: fields{"email": "ada@example.org", "message": "hello"}}},
+		{"an address behind an empty one", "/f/f2", []entry{text("email", ""), text("email", "ada@example.org"), text("email", " "), hello}, "/f/f2/thanks", "", &row{fields: fields{"email": "ada@example.org", "message": "hello"}}},
+		{"an empty address twice", "/f/f2", []entry{text("email", ""), text("email", " "), hello}, "/f/f2/thanks", "", &row{fields: fields{"message": "hello"}}},
+		{"nothing but an empty address twice", "/f/f2", []entry{text("email", ""), text("email", "")}, nothing, "no form data\n", nil},
+		{"two addresses under one name", "/f/f2", []entry{text("email", "ada@example.org"), text("email", "eve@example.org"), hello}, address, "invalid email\n", nil},
+		{"an address, and then what is none", "/f/f2", []entry{text("email", "ada@example.org"), text("email", "call me"), hello}, address, "invalid email\n", nil},
+		{"what is no address, and then one", "/f/f2", []entry{text("Email", "call me"), text("Email", "ada@example.org"), hello}, address, "invalid email\n", nil},
 		{"the hidden field filled in", "/f/f2", []entry{hello, text("_honeypot", "x")}, "/f/f2/thanks", "", nil},
 		{"the hidden field with a blank, and a page", "/f/f3", []entry{text("_honeypot", " "), hello}, "https://shop.example/thanks", "", nil},
 		{"the hidden field left empty", "/f/f2", []entry{text("_honeypot", ""), hello}, "/f/f2/thanks", "", &row{fields: fields{"message": "hello"}}},
+		{"the hidden field empty, and then filled in", "/f/f2", []entry{text("_honeypot", ""), hello, text("_honeypot", "x")}, "/f/f2/thanks", "", nil},
+		{"the hidden field filled in the third time, and a page", "/f/f3", []entry{text("_honeypot", ""), text("_honeypot", ""), text("_honeypot", " "), text("_honeypot", ""), hello}, "https://shop.example/thanks", "", nil},
+		{"the hidden field filled in, and then empty", "/f/f2", []entry{text("_honeypot", "x"), text("_honeypot", ""), hello}, "/f/f2/thanks", "", nil},
+		{"the hidden field left empty twice", "/f/f2", []entry{text("_honeypot", ""), hello, text("_honeypot", "")}, "/f/f2/thanks", "", &row{fields: fields{"message": "hello"}}},
 		{"the hidden field in the address", "/f/f2?_honeypot=x", []entry{hello}, "/f/f2/thanks", "", nil},
 
 		{"a link in code", "/f/f2", []entry{link}, "/f/f2/thanks", "", &row{fields: fields{"message": link.value}, held: true, score: 6}},
@@ -434,13 +460,21 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 		{"letters that are no word", "/f/f2", []entry{text("message", "XKQWRTPL")}, "/f/f2/thanks", "", &row{fields: fields{"message": "XKQWRTPL"}, score: 3}},
 		{"somebody blocked", "/f/f2", []entry{text("email", "Blocked@Example.org"), hello}, "/f/f2/thanks", "", &row{fields: fields{"email": "Blocked@Example.org", "message": "hello"}, held: true, score: 6}},
 		{"somebody let in", "/f/f3", []entry{link, text("email", "friend@example.org")}, "https://shop.example/thanks", "", &row{fields: fields{"email": "friend@example.org", "message": link.value}}},
+		{"words of the filter in the third box", "/f/f2", []entry{text("tools", "Design"), text("tools", "Hosting"), text("tools", "Casino in a ZEPPELIN")}, "/f/f2/thanks", "", &row{fields: fields{"tools": "Design, Hosting, Casino in a ZEPPELIN"}, held: true, score: 10}},
+		{"one word of it in each box", "/f/f2", []entry{text("tools", "a casino"), text("tools", "a zeppelin")}, "/f/f2/thanks", "", &row{fields: fields{"tools": "a casino, a zeppelin"}, held: true, score: 10}},
+		{"a link in code behind an empty box", "/f/f2", []entry{text("message", ""), text("message", "hello"), link}, "/f/f2/thanks", "", &row{fields: fields{"message": "hello, " + link.value}, held: true, score: 6}},
+		{"letters that are no word in the second box", "/f/f2", []entry{text("message", "hello"), text("message", "XKQWRTPL")}, "/f/f2/thanks", "", &row{fields: fields{"message": "hello, XKQWRTPL"}, score: 3}},
+		{"somebody blocked, behind an empty address", "/f/f2", []entry{text("email", ""), text("email", "blocked@example.org"), hello}, "/f/f2/thanks", "", &row{fields: fields{"email": "blocked@example.org", "message": "hello"}, held: true, score: 6}},
+		{"somebody let in, twice", "/f/f3", []entry{text("email", "friend@example.org"), link, text("email", "friend@example.org")}, "https://shop.example/thanks", "", &row{fields: fields{"email": "friend@example.org", "message": link.value}}},
+		{"somebody let in, and then another", "/f/f3", []entry{link, text("email", "friend@example.org"), text("email", "eve@example.org")}, address, "invalid email\n", nil},
+		{"another, and then somebody let in", "/f/f3", []entry{link, text("email", "eve@example.org"), text("email", "friend@example.org")}, address, "invalid email\n", nil},
 		{"one computer, once", "/f/f2", []entry{text("again", "1")}, "/f/f2/thanks", "", &row{fields: fields{"again": "1"}}},
 		{"one computer, twice", "/f/f2", []entry{text("again", "2")}, "/f/f2/thanks", "", &row{fields: fields{"again": "2"}}},
 		{"one computer, too often", "/f/f2", []entry{text("again", "3")}, "/f/f2/thanks", "", &row{fields: fields{"again": "3"}, held: true, score: 6}},
 
 		{"a sign-up", "/w/w2", []entry{text("email", "ada@example.org"), text("name", "Ada"), text("city", "Köln")}, "https://shop.example/in?position=1", `{"already_joined":false,"position":1,"success":true}` + "\n",
 			&row{email: "ada@example.org", place: 1, fields: fields{"name": "Ada", "city": "Köln"}}},
-		{"another, with a page to go to", "/w/w2", []entry{text("_redirect", "/in"), text("email", " Eve <Eve@example.org> "), text("email", "x")}, "/in?position=2", `{"already_joined":false,"position":2,"success":true}` + "\n",
+		{"another, with a page to go to", "/w/w2", []entry{text("_redirect", "/in"), text("email", " Eve <Eve@example.org> ")}, "/in?position=2", `{"already_joined":false,"position":2,"success":true}` + "\n",
 			&row{email: "Eve@example.org", place: 2, fields: fields{}}},
 		{"somebody who is on the list", "/w/w2", []entry{text("email", "ada@example.org"), text("city", "Bonn")}, "https://shop.example/in?position=1", `{"already_joined":true,"position":1,"success":true}` + "\n", nil},
 		{"the address in the address", "/w/w2?email=kenji@example.org", []entry{text("name", "Kenji")}, "https://shop.example/in?position=3", `{"already_joined":false,"position":3,"success":true}` + "\n",
@@ -452,14 +486,27 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 		{"a sign-up with an address that is none", "/w/w2", []entry{text("email", "ada")}, address, "invalid email\n", nil},
 		{"a sign-up with a field of two lines", "/w/w2", []entry{text("email", "omar@example.org"), text("a\r\nb", "1\r\n2")}, "https://shop.example/in?position=4", `{"already_joined":false,"position":4,"success":true}` + "\n",
 			&row{email: "omar@example.org", place: 4, fields: fields{"a\r\nb": "1\r\n2"}}},
+		{"a sign-up with the address twice, and boxes", "/w/w2", []entry{text("email", "mia@example.org"), text("tools", "Design"), text("email", "mia@example.org"), text("tools", ""), text("tools", "Hosting")}, "https://shop.example/in?position=5", `{"already_joined":false,"position":5,"success":true}` + "\n",
+			&row{email: "mia@example.org", place: 5, fields: fields{"tools": "Design, Hosting"}}},
+		{"a sign-up with an empty address first", "/w/w2", []entry{text("email", " "), text("email", "lena@example.org"), text("email", "")}, "https://shop.example/in?position=6", `{"already_joined":false,"position":6,"success":true}` + "\n",
+			&row{email: "lena@example.org", place: 6, fields: fields{}}},
+		{"a sign-up with one address in the form and one in the address", "/w/w2?email=eve@example.org", []entry{text("email", "noor@example.org")}, "https://shop.example/in?position=7", `{"already_joined":false,"position":7,"success":true}` + "\n",
+			&row{email: "noor@example.org", place: 7, fields: fields{}}},
+		{"a sign-up with two addresses", "/w/w2", []entry{text("email", "one@example.org"), text("email", "two@example.org")}, address, "invalid email\n", nil},
+		{"a sign-up with an address and a text", "/w/w2", []entry{text("email", "one@example.org"), text("email", "x")}, address, "invalid email\n", nil},
+		{"a sign-up with an empty address twice", "/w/w2", []entry{text("email", ""), text("email", " "), text("name", "Ada")}, needed, "email is required\n", nil},
+		{"a sign-up with the hidden field empty, and then filled in", "/w/w2", []entry{text("_honeypot", ""), text("email", "one@example.org"), text("_honeypot", "x")}, "https://shop.example/in?position=8", `{"already_joined":false,"position":8,"success":true}` + "\n", nil},
 
 		{"a form that is gone", "/f/gone", []entry{hello}, "This form is no longer here", `{"error":"form not found"}` + "\n", nil},
 		{"a list that is gone", "/w/gone", []entry{text("email", "ada@example.org")}, "This list is no longer here", `{"error":"waitlist not found"}` + "\n", nil},
 	}
-	emails, chats := 4, 0 // a confirmation for each address that joined
+	emails, chats := 0, 0
 	for _, p := range posts {
-		if p.left != nil && !p.left.held && strings.HasPrefix(p.path, "/f/") {
-			emails, chats = emails+1, chats+1
+		if p.left != nil && !p.left.held {
+			emails++ // of a sign-up the confirmation
+			if strings.HasPrefix(p.path, "/f/") {
+				chats++
+			}
 		}
 	}
 
