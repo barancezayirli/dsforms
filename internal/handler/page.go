@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -566,6 +567,14 @@ func (b *Base) Render(w http.ResponseWriter, file string, data any) {
 
 // mistake is what stops something from being saved, and the field it is about.
 type mistake struct{ Field, Text string }
+
+// ofRules are what internal/setup says is wrong, as a page shows it.
+func ofRules(found []setup.Mistake) (wrong mistakes) {
+	for _, one := range found {
+		wrong = append(wrong, mistake(one))
+	}
+	return wrong
+}
 
 // Mistake and Mistakes are those two for the pages of the hosted service.
 type (

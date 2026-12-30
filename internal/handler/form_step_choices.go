@@ -16,8 +16,8 @@ import (
 // stepChoosing is what a kind has to choose from, and the words for it.
 type stepChoosing struct {
 	of func(h *AdminHandler) ([]stepChoice, error)
-	// Pick stands in the field while nothing is chosen, and Missing under it when that is sent.
-	Pick, Missing string
+	// Pick stands in the field while nothing is chosen.
+	Pick string
 	// Gone is said on the page of a step whose own one is not there any more, GoneRow in its
 	// row of the list.
 	Gone, GoneRow string
@@ -32,7 +32,7 @@ type stepChoice struct{ ID, Name string }
 // waitlistChoices is that of "Add to a waitlist". What is not drawn: all but its page.
 var waitlistChoices = stepChoosing{
 	of:   (*AdminHandler).waitlists,
-	Pick: "Choose a waitlist", Missing: "Choose a waitlist.",
+	Pick: "Choose a waitlist",
 	Gone: waitlistIsGone, GoneRow: "This waitlist is gone",
 	None: "There is no waitlist yet.", Make: "Make a waitlist", MakeAt: "waitlists/new",
 }
@@ -101,16 +101,4 @@ func (h *AdminHandler) chooses(w http.ResponseWriter, data *stepFormData, stored
 		data.Options = append(data.Options, map[string]any{"Value": c.ID, "Label": c.Name, "Picked": c.ID == picked})
 	}
 	return true
-}
-
-// chosen is what was chosen, or what is wrong with what was sent.
-func (d stepFormData) chosen(typed string) (target, wrong string) {
-	id := strings.TrimSpace(typed)
-	switch {
-	case has(d.Choices, id):
-		return id, ""
-	case d.Gone && id == "":
-		return "", d.Choosing.Gone
-	}
-	return "", d.Choosing.Missing
 }

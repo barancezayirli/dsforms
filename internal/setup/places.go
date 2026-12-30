@@ -1,6 +1,14 @@
 package setup
 
-import "github.com/barancezayirli/formward/internal/store"
+import (
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+)
 
 // Places are those that the messages and the visitors of an organization, or of an install, go to
 // already. What an agent sets up works at once where it leads to one of them, and waits for a person
@@ -18,5 +26,104 @@ type Places struct {
 }
 
 // New says whether a step of this kind with this target leads to a place that is not among them.
-// Whatever it can't tell is new.
-func (p Places) New(kind store.StepKind, target string) bool { return true }
+// Whatever it can't tell is new. A step that is off, as one that waits is, makes no place known.
+func (p Places) New(kind store.StepKind, target string) bool {
+	switch kind {
+	case store.StepEmail:
+		return !p.writesTo(target)
+	case store.StepSlack, store.StepDiscord, store.StepWebhook:
+		return !p.calls(target)
+	case store.StepPage:
+		return !p.shows(target)
+	case store.StepWaitlist:
+		return false // the people stay with us
+	case store.StepTwenty:
+		return !p.Twenty
+	}
+	return true
+}
+
+// on says whether a step that is on is one that match takes.
+func (p Places) on(match func(store.Step) bool) bool {
+	return slices.ContainsFunc(p.Steps, func(s store.Step) bool { return s.On && match(s) })
+}
+
+// writesTo says whether an email already goes to the person that the text names.
+func (p Places) writesTo(target string) bool {
+	to, ok := mailbox(target)
+	is := func(other string) bool {
+		known, ok := mailbox(other)
+		return ok && known == to
+	}
+	return ok && (slices.ContainsFunc(p.People, is) || p.on(func(s store.Step) bool { return s.Kind == store.StepEmail && is(s.Target) }))
+}
+
+// mailbox is the one address that an email with this text goes to, in the spelling by which
+// addresses are compared.
+func mailbox(typed string) (string, bool) {
+	_, address, err := sender.ReadAddress(sender.WithoutDot(sender.TrimBlank(typed)))
+	if err != nil || !strings.Contains(address, "@") {
+		return "", false
+	}
+	return sender.Folded(address), true
+}
+
+// calls says whether messages already go to this address, as a chat or as a webhook.
+func (p Places) calls(target string) bool {
+	server, rest, ok := apart(target)
+	return ok && p.on(func(s store.Step) bool {
+		if s.Kind != store.StepSlack && s.Kind != store.StepDiscord && s.Kind != store.StepWebhook {
+			return false
+		}
+		knownServer, knownRest, ok := apart(s.Target)
+		return ok && knownServer == server && knownRest == rest
+	})
+}
+
+// shows says whether visitors already go to this page: it is our own, some form leads to it, or
+// the form that is set up leads to its site.
+func (p Places) shows(target string) bool {
+	if target == "" {
+		return true
+	}
+	server, rest, full := apart(target)
+	return (full || urlsafe.RelativePath(target)) && p.on(func(s store.Step) bool {
+		if s.Kind != store.StepPage {
+			return false
+		}
+		if !full {
+			return s.Target == target
+		}
+		knownServer, knownRest, ok := apart(s.Target)
+		return ok && knownServer == server && (knownRest == rest || p.Form != "" && s.FormID == p.Form)
+	})
+}
+
+// apart is a full web address as its scheme with its server, and all that stands behind them. How
+// the first two are written, and the port that a scheme has anyway, make no other place; everything
+// behind them does, since the words of an address can be its password. It is false for anything
+// else, and for one with a name before an "@" or a sign that two readers take in two ways.
+func apart(typed string) (server, rest string, ok bool) {
+	address := strings.TrimSpace(typed)
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.Hostname() == "" {
+		return "", "", false
+	}
+	_, after, found := strings.Cut(address, "://")
+	if !found {
+		return "", "", false
+	}
+	end := strings.IndexAny(after, "/?#")
+	if end < 0 {
+		end = len(after)
+	}
+	host := after[:end]
+	if strings.ContainsAny(host, `@\%`) {
+		return "", "", false
+	}
+	port := ":443"
+	if u.Scheme == "http" {
+		port = ":80"
+	}
+	return u.Scheme + "://" + strings.TrimSuffix(sender.ASCIILower(host), port), after[end:], true
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/setup"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -35,7 +36,7 @@ type WaitlistDoer struct {
 const (
 	alreadyOnList  = "Already on the list"
 	noConfirmed    = ", without a confirmation"
-	waitlistIsGone = "This waitlist is gone. Choose another"
+	waitlistIsGone = setup.WaitlistGone
 )
 
 // Do implements steps.Doer.

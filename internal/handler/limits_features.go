@@ -5,6 +5,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/setup"
 )
 
 // absent is what the box of a feature that is not in the plan says.
@@ -15,8 +16,8 @@ type absent struct{ icon, title, still string }
 var notInPlan = map[plan.Feature]absent{
 	plan.Agents: {"robot", "Agents are not in your plan",
 		"With agents in your plan you can let an agent read, sort and set up your forms."},
-	plan.Twenty:  {"paper-plane-tilt", "Twenty is not in your plan", "With Twenty in your plan you can send the people who write to you to Twenty."},
-	plan.Freebie: {"package", "A freebie is not in your plan", "With a freebie in your plan you can give something to whoever signs up."},
+	plan.Twenty:  {"paper-plane-tilt", setup.Words(plan.Twenty).Title, setup.Words(plan.Twenty).Text},
+	plan.Freebie: {"package", setup.Words(plan.Freebie).Title, setup.Words(plan.Freebie).Text},
 	plan.OwnName: {"paint-brush", "Taking the name off is not in your plan", "With this in your plan you can show only your own name."},
 }
 
@@ -49,15 +50,12 @@ func (a Asking) box(f plan.Feature) map[string]any {
 // plan that can't be read: that is neither yes nor no, and nothing says "not in your plan". One
 // beside a box is that whom to ask can't be read, and the box stands without it.
 func (b *Base) NotInPlan(r *http.Request, f plan.Feature) (box map[string]any, in bool, err error) {
-	if isNil(b.Plan) {
-		return nil, true, nil
+	var rules setup.Rules
+	if !isNil(b.Plan) {
+		rules.Plan = b.Plan
 	}
-	may, err := b.Plan.InForce()
-	if err != nil {
-		return nil, false, err
-	}
-	if may.Has(f) {
-		return nil, true, nil
+	if _, lacks, err := rules.Lacks(f); err != nil || !lacks {
+		return nil, err == nil, err
 	}
 	if !b.Can(r, roles.SeePlan) {
 		return nil, false, nil
