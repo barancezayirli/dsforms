@@ -120,7 +120,7 @@ func Open(dir string) (*Main, error) {
 		return nil, errors.Join(fmt.Errorf("open the main database %s: %w", name, err), db.Close())
 	}
 	db.SetMaxOpenConns(mostConnections)
-	agents, err := dbconn.OpenFileRenamed(address, agentNames)
+	agents, err := dbconn.OpenFileRenamed(address, agentNames, db)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}

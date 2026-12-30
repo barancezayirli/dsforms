@@ -223,7 +223,8 @@ address, its own sign-in and its own permissions, and it needs neither `MCP_ENAB
 nor `MCP_OAUTH`. An install has nothing of it.
 
 Add `<BASE_URL>/service/mcp` as an MCP server in the app. It asks you to sign in and
-to approve it, with what it may do:
+to approve it with your password, and with what it may do. An email tells you that an
+agent was let in:
 
 | Permission | Tools |
 |---|---|
@@ -238,7 +239,8 @@ refused where it has a link, an address or a domain in it. `set_limits` replaces
 organization's [exception](#plans-and-exceptions) until a day; a new last day ends it
 early.
 
-The numbers of a day and of a month are counted by UTC days. Messages count held ones,
+The numbers of a day and of a month are counted by UTC days, and begin when you upgrade to a
+version that has this: nothing from before is added up. Messages count held ones,
 and a payment that failed counts on the day it failed, also when it was paid later.
 
 Each use writes one line into [the log](#the-log), also one that was refused. Where

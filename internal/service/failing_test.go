@@ -168,6 +168,9 @@ func aFilledOne(t *testing.T) *filled {
 	f.announced, f.announcing = announced[0], announced[1]
 	w.must(second(w.ClaimAnnouncement(f.announcing, noon.Add(time.Hour), 2)))
 	f.checkedOmar = w.checked(f.omar.Username)
+	// A day of the tally that is older than any is kept, so that there is one to let go of.
+	_, err = w.DB().Exec("INSERT INTO daily (day, what, organization_id, mark, n) VALUES ('2000-01-01', 'sign_up', '', 0, 1)")
+	w.must(err)
 	return f
 }
 
@@ -311,6 +314,8 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.SetLimits(service.Exception{Organization: f.id, Why: "a friend", Exception: plan.Exception{Change: planForms(3), LastDay: noon.AddDate(0, 0, 9)}}, service.By{}, "set limits")
 		},
 		"CountFailedStep":  func(f *filled) error { return f.CountFailedStep(f.id, "refuses@x.example") },
+		"CountRefused":     func(f *filled) error { return f.CountRefused(f.id, "refuses@x.example") },
+		"LetGoOfDays":      func(f *filled) error { return f.LetGoOfDays() },
 		"EndAgentsBut":     func(f *filled) error { return f.EndAgentsBut(f.ada.ID) },
 		"LogCharges":       func(f *filled) error { return f.LogCharges(f.stopped, service.DidStopCharges, service.EndDone) },
 		"OrganizationGone": func(f *filled) error { return f.OrganizationGone(f.going) },

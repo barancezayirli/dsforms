@@ -27,17 +27,29 @@ const (
 )
 
 // daysKept is how long the numbers of a day stay: longer than the longest month, and than what is looked at
-// for misuse.
-const daysKept = 62
+// for misuse. The mark of an address goes sooner, once it is looked at no more, as the privacy page says.
+const (
+	daysKept  = 62
+	marksKept = MisuseDays
+)
 
-// addToDay adds to the number of a day, and lets go of the days that are older than are kept.
+// addToDay adds to the number of a day. It is called for each count, so what is old is left to LetGoOfDays:
+// to look for it reads every row of a month, and nobody else can write meanwhile.
 func (m *Main) addToDay(to dbconn.ExecQuerier, at time.Time, what, organization string, mark int64, n int) error {
 	if _, err := to.Exec("INSERT INTO daily (day, what, organization_id, mark, n) VALUES (?, ?, ?, ?, ?) "+
 		"ON CONFLICT (day, what, organization_id, mark) DO UPDATE SET n = n + excluded.n",
 		at.UTC().Format(time.DateOnly), what, organization, mark, n); err != nil {
 		return fmt.Errorf("add to the numbers of a day: %w", err)
 	}
-	if _, err := to.Exec("DELETE FROM daily WHERE day < ?", m.now().AddDate(0, 0, -daysKept).Format(time.DateOnly)); err != nil {
+	return nil
+}
+
+// LetGoOfDays removes the numbers of a day, and the marks, that are older than are kept. The daily work calls
+// it, whether anything is counted or not.
+func (m *Main) LetGoOfDays() error {
+	now := m.now()
+	if _, err := m.db.Exec("DELETE FROM daily WHERE day < ? OR (what = ? AND day < ?)", now.AddDate(0, 0, -daysKept).Format(time.DateOnly),
+		dayRefused, now.AddDate(0, 0, 1-marksKept).Format(time.DateOnly)); err != nil {
 		return fmt.Errorf("let go of old days: %w", err)
 	}
 	return nil
@@ -72,17 +84,30 @@ func (m *Main) countArrived(to dbconn.ExecQuerier, organization, month string, t
 }
 
 // CountFailedStep counts a step of a message that is given up. refused is the address that a mail server would
-// not take the email for, "" where it is none of that: it is kept as a number that only says whether two are
-// the same, and no address can be read from it.
+// not take the email for, "" where it is none of that.
 func (m *Main) CountFailedStep(organization, refused string) error {
+	return m.countFailure("count a step that failed", organization, true, refused)
+}
+
+// CountRefused counts an address that a mail server would not take an email for, where the email was no step
+// of a message.
+func (m *Main) CountRefused(organization, address string) error {
+	return m.countFailure("count an address that refused", organization, false, address)
+}
+
+// countFailure adds a failed step, an address that refused, or both. The address is kept as a number that only
+// says whether two are the same, and no address can be read from it.
+func (m *Main) countFailure(doing, organization string, step bool, refused string) error {
 	err := m.write(func(tx *sql.Tx) error {
 		// Of one that is being deleted, or is gone, nothing is kept any more.
 		var there bool
 		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL)", organization).Scan(&there); err != nil || !there {
 			return err
 		}
-		if err := m.addToDay(tx, m.now(), dayFailedStep, organization, 0, 1); err != nil {
-			return err
+		if step {
+			if err := m.addToDay(tx, m.now(), dayFailedStep, organization, 0, 1); err != nil {
+				return err
+			}
 		}
 		if refused == "" {
 			return nil
@@ -90,7 +115,7 @@ func (m *Main) CountFailedStep(organization, refused string) error {
 		return m.addToDay(tx, m.now(), dayRefused, organization, m.mark(organization, refused), 1)
 	})
 	if err != nil {
-		return failed("count a step that failed", err)
+		return failed(doing, err)
 	}
 	return nil
 }

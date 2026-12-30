@@ -22,6 +22,10 @@ import (
 // letIn is what the email about an agent that was let in is called.
 const letIn = "An agent was let in"
 
+// whoLooks is the table with who has the question of an agent open, so that its app isn't pushed out meanwhile: every look
+// at the page is noted there, also one that ends in nothing.
+const whoLooks = "owner_looks"
+
 // agentsPage is where the owner disconnects one, wherever their organizations are.
 const agentsPage = site + "/admin/account"
 
@@ -41,8 +45,8 @@ func TestLettingAnAgentInAsksForThePassword(t *testing.T) { // LCH-R9, LCH-AC9, 
 	}
 	refused := func(what string, got answer) {
 		t.Helper()
-		if codeOf(t, got) != "" || got.to != "" || was.Changed() != "" {
-			t.Errorf("LCH-R9 with %s he is sent to %q (%d), with %s", what, got.to, got.status, was.Changed())
+		if codeOf(t, got) != "" || got.to != "" || was.ChangedBut(whoLooks) != "" {
+			t.Errorf("LCH-R9 with %s he is sent to %q (%d), with %s", what, got.to, got.status, was.ChangedBut(whoLooks))
 		}
 		got.saysAll(t, "LCH-R9 with "+what, "Let Claude run the service?")
 		isAsWritten(t, "LCH-AC9 what is ticked with "+what, rightsTicked(got), map[string]bool{mayLook: false, mayStop: true, mayAskToDelete: false})
@@ -76,30 +80,76 @@ func TestLettingAnAgentInAsksForThePassword(t *testing.T) { // LCH-R9, LCH-AC9, 
 	}
 }
 
-// TestThePasswordForAnAgentCanNotBeTriedOut: the tries are counted with those of signing in, on either side.
+// TestThePasswordForAnAgentCanNotBeTriedOut: the tries are counted with those of signing in, on either side: as many from
+// one place, and as many for one email from many (as TestANewPasswordEndsTheCountsOfBefore has them). Nothing typed is no try.
 func TestThePasswordForAnAgentCanNotBeTriedOut(t *testing.T) { // LCH-R9, ORG-AC7
 	t.Parallel()
-	h := theService(t, withOwner)
-	a, ben := h.appAt(forTheOwner, "Claude"), h.as(h.ben, h.box)
-	page := ben.askedBy(a)
-	allows := func(password string) answer {
-		return ben.answers(page, "Allow", func(f url.Values) { f["scopes"] = []string{mayLook}; f.Set(approvesWith, password) })
-	}
-	_, last := slowed(t, "the password for an agent", func(int) answer { return allows(theirs) })
-	last.saysAll(t, "LCH-R9 after many", handler.TooManyTries, "Let Claude run the service?")
-	if got := allows(theirPassphrase); got.status != http.StatusTooManyRequests || codeOf(t, got) != "" {
-		t.Errorf("LCH-R9 the right one after too many is answered %d, want 429 as each", got.status)
-	}
-	if got := h.browser().signsIn(h.ben.Username, theirPassphrase); got.status != http.StatusTooManyRequests {
-		t.Errorf("LCH-R9 after too many at the page of approving, signing in is answered %d", got.status)
-	}
+	const one = "198.51.100.7"
+	for where, w := range map[string]struct {
+		most int
+		many bool
+	}{"from one place": {5, false}, "from many places": {20, true}} {
+		for how, atPage := range map[string]bool{"on the page": true, "at signing in": false} {
+			t.Run(how+", "+where, func(t *testing.T) {
+				t.Parallel()
+				h := theService(t, withOwner)
+				a := h.appAt(forTheOwner, "Claude")
+				// comes is a browser at the next place, and ben is one there in which he is signed in.
+				comes := func() *visitor {
+					if w.many {
+						return h.browser()
+					}
+					return newVisitor(t, from{one, h})
+				}
+				ben := func() *visitor {
+					v := h.as(h.ben, h.box)
+					v.r = comes().r
+					return v
+				}
+				allows := func(v *visitor, password string) answer {
+					return v.answers(v.askedBy(a), "Allow", func(f url.Values) { f["scopes"] = []string{mayLook}; f.Set(approvesWith, password) })
+				}
+				// He signed in here, with the password, before anybody tried any.
+				own := h.browser()
+				own.root = rootOf(h.box)
+				if own.signsIn(h.ben.Username, theirPassphrase); !reachesApp(own) {
+					t.Fatal("the password there is does not sign in")
+				}
 
-	h = theService(t, withOwner)
-	a, ben = h.appAt(forTheOwner, "Claude"), h.as(h.ben, h.box)
-	page = ben.askedBy(a)
-	slowed(t, "signing in as the owner", func(int) answer { return h.browser().signsIn(h.ben.Username, theirs) })
-	if got := allows(theirPassphrase); got.status != http.StatusTooManyRequests || codeOf(t, got) != "" {
-		t.Errorf("LCH-R9 after too many at signing in, the page of approving is answered %d", got.status)
+				for range w.most + 1 {
+					if got := allows(ben(), ""); got.status != http.StatusOK || !strings.Contains(got.reads(), handler.NotCurrentPassword) {
+						t.Fatalf("LCH-R9 with nothing typed he is answered %d: %.300s", got.status, got.reads())
+					}
+				}
+				after, last := slowed(t, "the password "+how, func(n int) answer {
+					if !atPage {
+						return comes().signsIn(h.ben.Username, theirs)
+					}
+					return allows(ben(), []string{theirs, " "}[n%2]) // a blank is a password too
+				})
+				if after != w.most {
+					t.Errorf("LCH-R9 %d wrong ones are looked at, want %d", after, w.most)
+				}
+				if atPage {
+					last.saysAll(t, "LCH-R9 after many", handler.TooManyTries, "Let Claude run the service?")
+				}
+				got := allows(ben(), theirPassphrase)
+				if got.status != http.StatusTooManyRequests || codeOf(t, got) != "" {
+					t.Errorf("LCH-R9 the right one after too many is answered %d, want 429 as each", got.status)
+				}
+				got.saysAll(t, "LCH-R9 the right one after too many", handler.TooManyTries)
+				if got := comes().signsIn(h.ben.Username, theirPassphrase); got.status != http.StatusTooManyRequests {
+					t.Errorf("LCH-R9 after too many, signing in is answered %d, want 429", got.status)
+				}
+				if h.getsIn(h.ben.Username, theirPassphrase) == w.many {
+					t.Errorf("LCH-R9 from a place where nobody tried any the right one signs in: %v", !w.many)
+				}
+				// Nobody else shuts him out of the browser in which he signed in.
+				if got := allows(own, theirPassphrase); codeOf(t, got) == "" {
+					t.Errorf("LCH-R9 in the browser in which he signed in he is answered %d: %.300s", got.status, got.reads())
+				}
+			})
+		}
 	}
 }
 

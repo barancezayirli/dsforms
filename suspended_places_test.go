@@ -95,6 +95,7 @@ var judgedPlaces = map[string]string{
 	"internal/cli restoring.use: Use":                     "goes on: a copy is put back, and what is suspended stays so",
 	"internal/handler Digest.Start: At":                   "goes on: of an install, which nobody suspends",
 	"internal/handler WaitlistSubmitHandler.Handle: Go":   "closed: nobody signs up",
+	"internal/hosted Accounts.TellOfAgent: Go":            "goes on: an email to whoever runs the service about their own account",
 	"internal/hosted Accounts.confirm: Go":                "goes on: an email to a person about their own account",
 	"internal/hosted Accounts.forgot: Go":                 "goes on: an email to a person about their own account",
 	"internal/hosted Accounts.mailTerms: Go":              "goes on: an email to a person about their own account (TestWhoeverIsNewHasTheTermsInFull)",

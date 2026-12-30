@@ -268,9 +268,10 @@ type consentData struct {
 	Asked string
 	// Box stands in place of the rights where the plan of the organization has no agents.
 	Box limitBox
-	// Rights and Wrong are of the page for an agent that runs the service.
-	Rights []rightBox
-	Wrong  string
+	// The rest is of the page for an agent that runs the service: its boxes, what is wrong with them and
+	// with the password, and that too many passwords were tried.
+	Rights                        []rightBox
+	Wrong, PasswordWrong, TooMany string
 }
 
 // AuthorizePage validates an authorization request and shows the consent page.
@@ -341,8 +342,8 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 
 	if action != "approve" {
 		// The app is looked at no more. A no that can't be noted is a no all the same.
-		if h.Of != nil {
-			if err := h.Of.LetGo(client.ID, user.ID); err != nil {
+		if looks := h.looks(); looks != nil {
+			if err := looks.LetGo(client.ID, user.ID); err != nil {
 				log.Printf("oauth: letting client %s go: %v", client.ID, err)
 			}
 		}
@@ -368,6 +369,12 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// To let an agent run the service takes the password, so that a session somebody else got hold of
+	// isn't enough.
+	if h.Apart != nil && !h.proved(w, r, client, req, choice, user) {
+		return
+	}
+
 	code, err := h.Store.CreateAuthCode(access.AuthCode{
 		ClientID:      client.ID,
 		UserID:        user.ID,
@@ -382,8 +389,13 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeServerError, "")
 		return
 	}
-	h.logDecision(user, "approved", client, fmt.Sprintf(" with scopes %s, %s",
-		strings.Join(scopes, ","), access.ParseFormScope(strings.Join(formIDs, ","))))
+	with := " with scopes " + strings.Join(scopes, ",")
+	if h.Apart == nil {
+		with += fmt.Sprintf(", %s", access.ParseFormScope(strings.Join(formIDs, ",")))
+	} else {
+		h.Apart.LetIn(user, client, h.Apart.labels(scopes))
+	}
+	h.logDecision(user, "approved", client, with)
 
 	h.redirect(w, r, req.RedirectURI, url.Values{
 		"code":  {code},
@@ -417,10 +429,10 @@ func (h *OAuthHandler) trustedClient(w http.ResponseWriter, r *http.Request, cli
 }
 
 // logDecision says who let which app in, or didn't. Of an agent that runs the service the log has the ids
-// alone; what it may do is on the account page.
+// and what it may do, in our own words, and nothing that the app calls itself.
 func (h *OAuthHandler) logDecision(user access.User, decided string, client access.OAuthClient, with string) {
 	if h.Apart != nil {
-		log.Printf("service: account %s %s the agent %s", user.ID, decided, client.ID)
+		log.Printf("service: account %s %s the agent %s%s", user.ID, decided, client.ID, with)
 		return
 	}
 	log.Printf("oauth: %s %s client %s (%q)%s", h.loggedUser(user), decided, client.ID, client.Name, with)
@@ -491,12 +503,17 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 	choosing := choiceFrom(r.Context())
 	req.Organization = choosing.chosen
 	if h.Apart != nil {
-		h.renderApart(w, user.ID, client, req, choice, wrong)
+		if err := h.lookedAt(client.ID, user.ID); err != nil {
+			log.Printf("oauth: the page of approving client %s: %v", client.ID, err)
+			h.renderUnchecked(w, http.StatusServiceUnavailable)
+			return
+		}
+		h.renderApart(w, status, user.ID, client, req, choice, wrong, "")
 		return
 	}
 	box, err := h.standsInTheWay(r, client.ID)
-	if err == nil && h.Of != nil {
-		err = h.Of.LookedAt(client.ID, user.ID, time.Now().Add(oauth.ConsentTTL))
+	if err == nil {
+		err = h.lookedAt(client.ID, user.ID)
 	}
 	if err != nil {
 		log.Printf("oauth: the page of approving client %s: %v", client.ID, err)
@@ -539,6 +556,25 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 		data.Asked = askedFor
 	}
 	h.renderPage(w, status, data)
+}
+
+// looks is who keeps note of who has a question open here: nil on an install.
+func (h *OAuthHandler) looks() Looks {
+	switch {
+	case h.Of != nil:
+		return h.Of
+	case h.Apart != nil:
+		return h.Apart.Looks
+	}
+	return nil
+}
+
+// lookedAt notes that userID has the question of an app open for as long as it can be answered.
+func (h *OAuthHandler) lookedAt(clientID, userID string) error {
+	if looks := h.looks(); looks != nil {
+		return looks.LookedAt(clientID, userID, time.Now().Add(oauth.ConsentTTL))
+	}
+	return nil
 }
 
 // What the page says where it goes nowhere.

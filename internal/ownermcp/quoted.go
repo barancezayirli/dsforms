@@ -1,6 +1,7 @@
 package ownermcp
 
 import (
+	"html"
 	"regexp"
 	"strings"
 	"unicode"
@@ -26,18 +27,38 @@ var linked = regexp.MustCompile(`(?i)//|(?:javascript|data|mailto|vbscript|file|
 // aTag is the start of what reads as HTML.
 var aTag = regexp.MustCompile(`<(\s*/?\s*[a-zA-Z!])`)
 
+// backslashed is a sign that Markdown shows without the backslash before it.
+var backslashed = regexp.MustCompile(`\\([!-/:-@\[-\x60{-~])`)
+
+// longestRead is how much of a text is looked at, in signs: far more than what is kept of it.
+const longestRead = 4000
+
+// asRead is a text as whoever reads it sees it who takes it for Markdown or HTML, without the signs that
+// nobody sees and with each break of a line as a blank. It is read until nothing changes, so that no sign
+// stays written in another way.
+func asRead(text string) string {
+	text = sender.Head(strings.ToValidUTF8(text, ""), longestRead)
+	for {
+		next := html.UnescapeString(backslashed.ReplaceAllString(strings.Map(func(r rune) rune {
+			switch {
+			case sender.Unseen(r):
+				return -1
+			case sender.Breaks(r):
+				return ' '
+			}
+			return r
+		}, text), "$1"))
+		if next == text {
+			return text
+		}
+		text = next
+	}
+}
+
 // Quote makes a text of a customer harmless for an agent that reads it, and for whoever sees what the agent
 // says: one line, cut to its length, without a sign that can't be seen and with nothing that becomes a link.
 func Quote(typed string) Quoted {
-	words := strings.Fields(strings.Map(func(r rune) rune {
-		switch {
-		case sender.Unseen(r):
-			return -1
-		case sender.Breaks(r):
-			return ' '
-		}
-		return r
-	}, strings.ToValidUTF8(typed, "")))
+	words := strings.Fields(asRead(typed))
 	for i, word := range words {
 		if linked.MatchString(word) {
 			words[i] = "(link)"

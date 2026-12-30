@@ -142,7 +142,7 @@ Builder: screen-builder · strict review
 - [x] LCH-AC5
 
 ### T66 · The owner's agent: look, stop, start
-Status: to-do
+Status: done
 Covers: LCH-R9, LCH-R10, LCH-R11, LCH-AC9
 Depends on: T62
 Touches: internal/ownermcp (new), internal/oauth, internal/service, hosted.go, mcp.go
@@ -160,7 +160,7 @@ Builder: adapter-builder · strict review
 - LCH-R13: each tool, worked and refused → in the log
 
 #### Criteria
-- [ ] LCH-AC9
+- [x] LCH-AC9
 
 ### T67 · Every night: what was paid, beside what is there
 Status: to-do

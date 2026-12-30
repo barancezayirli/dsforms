@@ -15,6 +15,11 @@ type Choice struct{ ID, Name string }
 // Approving is what the page of approving asks of the organization that is chosen.
 type Approving interface {
 	AgentsPlan
+	Looks
+}
+
+// Looks keeps note of who has the question of an app open, so that it is not pushed out meanwhile.
+type Looks interface {
 	// LookedAt keeps an app, whose question userID has open, until it can't be answered any
 	// more, and LetGo says that they have it open no longer.
 	LookedAt(clientID, userID string, until time.Time) error

@@ -123,8 +123,7 @@ func (m *Main) deed(doing, did, organization string, by By, do func(tx *sql.Tx, 
 				return err
 			}
 		}
-		line, err := tx.Exec("INSERT INTO service_log (at, person, agent, did, about, ended) VALUES (?, ?, ?, ?, ?, ?)",
-			dbconn.Timestamp(m.now()), by.Person, by.Agent, did, about, end)
+		line, err := logLine(tx, m.now(), by, did, about, end)
 		if err != nil || end != EndDone {
 			return err
 		}

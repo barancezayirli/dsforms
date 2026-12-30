@@ -242,6 +242,7 @@ func TestAnOrganizationIsFoundInAnyCapitals(t *testing.T) { // LCH-R10
 	t.Parallel()
 	h := theService(t, withOwner)
 	g := h.run()
+	made := 0
 	for name, finds := range map[string][]string{
 		"Müller & Söhne":    {"MÜLLER", "müller", "SÖHNE", "ÜLLER & sö"},
 		"ÅNGSTRÖM":          {"ångström", "Ångström"},
@@ -253,7 +254,10 @@ func TestAnOrganizationIsFoundInAnyCapitals(t *testing.T) { // LCH-R10
 		"50% Größe_Wünsche": {"50% GRÖ", "e_WÜN"},
 	} {
 		h.isCalled(h.box, "Boxworks") // whatever is found is by the name of now
-		one, err := h.main.CreateOrganization(name, h.jon.ID)
+		made++                        // each by somebody else, who may have one free one
+		who, err := h.main.CreateAccount(fmt.Sprintf("maker%d@people.example", made), theirPassphrase, "2027-01")
+		h.must(err)
+		one, err := h.main.CreateOrganization(name, who.ID)
 		h.must(err)
 		for _, find := range finds {
 			if ids, _ := g.finds(find); !slices.Equal(ids, []string{one.ID}) {

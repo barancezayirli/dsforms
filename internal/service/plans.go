@@ -209,7 +209,8 @@ func (m *Main) SetLimits(e Exception, by By, did string) error {
 		if err := setException(tx, e); err != nil {
 			return err
 		}
-		return logLine(tx, m.now(), by, did, e.Organization, EndDone)
+		_, err := logLine(tx, m.now(), by, did, e.Organization, EndDone)
+		return err
 	})
 	if err != nil {
 		return failed("set limits", err)

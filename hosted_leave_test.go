@@ -289,6 +289,14 @@ func TestAConfirmationThatIsOwedGoesWithItsLink(t *testing.T) { // ACT-R20
 		h.behind.Round(context.Background())
 		h.settled()
 		h.later(time.Hour) // a claim that nobody gave back is over
+		// The next round, in which all can be read, sends it: as many as came to be owed would be asked for at once otherwise.
+		q.Unwatched(func() {
+			h.behind.Round(context.Background())
+			h.settled()
+		})
+		if n := len(lettersTo(box, who[owed-1])); n == 0 {
+			t.Errorf("ACT-R20 the confirmation of %s is not sent by the round after", who[owed-1])
+		}
 	}, func(string) {})
 	h.behind.Round(context.Background())
 	h.settled()

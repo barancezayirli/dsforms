@@ -65,16 +65,16 @@ func (m *Main) EndAgentsBut(userID string) error {
 // agents, what it did, about which organization or account ("" for none) and how it ended. No name, address
 // or reason goes in.
 func (m *Main) LogUse(by By, did, about, end string) error {
-	if err := logLine(m.db, m.now(), by, did, about, end); err != nil {
+	if _, err := logLine(m.db, m.now(), by, did, about, end); err != nil {
 		return fmt.Errorf("write a use into the log: %w", err)
 	}
 	return nil
 }
 
-func logLine(to dbconn.ExecQuerier, at time.Time, by By, did, about, end string) error {
-	_, err := to.Exec("INSERT INTO service_log (at, person, agent, did, about, ended) VALUES (?, ?, ?, ?, ?, ?)",
+// logLine writes a line of the service's log, as all that say who did something do.
+func logLine(to dbconn.ExecQuerier, at time.Time, by By, did, about, end string) (sql.Result, error) {
+	return to.Exec("INSERT INTO service_log (at, person, agent, did, about, ended) VALUES (?, ?, ?, ?, ?, ?)",
 		dbconn.Timestamp(at), by.Person, by.Agent, did, about, end)
-	return err
 }
 
 // OrganizationThere says whether an id is that of an organization, also of one that is being deleted.
