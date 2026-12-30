@@ -165,14 +165,14 @@ var lostOverTheTurn = map[string]struct {
 		x.changesTo(x.subscription, "big")
 		x.unheard()
 		x.failsTheNight()
-	}, []string{ofSmall, unjudged}, true},
+	}, nil, true},
 	"what was bought right before the turn is there, and nobody told us": {func(x *aShape) {
 		x.at(aprilThe(1, 3, 30))
 		x.r.round()
 		x.at(aprilThe(1, 9, 0))
 		x.changesTo(x.subscription, "big")
 		x.unheard()
-	}, []string{ofSmall, unjudged}, true},
+	}, nil, true},
 	"what was bought right before the turn is there": {func(x *aShape) {
 		x.at(aprilThe(1, 9, 0))
 		x.changesTo(x.subscription, "big")
