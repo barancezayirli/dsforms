@@ -22,7 +22,7 @@
   {{end}}
   {{end}}
 </div>
-{{if .SignOut}}<form class="bare-foot" method="POST" action="{{$.Root}}/admin/logout"><a class="btn btn-quiet link" href="{{.FootLink}}">{{.FootLinkText}}</a> · <button class="btn btn-quiet link" type="submit">Sign out</button></form>
+{{if .SignOut}}<form class="bare-foot" method="POST" action="{{$.Root}}/admin/logout"><a class="btn btn-quiet link" href="{{.FootLink}}">{{.FootLinkText}}</a><span class="bare-dot">·</span><button class="btn btn-quiet link" type="submit">Sign out</button></form>
 {{else if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
 {{template "icons-hosted"}}
 {{template "bare-end"}}

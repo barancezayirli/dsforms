@@ -434,6 +434,8 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 /* A button that is drawn as the link it stands in place of. */
 .bare-foot .btn.link { margin-inline-start: 4px; color: var(--blue-ink); text-decoration: underline; }
 .bare-note { font-size: 12.5px; color: var(--quieter); }
+/* Between two of them in the foot: room for the ring of the focus. */
+.bare-dot { margin-inline: 6px 2px; }
 /* What else a page offers, under its main button. */
 .bare-more { margin-top: 8px; }
 /* The sheet of a bare page sets its own distances, one by one. */

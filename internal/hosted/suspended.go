@@ -75,7 +75,7 @@ func (a *Accounts) ShutPage(w http.ResponseWriter, organization, userID string) 
 	asking := handler.Asking{More: handler.More{Organization: of.Name, Contact: a.Contact, Owners: ownersOf(members)}}
 	me := slices.IndexFunc(owners(members), func(m service.Membership) bool { return m.UserID == userID })
 	asking.Changes = me >= 0
-	d := handler.StateData{Root: root, Tab: "Suspended", Icon: "warning-circle", Title: handler.Isolate(of.Name) + " is suspended",
+	d := handler.StateData{Root: root, Tab: "Suspended", Icon: "warning-circle", Title: of.Name + " is suspended",
 		Words:    []handler.Piece{{Text: "Its forms do not accept messages for now. Nothing is deleted. "}},
 		FootLink: other, FootLinkText: "Change organization", SignOut: true}
 	if me < 0 {
