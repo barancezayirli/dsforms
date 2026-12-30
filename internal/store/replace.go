@@ -63,7 +63,7 @@ func (r Restoring) Usable(path string) error {
 		if err := soundValues(ours); err != nil {
 			return err
 		}
-		return soundFreebies(ours)
+		return soundWork(ours)
 	})
 }
 

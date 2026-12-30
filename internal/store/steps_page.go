@@ -46,7 +46,7 @@ func (s *Store) SwitchOffStep(id string) error {
 		if _, err := tx.Exec("UPDATE steps SET is_on = 0, on_for_tag = 0 WHERE id = ?", id); err != nil {
 			return err
 		}
-		return leaveOutOfStep(tx, id, time.Now())
+		return leaveOutOfStep(tx, id, WhyOff, time.Now())
 	})
 }
 
@@ -86,9 +86,10 @@ func (s *Store) ShiftStep(id string, by int) error {
 	})
 }
 
-// leaveOutOfStep has what waits of a step left out. A run that somebody is at says what came of
-// it, and is marked so that it is not tried once more.
-func leaveOutOfStep(tx *sql.Tx, step string, now time.Time) error {
+// leaveOutOfStep has what waits of a step left out, for why: it is switched off, or it is another
+// rule now (WhyRemoved). A run that somebody is at says what came of it, and is marked so that it
+// is not tried once more.
+func leaveOutOfStep(tx *sql.Tx, step string, why Why, now time.Time) error {
 	at, far := moment(now)
 	ids, err := dbconn.All(tx, func(row dbconn.RowScanner) (id string, err error) { return id, row.Scan(&id) },
 		"SELECT id FROM runs WHERE step_id = ? AND state = 'waits' AND "+unclaimed, step, at, far)
@@ -96,11 +97,11 @@ func leaveOutOfStep(tx *sql.Tx, step string, now time.Time) error {
 		return err
 	}
 	for _, id := range ids {
-		if err := endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now); err != nil {
+		if err := endOut(tx, id, why, now); err != nil {
 			return err
 		}
 	}
-	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits'", WhyOff, step)
+	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits'", why, step)
 	return err
 }
 

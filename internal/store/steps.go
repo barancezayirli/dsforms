@@ -63,9 +63,17 @@ type Step struct {
 // stepOrder is the order of the steps of a form, which its index gives.
 const stepOrder = " ORDER BY place, rowid"
 
-// stepOn is whether a step is on. is_on of a step for a tag is 0, so that the version before
-// leaves it out, and so is that of one that waits (offForBefore).
-const stepOn = "CASE only_tag WHEN '' THEN is_on ELSE on_for_tag END"
+// Which steps there are by their tag and by who waits. The columns are those of steps, and no
+// other table that they are asked beside has them.
+const (
+	// ofEvery is true of a step that is for every message once it is on.
+	ofEvery = "only_tag = '' AND waits = 0"
+	// forEvery is true of one that runs for every message. is_on alone does not say so: the
+	// version before can set it on any step, also while this one has the file open.
+	forEvery = "is_on = 1 AND " + ofEvery
+	// stepOn is whether a step is on, of whatever kind. One that waits is not.
+	stepOn = "CASE WHEN waits = 1 THEN 0 WHEN only_tag <> '' THEN on_for_tag ELSE is_on END"
+)
 
 const stepColumns = "id, form_id, place, kind, " + stepOn + ", target, fields, only_tag, waits, added_by, added_at"
 
@@ -171,7 +179,7 @@ func (s *Store) AddStep(one Step) (made Step, err error) {
 }
 
 // SaveStep changes the kind, the target, what goes where and whether it is on of the step with
-// this id, and no other. Its tag stays, and one that waits is not switched on by it
+// this id, and no other. Its tag stays where one says none, and one that waits is not switched on by it
 // (ErrStepWaits). ErrNotFound says that there is none.
 func (s *Store) SaveStep(one Step) error {
 	return s.write("save step", func(tx *sql.Tx) error {
@@ -188,10 +196,23 @@ func (s *Store) SaveStep(one Step) error {
 				return ErrStepTwice
 			}
 		}
-		var tag string
+		var tag, added string
 		var waits bool
-		if err := tx.QueryRow("SELECT only_tag, waits FROM steps WHERE id = ?", one.ID).Scan((*text)(&tag), &waits); err != nil {
+		if err := tx.QueryRow("SELECT only_tag, waits, CAST(added_at AS TEXT) FROM steps WHERE id = ?", one.ID).Scan((*text)(&tag), &waits, &added); err != nil {
 			return err
+		}
+		// None said keeps the tag. Another one is a new rule, which runs for no message from before.
+		if one.OnlyTag != "" {
+			clean, err := tags.Clean(one.OnlyTag)
+			if err != nil {
+				return err
+			}
+			if clean.Key != tag {
+				tag, added = clean.Key, dbconn.Timestamp(time.Now())
+				if err := leaveOutOfStep(tx, one.ID, WhyRemoved, time.Now()); err != nil {
+					return err
+				}
+			}
 		}
 		switch {
 		case one.On && waits:
@@ -199,12 +220,12 @@ func (s *Store) SaveStep(one Step) error {
 		case one.Kind == StepPage && tag != "":
 			return ErrPageForTag
 		}
-		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, on_for_tag = ?, target = ?, fields = ? WHERE id = ?",
-			one.Kind, one.On && tag == "", one.On && tag != "", kept(one.Kind, one.Target), one.Fields.column(), one.ID); err != nil {
+		if _, err := tx.Exec("UPDATE steps SET kind = ?, is_on = ?, on_for_tag = ?, target = ?, fields = ?, only_tag = ?, added_at = ? WHERE id = ?",
+			one.Kind, one.On && tag == "", one.On && tag != "", kept(one.Kind, one.Target), one.Fields.column(), tag, added, one.ID); err != nil {
 			return err
 		}
 		if !one.On {
-			if err := leaveOutOfStep(tx, one.ID, time.Now()); err != nil {
+			if err := leaveOutOfStep(tx, one.ID, WhyOff, time.Now()); err != nil {
 				return err
 			}
 		}

@@ -237,6 +237,6 @@ func (s *Store) Usable(path string) error {
 		if err := asInstall(id, false); err != nil {
 			return fmt.Errorf("its application_id is %d: %w", id, err)
 		}
-		return soundFreebies(ours)
+		return soundWork(ours)
 	})
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/tags"
 )
 
@@ -23,10 +24,6 @@ var (
 	ErrTagsFull = tags.Refusal(fmt.Sprintf("A message has %d tags at most.", MaxTags))
 )
 
-// errNotBuilt is what the stubs answered. tags_test.go asks that no refusal is it, so it stays
-// until that line of the test is gone.
-var errNotBuilt = errors.New("tags are not built yet")
-
 // Tagged is a tag on a message, in the spelling that the form had first.
 type Tagged struct {
 	Key, Name string
@@ -40,35 +37,36 @@ type TagCount struct {
 	Count     int
 }
 
-// TagFilter is which messages a list has, by their tags. The zero one has every message.
+// TagFilter is which messages a list has, by their tags: AnyTag, one with a Key or one with None.
+// The zero one names no tag and is refused, so that a name lost on the way does not show every
+// message.
 type TagFilter struct {
-	Key  string // those with this tag
-	None bool   // those without any
+	Key   string // those with this tag
+	None  bool   // those without any
+	every bool
 }
+
+// AnyTag is the filter that has every message, whatever tags it has or has not.
+func AnyTag() TagFilter { return TagFilter{every: true} }
+
+// errNoTag refuses a filter by a tag that has no name.
+var errNoTag = errors.New("the filter names no tag")
 
 // clause is what the filter adds to a statement on submissions, with the values of its marks.
 // formID narrows the look for the tag to one form, "" is every form.
-func (f TagFilter) clause(formID string) (string, []any) {
-	if f == (TagFilter{}) {
-		return "", nil
+func (f TagFilter) clause(formID string) (string, []any, error) {
+	switch {
+	case f == AnyTag():
+		return "", nil, nil
+	case f.None:
+		// Asked of each message by itself: a list of all that have a tag is as long as the inbox.
+		return " AND NOT EXISTS (SELECT 1 FROM tags WHERE tags.submission_id = submissions.id)", nil, nil
+	case tags.Key(f.Key) == "":
+		return "", nil, errNoTag
+	case formID == "":
+		return " AND id IN (SELECT submission_id FROM tags WHERE key = ?)", []any{f.Key}, nil
 	}
-	in, of, args := " AND id IN (SELECT submission_id FROM tags WHERE ", "", []any(nil)
-	if f.None {
-		in = " AND id NOT IN (SELECT submission_id FROM tags WHERE "
-	}
-	if formID != "" {
-		of, args = "form_id = ?", []any{formID}
-	}
-	if !f.None {
-		if of != "" {
-			of += " AND "
-		}
-		of, args = of+"key = ?", append(args, f.Key)
-	}
-	if of == "" {
-		of = "1 = 1"
-	}
-	return in + of + ")", args
+	return " AND id IN (SELECT submission_id FROM tags WHERE form_id = ? AND key = ?)", []any{formID, f.Key}, nil
 }
 
 // taggable is the form of a message that takes a tag or gives one up: one in the inbox.
@@ -138,12 +136,12 @@ func addTagRuns(tx *sql.Tx, submissionID, key string) error {
 		"SELECT "+newRunID+", m.id, s.id, s.kind, s.place FROM submissions m JOIN steps s ON s.form_id = m.form_id "+
 		"WHERE m.id = ? AND m.is_held = ? AND s.only_tag = ? AND s.on_for_tag = 1 AND s.waits = 0 AND s.kind <> 'page' "+
 		"AND s.added_at <= m.created_at ORDER BY s.place, s.rowid "+
-		"ON CONFLICT (submission_id, step_id) DO UPDATE SET state = 'waits', why = '', said = '', ended_at = '', not_before = '' "+
-		"WHERE runs.state = 'left_out' AND runs.why = ?", submissionID, stateInbox, key, WhyUntagged); err != nil {
+		"ON CONFLICT (submission_id, step_id) DO UPDATE SET state = 'waits', "+unmarked+" "+
+		"WHERE runs.state = 'left_out' AND runs.why = ?", submissionID, stateInbox, key, pauseSaid, WhyPutOff, pauseSaid, pauseSaid, WhyUntagged); err != nil {
 		return fmt.Errorf("write its runs: %w", err)
 	}
-	_, err := tx.Exec("UPDATE runs SET why = '' WHERE submission_id = ? AND state = 'waits' AND why = ? "+
-		"AND step_id IN (SELECT id FROM steps WHERE only_tag = ?)", submissionID, WhyUntagged, key)
+	_, err := tx.Exec("UPDATE runs SET "+unmarked+" WHERE submission_id = ? AND state = 'waits' AND why = ? "+
+		"AND step_id IN (SELECT id FROM steps WHERE only_tag = ?)", pauseSaid, WhyPutOff, pauseSaid, pauseSaid, submissionID, WhyUntagged, key)
 	return err
 }
 
@@ -167,24 +165,61 @@ func (s *Store) Untag(submissionID, name string, now time.Time) (gone bool, err 
 	return gone, nil
 }
 
+// What a run keeps while its tag is gone, so that the tag put there again changes nothing: its
+// tries and when the next may come. Of one that was put off, ended_at stays the first time that
+// it was (RunFailed), and said is pauseSaid, by which it is known once why says untagged.
+const pauseSaid = "It was put off"
+
+// unmarked has a run that its tag was taken from be as it was. Its marks are bound to pauseSaid,
+// WhyPutOff, pauseSaid and pauseSaid.
+const unmarked = "why = CASE said WHEN ? THEN ? ELSE '' END, ended_at = CASE said WHEN ? THEN ended_at ELSE '' END, " +
+	"said = CASE said WHEN ? THEN '' ELSE said END"
+
 // leaveOutOfTag has what waits of a message's steps for a tag left out. A run that somebody is
-// at says what came of it, and is marked so that it is not tried once more.
+// at says what came of it, and is marked so that it is not tried once more. One whose last try
+// ended without anybody saying so fails as any other.
 func leaveOutOfTag(tx *sql.Tx, submissionID, key string, now time.Time) error {
 	const of = " AND step_id IN (SELECT id FROM steps WHERE only_tag = ?)"
 	at, far := moment(now)
-	ids, err := dbconn.All(tx, func(row dbconn.RowScanner) (id string, err error) { return id, row.Scan(&id) },
-		"SELECT id FROM runs WHERE submission_id = ? AND state = 'waits' AND "+unclaimed+of, submissionID, at, far, key)
+	runs, err := dbconn.All(tx, func(row dbconn.RowScanner) (Run, error) { return scanRun(row) },
+		"SELECT "+runColumns+" FROM runs WHERE submission_id = ? AND state = 'waits' AND "+unclaimed+of, submissionID, at, far, key)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if err := endRun(tx, id, RunIsOut, WhyUntagged, "", now); err != nil {
+	for _, r := range runs {
+		if err := endTagless(tx, r, now); err != nil {
 			return err
 		}
 	}
-	// A step that was switched off meanwhile stays marked so.
-	_, err = tx.Exec("UPDATE runs SET why = ?, ended_at = '' WHERE submission_id = ? AND state = 'waits' AND why <> ?"+of,
-		WhyUntagged, submissionID, WhyOff, key)
+	// A step that was switched off, or got another tag, meanwhile stays marked so.
+	_, err = tx.Exec("UPDATE runs SET why = ?, said = CASE why WHEN ? THEN ? ELSE said END, ended_at = CASE why WHEN ? THEN ended_at ELSE '' END "+
+		"WHERE submission_id = ? AND state = 'waits' AND why NOT IN (?, ?)"+of,
+		WhyUntagged, WhyPutOff, pauseSaid, WhyPutOff, submissionID, WhyOff, WhyRemoved, key)
+	return err
+}
+
+// endUntagged leaves out a run whose tag is gone.
+func endUntagged(tx *sql.Tx, id string, now time.Time) error {
+	var paused bool
+	var since string
+	if err := tx.QueryRow("SELECT why = ? OR why = ? AND said = ?, CAST(ended_at AS TEXT) FROM runs WHERE id = ?",
+		WhyPutOff, WhyUntagged, pauseSaid, id).Scan(&paused, &since); err != nil {
+		return err
+	}
+	if !paused {
+		return endRun(tx, id, RunIsOut, WhyUntagged, "", now)
+	}
+	if err := endRun(tx, id, RunIsOut, WhyUntagged, pauseSaid, now); err != nil {
+		return err
+	}
+	_, err := tx.Exec("UPDATE runs SET ended_at = ? WHERE id = ?", since, id)
+	return err
+}
+
+// unmark takes the mark of a gone tag off a run that somebody was at, so that what came of it is
+// noted as of any other, before it is left out.
+func unmark(tx *sql.Tx, id string) error {
+	_, err := tx.Exec("UPDATE runs SET "+unmarked+" WHERE id = ?", pauseSaid, WhyPutOff, pauseSaid, pauseSaid, id)
 	return err
 }
 
@@ -219,23 +254,32 @@ func tagsOf(q dbconn.Querier, ids []string) (map[string][]Tagged, error) {
 	return out, nil
 }
 
-// TagCounts is the tags in the inbox of a form, the one on the most messages first, and then by key.
+// mostCounted is how many tags TagCounts gives at most.
+const mostCounted = 200
+
+// TagCounts is the tags in the inbox of a form, the one on the most messages first, and then by key:
+// the most used alone, and more says that there are others.
 //
 // All are counted by their index, and those of held messages are taken off again: to ask each
 // tag for its message is too slow for a long inbox.
-func (s *Store) TagCounts(formID string) ([]TagCount, error) {
-	all, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (c TagCount, err error) {
+func (s *Store) TagCounts(formID string) (counts []TagCount, more bool, err error) {
+	counts, err = dbconn.All(s.conn(), func(row dbconn.RowScanner) (c TagCount, err error) {
 		return c, row.Scan(&c.Key, &c.Name, &c.Count)
-	}, `SELECT a.key, (SELECT name FROM tags WHERE form_id = ? AND key = a.key LIMIT 1), a.n - COALESCE(h.n, 0)
-		FROM (SELECT key, COUNT(*) AS n FROM tags WHERE form_id = ? GROUP BY key) a
-		LEFT JOIN (SELECT t.key, COUNT(*) AS n FROM submissions m JOIN tags t ON t.submission_id = m.id
-			WHERE m.form_id = ? AND m.is_held = ? GROUP BY t.key) h ON h.key = a.key
-		WHERE a.n > COALESCE(h.n, 0)
-		ORDER BY 3 DESC, a.key`, formID, formID, formID, stateHeld)
+	}, `SELECT g.key, (SELECT name FROM tags WHERE form_id = ? AND key = g.key LIMIT 1), g.n
+		FROM (SELECT a.key, a.n - COALESCE(h.n, 0) AS n
+			FROM (SELECT key, COUNT(*) AS n FROM tags WHERE form_id = ? GROUP BY key) a
+			LEFT JOIN (SELECT t.key, COUNT(*) AS n FROM submissions m JOIN tags t ON t.submission_id = m.id
+				WHERE m.form_id = ? AND m.is_held = ? GROUP BY t.key) h ON h.key = a.key
+			WHERE a.n > COALESCE(h.n, 0)
+			ORDER BY n DESC, a.key LIMIT ?) g
+		ORDER BY g.n DESC, g.key`, formID, formID, formID, stateHeld, mostCounted+1)
 	if err != nil {
-		return nil, fmt.Errorf("tag counts: %w", err)
+		return nil, false, fmt.Errorf("tag counts: %w", err)
 	}
-	return all, nil
+	if len(counts) > mostCounted {
+		return counts[:mostCounted], true, nil
+	}
+	return counts, false, nil
 }
 
 // What is said of a step that waits for a person.
@@ -248,6 +292,7 @@ var (
 
 // TurnOn is a person who turns on a step that waits, as it was shown to them: ErrStepChanged where
 // it does something else by now. turned is false where it waits no more, and nothing changes.
+// It runs for no message from before now.
 func (s *Store) TurnOn(shown Step) (turned bool, err error) {
 	err = s.write("turn step on", func(tx *sql.Tx) error {
 		now, err := scanStep(tx.QueryRow("SELECT "+stepColumns+" FROM steps WHERE id = ? AND form_id = ?", shown.ID, shown.FormID))
@@ -257,7 +302,8 @@ func (s *Store) TurnOn(shown Step) (turned bool, err error) {
 		if now.Kind != shown.Kind || now.Target != shown.Target || now.OnlyTag != shown.OnlyTag || now.Fields.column() != shown.Fields.column() {
 			return ErrStepChanged
 		}
-		if _, err := tx.Exec("UPDATE steps SET waits = 0, is_on = (only_tag = ''), on_for_tag = (only_tag <> '') WHERE id = ?", now.ID); err != nil {
+		if _, err := tx.Exec("UPDATE steps SET waits = 0, is_on = (only_tag = ''), on_for_tag = (only_tag <> ''), added_at = ? WHERE id = ?",
+			dbconn.Timestamp(time.Now()), now.ID); err != nil {
 			return err
 		}
 		turned = true
@@ -267,4 +313,44 @@ func (s *Store) TurnOn(shown Step) (turned bool, err error) {
 		return false, err
 	}
 	return turned, nil
+}
+
+// soundTags refuses a database, attached to ours as theirs, with a tag, or a step for one, that
+// this version would not have written.
+func soundTags(ours *sql.DB) error {
+	bad := fmt.Errorf("%w: in the tags", sqlfile.ErrWrongValue)
+	err := dbconn.Each(ours, func(row dbconn.RowScanner) (t tags.Tag, err error) { return t, row.Scan(&t.Name, &t.Key) },
+		func(t tags.Tag) error {
+			if clean, err := tags.Clean(t.Name); err != nil || clean != t {
+				return bad
+			}
+			return nil
+		}, "SELECT COALESCE(name, ''), COALESCE(key, '') FROM theirs.tags")
+	if err != nil {
+		return fmt.Errorf("the tags of its messages: %w", err)
+	}
+	err = dbconn.Each(ours, func(row dbconn.RowScanner) (key string, err error) { return key, row.Scan(&key) },
+		func(key string) error {
+			if clean, err := tags.Clean(key); err != nil || clean.Key != key {
+				return bad
+			}
+			return nil
+		}, "SELECT only_tag FROM theirs.steps WHERE only_tag <> ''")
+	if err != nil {
+		return fmt.Errorf("the tags of its steps: %w", err)
+	}
+	var wrong bool
+	// A blob reads as the text that its bytes are, and no statement finds it by that text.
+	if err := ours.QueryRow(`SELECT EXISTS (SELECT 1 FROM theirs.tags WHERE typeof(key) <> 'text' OR typeof(name) <> 'text')
+		OR EXISTS (SELECT 1 FROM theirs.steps WHERE typeof(only_tag) <> 'text')
+		OR EXISTS (SELECT 1 FROM theirs.tags t LEFT JOIN theirs.submissions m ON m.id = t.submission_id
+			WHERE m.form_id IS NOT t.form_id)
+		OR EXISTS (SELECT 1 FROM theirs.tags GROUP BY submission_id HAVING COUNT(*) > ?)
+		OR EXISTS (SELECT 1 FROM theirs.steps WHERE only_tag <> '' AND kind = ?)`, MaxTags, StepPage).Scan(&wrong); err != nil {
+		return fmt.Errorf("the tags of its messages: %w", err)
+	}
+	if wrong {
+		return bad
+	}
+	return nil
 }

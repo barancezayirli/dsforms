@@ -230,7 +230,10 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, tag TagF
 	query += scopeClause
 	args = append(args, scopeArgs...)
 	query += readClause
-	tagClause, tagArgs := tag.clause(formID)
+	tagClause, tagArgs, err := tag.clause(formID)
+	if err != nil {
+		return nil, fmt.Errorf("list submissions filtered: %w", err)
+	}
 	query += tagClause
 	args = append(args, tagArgs...)
 	// Tie-broken by id: created_at alone is not stable, and submissions arriving

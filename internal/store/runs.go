@@ -209,12 +209,14 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		if err != nil {
 			return err
 		}
-		// Its step was off, or its tag gone, while somebody was at it, and may be there again since.
-		if r.Why == WhyOff || r.Why == WhyUntagged {
+		// A claim that ended is that of a worker that did not live to say what came of it.
+		spent := !r.ClaimedUntil.IsZero() && r.Tries >= RunTries
+		// Its step was off or another, or its tag gone, while somebody was at it, and may be as
+		// before since. Without its tag, the last try is the last all the same.
+		if r.Why == WhyOff || r.Why == WhyRemoved || r.Why == WhyUntagged && !spent {
 			return endOut(tx, id, r.Why, now)
 		}
-		// A claim that ended is that of a worker that did not live to say what came of it.
-		if !r.ClaimedUntil.IsZero() && r.Tries >= RunTries {
+		if spent {
 			return endRun(tx, id, RunFails, WhyTries, CutOff, now)
 		}
 		if m.IsHeld {
@@ -282,12 +284,26 @@ func endRun(q dbconn.ExecQuerier, id string, state RunState, why Why, said strin
 	return err
 }
 
-// outSaid is what is said of a run that was marked while somebody was at it.
-var outSaid = map[Why]string{WhyOff: "The step is switched off", WhyUntagged: ""}
+// endTagless ends a run that no worker has, whose message has lost the tag of its step.
+func endTagless(tx *sql.Tx, r Run, now time.Time) error {
+	switch {
+	case r.Why == WhyOff || r.Why == WhyRemoved:
+		return endOut(tx, r.ID, r.Why, now)
+	case !r.ClaimedUntil.IsZero() && r.Tries >= RunTries:
+		return endRun(tx, r.ID, RunFails, WhyTries, CutOff, now)
+	}
+	return endUntagged(tx, r.ID, now)
+}
+
+// stepSaid is what is said of a run that its step no longer has done.
+var stepSaid = map[Why]string{WhyOff: "The step is switched off", WhyRemoved: "The step was removed"}
 
 // endOut leaves out a run for what it was marked with.
-func endOut(q dbconn.ExecQuerier, id string, why Why, now time.Time) error {
-	return endRun(q, id, RunIsOut, why, outSaid[why], now)
+func endOut(tx *sql.Tx, id string, why Why, now time.Time) error {
+	if why == WhyUntagged {
+		return endUntagged(tx, id, now)
+	}
+	return endRun(tx, id, RunIsOut, why, stepSaid[why], now)
 }
 
 // ofSpam says whether the message of a run that waits was marked as spam.
@@ -320,6 +336,11 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 		if err != nil {
 			return err
 		}
+		if mark == WhyUntagged {
+			if err := unmark(tx, id); err != nil {
+				return err
+			}
+		}
 		switch {
 		// Not as spam: "Not spam" would have it wait again, without its tag.
 		case spam && mark != WhyUntagged:
@@ -330,7 +351,7 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 			}
 			return endRun(tx, id, RunFails, why, said, now)
 		}
-		if mark != "" {
+		if mark == WhyOff || mark == WhyRemoved {
 			return endOut(tx, id, mark, now)
 		}
 		if why == WhyPutOff {
@@ -338,18 +359,21 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 			_, err = tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), not_before = ?, claimed_until = '', "+
 				"why = ?, ended_at = CASE why WHEN ? THEN ended_at ELSE ? END WHERE id = ?",
 				dbconn.Timestamp(again), why, why, dbconn.Timestamp(now), id)
+		} else {
+			_, err = tx.Exec("UPDATE runs SET said = ?, not_before = ?, claimed_until = '', why = '', ended_at = '' WHERE id = ?",
+				said, dbconn.Timestamp(again), id)
+		}
+		if err != nil || mark != WhyUntagged {
 			return err
 		}
-		_, err = tx.Exec("UPDATE runs SET said = ?, not_before = ?, claimed_until = '', why = '', ended_at = '' WHERE id = ?",
-			said, dbconn.Timestamp(again), id)
-		return err
+		return endUntagged(tx, id, now)
 	})
 }
 
-// markedOut is why a run is not tried again, where its step was switched off or its tag taken off
-// while somebody was at it, else "".
+// markedOut is why a run is not tried again, where its step was switched off or got another tag,
+// or its tag was taken off, while somebody was at it, else "".
 func markedOut(q dbconn.ExecQuerier, id string) (why Why, err error) {
-	err = q.QueryRow("SELECT why FROM runs WHERE id = ? AND why IN (?, ?)", id, WhyOff, WhyUntagged).Scan((*text)(&why))
+	err = q.QueryRow("SELECT why FROM runs WHERE id = ? AND why IN (?, ?, ?)", id, WhyOff, WhyRemoved, WhyUntagged).Scan((*text)(&why))
 	if errors.Is(err, ErrNotFound) {
 		return "", nil
 	}
@@ -374,6 +398,15 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 		if err != nil || !waits {
 			return err
 		}
+		mark, err := markedOut(tx, id)
+		if err != nil {
+			return err
+		}
+		if mark == WhyUntagged {
+			if err := unmark(tx, id); err != nil {
+				return err
+			}
+		}
 		// One that was put off keeps its time and its row of pauses, which ClaimRun alone ends:
 		// being put back says nothing of whether the other program still asks for one.
 		if _, err := tx.Exec("UPDATE runs SET tries = max(tries - 1, 0), claimed_until = '', "+
@@ -381,10 +414,7 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 			WhyPutOff, stamp(notBefore), id); err != nil {
 			return err
 		}
-		mark, err := markedOut(tx, id)
 		switch {
-		case err != nil:
-			return err
 		case spam && mark != WhyUntagged:
 			return endRun(tx, id, RunIsOut, WhySpam, "", time.Now())
 		case mark != "":
@@ -394,11 +424,14 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 	})
 }
 
+// tagThere is true of a run whose message has the tag, where its step is for one.
+const tagThere = "NOT EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND only_tag <> '' " +
+	"AND NOT EXISTS (SELECT 1 FROM tags WHERE tags.submission_id = runs.submission_id AND tags.key = steps.only_tag))"
+
 // canBeAgain is which runs can be tried once more: one that failed, whose step is on, of a message
 // in the inbox, which is its one argument, and that has the tag where the step is for one.
 const canBeAgain = "state = 'failed' " +
-	"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND " + stepOn + " = 1 AND (only_tag = '' " +
-	"OR EXISTS (SELECT 1 FROM tags WHERE tags.submission_id = runs.submission_id AND tags.key = steps.only_tag))) " +
+	"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND " + stepOn + " = 1) AND " + tagThere + " " +
 	"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)"
 
 // again has the runs that which picks, and that failed, tried once more each, in one write:
@@ -429,7 +462,7 @@ const newRunID = "lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||subst
 func addRuns(tx *sql.Tx, formID, submissionID string, email, others bool) error {
 	_, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place) "+
 		"SELECT "+newRunID+", ?, id, kind, place FROM steps "+
-		"WHERE form_id = ? AND is_on = 1 AND kind <> 'page' AND CASE kind WHEN 'email' THEN ? ELSE ? END"+stepOrder,
+		"WHERE form_id = ? AND "+forEvery+" AND kind <> 'page' AND CASE kind WHEN 'email' THEN ? ELSE ? END"+stepOrder,
 		submissionID, formID, email, others)
 	if err != nil {
 		return fmt.Errorf("write its runs: %w", err)
@@ -447,7 +480,8 @@ func leaveOutRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 	return err
 }
 
-// takeUpRuns has the runs that were left out because of the mark wait again, due at once, and
+// takeUpRuns has the runs that were left out because of the mark wait again, due at once, but
+// for those of a step for a tag that the message has not, and
 // so those of a message that was too old to be sent at the update: somebody asks for it now.
 // What it was given works from now on, where its email was one of those.
 func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
@@ -462,7 +496,8 @@ func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 		}
 	}
 	_, err := tx.Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '' "+
-		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)", submissionID, WhySpam, WhyOld)
+		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?) AND "+tagThere,
+		submissionID, WhySpam, WhyOld)
 	return err
 }
 

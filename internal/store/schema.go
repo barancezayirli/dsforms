@@ -411,13 +411,13 @@ func runAlterMigrations(db *sql.DB) error {
 // it must not run: it knows no tag, and nothing of a step that waits for a person. A database
 // without the columns is no work of ours, and whoever judges it says so (Usable).
 func offForBefore(db *sql.DB) error {
-	const on = " FROM steps WHERE is_on <> 0 AND (only_tag <> '' OR waits = 1)"
+	const on = " FROM steps WHERE is_on <> 0 AND (only_tag <> '' OR waits = 1) OR on_for_tag <> 0 AND waits = 1"
 	q := dbconn.Queued(db)
 	var columns int
-	if err := q.QueryRow("SELECT COUNT(*) FROM pragma_table_info('steps') WHERE name IN ('is_on', 'only_tag', 'waits')").Scan(&columns); err != nil {
+	if err := q.QueryRow("SELECT COUNT(*) FROM pragma_table_info('steps') WHERE name IN ('is_on', 'on_for_tag', 'only_tag', 'waits')").Scan(&columns); err != nil {
 		return fmt.Errorf("steps for the version before: %w", err)
 	}
-	if columns < 3 {
+	if columns < 4 {
 		return nil
 	}
 	var any bool
@@ -427,7 +427,7 @@ func offForBefore(db *sql.DB) error {
 	if !any {
 		return nil
 	}
-	if _, err := q.Exec("UPDATE steps SET is_on = 0 WHERE id IN (SELECT id" + on + ")"); err != nil {
+	if _, err := q.Exec("UPDATE steps SET is_on = 0, on_for_tag = CASE WHEN waits = 1 THEN 0 ELSE on_for_tag END WHERE id IN (SELECT id" + on + ")"); err != nil {
 		return fmt.Errorf("steps for the version before: %w", err)
 	}
 	return nil

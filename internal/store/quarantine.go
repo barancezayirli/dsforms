@@ -388,7 +388,10 @@ func (s *Store) HeldCountForForm(formID string) (int, error) {
 // excluded), or the drawer's up/down arrows would walk a different sequence
 // from the table behind them, and tag is the filter of that table. Newer is the row above (a lower row number).
 func (s *Store) Neighbours(formID, subID string, tag TagFilter) (newerID, olderID string, position, total int, err error) {
-	tagClause, tagArgs := tag.clause(formID)
+	tagClause, tagArgs, err := tag.clause(formID)
+	if err != nil {
+		return "", "", 0, 0, fmt.Errorf("submission neighbours: %w", err)
+	}
 	var newer, older *string
 	err = s.conn().QueryRow(`
 		WITH ordered AS (

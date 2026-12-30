@@ -399,6 +399,15 @@ func (s *Store) GiftOf(submission string) (Gift, error) {
 	return g, nil
 }
 
+// soundWork refuses a database, attached to ours as theirs, with a freebie or a tag that this
+// version would not have written.
+func soundWork(ours *sql.DB) error {
+	if err := soundFreebies(ours); err != nil {
+		return err
+	}
+	return soundTags(ours)
+}
+
 // soundFreebies refuses a database, attached to ours as theirs, with a freebie that this version
 // could not have saved: a file that is not whole or is too large, or a link that can't be given.
 // What a file is called is not asked: what counts as a program grows, and is judged when a file
