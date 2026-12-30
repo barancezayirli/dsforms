@@ -129,7 +129,7 @@ draft, it goes on being paused until that month has passed, so that it isn't cha
 
 ### The log
 
-Each of these two commands is written in a log in the service's own database, also one that
+Each of these two commands is written into the log of the service, also one that
 changed nothing, and so is what the service then did at Stripe, or that it still waits.
 The database is `service.db` in `HOSTED_DIR`.
 Lines are never changed or removed. No command shows it yet:

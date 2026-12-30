@@ -67,8 +67,8 @@ func (a *Accounts) ShutPage(w http.ResponseWriter, organization, userID string) 
 			return
 		}
 		if one.Organization != organization && is.At.IsZero() {
-			to, _ := urlsafe.Root(one.Organization)
-			other = to + "/admin"
+			root, _ := urlsafe.Root(one.Organization)
+			other = root + "/admin"
 			break
 		}
 	}
