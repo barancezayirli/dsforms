@@ -1,0 +1,7 @@
+# Phase 5: the record
+
+- 2026-12-29 12:01 the owner approves the plan with its drawings
+- 2026-12-29 17:02 the owner has it start beside the last run of phase 4; T47, T48 and T49 claimed, their tests are being written side by side
+- 2026-12-29 17:31 T48 built d0a64cca: the rules for setting up a form stand in internal/setup and the pages ask it. Two things a page refuses now that it took before: on the hosted service an address inside our network, for the page after a message and for a freebie's link; and `https://` without a server for a new form's chat
+- 2026-12-29 17:52 T48's review: every page keeps its rules; one finding for the tools that come: two known steps could lead a visitor to somebody else's page on a server that many share. Only exactly the page that is on is known now (design E8 changed by the lead)
+- 2026-12-29 17:54 T48 done, merged aabb80d5

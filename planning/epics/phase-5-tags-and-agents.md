@@ -35,7 +35,7 @@ Builder: adapter-builder · strict review
 - [ ] TAG-AC5
 
 ### T48 · One set of rules for setting up a form
-Status: todo
+Status: done
 Covers: TAG-R5, TAG-R13
 Depends on: none
 Touches: internal/setup (new), internal/handler (forms, form_step_edit, form_freebie, twenty_step), decision record 0009, AGENTS.md §3
