@@ -34,6 +34,9 @@ type Hosted struct {
 
 	StripeKey           string // STRIPE_KEY, empty where nobody can pay
 	StripeWebhookSecret string // STRIPE_WEBHOOK_SECRET, what Stripe signs its news with
+
+	// OPENPANEL_URL, OPENPANEL_CLIENT_ID and OPENPANEL_CLIENT_SECRET, all empty where nothing is counted.
+	OpenPanelURL, OpenPanelID, OpenPanelSecret string
 }
 
 // Helper is a company that helps to run the service. A setting has it as "name | place | what for |

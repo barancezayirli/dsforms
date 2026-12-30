@@ -399,6 +399,7 @@ var saidOfCookies = map[string]string{
 	"formward_question": "one where you were when an app asked to be let in, or which plan you chose on our website, for",
 	"formward_pass":     "one remembers a browser that signed in before",
 	"formward_done":     "minutes, that you used a link from an email",
+	"formward_pause":    `one says "don't count my visits"`,
 }
 
 func TestThePrivacyPageNamesEveryCookie(t *testing.T) { // LCH-R3
@@ -425,8 +426,7 @@ func TestThePrivacyPageNamesEveryCookie(t *testing.T) { // LCH-R3
 	}); err != nil {
 		t.Fatal(err)
 	}
-	delete(found, "formward_copy")  // a table in a copy (internal/store/label.go)
-	delete(found, "formward_pause") // of a subscription at Stripe, and in no browser (internal/stripepay/pause.go)
+	delete(found, "formward_copy") // a table in a copy (internal/store/label.go)
 	for name := range found {
 		says := saidOfCookies[name]
 		if says == "" {

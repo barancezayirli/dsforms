@@ -35,7 +35,7 @@ const selfHosting = "/self-hosting"
 
 // notThereYet are the addresses that the website links to and nobody serves yet, each with the task that does. It only
 // gets shorter: a page that is there and still stands here fails.
-var notThereYet = map[string]string{"/privacy/dont-count": "T69"}
+var notThereYet = map[string]string{}
 
 // ourSource is where the source code is.
 const ourSource = "https://github.com/barancezayirli/formward"

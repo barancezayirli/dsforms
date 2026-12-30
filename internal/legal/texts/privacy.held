@@ -59,27 +59,34 @@ We need this for the contract with you, and the law asks for some of it.
 This is in our interest and yours: without it anybody could try passwords without end.
 	rule why it is done
 We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country, and what kind of browser and device you have.
-	waits T69 the visits
+	test TestEachPageOfTheWebsiteIsOneVisit
+	test TestNoVisitSaysWhatStoodInAnAddress
 To tell two visitors of one day apart, we make a number out of your internet address, **with its last part cut off,** and the kind of browser. The next day it is another number.
-	waits T69 the number of a visitor
+	test TestAVisitorHasOneNumberForADay
+	test TestAnAddressLosesItsLastPart
+	test TestABrowserLosesItsSmallVersion
+	test TestTheSecretOfTheDayIsNowhereOnTheDisk
 We set no cookie for it, load no script for it, and follow nobody to other websites. What happens inside a form, a message or the pages of your organization isn't counted.
 	test TestTheWebsiteLoadsNothingFromElsewhereAndNeedsNoScript
-	waits T69 what is counted
+	test TestNothingButAPageOfTheWebsiteIsCounted
+	test TestNothingOnAPageSaysThatItIsCounted
 When you sign up, we keep that day's number with your account.
-	waits T69 the number that is kept with an account
+	test TestEveryLaterStepHasTheNumberOfTheVisit
 So we see the way from a first visit to the steps after it: that an account began, made its first form, got its first message, or started, changed or ended a plan.
-	waits T69 the steps of use
+	test TestTheStepsOfASignUpAreToldOnceAndInTurn
+	test TestThePlansOfAnAccountAreToldAsTheyHold
 Your name, your email address and what you write are never part of it.
-	waits T69 what is sent, byte for byte
+	test TestAFullRoundOfUseSendsNothingOfAnybody
 When you delete your account, the number goes from it.
-	waits T69 deleting an account
+	test TestADeletedAccountTakesItsNumberWithIt
 The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest.
-	waits T69 where it is sent
+	test TestTheBuiltProgramTellsOpenPanel
 	promise the server is ours
 **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either.
-	waits T69 both ways to say no
+	test TestTheButtonOnThePrivacyPageKeepsAVisitorFromBeingCounted
+	test TestWhoeverSaysNoIsNotCounted
 If you sign up that way, the steps after it aren't counted either.
-	waits T69 signing up while not to be counted
+	test TestWhoeverSignsUpUncountedIsNeverCounted
 Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from.
 	test TestOnlyTheLogAsksForAnAddress
 With it go your notes, tags, rules and files, and what happened after each message.
@@ -122,7 +129,8 @@ or which plan you chose on our website, for {{.QuestionHours}} hours
 	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
 	test TestABrowserThatWaitsIsKnownAfterARestart
 - one says "don't count my visits", if you asked for that
-	waits T69 the cookie
+	test TestThePrivacyPageNamesEveryCookie
+	test TestTheButtonOnThePrivacyPageKeepsAVisitorFromBeingCounted
 Your browser also remembers whether you folded the menu.
 	test TestTheMenu
 We don't sell data, and we give it to nobody for advertising.
