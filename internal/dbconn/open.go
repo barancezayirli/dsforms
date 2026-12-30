@@ -47,7 +47,11 @@ const idleConnections = 16
 type Connector struct {
 	address string
 	turns   turns
-	limit   atomic.Int64 // how long a write of this pool waits, as its connections say
+	// of is the queue of another pool of the same file, which this one stands in, nil for its own.
+	of    *turns
+	limit atomic.Int64 // how long a write of this pool waits, as its connections say
+	// names puts a statement by other names before SQLite reads it (see OpenFileRenamed), nil for none.
+	names atomic.Pointer[strings.Replacer]
 }
 
 func (c *Connector) Driver() driver.Driver { return driverOf{registered, c} }

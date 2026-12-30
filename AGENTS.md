@@ -187,7 +187,9 @@ main.go        config, store, start — no logic; routes.go builds the handlers
   │            constructs mail, webhook and broadcaster, and routes.go wires
   │            them into handler through the interfaces handler declares.
   │            hosted.go is the hosted service's front door: it asks service
-  │            who may, and has orgs open that organization's routes()
+  │            who may, and has orgs open that organization's routes().
+  │            hosted_owner.go is the door of the agent of whoever runs it,
+  │            below /service/, with the tools of ownermcp on service
   └── handler  HTTP: request → store/domain calls → template
         ├── auth                        sessions, on top of access
         ├── backup                      copies and restores a database; on dbconn and sqlfile
@@ -237,6 +239,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe,
   usage, date, legal
+- `ownermcp` (the tools of the agent that runs the hosted service) → mcpserver, plan, sender, service.
+  `hosted_owner.go` alone wires it
 - `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
   Stripe) → handler, legal. `hosted.go` wires it
 - `usage` (what the hosted service tells OpenPanel of visits and steps: what is cut off, the numbers,
@@ -330,9 +334,9 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted`, `internal/website`, `internal/legal` or `internal/usage`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted`, `internal/ownermcp`, `internal/website`, `internal/legal` or `internal/usage`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
-  of the rest only `hosted.go`, `hosted_usage.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
+  of the rest only `hosted.go`, `hosted_owner.go`, `hosted_usage.go` and `internal/hosted` import them, and `ownermcp` `service`. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
   A start makes anew each trigger that has another text, so a corrected one is
@@ -432,7 +436,8 @@ github.com/modelcontextprotocol/go-sdk
 github.com/stripe/stripe-go       (in internal/stripepay alone)
 ```
 
-The fifth was a discussion, and this paragraph is its record. The MCP server in
+The fifth was a discussion, and this paragraph is its record. (`internal/ownermcp`, the tools of the
+agent that runs the hosted service, is built on it too.) The MCP server in
 `internal/mcpserver` speaks a versioned wire protocol to third-party clients, so
 the alternative was owning a JSON-RPC and Streamable-HTTP implementation whose
 correctness is judged by someone else's clients against a spec that revises on

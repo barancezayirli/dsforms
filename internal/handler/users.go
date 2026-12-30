@@ -40,6 +40,9 @@ type UsersHandler struct {
 	// Tries counts the wrong passwords typed here; nil on an install, which counts them
 	// at sign-in alone.
 	Tries PasswordTries
+	// Agents lists the agents that run the hosted service for this person: none but its owner's, and nil on
+	// an install.
+	Agents func(userID string) ([]access.OAuthGrant, error)
 }
 
 // UserWithYou embeds access.User and adds an IsYou flag for list display.
@@ -72,6 +75,8 @@ type accountData struct {
 	Email string
 	// Delete shows the question whether the account is to be deleted over its forms.
 	Delete *DeleteQuestion
+	// Agents are those that run the hosted service, for its owner (AgentRows).
+	Agents []grantRow
 }
 
 // AccountState is what the page of the account says beyond its forms.
@@ -251,6 +256,10 @@ func (h *UsersHandler) account(w http.ResponseWriter, r *http.Request, s Account
 	data := accountData{PageData: h.Shell(w, r, "Your account", "account"), Error: s.Error, mistakes: s.Wrong, Email: s.Email}
 	if data.Email == "" {
 		data.Email = data.CurrentUser.Username
+	}
+	var unread bool
+	if data.Agents, unread = AgentRows(data.CurrentUser.ID, h.Agents); unread && data.Error == "" {
+		data.Error = AgentsUnread
 	}
 	return data
 }

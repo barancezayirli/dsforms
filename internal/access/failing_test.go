@@ -75,6 +75,7 @@ func methods() map[string]dbfail.Method[*world] {
 	yes := acceptAll
 	reads := map[string]func(w *world) error{
 		"GetAPIToken":       func(w *world) error { return second(w.GetAPIToken(w.token)) },
+		"EndedToken":        func(w *world) error { return second(w.EndedToken(w.ada.ID, w.token)) },
 		"ListAPITokens":     func(w *world) error { return second(w.ListAPITokens(w.ada.ID)) },
 		"GetOAuthClient":    func(w *world) error { return second(w.GetOAuthClient(w.client)) },
 		"ListOAuthGrants":   func(w *world) error { return second(w.ListOAuthGrants(w.ada.ID)) },
@@ -87,6 +88,7 @@ func methods() map[string]dbfail.Method[*world] {
 	writes := map[string]func(w *world) error{
 		"CreateAPIToken": func(w *world) error { return third(w.CreateAPIToken(w.ada.ID, "Phone", []string{"read"}, nil, 0)) },
 		"DeleteAPIToken": func(w *world) error { return second(w.DeleteAPIToken(w.ada.ID, w.tokenID)) },
+		"TouchAPIToken":  func(w *world) error { return w.TouchAPIToken(w.tokenID) },
 		"CreateOAuthClient": func(w *world) error {
 			return second(w.CreateOAuthClient("New", []string{"https://new.example/"}, []string{"authorization_code"}))
 		},

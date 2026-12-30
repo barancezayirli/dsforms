@@ -46,12 +46,23 @@ func refusedOf(since, kind, brand, last4 string) string {
 
 // keepMissing is the part of Settle that is about a payment that is missing. A new one, of
 // another moment, begins anew. One that is being ended is kept until what is left is done.
-func keepMissing(tx *sql.Tx, organization string, s pay.Standing) error {
+func (m *Main) keepMissing(tx *sql.Tx, organization string, s pay.Standing) error {
 	missing := (s.State == pay.Active || s.State == pay.Late) && !s.Failed.IsZero() && (s.Disputed || s.Invoice != "")
 	if !missing {
 		_, err := tx.Exec("DELETE FROM missing_payments WHERE organization_id = ? AND NOT (ending AND (? OR subscription <> ?))",
 			organization, s.State == pay.Ended, s.Subscription)
 		return err
+	}
+	// One of a moment that isn't kept is a payment that failed, on its day.
+	var known bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM missing_payments WHERE organization_id = ? AND since = ?)",
+		organization, inNanos(s.Failed)).Scan(&known); err != nil {
+		return err
+	}
+	if !known {
+		if err := m.addToDay(tx, s.Failed, dayFailedPayment, organization, 0, 1); err != nil {
+			return err
+		}
 	}
 	// What was refused counts as tried, and what waits to be confirmed. Where neither is known,
 	// whatever card is there is tried at once.

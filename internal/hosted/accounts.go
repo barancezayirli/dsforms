@@ -123,6 +123,9 @@ type Options struct {
 	// Counted is what is known of whoever makes an account with a request, for the count of
 	// use. nil is nothing.
 	Counted func(*http.Request) service.Counted
+
+	// Agents lists the agents that run the service for this person: none but its owner's. nil is none.
+	Agents func(userID string) ([]access.OAuthGrant, error)
 }
 
 // visitCounted is what is known of whoever makes an account with this request.

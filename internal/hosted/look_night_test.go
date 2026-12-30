@@ -57,20 +57,29 @@ func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 	s.quietWeek(t, r, all)
 }
 
-// quietWeek is a week of nights with nothing new for these, each of whom is asked about in full once.
+// mostRequests are those of a night in which nothing is new, and these are asked about in full. The lists of the
+// subscriptions, the products, the prices, what was paid back, what is disputed and what was paid lately are six, and
+// one who is asked about in full costs three. The sixth is there since T67 of phase 6: a payment whose news never came,
+// and that was undone, shows in no other list, and is to be told of the next night (LCH-AC14). It is one page as long as
+// no more than a hundred paid.
+func mostRequests(of map[string]bool) int { return 6 + 3*len(of) }
+
+// quietWeek is a week of nights with nothing new for these, each of whom is asked about in full once. Whoever paid
+// lately is asked about in full too (T67 of phase 6), so it begins once their last payment is two nights old.
 func (s *shop) quietWeek(t *testing.T, r *running, all []string) {
 	t.Helper()
 	payers := len(all)
+	for range 2 {
+		s.sleeps(r)
+	}
 	week, singles := map[string]bool{}, 0
 	for night := range 7 {
 		before := len(s.stripe.Asked())
 		s.sleeps(r)
 		of, requests := s.askedOf(before)
 		singles += len(of)
-		// The lists of the subscriptions, the products, the prices, what was paid back and what is
-		// disputed are five, and one who is asked about in full costs three. How many of them fall on
-		// a night goes by their ids.
-		if most := 5 + 3*len(of); len(of) == payers || requests > most { // one is a seventh, more by chance
+		// How many of them fall on a night goes by their ids.
+		if most := mostRequests(of); len(of) == payers || requests > most { // one is a seventh, more by chance
 			t.Errorf("PAY-AC30 night %d, with %d who pay and nothing new, asks about %d of them, with %d requests, want %d at most", night, payers, len(of), requests, most)
 		}
 		for id := range of {

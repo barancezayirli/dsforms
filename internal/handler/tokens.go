@@ -88,6 +88,8 @@ type grantRow struct {
 	Forms     []string
 	Connected string
 	LastUsed  string
+	// End is where the form that disconnects it is sent, "" for that of the page of tokens.
+	End string
 }
 
 // noEnd is what the list says of a token that does not expire.
@@ -474,26 +476,35 @@ func (h *TokensHandler) render(w http.ResponseWriter, r *http.Request, made made
 		data.Degraded, data.GrantsUnread = true, true
 	}
 	for _, g := range grants {
-		// The address the approved code went to, not the client's first
-		// registered one: a client may register several, and the one the
-		// operator saw on the consent page is the one to show.
-		host := g.RedirectURI
-		if u, err := url.Parse(g.RedirectURI); err == nil {
-			host = u.Host
-		}
-		data.Grants = append(data.Grants, grantRow{
-			ID:           g.ID,
-			ClientName:   g.ClientName,
-			Owner:        ofAnother(g.UserID, g.Email, user.ID),
-			RedirectHost: host,
-			ScopeList:    strings.Join(g.Scopes, ", "),
-			Forms:        describeReach(g.Scope(), g.FormIDs, names),
-			Connected:    humanTime(g.CreatedAt, "Unknown"),
-			LastUsed:     humanTime(g.LastUsedAt, "Never"),
-		})
+		row := rowOfGrant(g.OAuthGrant)
+		row.Owner = ofAnother(g.UserID, g.Email, user.ID)
+		row.Forms = describeReach(g.Scope(), g.FormIDs, names)
+		data.Grants = append(data.Grants, row)
 	}
 
 	h.Render(w, "tokens.html", data)
+}
+
+// rowOfGrant is what every list of connected apps says of one.
+func rowOfGrant(g access.OAuthGrant) grantRow {
+	return grantRow{
+		ID:         g.ID,
+		ClientName: g.ClientName,
+		// The address the approved code went to, not the client's first registered one: a client may register
+		// several, and the one the operator saw on the consent page is the one to show.
+		RedirectHost: hostOf(g.RedirectURI),
+		ScopeList:    strings.Join(g.Scopes, ", "),
+		Connected:    humanTime(g.CreatedAt, "Unknown"),
+		LastUsed:     humanTime(g.LastUsedAt, "Never"),
+	}
+}
+
+// hostOf is the host of an address, or all of it where it doesn't read as one.
+func hostOf(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		return u.Host
+	}
+	return address
 }
 
 // humanTime renders a timestamp for the table, or a word for the zero time.
@@ -654,25 +665,32 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 	id := chi.URLParam(r, "id")
 
-	const done = "App disconnected. It is refused from now on and has to be approved again to reconnect."
-	const not = "That app could not be disconnected."
 	if h.Of != nil {
-		h.ended(w, r, h.Of.EndApp, id, user.ID, done, not)
+		h.ended(w, r, h.Of.EndApp, id, user.ID, appDisconnected, appNotDisconnected)
 		return
 	}
+	h.disconnect(w, r, h.Store.RevokeOAuthGrant, user, id, h.Root+"/admin/tokens", appDisconnected)
+}
 
-	removed, err := h.Store.RevokeOAuthGrant(user.ID, id)
+const (
+	appDisconnected    = "App disconnected. It is refused from now on and has to be approved again to reconnect."
+	appNotDisconnected = "That app could not be disconnected."
+)
+
+// disconnect ends an app that this person let in, says how it went, and leads to the page at back.
+func (b *Base) disconnect(w http.ResponseWriter, r *http.Request, remove func(userID, id string) (bool, error), user access.User, id, back, done string) {
+	removed, err := remove(user.ID, id)
 	switch {
 	case err != nil:
 		log.Printf("tokens: disconnecting grant %s for %s: %v", logline.ID(id), user.ID, err)
-		h.tell(w, "error", not)
+		b.tell(w, "error", appNotDisconnected)
 	case !removed:
-		h.tell(w, "success", "That app is already disconnected.")
+		b.tell(w, "success", "That app is already disconnected.")
 	default:
-		log.Printf("tokens: disconnected grant %s for user %s", id, h.loggedUser(user))
-		h.tell(w, "success", done)
+		log.Printf("tokens: disconnected grant %s for user %s", id, b.loggedUser(user))
+		b.tell(w, "success", done)
 	}
-	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 // capitalise uppercases the first letter, so an error written for a log reads as

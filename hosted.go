@@ -374,7 +374,7 @@ func legalPages(cfg config.Config) ([]legal.Page, error) {
 		Helpers: helpers, NoticeDays: legal.NoticeDays, BackupDays: of.KeepBackups, LogDays: of.KeepLogs, VisitDays: of.KeepVisits,
 		TriesAgainDays: int(pay.TriesAgain(since).Sub(since) / day), UnpaidEndsDays: int(pay.EndsUnpaid(since).Sub(since) / day),
 		SessionDays: int(auth.SessionLife / day), KnownBrowserDays: ofservice.KnownBrowserDays, InviteDays: ofservice.InviteDays,
-		ExportDays: ofservice.ExportDays, VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes,
+		ExportDays: ofservice.ExportDays, VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes, MarkDays: service.MisuseDays,
 	})
 }
 
@@ -390,6 +390,7 @@ func helpersOf(cfg config.Config) []legal.Helper {
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
 	d.main.Work = d.work
+	d.main.Agents.Work, d.main.Key = d.work, []byte(d.cfg.SecretKey)
 	asOnTheService(d.templates)
 	// What visitors and members type is theirs: the log of the service has none of it.
 	d.work.HideWords()
@@ -429,6 +430,7 @@ func newDoor(d hostedDeps) *door {
 	}
 	// Wrong passwords are counted once for the whole service: every organization's
 	// address leads to the same accounts.
+	options.Agents = func(userID string) ([]access.OAuthGrant, error) { return h.serviceAgents(userID) }
 	accounts := ofservice.New(options)
 
 	if d.beyond == 0 {
@@ -493,6 +495,13 @@ func newDoor(d hostedDeps) *door {
 			h.apps(r)
 		}
 	}
+	// What was given under another setting of SERVICE_OWNER ends here, before anything is answered.
+	if err := h.endAgentsOfBefore(); err != nil {
+		panic(err)
+	}
+	if d.cfg.Hosted.Owner != "" {
+		h.mountOwner(r, r.NotFoundHandler())
+	}
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
 	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
@@ -548,7 +557,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
-			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
+			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts, Agents: h.serviceAgents}
 			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page),
 				ask: h.accounts.AskDelete(page.ShowDeleting), delete: h.accounts.Delete(page.ShowDeleting)}
 		},
@@ -1109,13 +1118,7 @@ func (h *hosting) apps(r chi.Router) {
 		Base:    h.signIns.Base,
 		Store:   organizationStore{h.main.Accounts, nil}, // which lists no organization's forms
 		Consent: oauth.NewConsentSigner(h.cfg.SecretKey, time.Now),
-		Keep: func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
-			c, err := access.RegisterFrom(h.main.Accounts, place, name, redirectURIs, grantTypes, appsFromOnePlace, appsTogether)
-			if errors.Is(err, access.ErrPlaceFull) {
-				return c, handler.ErrTooOften
-			}
-			return c, err
-		},
+		Keep:    keepApps(h.main.Accounts),
 	}
 	pages.MountForApps(r, limit(registerBurst, registerPerMinute), limit(mcpRateBurst, mcpRatePerMinute))
 
@@ -1127,6 +1130,17 @@ func (h *hosting) apps(r chi.Router) {
 		asking.Post(oauth.PathAuthorize, h.approving(pages))
 	})
 	log.Printf("MCP OAuth enabled: clients sign in at %s%s", h.cfg.BaseURL, oauth.PathAuthorize)
+}
+
+// keepApps keeps an app that registers from a place, among those of accounts.
+func keepApps(accounts *access.Accounts) func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
+	return func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
+		c, err := access.RegisterFrom(accounts, place, name, redirectURIs, grantTypes, appsFromOnePlace, appsTogether)
+		if errors.Is(err, access.ErrPlaceFull) {
+			return c, handler.ErrTooOften
+		}
+		return c, err
+	}
 }
 
 // keepingTheQuestion notes the question of an app that somebody signed out was asked, or with

@@ -34,6 +34,9 @@ func (m *Main) CreateAccount(email, password, terms string) (access.User, error)
 		if err := makesRoom(tx, email, id); err != nil {
 			return err
 		}
+		if err := m.addToDay(tx, now, daySignUp, "", 0, 1); err != nil {
+			return err
+		}
 		return acceptTerms(tx, id, terms, now)
 	})
 	if err != nil {

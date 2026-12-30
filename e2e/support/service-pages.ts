@@ -43,6 +43,8 @@ export interface ServiceState extends Pick<State, 'widths' | 'frame' | 'again'> 
   who?: string;
   /** What is in the folder, where that is not `world`. */
   holds?: Holds;
+  /** Settings of the service beside those of every state, where the state is of others. */
+  env?: Record<string, string>;
   /** What is sold in Stripe, where the state is one of paying. */
   sells?: Sold;
   path?: string | ((h: Hosted) => string);
@@ -328,6 +330,28 @@ const asked = async ({ page, hosted }: Here) => {
   const { path } = await appThatAsks(hosted.url, 'Assistant', { scope: 'read write delete' });
   await page.goto(path);
   await heading(page, /Assistant/);
+};
+/** Opens the question of an agent that wants to run the service. */
+const asksToRunIt = async ({ page, hosted }: Here, client = 'Claude') => {
+  const { path } = await appThatAsks(hosted.url, client, { at: '/service' });
+  await page.goto(path);
+  await heading(page, new RegExp(client));
+};
+/** Answers it with yes, which takes the password. */
+const allows = async (page: Page, password = passphrase) => {
+  await fills(page, { 'Your password': password });
+  await button(page, 'Allow').click();
+};
+/** Lets such an agent in, which is connected once it has fetched its token. */
+const letsRunIt = async ({ page, hosted }: Here, client: string) => {
+  const { path, verifier } = await appThatAsks(hosted.url, client, { at: '/service', redirect: `${hosted.url}/success` });
+  await page.goto(path);
+  await allows(page);
+  await page.waitForURL('**/success?*');
+  const asks = new URLSearchParams(path.split('?')[1]);
+  const got = await fetch(`${hosted.url}/service/oauth/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code',
+    code: new URL(page.url()).searchParams.get('code')!, client_id: asks.get('client_id')!, redirect_uri: asks.get('redirect_uri')!, code_verifier: verifier }) });
+  expect(got.status, 'the agent gets a token').toBe(200);
 };
 /** An invite from the owner, and the page of its link in this browser. */
 const invited = async ({ as, hosted, mail, page }: Here, email: string, role?: string) => {
@@ -640,6 +664,17 @@ export const ofTheService: ServiceState[] = [
 
   // The account, and another email.
   { name: 'account', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.hosted' },
+  { name: 'account, of whoever runs the service, with an agent, in a suspended organization', template: 'account.html', who: owner, drawn: { not: 'the page of a suspended organization with the card of "settings.tokens" for the agents' }, act: async (here) => {
+    await letsRunIt(here, 'Assistant'.repeat(8));
+    await toASuspended(here, '/admin');
+    await here.page.goto(here.hosted.at(first, '/admin/account'));
+    await expect(button(here.page, /^Disconnect /)).toHaveCount(1);
+  } },
+  { name: 'account, of whoever runs the service, with two agents', template: 'account.html', who: owner, path: at('/admin/account'), drawn: { not: '"settings.account.hosted" with the connected apps of "settings.tokens" as a card of its own' }, act: async (here) => {
+    for (const client of ['Claude', 'Assistant'.repeat(8)]) await letsRunIt(here, client);
+    await here.page.goto(here.hosted.at(first, '/admin/account'));
+    await expect(button(here.page, /^Disconnect /)).toHaveCount(2);
+  } },
   { name: 'account, another email with mistakes', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.errors', act: async ({ page }) => {
     await sentAsItIs(page);
     await asksForAnotherEmail(page, 'moved@boxworks', 'a passphrase that is wrong');
@@ -683,6 +718,11 @@ export const ofTheService: ServiceState[] = [
 
   // Making an organization.
   { name: 'the first organization', template: 'organization_name.html', who: alone, path: '/admin', drawn: 'org.create.first' },
+  { name: 'the first organization, of whoever runs the service, with an agent', template: 'organization_name.html', who: alone, path: '/admin', env: { SERVICE_OWNER: alone }, drawn: { not: '"org.create.first" with the card of the agents below it' }, act: async (here) => {
+    await letsRunIt(here, 'Claude');
+    await here.page.goto(here.hosted.url + '/admin');
+    await expect(button(here.page, 'Disconnect Claude')).toHaveCount(1);
+  } },
   { name: 'the first organization, with a mistake', template: 'organization_name.html', who: alone, path: '/admin', drawn: 'org.create.first-error', act: async ({ page }) => {
     await sends(page, { Name: '' }, 'Create organization');
     await isWrong(page, 1);
@@ -1590,6 +1630,27 @@ export const ofTheService: ServiceState[] = [
     await expect(main(here.page).locator('.field-error').first()).toBeVisible();
   } },
   { name: 'an app asks, with a plan that has no agents', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: like('settings.tokens.plan'), holds: noAgents, act: asked },
+
+  // An agent of whoever runs the service (T66 of phase 6).
+  { name: 'an agent asks to run the service', template: 'service_approve.html', who: owner, drawn: 'service.approve', act: (here) => asksToRunIt(here) },
+  { name: 'an agent with a long name asks to run the service, and nothing is ticked', template: 'service_approve.html', who: owner, drawn: { not: '"service.approve" with what is wrong, as "settings.approve.errors" says it' }, act: async (here) => {
+    await asksToRunIt(here, 'Assistant'.repeat(8));
+    for (const right of await main(here.page).getByRole('checkbox').all()) await right.uncheck();
+    await allows(here.page);
+    await expect(main(here.page).getByText('Pick at least one thing it may do.')).toBeVisible();
+  } },
+  { name: 'an agent asks to run the service, and the password is wrong', template: 'service_approve.html', who: owner, drawn: { not: '"service.approve" with what is wrong at its field, as "org.create.first-error" says it' }, act: async (here) => {
+    await asksToRunIt(here);
+    await allows(here.page, 'another');
+    await says(here.page, 'This is not your current password.');
+  } },
+  { name: 'an agent asks to run the service, after too many wrong passwords', template: 'service_approve.html', who: owner, drawn: { not: '"service.approve" under the line of "auth.login.locked"' }, act: async (here) => {
+    here.allowStatus(429);
+    await untilTooMany(here.page, '/admin/login', { username: owner, password: 'a passphrase that is wrong' });
+    await asksToRunIt(here);
+    await allows(here.page);
+    await says(here.page, 'Too many failed attempts.');
+  } },
 
   // Who may not.
   { name: 'a page that is not for a member', template: 'role_no.html', who: member, path: '/', drawn: 'role.no.page', act: async ({ page, hosted, allowStatus }) => {

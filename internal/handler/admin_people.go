@@ -140,6 +140,8 @@ type NameData struct {
 	Box                    map[string]any
 	Typed                  string
 	Invites                []WaitingInvite // that wait for whoever is here, to join instead
+	// Agents are those that run the service, for its owner who is in no organization (AgentRows).
+	Agents []grantRow
 	Mistakes
 }
 

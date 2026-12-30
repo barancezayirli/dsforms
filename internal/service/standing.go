@@ -183,8 +183,10 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) (moved pl
 	var asked int64
 	var paidPlan bool
 	var had string
-	err = tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0), IIF(b.paid_plan, o.plan, '') FROM organizations o "+
-		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan, &had)
+	var sold string
+	var stood pay.State
+	err = tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0), IIF(b.paid_plan, o.plan, ''), COALESCE(b.prices, 'null'), COALESCE(b.state, 0) FROM organizations o "+
+		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan, &had, &sold, &stood)
 	if errors.Is(err, sql.ErrNoRows) {
 		return moved, noOrganization(organization)
 	}
@@ -239,7 +241,18 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) (moved pl
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls, s.State == pay.Ended); err != nil {
 		return moved, err
 	}
-	if err := keepMissing(tx, organization, s); err != nil {
+	// Whoever has other prices than before, as news can have it, is asked about in the next
+	// night, though no list of Stripe's may show anything then (paid_checks.go). So is one whose
+	// month was missing and is not any more: its bill may have been given up, and nothing paid.
+	if kept[0] != sold || stood == pay.Late && s.State != pay.Late {
+		if err := paidDue(tx, organization); err != nil {
+			return moved, err
+		}
+	}
+	if err := keepMonth(tx, organization, s); err != nil {
+		return moved, err
+	}
+	if err := m.keepMissing(tx, organization, s); err != nil {
 		return moved, err
 	}
 	// What is paid is taken over here, so the way to the payment page is over.

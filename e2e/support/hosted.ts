@@ -400,8 +400,19 @@ export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
   partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free', 'Put your first form to work', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
 };
 
+/**
+ * Of an agent of whoever runs the service (T66 of phase 6): owner.spec.ts goes its ways, and the states of
+ * every-service-page.spec.ts come to the page. Each answers every method, as an address that isn't there does.
+ */
+export const ofTheOwner: Omit<OnlyThere, 'sentences'> & { forAgents: string[] } = {
+  pages: ['/service/oauth/authorize'], posts: ['/service/oauth/authorize'],
+  /** What an agent asks, and no person: hosted_owner_*_test.go. */
+  forAgents: ['/service/mcp', '/service/oauth/register', '/service/oauth/token', '/service/apps/{id}/disconnect', '/.well-known/oauth-protected-resource/service/mcp', '/.well-known/oauth-authorization-server/service'],
+  templates: ['service_approve.html'], partsOf: { 'account.html': { says: ['Agents that run the service'] } },
+};
+
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
-const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofSuspending, ofTheWebsite, ofNewTerms];
+const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofSuspending, ofTheWebsite, ofNewTerms, { ...ofTheOwner, pages: [...ofTheOwner.pages, ...ofTheOwner.forAgents], posts: [...ofTheOwner.posts, ...ofTheOwner.forAgents] }];
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {

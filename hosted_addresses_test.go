@@ -585,13 +585,18 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/submit.go redirectTarget":       "the origin alone of where a form leads to",
 		"internal/screen/internal/rules/rules.go matches": "the kind of a rule, and not what it is for",
 
-		"internal/config/hosted.go loadHosted":   "at a start that is refused: whoever runs it is told what they typed for themselves",
-		"main.go loadConfig":                     "at a start that is refused: whoever runs it is told what they typed for themselves",
-		"main.go main":                           install + ": the rules of its own that can match nothing",
-		"routes.go routes":                       install + ": where the digest goes",
-		"internal/handler/digest.go Start":       install + ": where the digest went",
-		"internal/handler/tokens.go Delete":      install,
-		"internal/handler/tokens.go RevokeGrant": install,
+		"internal/config/hosted.go loadHosted":      "at a start that is refused: whoever runs it is told what they typed for themselves",
+		"main.go loadConfig":                        "at a start that is refused: whoever runs it is told what they typed for themselves",
+		"main.go main":                              install + ": the rules of its own that can match nothing",
+		"routes.go routes":                          install + ": where the digest goes",
+		"internal/handler/digest.go Start":          install + ": where the digest went",
+		"internal/handler/tokens.go Delete":         install,
+		"internal/handler/tokens.go disconnect":     held + ", by loggedUser, and the app by its id",
+		"internal/handler/oauth.go logDecision":     held + ", by loggedUser; of an agent that runs the service the ids alone",
+		"hosted_owner.go mountOwner":                data,
+		"internal/hosted/account.go TellOfAgent":    "that the owner was not told of an agent, by the ids; the reason without its addresses (mail)",
+		"internal/hosted/limits.go SendFailed":      data + ", by the id of the organization",
+		"internal/handler/service_agents.go proved": data + ", or why the password could not be asked, by the id of the app",
 	}
 	program := astcheck.Whole(t, ".")
 	found, addresses := program.Lines()

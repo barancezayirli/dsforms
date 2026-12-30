@@ -289,6 +289,8 @@ var toldLater = map[string]struct {
 	holds  func(x ready, what string) // what is so by then, whether or not an email went out
 	// the invoices that the emails are about, which may then be fewer. Without any they are the same emails
 	about func(x ready) []string
+	// differs is what the nightly look at what was paid says beside them
+	differs []string
 }{
 	"its subscription was moved to a living one": {1, func(t *testing.T, meanwhile func(x ready)) ready { // S3
 		x := twoOf(t, stripetest.Good, "small", "mail")
@@ -298,7 +300,7 @@ var toldLater = map[string]struct {
 		x.sleeps(x.r) // the news is the other one's, so this one is looked at in the night
 		x.r.minute()
 		return x
-	}, func(x ready, what string) { x.isWithoutIt(what) }, nil},
+	}, func(x ready, what string) { x.isWithoutIt(what) }, nil, nil},
 	"a second one was moved to a deleted one": {1, func(t *testing.T, meanwhile func(x ready)) ready { // S1
 		x := twoOf(t, stripetest.Good, "small")
 		x.must(x.r.deletes(1))
@@ -319,8 +321,10 @@ var toldLater = map[string]struct {
 		x.is(what+" it is", x.status(x.subscription), "canceled")
 		x.is(what+" of what was paid for it there are", x.money(x.customer), "1 taken, 1 back")
 		x.is(what+" the first organization has", x.gets(0), onSmall)
-	}, nil},
-	"two months were charged too much, and it can't be given back": {2, func(t *testing.T, meanwhile func(x ready)) ready { // S2
+	}, nil, nil},
+	// A third one says in the night of April 1 that Stripe goes on with Big, which nobody pays for any more: hours
+	// before the first of the two months is charged, while it can still be put right by hand (LCH-R15, design E19).
+	"two months were charged too much, and it can't be given back": {3, func(t *testing.T, meanwhile func(x ready)) ready { // S2
 		x := paying(t, march.Add(day), stripetest.Good, "small")
 		x.changesTo(x.subscription, "big")
 		x.heard(x.r)
@@ -338,7 +342,8 @@ var toldLater = map[string]struct {
 	}, func(x ready, what string) {
 		x.is(what+" it is", x.status(x.subscription), "active")
 		x.is(what+" the organization has", x.gets(0), onSmall)
-	}, func(x ready) []string { return append(x.invoicesOf(aprilBegins, 1), x.invoicesOf(mayBegins, 1)...) }},
+	}, func(x ready) []string { return append(x.invoicesOf(aprilBegins, 1), x.invoicesOf(mayBegins, 1)...) },
+		[]string{"paid Small, has Small, Stripe goes on with Big"}},
 }
 
 var marchBegins = time.Date(2027, time.March, 1, 0, 0, 0, 0, time.UTC)
@@ -401,6 +406,7 @@ func TestWhatTheMailServerDidNotTakeIsToldOfLater(t *testing.T) { // PAY-R16, PA
 				at.sleeps(at.r)
 				at.r.minute()
 				at.hasWritten("T31 with the mail server there", one.emails)
+				at.isNamed("LCH-R15 with the mail server there", 0, one.differs...)
 				want := at.words()
 
 				x := one.plays(t, func(x ready) {
@@ -424,6 +430,9 @@ func TestWhatTheMailServerDidNotTakeIsToldOfLater(t *testing.T) { // PAY-R16, PA
 					if one.about != nil {
 						x.namesOnce("T31 "+when, x.written(), one.about(x)...)
 						for _, email := range x.written() {
+							if strings.HasPrefix(email, theyDiffer) { // counted below
+								continue
+							}
 							if saysThePlanEnded.MatchString(email) || !saysTooMuch.MatchString(email) {
 								t.Errorf("T31 %s it isn't said that a month was charged too much, or that the plan ended, which goes on:\n%s", when, email)
 							}
@@ -431,6 +440,7 @@ func TestWhatTheMailServerDidNotTakeIsToldOfLater(t *testing.T) { // PAY-R16, PA
 					} else if got := x.words(); !slices.Equal(got, want) {
 						t.Errorf("T31 %s whoever runs the service has %d emails, want %d as with the mail server there:\n%s\nwant\n%s", when, len(got), len(want), strings.Join(got, "\n---\n"), strings.Join(want, "\n---\n"))
 					}
+					x.isNamed("LCH-R15 "+when, 0, one.differs...)
 					x.r.stops()
 					x.r = x.opens()
 				}

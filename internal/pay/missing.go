@@ -70,6 +70,9 @@ type Month struct {
 	Should  []Price
 }
 
+// gap is how long at most between the end of a month and the beginning of the one straight after it.
+const gap = 36 * time.Hour
+
 // months is the one walk over them, and what is asked about them is asked of it. over says that
 // one of them went back whole in its time: from that one on there should have been nothing.
 func months(s Subscription, asked time.Time) (all []Month, over bool) {
@@ -90,7 +93,7 @@ func months(s Subscription, asked time.Time) (all []Month, over bool) {
 			continue
 		}
 		// Only the month straight before says anything: between others there is a gap.
-		if n == 0 || this.From.Sub(all[n-1].Until).Abs() > 36*time.Hour {
+		if n == 0 || this.From.Sub(all[n-1].Until).Abs() > gap {
 			continue
 		}
 		// What it ended with as it was billed, and what it should have ended with.

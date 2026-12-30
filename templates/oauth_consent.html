@@ -28,12 +28,7 @@
 
   {{template "access-fields" .}}{{end}}
 
-  <input type="hidden" name="client_id" value="{{.ClientID}}">
-  <input type="hidden" name="redirect_uri" value="{{.RedirectURI}}">
-  <input type="hidden" name="state" value="{{.State}}">
-  <input type="hidden" name="code_challenge" value="{{.CodeChallenge}}">
-  <input type="hidden" name="resource" value="{{.Resource}}">
-  <input type="hidden" name="consent" value="{{.Signature}}">{{with .Shown}}
+  {{template "consent-fields" .}}{{with .Shown}}
   <input type="hidden" name="shown" value="{{.}}">
   <input type="hidden" name="asked" value="{{$.Asked}}">{{end}}
 

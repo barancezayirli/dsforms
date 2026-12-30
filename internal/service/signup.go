@@ -117,18 +117,26 @@ func (m *Main) useLink(raw string, what LinkFor, do func(tx *sql.Tx, l Link) err
 	})
 }
 
-// verified ends the wait for an email: whoever used a link reads the mail of the address.
-// number is that of a sign-up that is over with this, and "" for any other.
-func verified(tx *sql.Tx, userID string) (number string, err error) {
-	if _, err := tx.Exec("UPDATE users SET waits = 0 WHERE id = ?", userID); err != nil {
+// verified ends the wait for an email: whoever used a link reads the mail of the address. An account that
+// waited is then one more sign-up of the day. number is that of a sign-up that is over with this, and ""
+// for any other.
+func (m *Main) verified(tx *sql.Tx, userID string) (number string, err error) {
+	res, err := tx.Exec("UPDATE users SET waits = 0 WHERE id = ? AND waits = 1", userID)
+	n, err := dbconn.Changed(res, err)
+	if err != nil {
 		return "", err
+	}
+	if n > 0 {
+		if err := m.addToDay(tx, m.now(), daySignUp, "", 0, 1); err != nil {
+			return "", err
+		}
 	}
 	return signedUp(tx, userID)
 }
 
 // endLinks ends every link of an account, and the wait for its email. number is as of verified.
-func endLinks(tx *sql.Tx, userID string) (number string, err error) {
-	if number, err = verified(tx, userID); err != nil {
+func (m *Main) endLinks(tx *sql.Tx, userID string) (number string, err error) {
+	if number, err = m.verified(tx, userID); err != nil {
 		return "", err
 	}
 	_, err = tx.Exec("DELETE FROM email_links WHERE user_id = ?", userID)
@@ -139,7 +147,7 @@ func endLinks(tx *sql.Tx, userID string) (number string, err error) {
 func (m *Main) Verify(link string) (u access.User, err error) {
 	var number string
 	err = m.useLink(link, VerifyEmail, func(tx *sql.Tx, l Link) (err error) {
-		if number, err = verified(tx, l.UserID); err != nil {
+		if number, err = m.verified(tx, l.UserID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("DELETE FROM email_links WHERE user_id = ? AND purpose = ?", l.UserID, VerifyEmail); err != nil {
@@ -172,7 +180,7 @@ func (m *Main) SetPasswordByLink(link, password string) (u access.User, err erro
 		if !stored {
 			return ErrNotFound
 		}
-		if number, err = endLinks(tx, l.UserID); err != nil {
+		if number, err = m.endLinks(tx, l.UserID); err != nil {
 			return err
 		}
 		u, err = access.UserIn(tx, l.UserID)
@@ -202,7 +210,7 @@ func (m *Main) SetEmailByLink(link string) (u access.User, before string, err er
 			return err
 		}
 		// Whoever changes their email is signed in, so their sign-up is over.
-		if _, err := endLinks(tx, l.UserID); err != nil {
+		if _, err := m.endLinks(tx, l.UserID); err != nil {
 			return err
 		}
 		u, err = access.UserIn(tx, l.UserID)

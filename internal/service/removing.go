@@ -46,6 +46,7 @@ var atTheFirstStep = []string{
 	"DELETE FROM mail_due WHERE organization_id = ?",
 	"DELETE FROM steps_due WHERE organization_id = ?",
 	"DELETE FROM exceptions WHERE organization_id = ?",
+	"DELETE FROM daily WHERE organization_id = ?",
 	"DELETE FROM to_look_at WHERE organization_id = ?",
 }
 

@@ -92,6 +92,14 @@ func (a *Accounts) newAddress(to, link string) email {
 		"You did not ask for this? Then do nothing, and nothing changes.")
 }
 
+// agentLetter is planning/design/batch-10/email.service.agent.
+func (a *Accounts) agentLetter(agent string, may []string) email {
+	e := written("An agent was let in", "An agent was let in", quoted(agent)+" can run the service from now on, as you. This is what it may do:",
+		"Open your account", a.at(a.root+"/admin/account"), "It was not you? Disconnect it on your account page, and choose a new password.")
+	e.Body = []letter.Span{{Text: strings.Join(may, "\n")}}
+	return e
+}
+
 // quoted is the name of an organization in an email: in quotes and set apart, so that it is
 // a name there whatever it says.
 func quoted(name string) string { return "“" + handler.Isolate(letter.NameInASentence(name)) + "”" }

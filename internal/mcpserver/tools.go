@@ -106,11 +106,13 @@ func guarded[T any](out T) (*mcp.CallToolResult, T, error) {
 // Written as functions rather than shared values because ToolAnnotations holds
 // pointers, and a shared value would let one tool's annotations be mutated
 // through another's.
-func readOnly() *mcp.ToolAnnotations {
+// ReadOnly and Mutating say what a tool does, also for those of the agents that run the service
+// (internal/ownermcp).
+func ReadOnly() *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)}
 }
 
-func mutating() *mcp.ToolAnnotations {
+func Mutating() *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)}
 }
 
@@ -748,7 +750,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 			"pass next as after for the following page. " +
 			"Defaults to unread only. Quarantined submissions are never included — " +
 			"use list_quarantine for those." + untrustedNote,
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in listSubmissionsIn) (*mcp.CallToolResult, listSubmissionsOut, error) {
 		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, listSubmissionsOut{}, err
@@ -818,7 +820,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		Title: "Get one submission",
 		Description: "Fetch one submission by id, with its full field values and, " +
 			"if it was ever held, the recorded reasons why, and what each step did after it was submitted." + untrustedNote,
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in getSubmissionIn) (*mcp.CallToolResult, getSubmissionOut, error) {
 		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, getSubmissionOut{}, err
@@ -855,7 +857,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		Title: "Search submissions",
 		Description: "Full-text search across submission content. " +
 			"Searches accepted submissions only, not quarantine. Newest first." + untrustedNote,
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, listSubmissionsOut, error) {
 		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, listSubmissionsOut{}, err
@@ -897,7 +899,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		Description: "Overall counts: unread, quarantined, " +
 			"waitlist entries, totals, per-form and per-day breakdowns, and which spam " +
 			"checks are firing most.",
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in statsIn) (*mcp.CallToolResult, statsOut, error) {
 		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, statsOut{}, err
@@ -1011,7 +1013,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		Name:        "mark_read",
 		Title:       "Mark read or unread",
 		Description: "Mark one submission as read, or with read=false put it back to unread.",
-		Annotations: mutating(),
+		Annotations: Mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in markReadIn) (*mcp.CallToolResult, okOut, error) {
 		if err := requireScope(req, ScopeWrite); err != nil {
 			return nil, okOut{}, err
@@ -1045,7 +1047,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		Name:        "mark_all_read",
 		Title:       "Mark a whole form read",
 		Description: "Mark every submission in one form's inbox as read.",
-		Annotations: mutating(),
+		Annotations: Mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in markAllReadIn) (*mcp.CallToolResult, okOut, error) {
 		if err := requireScope(req, ScopeWrite); err != nil {
 			return nil, okOut{}, err
@@ -1073,7 +1075,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			"is also the only place that can restore it. The submission keeps the " +
 			"spam score it was originally given, and a record is kept of who marked it." +
 			untrustedNote,
-		Annotations: mutating(),
+		Annotations: Mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in markSpamIn) (*mcp.CallToolResult, markSpamOut, error) {
 		if err := requireScope(req, ScopeWrite); err != nil {
 			return nil, markSpamOut{}, err
@@ -1296,7 +1298,7 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			Name:        "list_filter_rules",
 			Title:       "List filter rules",
 			Description: "List the allow and block rules, with how often each has fired.",
-			Annotations: readOnly(),
+			Annotations: ReadOnly(),
 		}, func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, listRulesOut, error) {
 			if err := requireScope(req, ScopeRead); err != nil {
 				return nil, listRulesOut{}, err
@@ -1322,7 +1324,7 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 			Description: "Add a rule that holds matching submissions on arrival. " +
 				"Only block rules can be added here; allow rules are deliberately not " +
 				"available over this API because an allow rule skips scoring entirely.",
-			Annotations: mutating(),
+			Annotations: Mutating(),
 		}, func(_ context.Context, req *mcp.CallToolRequest, in addBlockRuleIn) (*mcp.CallToolResult, addBlockRuleOut, error) {
 			if err := requireScope(req, ScopeWrite); err != nil {
 				return nil, addBlockRuleOut{}, err
@@ -1366,7 +1368,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 		Description: "List submissions held for spam review, most recently held first, each with " +
 			"the recorded reasons it was held. form_id and older_than_days narrow the list; " +
 			"total counts everything the filters match, not just this page." + untrustedNote,
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in listQuarantineIn) (*mcp.CallToolResult, quarantineOut[T], error) {
 		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, quarantineOut[T]{}, err
@@ -1449,7 +1451,7 @@ func addListForms[T any](s *Server, srv *mcp.Server, of func() func(formOut) T) 
 		Name:        "list_forms",
 		Title:       "List forms",
 		Description: "List every form, with its unread, received and quarantined counts.",
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, formsOut[T], error) {
 		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, formsOut[T]{}, err

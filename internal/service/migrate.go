@@ -18,6 +18,10 @@ func migrate(tx *sql.Tx) error {
 	if err := access.MigrateShared(tx); err != nil {
 		return err
 	}
+	// The same tables once more, under other names, for the agents that run the service (agents.go).
+	if err := access.MigrateShared(dbconn.Renamed(tx, agentNames)); err != nil {
+		return fmt.Errorf("make the tables of the agents that run the service: %w", err)
+	}
 	if _, err := tx.Exec(tables); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}

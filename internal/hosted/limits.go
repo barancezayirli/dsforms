@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -137,6 +138,24 @@ func held(by func() (over func())) (over func()) {
 		return func() {}
 	}
 	return by()
+}
+
+// StepFailed counts a step that is given up, for how the service is doing and who may misuse it.
+func (l *Limits) StepFailed(refused string) {
+	if err := l.main.CountFailedStep(l.id, refused); err != nil {
+		log.Printf("organization %s: %v", l.id, err)
+	}
+}
+
+// SendFailed counts the address that a mail server would not take an email for, where the email was no step:
+// one to a whole waitlist, and a waitlist's own confirmation (handler.CountsSends).
+func (l *Limits) SendFailed(to string, err error) {
+	if runs.Result(err).Said != runs.SaidMailRefused {
+		return
+	}
+	if err := l.main.CountRefused(l.id, to); err != nil {
+		log.Printf("organization %s: %v", l.id, err)
+	}
 }
 
 // Halted says that no further step of the organization is to be begun (handler.Halts): it is being

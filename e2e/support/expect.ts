@@ -112,6 +112,18 @@ export async function reasonOutOfSight(page: Page, part = 'main'): Promise<strin
   return last ? [last] : [];
 }
 
+/**
+ * What a page that asks before something is done lacks for it: the box, and the scripts that put the question into it.
+ * Without them the attribute is ignored in silence, and what should have been asked about is done at once.
+ */
+export const asksNothing = (page: Page) =>
+  page.evaluate(() => {
+    const first = document.querySelector('[data-confirm], [data-confirm-named]');
+    if (!first) return [];
+    const needs = { 'the box of the question': '.question:not([aria-modal])', 'question.js': 'script[src^="/static/question.js"]', 'app.js': 'script[src^="/static/app.js"]' };
+    return Object.entries(needs).flatMap(([what, at]) => (document.querySelector(at) ? [] : [`"${first.getAttribute('data-confirm-title') ?? first.textContent!.trim().slice(0, 40)}" is not asked without ${what}`]));
+  });
+
 /** The buttons in the head of a page that stand on more than one row, though there is room for all of them on one. */
 export const headApart = (page: Page) =>
   page.locator('.header-actions').evaluateAll((all) =>

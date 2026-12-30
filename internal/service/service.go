@@ -54,6 +54,14 @@ type Main struct {
 	// organization: make and list them through For.
 	*access.Accounts
 
+	// Agents are the apps and tokens by which whoever runs the service lets agents run it: as those of an
+	// organization are kept, in tables of their own, so that neither is ever looked for among the other
+	// (agents.go).
+	Agents *access.Accounts
+	// Key is the secret by which an address that refused an email is kept as a number (daily.go). Set it
+	// before use.
+	Key []byte
+
 	// Now is the clock. Set it before use; nil is time.Now.
 	Now func() time.Time
 
@@ -64,7 +72,8 @@ type Main struct {
 	// (hosted.Limits.Arrived): the note is written behind the answer to the visitor.
 	Noting sync.Map
 
-	db *dbconn.DB
+	db     *dbconn.DB
+	agents *sql.DB // the pool of Agents
 
 	// What is noted beside a request is gathered for the whole service and written by one
 	// write at a time: the organization each person used last, and the tallies.
@@ -119,7 +128,14 @@ func Open(dir string) (*Main, error) {
 		return nil, errors.Join(fmt.Errorf("open the main database %s: %w", name, err), db.Close())
 	}
 	db.SetMaxOpenConns(mostConnections)
-	return &Main{Accounts: access.Shared(db), db: dbconn.Queued(db)}, nil
+	agents, err := dbconn.OpenFileRenamed(address, agentNames, db)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	agents.SetMaxOpenConns(mostAgentConnections)
+	m := &Main{Accounts: access.Shared(db), Agents: access.Shared(agents), db: dbconn.Queued(db), agents: agents}
+	m.Agents.Clock = m.now
+	return m, nil
 }
 
 // isMade says whether the main database is there with its tables. A file of another kind
@@ -177,7 +193,7 @@ func prepare(db *sql.DB) error {
 }
 
 // Close closes the database.
-func (m *Main) Close() error { return m.db.Close() }
+func (m *Main) Close() error { return errors.Join(m.agents.Close(), m.db.Close()) }
 
 // DB is for a backup of it.
 func (m *Main) DB() *sql.DB { return m.db.DB }

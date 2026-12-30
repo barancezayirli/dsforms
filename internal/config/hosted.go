@@ -21,6 +21,7 @@ type Hosted struct {
 	Dir     string         // HOSTED_DIR, the folder with every database
 	Own     []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
 	Contact string         // CONTACT_EMAIL, where an owner asks for more
+	Owner   string         // SERVICE_OWNER, the account that may let an agent run the service; empty for nobody
 
 	Name        string   // SERVICE_NAME, who runs the service
 	Kind        string   // SERVICE_KIND, "person" or "company"
@@ -232,6 +233,14 @@ func loadHosted() (Hosted, string) {
 		h.Contact = address
 	} else {
 		refuse("CONTACT_EMAIL has to be one email address, got %q", typed)
+	}
+	// What was typed isn't repeated: it may be somebody's address, and this goes to the log.
+	if typed := sender.TrimBlank(os.Getenv("SERVICE_OWNER")); typed != "" {
+		if address, ok := oneAddress(typed); ok && !strings.ContainsFunc(typed, sender.Hidden) {
+			h.Owner = address
+		} else {
+			refuse("SERVICE_OWNER has to be one email address, that of the account that may let an agent run the service")
+		}
 	}
 	own := strings.FieldsFunc(os.Getenv("OWN_ADDRESSES"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	if len(own) == 0 {

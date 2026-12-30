@@ -31,16 +31,17 @@ const (
 )
 
 // codeOnItsWay are the apps that somebody has let in and that have not fetched their access.
-const codeOnItsWay = "SELECT client_id FROM oauth_auth_codes WHERE used_at = '' AND expires_at > datetime('now')"
+const codeOnItsWay = "SELECT client_id FROM oauth_auth_codes WHERE used_at = '' AND expires_at > ?"
 
-// waitsToBeLetIn says of a row of oauth_clients that nobody has let it in.
+// waitsToBeLetIn says of a row of oauth_clients that nobody has let it in, at the moment that is sent
+// with it, as codeOnItsWay, lookedAt and notLookedAt take it too.
 const waitsToBeLetIn = "id NOT IN (SELECT client_id FROM oauth_grants) AND id NOT IN (" + codeOnItsWay + ")"
 
 // lookedAt says of a row of oauth_clients of a shared database that somebody has its
 // question open, and notLookedAt that nobody has.
 const (
-	lookedAt    = "id IN (SELECT client_id FROM oauth_looks WHERE until > datetime('now'))"
-	notLookedAt = "id NOT IN (SELECT client_id FROM oauth_looks WHERE until > datetime('now'))"
+	lookedAt    = "id IN (SELECT client_id FROM oauth_looks WHERE until > ?)"
+	notLookedAt = "id NOT IN (SELECT client_id FROM oauth_looks WHERE until > ?)"
 )
 
 // RegisterFrom is CreateOAuthClient for an app that asks from a place, in a shared database.
@@ -53,13 +54,13 @@ const (
 func RegisterFrom(s *Accounts, place, name string, redirectURIs, grantTypes []string, most, all int) (OAuthClient, error) {
 	var c OAuthClient
 	err := dbconn.Write(s.conn(), "register an app", func(tx *sql.Tx) (err error) {
-		if err := roomInPlace(tx, place, most); err != nil {
+		if err := roomInPlace(tx, s.moment(), place, most); err != nil {
 			return fmt.Errorf("register an app: %w", err)
 		}
-		if err := roomInAll(tx, all); err != nil {
+		if err := roomInAll(tx, s.moment(), all); err != nil {
 			return fmt.Errorf("register an app: %w", err)
 		}
-		c, err = insertOAuthClient(tx, name, redirectURIs, grantTypes)
+		c, err = insertOAuthClient(tx, s.now(), name, redirectURIs, grantTypes)
 		if err != nil {
 			return fmt.Errorf("register an app: %w", err)
 		}
@@ -75,9 +76,9 @@ func RegisterFrom(s *Accounts, place, name string, redirectURIs, grantTypes []st
 }
 
 // roomInPlace makes room for one more app of a place.
-func roomInPlace(tx *sql.Tx, place string, most int) error {
+func roomInPlace(tx *sql.Tx, now, place string, most int) error {
 	var there int
-	if err := tx.QueryRow("SELECT count(*) FROM oauth_clients WHERE place = ? AND "+waitsToBeLetIn, place).Scan(&there); err != nil {
+	if err := tx.QueryRow("SELECT count(*) FROM oauth_clients WHERE place = ? AND "+waitsToBeLetIn, place, now).Scan(&there); err != nil {
 		return err
 	}
 	over := there - most + 1
@@ -85,7 +86,7 @@ func roomInPlace(tx *sql.Tx, place string, most int) error {
 		return nil
 	}
 	gone, err := dbconn.Changed(tx.Exec("DELETE FROM oauth_clients WHERE id IN (SELECT id FROM oauth_clients WHERE place = ? AND "+
-		waitsToBeLetIn+" AND "+notLookedAt+" ORDER BY created_at, id LIMIT ?)", place, over))
+		waitsToBeLetIn+" AND "+notLookedAt+" ORDER BY created_at, id LIMIT ?)", place, now, now, over))
 	if err != nil {
 		return fmt.Errorf("make room: %w", err)
 	}
@@ -97,9 +98,9 @@ func roomInPlace(tx *sql.Tx, place string, most int) error {
 
 // roomInAll makes room for one more app among those of every place: from the place that has
 // the most, what nobody looks at first, and the oldest first.
-func roomInAll(tx *sql.Tx, all int) error {
+func roomInAll(tx *sql.Tx, now string, all int) error {
 	var there int
-	if err := tx.QueryRow("SELECT count(*) FROM oauth_clients WHERE " + waitsToBeLetIn).Scan(&there); err != nil {
+	if err := tx.QueryRow("SELECT count(*) FROM oauth_clients WHERE "+waitsToBeLetIn, now).Scan(&there); err != nil {
 		return err
 	}
 	over := there - all + 1
@@ -108,7 +109,7 @@ func roomInAll(tx *sql.Tx, all int) error {
 	}
 	_, err := tx.Exec("DELETE FROM oauth_clients WHERE id IN (SELECT c.id FROM oauth_clients c "+
 		"JOIN (SELECT place, count(*) AS n FROM oauth_clients WHERE "+waitsToBeLetIn+" GROUP BY place) p ON p.place = c.place "+
-		"WHERE c."+waitsToBeLetIn+" ORDER BY p.n DESC, c."+lookedAt+", c.created_at, c.id LIMIT ?)", over)
+		"WHERE c."+waitsToBeLetIn+" ORDER BY p.n DESC, c."+lookedAt+", c.created_at, c.id LIMIT ?)", now, now, now, over)
 	if err != nil {
 		return fmt.Errorf("make room among all: %w", err)
 	}
