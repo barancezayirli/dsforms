@@ -308,19 +308,19 @@ func TestATokenIsOfferedWhatARoleMayDo(t *testing.T) { // ORG-AC15, ORG-R9
 		return form
 	}
 	h.becomes(h.mia, h.acme, roles.Admin)
-	form := filled(t, pages("read", "write", "delete"), at)
+	form := filled(t, pages("read", "write", "delete", "tag", "setup"), at)
 	form.Set("name", "Tidy up")
 	// Sent as a member: from a page of when she was an admin, or written by hand.
 	h.becomes(h.mia, h.acme, roles.Member)
-	pages("read", "write")
+	pages("read", "write", "tag")
 	before := h.granted()
-	for _, scopes := range [][]string{{"delete"}, {"read", "delete"}, {"read", "write", "delete"}} {
+	for _, scopes := range [][]string{{"delete"}, {"read", "delete"}, {"read", "write", "delete"}, {"setup"}, {"tag", "setup"}} {
 		form["scopes"] = scopes
 		got := mia.post(at, form)
 		if got.status != http.StatusOK || got.to != "" || aToken.MatchString(got.body) || h.granted() != before {
 			t.Fatalf("ORG-R9 a member asks for a token that may %q, and is answered %d, to %q", scopes, got.status, got.to)
 		}
-		if again := filled(t, got, at); again.Get("name") != "Tidy up" || slices.Contains(scopesOn(got), "delete") || !couldDo.MatchString(got.reads()) {
+		if again := filled(t, got, at); again.Get("name") != "Tidy up" || slices.Contains(scopesOn(got), "delete") || slices.Contains(scopesOn(got), "setup") || !couldDo.MatchString(got.reads()) {
 			t.Errorf("ORG-R9 a member asks for a token that may %q, and the page says %.700s; want who may, and what she typed", scopes, got.reads())
 		}
 	}
@@ -433,7 +433,7 @@ func TestTheTokensOfAnInstallAreAsBefore(t *testing.T) { // ORG-AC29, ORG-R18
 		t.Fatal(err)
 	}
 	v := admin(t, r)
-	if got := scopesOn(must(t, v.get(newToken), http.StatusOK)); !slices.Equal(got, []string{"read", "write", "delete"}) {
+	if got := scopesOn(must(t, v.get(newToken), http.StatusOK)); !slices.Equal(got, []string{"read", "write", "delete", "tag", "setup"}) {
 		t.Errorf("ORG-R18 on an install a token may %q", got)
 	}
 	if got := credentialsOn(must(t, v.get(addToken), http.StatusOK)); !slices.Equal(got, []string{"laptop-admin"}) {

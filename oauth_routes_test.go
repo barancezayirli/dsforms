@@ -143,7 +143,7 @@ func TestARefusedProgramIsToldFormward(t *testing.T) {
 	}
 	want := map[string]any{
 		"resource": base + "/mcp", "authorization_servers": []any{base},
-		"scopes_supported": []any{"read", "write", "delete"}, "bearer_methods_supported": []any{"header"},
+		"scopes_supported": []any{"read", "write", "delete", "tag", "setup"}, "bearer_methods_supported": []any{"header"},
 		"resource_name": "Formward",
 	}
 	if w.Code != http.StatusOK || !reflect.DeepEqual(got, want) {

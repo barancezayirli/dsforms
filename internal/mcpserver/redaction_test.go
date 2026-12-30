@@ -282,7 +282,12 @@ var toolArgs = map[string]map[string]any{
 	// Counts only, never submitted text. A count that cannot match, so it
 	// deletes nothing and the quarantine tools called after it still see it.
 	"empty_quarantine": {"expected_count": 999},
+	"list_tags":        {"form_id": "contact"},
+	"tag_submissions":  {"submission_ids": []any{"clean"}, "tag": "Lead"},
 }
+
+// aTagOfOthers is on one of them: whoever may tag wrote it, and an agent can be made to (TAG-R5).
+const aTagOfOthers = "Written by others"
 
 // seedBoundary gives every tool something to return, with the payload in every
 // submission so any result carrying field values is required to carry the
@@ -304,6 +309,7 @@ func (h *harness) seedBoundary(t *testing.T) {
 			t.Fatalf("TakeSubmission(%s): %v", id, err)
 		}
 	}
+	h.tags(t, aTagOfOthers, "dirty")
 	for _, id := range []string{"dirtyheld", "heldvictim"} {
 		if _, err := h.store.TakeHeldSubmission(
 			store.Submission{ID: id, FormID: "contact", RawData: string(raw), CreatedAt: now},
@@ -331,7 +337,7 @@ func (h *harness) seedBoundary(t *testing.T) {
 func TestTheBoundarySitsWithTheContentAndNowhereElse(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, "read", "write", "delete")
+	h := newHarness(t, thePermissions...)
 	h.seedBoundary(t)
 	session := h.connect(t)
 
@@ -360,7 +366,7 @@ func TestTheBoundarySitsWithTheContentAndNowhereElse(t *testing.T) {
 		}
 		text := resultText(res)
 
-		if !strings.Contains(string(raw), `"fields"`) {
+		if !strings.Contains(string(raw), `"fields"`) && !strings.Contains(string(raw), aTagOfOthers) {
 			if strings.Contains(text, untrustedBanner) {
 				t.Errorf("%s returns no field values but carries the boundary — a "+
 					"warning on everything is a warning on nothing", name)
@@ -407,9 +413,9 @@ func TestTheBoundarySitsWithTheContentAndNowhereElse(t *testing.T) {
 	// Named rather than counted: mark_spam is the one that was missing, and a
 	// bare count would go on passing if it dropped out of the set again.
 	for _, want := range []string{"list_submissions", "get_submission", "search_submissions",
-		"list_quarantine", "mark_spam"} {
+		"list_quarantine", "mark_spam", "list_tags"} {
 		if !slices.Contains(withContent, want) {
-			t.Errorf("%s did not return field values, so the boundary was never checked on it", want)
+			t.Errorf("%s did not return field values or tags, so the boundary was never checked on it", want)
 		}
 	}
 }

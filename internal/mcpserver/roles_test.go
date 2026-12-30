@@ -34,7 +34,7 @@ func argsFor(t *testing.T, schema any) map[string]any {
 		t.Fatal(err)
 	}
 	have := map[string]any{"form_id": "contact", "submission_id": "s2", "submission_ids": []string{"spam1"}, "expected_count": 1,
-		"query": "pricing", "type": "keyword", "value": "casino"}
+		"query": "pricing", "type": "keyword", "value": "casino", "tag": "Lead", "remove": false}
 	args := map[string]any{}
 	for name := range in.Properties {
 		if v, ok := have[name]; ok {
@@ -48,9 +48,9 @@ func argsFor(t *testing.T, schema any) map[string]any {
 // tools that an agent is told of.
 func TestEveryToolSaysWhatItAsksFor(t *testing.T) { // ORG-AC12
 	t.Parallel()
-	h := newHarness(t, "read", "write", "delete")
+	h := newHarness(t, thePermissions...)
 	names := toolNames(t, h.connect(t))
-	if len(names) < 14 {
+	if len(names) < 16 {
 		t.Fatalf("only %d tools are there, so this looks at few: %q", len(names), names)
 	}
 	for _, name := range names {
@@ -67,7 +67,7 @@ func TestEveryToolSaysWhatItAsksFor(t *testing.T) { // ORG-AC12
 // understood, is never "yes".
 func TestATokenOfNobodyDoesNothing(t *testing.T) { // ORG-AC12, E15
 	t.Parallel()
-	all, err := newHarness(t, "read", "write", "delete").connect(t).ListTools(context.Background(), nil)
+	all, err := newHarness(t, thePermissions...).connect(t).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestATokenOfNobodyDoesNothing(t *testing.T) { // ORG-AC12, E15
 		"a word": "owner", "a role, and not who": roles.Owner, "a pointer": ptr(roles.As(roles.Owner))} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			h := newHarnessFor(t, who, "read", "write", "delete")
+			h := newHarnessFor(t, who, thePermissions...)
 			h.seed(t)
 			before := dbfail.Keep(t, h.store.DB())
 			session := h.connect(t)
@@ -127,11 +127,11 @@ func TestAToolThatIsNotThereIsNotThereForAnyone(t *testing.T) { // ORG-AC12
 		}
 		return err.Error()
 	}
-	install := newHarness(t, "read", "write", "delete").connect(t)
+	install := newHarness(t, thePermissions...).connect(t)
 	for what, who := range map[string]any{"an owner": roles.As(roles.Owner), "an admin": roles.As(roles.Admin), "a member": roles.As(roles.Member), "nobody": nil} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			h := newHarnessFor(t, who, "read", "write", "delete")
+			h := newHarnessFor(t, who, thePermissions...)
 			for _, srv := range h.server.byScope {
 				mcp.AddTool(srv(), &mcp.Tool{Name: forgotten}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 					t.Errorf("ORG-AC12 %s reaches a tool that nobody said a role for", what)
@@ -164,11 +164,11 @@ func TestAListOfToolsThatARoleDecidesIsForItsCallerAlone(t *testing.T) { // ORG-
 		return list.CacheScope
 	}
 	for what, who := range map[string]any{"an owner": roles.As(roles.Owner), "an admin": roles.As(roles.Admin), "a member": roles.As(roles.Member), "nobody": nil} {
-		if got := scope(newHarnessFor(t, who, "read", "write", "delete")); got != "private" {
+		if got := scope(newHarnessFor(t, who, thePermissions...)); got != "private" {
 			t.Errorf("ORG-AC12 the list for %s may be kept for %q, want private", what, got)
 		}
 	}
-	if got := scope(newHarness(t, "read", "write", "delete")); got != "public" {
+	if got := scope(newHarness(t, thePermissions...)); got != "public" {
 		t.Errorf("ORG-AC29 the list of an install may be kept for %q, want public, as ever", got)
 	}
 }

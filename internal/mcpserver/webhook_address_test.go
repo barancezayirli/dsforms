@@ -106,7 +106,7 @@ func TestListFormsSaysWhetherAWebhookIsSetAndNeverItsAddress(t *testing.T) { // 
 func TestNoAnswerToAnAgentHasTheAddressOfAWebhook(t *testing.T) { // L1
 	logged := ownprocess.LogOf(t)
 	for _, c := range toolCalls {
-		h := newHarnessWithIPs(t, "read", "write", "delete")
+		h := newHarnessWithIPs(t, thePermissions...)
 		h.seedChats(t)
 		kept := dbfail.Keep(t, h.store.DB())
 		session := h.connect(t)

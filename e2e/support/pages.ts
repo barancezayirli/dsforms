@@ -888,7 +888,7 @@ export const states: State[] = [
     await main(at.page).getByText('Only the ones I choose').click();
     await send({ Name: '   ' }, 'Make the token', /Type a name|name/i)(at);
   } },
-  { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete`, data: 'full' },
+  { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete+tag+setup`, data: 'full' },
   { name: 'consent, with mistakes', template: 'oauth_consent.html', path: (d) => d.consent.path, data: 'full', act: async ({ page }) => {
     await page.getByRole('checkbox', { name: /^Read / }).uncheck();
     await page.getByText('Only the ones I choose').click();
