@@ -235,6 +235,18 @@ func TestWhatIsNotedBeginsUnderAPause(t *testing.T) { // LCH-R14, design E8b, tr
 	}
 }
 
+// TestSomethingIsPutBackUnderAPause: the pause stays, and nothing is billed for it.
+func TestSomethingIsPutBackUnderAPause(t *testing.T) { // LCH-R14, LCH-R15, tried on 2026-12-30
+	t.Parallel()
+	p := pausingFrom(t, New(t))
+	p.pause()
+	bills := p.bills()
+	got := p.Does("POST", "subscriptions/"+p.sub, "items[0][price]", p.extra, "proration_behavior", "none")
+	if got["error"] != nil || got["pause_collection"] == nil || !strings.Contains(fmt.Sprint(got["items"]), p.extra) || p.bills() != bills {
+		t.Errorf("it is %v with the bills %q, want the other price, the pause and the bills %q", got, p.bills(), bills)
+	}
+}
+
 func TestWhatWasNotTriedOfAPauseFailsTheTest(t *testing.T) { // LCH-R14, design E8
 	t.Parallel()
 	for _, one := range []struct {
@@ -261,10 +273,6 @@ func TestWhatWasNotTriedOfAPauseFailsTheTest(t *testing.T) { // LCH-R14, design 
 		}},
 		{"while a change waits for the bank", "waits for the bank", func(p *pausing) { p.waitsForTheBank(); p.pause() }},
 		{"that the bank asks", "asks for a confirmation", func(p *pausing) { p.pause(); p.waitsForTheBank() }},
-		{"that something is put back", "put something back", func(p *pausing) {
-			p.pause()
-			p.Does("POST", "subscriptions/"+p.sub, "items[0][price]", p.extra, "proration_behavior", "none")
-		}},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()
