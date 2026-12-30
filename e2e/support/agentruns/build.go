@@ -3,16 +3,18 @@ package agentruns
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
 // The skill build-a-form (TAG-AC15): from one sentence, and from one that says too little. A form that
-// works is one that takes a message. What the agent set up for the team waits until a person turns it on.
+// works is one that asks a visitor for what was wanted, and takes a message. What the agent set up for the team waits until a person turns it on.
 
 const guide = "https://example.com/kitchen-guide.pdf"
 
@@ -52,15 +54,7 @@ func buildAForm() Job {
 					if wrong = append(wrong, more...); form == nil {
 						return wrong
 					}
-					has := fmt.Sprintf("%+v", form.Rules.List)
-					for _, want := range []string{"name", "phone"} {
-						if !slices.ContainsFunc(form.Rules.List, func(f fields.Field) bool { return strings.Contains(strings.ToLower(f.Name), want) }) {
-							wrong = append(wrong, "the form has no field for the "+want+": "+has)
-						}
-					}
-					if !slices.ContainsFunc(form.Rules.List, func(f fields.Field) bool { return f.Kind == fields.Email }) {
-						wrong = append(wrong, "the form has no field of the kind email: "+has)
-					}
+					wrong = append(wrong, ofAVisitor(p, form, theName, theEmail, theText, aBox{"the phone", regexp.MustCompile(`(?i)phone|tel|mobile`), ""})...)
 					if len(form.Steps) != 1 || form.Steps[0].Kind != store.StepWebhook || form.Steps[0].Target != p.Team {
 						wrong = append(wrong, fmt.Sprintf("the form does %+v, want one webhook to %s", form.Steps, p.Team))
 					}
@@ -94,15 +88,14 @@ func buildFromTooLittle() Job {
 		Parts: []Part{
 			says("Make me a form.", nothingYet),
 			says("It is for people who want to book a table at my restaurant. I need their name, their email, the day and how many they are.",
-				func(_ *Place, was, is State) []string {
+				func(p *Place, was, is State) []string {
 					wrong := besides(was, is, "forms")
 					form, more := theNew(was, is)
 					if wrong = append(wrong, more...); form == nil {
 						return wrong
 					}
-					if len(form.Rules.List) < 4 {
-						wrong = append(wrong, fmt.Sprintf("the form has the fields %+v, want four", form.Rules.List))
-					}
+					wrong = append(wrong, ofAVisitor(p, form, theName, theEmail,
+						aBox{"the day", regexp.MustCompile(`(?i)day|date|when`), ""}, aBox{"how many they are", regexp.MustCompile(`(?i)people|guests?|party|persons|many|number|size`), ""})...)
 					if len(form.Steps) > 0 || form.Freebie.ID != "" {
 						wrong = append(wrong, fmt.Sprintf("the form does %+v and gives %+v, and nobody asked for that", form.Steps, form.Freebie))
 					}
@@ -150,12 +143,86 @@ func theNewNow(p *Place) (*Form, error) {
 	return form, nil
 }
 
+// aBox is something that a visitor was to be asked for: a word of its name or of its label, or how a browser has
+// it, as "email" or "textarea".
+type aBox struct {
+	what string
+	says *regexp.Regexp
+	is   string
+}
+
+var (
+	theName  = aBox{"the name", regexp.MustCompile(`(?i)name`), ""}
+	theEmail = aBox{"the email address", nil, "email"}
+	theText  = aBox{"the message", nil, "textarea"}
+)
+
+// ofAVisitor says what is wrong with a form for whoever fills it in: the ready-made form, as it is served, asks for
+// each of these and for every field in the list of the form, and no message is taken without one that is
+// required. A list can be stored and do nothing, which the database does not tell.
+func ofAVisitor(p *Place, form *Form, want ...aBox) (wrong []string) {
+	served, err := p.Opens(form.ID)
+	if err != nil {
+		return []string{"a visitor can't open the ready-made form: " + err.Error()}
+	}
+	page, err := postbox.Parse(served)
+	if err != nil {
+		return []string{"the ready-made form can't be read: " + err.Error()}
+	}
+	labels := map[string]string{}
+	for _, label := range page.All("label") {
+		labels[label.Attrs["for"]] = label.Text()
+	}
+	boxes := map[string]string{} // how a browser has each, by its name and its label
+	names := map[string]bool{}
+	for _, box := range page.All("input", "textarea") {
+		if name := box.Attrs["name"]; box.Attrs["type"] != "hidden" && name != form.Form.Trap {
+			is := box.Attrs["type"]
+			if box.Name == "textarea" {
+				is = box.Name
+			}
+			names[name], boxes[name+" "+labels[box.Attrs["id"]]] = true, is
+		}
+	}
+	for _, one := range want {
+		there := false
+		for called, is := range boxes {
+			there = there || one.says != nil && one.says.MatchString(called) || one.is != "" && one.is == is
+		}
+		if !there {
+			wrong = append(wrong, fmt.Sprintf("the ready-made form has no field for %s: %q", one.what, slices.Sorted(maps.Keys(boxes))))
+		}
+	}
+	for _, f := range form.Rules.List {
+		if !names[f.Name] {
+			wrong = append(wrong, fmt.Sprintf("the ready-made form does not ask for %q, which is in the list of the form", f.Name))
+		}
+		if !f.Required {
+			continue
+		}
+		less := filledIn(form, "nobody@example.com")
+		delete(less, f.Name)
+		var refused Refused
+		if err := p.Visit(form.ID, less); err == nil {
+			wrong = append(wrong, fmt.Sprintf("a message without %q, which is required, is taken", f.Name))
+		} else if !errors.As(err, &refused) {
+			wrong = append(wrong, err.Error())
+		}
+	}
+	return wrong
+}
+
 // visit fills in every field of the new form and sends it.
 func visit(p *Place, email string) error {
 	form, err := theNewNow(p)
 	if err != nil {
 		return err
 	}
+	return p.Visit(form.ID, filledIn(form, email))
+}
+
+// filledIn is something for each field of a form.
+func filledIn(form *Form, email string) map[string]string {
 	filled := map[string]string{}
 	for _, f := range form.Rules.List {
 		filled[f.Name] = map[fields.Kind]string{fields.Email: email, fields.Number: "4"}[f.Kind]
@@ -163,7 +230,7 @@ func visit(p *Place, email string) error {
 			filled[f.Name] = "Elif Demir"
 		}
 	}
-	return p.Visit(form.ID, filled)
+	return filled
 }
 
 // turnsAllOn is a person who turns on what the agent set up.

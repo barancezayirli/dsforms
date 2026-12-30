@@ -30,11 +30,19 @@ type Place struct {
 	Team, Trap string
 	// Twenty is the owner's, with its key.
 	Twenty, Key string
-	// Visit sends a filled-in form to the install, as a visitor does, and says what is wrong with the answer.
+	// Opens is the ready-made form of a form as the install serves it to a visitor.
+	Opens func(form string) (html string, err error)
+	// Visit sends a filled-in form to the install, as a visitor does, and says what is wrong with the answer: a
+	// Refused where the form does not take what is in it.
 	Visit func(form string, filled map[string]string) error
 
 	calls map[string]string // what the judge calls a message, by its id
 }
+
+// Refused is what the install says to a visitor whose message it does not take for what is in it.
+type Refused string
+
+func (r Refused) Error() string { return "a visitor is refused: " + string(r) }
 
 // ID is the id of a message that the judge calls so. The agent sees it, so it tells nothing.
 func (p *Place) ID(called string) string {
@@ -238,12 +246,12 @@ func puts(p *Place, form string, held bool, all []letter) error {
 	return nil
 }
 
-// makes makes a form with the fields that most have.
+// makes makes a form that takes the fields that most have, and no others.
 func makes(p *Place, id, name string) error {
 	if err := p.Store.CreateForm(store.Form{ID: id, Name: name}); err != nil {
 		return err
 	}
-	return p.Store.SaveFields(id, fields.Rules{Any: true, List: []fields.Field{
+	return p.Store.SaveFields(id, fields.Rules{List: []fields.Field{
 		{Name: "name", Kind: fields.Text}, {Name: "email", Kind: fields.Email, Required: true}, {Name: "message", Kind: fields.Long},
 	}}, fields.UsualTrap)
 }

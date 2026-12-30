@@ -11,6 +11,7 @@ import { expect, inOwnApp, test } from './support/test.ts';
 // refused is in form_fields_page_test.go and form_sections_test.go, every state of the pages in support/pages.ts, and
 // that all of it is done without a script in support/actions.ts.
 
+const notTheirs = 'Name it "email" if it is the address to reply to. Otherwise that is the first field of the kind Email.';
 const three: Row[] = [['name', 'text', true], ['email', 'email', true], ['message', 'long', false]];
 
 /** Takes the last row by its handle and lays it down over the first. */
@@ -45,6 +46,25 @@ for (const javaScriptEnabled of [true, false]) {
       await main(page).getByText('Only the fields I choose', { exact: true }).click();
       await expect(fieldNames(page).filter({ visible: true })).toHaveCount(3);
       await standInOrder(page, ['name', 'email', 'message']);
+    });
+
+    test('Q3 of the check of phase 5, TAG-AC17: that an address is not theirs is said only while the fields are chosen', async ({ page }) => {
+      await signIn(page);
+      const id = await newForm(page, { name: 'Contact' });
+      await choose(page, id, [['work', 'email', true], ['home', 'email', false]]);
+      await page.goto(`/admin/forms/${id}/fields`);
+      const words = main(page).getByText(notTheirs);
+      await expect(words.filter({ visible: true })).toHaveCount(1);
+      await main(page).getByText('Accept any field', { exact: true }).click();
+      await expect(words.filter({ visible: true })).toHaveCount(0);
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(words.filter({ visible: true })).toHaveCount(0);
+      await main(page).getByText('Only the fields I choose', { exact: true }).click();
+      await expect(words.filter({ visible: true }), 'at once, also without a script').toHaveCount(1);
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(words.filter({ visible: true })).toHaveCount(1);
     });
   });
 }
@@ -95,8 +115,6 @@ test.describe('in an app of its own', () => {
     });
   }
 
-  const notTheirs = 'Name it "email" if it is the address to reply to. Otherwise that is the first field of the kind Email.';
-
   test('TAG-AC17, ACT-AC23: while the fields are chosen, one that holds an address and is not that of whoever writes says so at once', async ({ page }) => {
     const kind = (n: number) => main(page).getByRole('combobox', { name: 'Kind' }).nth(n);
     const line = (n: number) => main(page).locator('.line').filter({ has: page.getByRole('textbox', { name: 'Field', exact: true }) }).nth(n);
@@ -130,7 +148,11 @@ test.describe('in an app of its own', () => {
     await expect(fieldNames(page)).toHaveCount(3);
     await main(page).getByText('Accept any field', { exact: true }).click();
     await said('where any field is accepted', null);
+    await button(page, 'Save changes').click();
+    await says(page, 'Saved.');
+    await said('where any field is accepted, saved', null);
     await main(page).getByText('Only the fields I choose', { exact: true }).click();
+    await said('chosen again', 1);
     await button(page, 'Save changes').click();
     await says(page, 'Saved.');
     await said('once it is saved', 1);

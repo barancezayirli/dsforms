@@ -421,3 +421,30 @@ test.describe('in an app of its own', () => {
     });
   }
 });
+
+test.describe('F4 of the check of phase 5: a link that waits', () => {
+  test.use(inOwnApp);
+  for (const size of [wide, phone]) {
+    test(`its card is as wide as the ones under it at ${size.width} px, and as every form page where it stands alone`, async ({ page, ownApp }) => {
+      await page.setViewportSize(size);
+      await signIn(page);
+      const [beside, alone] = [await newForm(page, { name: 'Contact' }), await newForm(page, { name: 'Quotes' })];
+      await gives(page, beside, { link: 'https://boxworks.example/guide', called: 'The box guide' });
+      for (const id of [beside, alone]) linkWaits(join(ownApp.folder, 'app.db'), id, 'https://files.example.net/new-guide');
+      /** Where the card with these words stands, from the left to the right. */
+      const card = async (words: string) => {
+        const box = (await main(page).locator('.card').filter({ hasText: words }).filter({ visible: true }).first().boundingBox())!;
+        return { left: Math.round(box.x), right: Math.round(box.x + box.width) };
+      };
+      await page.goto(section(beside));
+      const waits = await card('Do you know this link?');
+      expect(waits, 'beside "The freebie"').toEqual(await card('The freebie'));
+      expect(waits, 'beside "The email"').toEqual(await card('The email'));
+      await expectNoSidewaysScroll(page);
+      await page.goto(`/admin/forms/${alone}/spam`);
+      const usual = await card('How strict');
+      await page.goto(section(alone));
+      expect(await card('Do you know this link?'), 'alone, as drawn').toEqual(usual);
+    });
+  }
+});
