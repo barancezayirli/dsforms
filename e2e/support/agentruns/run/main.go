@@ -285,18 +285,13 @@ func (r *run) startsProgram(db string) error {
 		go func() { _ = cmd.Wait(); over(); close(ended) }()
 		r.ends = append(r.ends, func() { _ = cmd.Process.Kill(); <-ended })
 		var said string
-		failed = support.Until("the install to answer", func() (bool, string, error) {
+		failed = support.UntilServes(r.site, func() bool {
 			select {
 			case <-ended:
 				said = "it ended: " + out.String()
-				return true, "", nil
 			default:
 			}
-			resp, err := http.Get(r.site + "/healthz")
-			if err != nil {
-				return false, err.Error(), nil
-			}
-			return resp.StatusCode == http.StatusOK, resp.Status, resp.Body.Close()
+			return said != ""
 		})
 		return said
 	})
