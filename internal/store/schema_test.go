@@ -217,7 +217,7 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
 		"forms.came_in", "forms.chosen_fields", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",
-		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.link_by", "freebies.link_waits", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
+		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.link_at", "freebies.link_by", "freebies.link_name", "freebies.link_waits", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
 		"gift_keys.key", "gift_keys.submission_id", "gift_keys.until", "gifts.email", "gifts.form_id", "gifts.freebie_id", "gifts.key", "gifts.name", "gifts.on_page", "gifts.person", "gifts.submission_id", "gifts.until",
 		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
 		"runs_taken_off.run_id", "runs_taken_off.waitlist_id", // design §2: whom the owner took off, so that no later try adds them

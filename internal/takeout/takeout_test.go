@@ -40,7 +40,7 @@ var columns = map[string][]string{
 	"steps.csv":       {"form_id", "form", "place", "kind", "on", "address", "waitlist", "fields", "tag", "waits", "added_by", "added_at"},
 	"tags.csv":        {"form_id", "form", "message_id", "tag", "by_agent", "at"},
 	"happened.csv":    {"form_id", "form", "message_id", "place", "kind", "state", "why", "said", "tries", "at"},
-	"freebies.csv":    {"form_id", "form", "name", "link", "file", "size", "subject", "body", "since", "link_waits", "link_by"},
+	"freebies.csv":    {"form_id", "form", "name", "link", "file", "size", "subject", "body", "since", "link_waits", "link_name", "link_by", "link_at"},
 	"gifts.csv":       {"form_id", "form", "message_id", "name", "email"},
 	"waitlists.csv":   {"id", "name", "created_at", "people_file", "redirect", "confirm_subject", "confirm_body"},
 	"connections.csv": {"kind", "address", "key", "connected_at"},

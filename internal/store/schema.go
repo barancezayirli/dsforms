@@ -167,9 +167,12 @@ CREATE TABLE IF NOT EXISTS freebies (
     subject TEXT NOT NULL DEFAULT '',
     body    TEXT NOT NULL DEFAULT '',
     since   DATETIME NOT NULL DEFAULT '',
-    -- A link that an agent, link_by, set, and that nobody is given until a person has turned it on.
+    -- A link that an agent, link_by, set at link_at, and that nobody is given until a person has
+    -- turned it on. link_name is what visitors read for it then.
     link_waits TEXT NOT NULL DEFAULT '',
-    link_by    TEXT NOT NULL DEFAULT ''
+    link_name  TEXT NOT NULL DEFAULT '',
+    link_by    TEXT NOT NULL DEFAULT '',
+    link_at    DATETIME NOT NULL DEFAULT ''
 );
 
 -- The bytes of the file, in pieces from 1. Every file that is saved has a number of its own, so
@@ -389,7 +392,9 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE steps ADD COLUMN added_by TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE steps ADD COLUMN added_at DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_waits TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE freebies ADD COLUMN link_name TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_by TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE freebies ADD COLUMN link_at DATETIME NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on

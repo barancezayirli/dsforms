@@ -37,7 +37,7 @@ var boxHas = []struct {
 	{"freebies", []record{
 		{"form_id": "f-stays", "id": "g-file", "name": "zz-list.pdf", "size": "8", "file": "g-file-2", "subject": "zz-yours", "body": "zz-here", "since": "2027-02-02 03:04:05"},
 		{"form_id": "f-back", "id": "g-link", "link": "https://zz.example/guide", "name": "zz-guide", "since": "2027-02-03 03:04:05",
-			"link_waits": "https://zz.example/new-guide", "link_by": "zz-agent"},
+			"link_waits": "https://zz.example/new-guide", "link_name": "zz-new-guide", "link_by": "zz-agent", "link_at": "2027-02-04 03:04:05"},
 	}},
 	{"freebie_files", []record{
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "1", "bytes": "%PDF\x00\xff"},
@@ -198,7 +198,7 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 var comesBack = map[string]string{
 	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours",
 	"form_fields":      "form_id place name kind required",
-	"freebies":         "form_id id link name size file subject body since link_waits link_by",
+	"freebies":         "form_id id link name size file subject body since link_waits link_name link_by link_at",
 	"freebie_files":    "freebie_id file piece bytes",
 	"gifts":            "submission_id form_id freebie_id name email person key on_page until",                  // keys from before still work (ACT-AC39)
 	"gift_keys":        "key submission_id until",                                                               // as those do

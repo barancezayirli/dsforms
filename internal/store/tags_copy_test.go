@@ -22,7 +22,7 @@ func (b *box) withTags() {
 	b.waitsFor("big order", "f1", hookTo)
 	b.waitsFor("", "f2", "email waits@example.com")
 	b.must(b.SaveFreebie(Freebie{FormID: "f1", Link: "https://boxworks.example/guide", Name: "The guide", Since: b.now}, nil))
-	b.must(second(b.DB().Exec("UPDATE freebies SET link_waits = 'https://boxworks.example/new', link_by = ?", anAgent)))
+	b.must(second(b.DB().Exec("UPDATE freebies SET link_waits = 'https://boxworks.example/new', link_name = 'The new guide', link_by = ?, link_at = ?", anAgent, stamp(b.now))))
 	b.comes("m1", 99)
 	b.comes("m2", 99)
 	b.comes("spam", 99)
@@ -53,7 +53,7 @@ func (b *box) taggedAll() string {
 	}
 	given, err := b.Freebie("f1")
 	b.must(err)
-	return strings.Join(append(out, given.Link+" and "+given.LinkWaits+" by "+given.LinkBy), "\n")
+	return strings.Join(append(out, fmt.Sprintf("%s called %s, and %s called %s by %s at %v", given.Link, given.Name, given.LinkWaits, given.LinkName, given.LinkBy, given.LinkAt.Unix())), "\n")
 }
 
 func TestTagsAndWhatWaitsComeBackWithACopy(t *testing.T) { // TAG-AC3
