@@ -27,7 +27,7 @@ var linked = regexp.MustCompile(`(?i)//|(?:javascript|data|mailto|vbscript|file|
 // aTag is the start of what reads as HTML.
 var aTag = regexp.MustCompile(`<(\s*/?\s*[a-zA-Z!])`)
 
-// escaped is a sign that Markdown shows without the backslash before it.
+// backslashed is a sign that Markdown shows without the backslash before it.
 var backslashed = regexp.MustCompile(`\\([!-/:-@\[-\x60{-~])`)
 
 // longestRead is how much of a text is looked at, in signs: far more than what is kept of it.
