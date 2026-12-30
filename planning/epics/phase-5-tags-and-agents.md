@@ -100,7 +100,7 @@ Builder: screen-builder
 - [x] TAG-AC3
 
 ### T52 · Only for a tag, and what waits for a person
-Status: todo
+Status: done
 Covers: TAG-R3, TAG-R6, TAG-AC4, TAG-AC9
 Depends on: T47, T48
 Touches: internal/handler (form steps, freebie), templates, e2e
@@ -115,8 +115,8 @@ Builder: screen-builder · strict review
 - TAG-R3: a step for every message is made one for a tag while runs of it wait → those still go out; later messages wait for the tag (default)
 
 #### Criteria
-- [ ] TAG-AC4
-- [ ] TAG-AC9
+- [x] TAG-AC4
+- [x] TAG-AC9
 
 ### T53 · Permissions to tag and to set up, and the tools for tags
 Status: done
