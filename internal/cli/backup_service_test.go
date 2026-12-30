@@ -766,7 +766,8 @@ func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
 	unfinished := map[string]bool{}
 	steps := 0
 	last := filepath.Join(o.backups, "*", "orgs", ids[2]+".db")
-	p := beginsTo(t, point{there: last}, "backup", "create")
+	// As the copy itself is opened: the vacuum that writes it has it for itself, and would keep it so.
+	p := beginsTo(t, point{there: last, in: last}, "backup", "create")
 	p.halts([]string{o.dir, o.backups}, func() bool {
 		steps++
 		open := 0

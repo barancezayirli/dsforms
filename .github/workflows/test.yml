@@ -76,11 +76,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  # In thirty-nine parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
+  # In forty-three parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
   # and begins first, as it takes the longest; the others begin as places are free. Each pattern under
   # env has all names of the one before it, and a part takes what its pattern has and the one before has
   # not, so a new test is in exactly one of them; the last part has every name that no pattern knows. The
-  # twenty-fifth leaves out the long tests, which have parts of their own in the job "slow". What is
+  # twenty-seventh leaves out the long tests, which have parts of their own in the job "slow". What is
   # checked once stands in the first part.
   #
   # The cuts are where the times of the tests, added up by name, make parts of about one length: five to
@@ -119,9 +119,9 @@ jobs:
           - '-run="$P22" -skip="$P21"'
           - '-run="$P23" -skip="$P22"'
           - '-run="$P24" -skip="$P23"'
-          - '-run="$P25" -skip="$P24|$SLOW"'
+          - '-run="$P25" -skip="$P24"'
           - '-run="$P26" -skip="$P25"'
-          - '-run="$P27" -skip="$P26"'
+          - '-run="$P27" -skip="$P26|$SLOW"'
           - '-run="$P28" -skip="$P27"'
           - '-run="$P29" -skip="$P28"'
           - '-run="$P30" -skip="$P29"'
@@ -133,46 +133,54 @@ jobs:
           - '-run="$P36" -skip="$P35"'
           - '-run="$P37" -skip="$P36"'
           - '-run="$P38" -skip="$P37"'
-          - '-skip="$P38"'
+          - '-run="$P39" -skip="$P38"'
+          - '-run="$P40" -skip="$P39"'
+          - '-run="$P41" -skip="$P40"'
+          - '-run="$P42" -skip="$P41"'
+          - '-skip="$P42"'
     env:
       P1: '^TestA([AB]|Ca|Change[A-O])'
-      P2: '^TestA([AB]|C[a-h])'
-      P3: '^TestA([A-C]|Da)'
-      P4: '^TestA[A-F]'
-      P5: '^TestA([A-K]|L[a-h])'
-      P6: '^TestA([A-K]|L[a-h]|Lin(e|k[A-L]))'
-      P7: '^TestA([A-L]|M[a-i])'
-      P8: '^TestA([A-M]|N[a-i])'
-      P9: '^TestA([A-M]|N[a-o])'
-      P10: '^TestA([A-N]|Pa)'
-      P11: '^TestA([A-N]|P[a-r])'
-      P12: '^TestA([A-Q]|Re)'
-      P13: '^TestA([A-R]|S[a-t])'
-      P14: '^TestA([A-Z]|[a-e]|fterA)'
-      P15: '^TestA([A-Z]|[a-f])'
-      P16: '^TestA([A-Z]|[a-l]|nA|nE[a-m])'
-      P17: '^TestA([A-Z]|[a-l]|n[A-N])'
-      P18: '^Test[AB]'
-      P19: '^Test[A-E]'
-      P20: '^Test([A-J]|KilledA(s|tEachStepOfA[A-M]))'
-      P21: '^Test([A-J]|KilledA)'
-      P22: '^Test([A-M]|Na)'
-      P23: '^Test([A-M]|N[a-i]|No[A-W]|Nobody[A-I])'
-      P24: '^Test([A-N]|O[a-n])'
-      P25: '^Test([A-R]|S[a-s]|StoppedA)'
-      P26: '^Test([A-R]|S[a-s]|Stopped([AB]|Whe|WhileA))'
-      P27: '^Test([A-S]|T[a-g]|The([AB]|C[a-o]))'
-      P28: '^Test([A-S]|T[a-g]|The([A-L]|M[a-i]))'
-      P29: '^Test([A-S]|T[a-g]|The[A-M])'
-      P30: '^Test([A-S]|T[a-g]|The[A-R])'
-      P31: '^Test([A-S]|T[a-i])'
-      P32: '^Test([A-V]|What[A-G])'
-      P33: '^Test([A-V]|What([A-H]|Is[A-C]))'
-      P34: '^Test([A-V]|What([A-H]|Is[A-N]))'
-      P35: '^Test([A-V]|What[A-S])'
-      P36: '^Test([A-V]|What([A-V]|Was([A-O]|Pa)))'
-      P37: '^Test([A-V]|What([A-V]|Wa))'
-      P38: '^Test([A-V]|What([A-W]|ever([A-H]|Is[A-P])))'
+      P2: '^TestA([AB]|Ca|Change[A-O]|ChoiceB)'
+      P3: '^TestA([AB]|C[a-h])'
+      P4: '^TestA([A-C]|Da)'
+      P5: '^TestA[A-F]'
+      P6: '^TestA([A-K]|L[a-h])'
+      P7: '^TestA([A-K]|L[a-h]|Lin(e|k[A-L]))'
+      P8: '^TestA([A-L]|M[a-i])'
+      P9: '^TestA([A-M]|N[a-i])'
+      P10: '^TestA([A-M]|N[a-i]|NoteStaysU)'
+      P11: '^TestA([A-M]|N[a-o])'
+      P12: '^TestA([A-N]|Pa)'
+      P13: '^TestA([A-N]|P[a-r])'
+      P14: '^TestA([A-Q]|Re)'
+      P15: '^TestA([A-R]|S[a-t])'
+      P16: '^TestA([A-Z]|[a-e]|fterA)'
+      P17: '^TestA([A-Z]|[a-f])'
+      P18: '^TestA([A-Z]|[a-l]|nA|nE[a-m])'
+      P19: '^TestA([A-Z]|[a-l]|n[A-N])'
+      P20: '^Test[AB]'
+      P21: '^Test[A-E]'
+      P22: '^Test([A-J]|KilledA(s|tEachStepOfA[A-M]))'
+      P23: '^Test([A-J]|KilledA)'
+      P24: '^Test([A-M]|Na)'
+      P25: '^Test([A-M]|N[a-i]|No[A-W]|Nobody[A-I])'
+      P26: '^Test([A-N]|O[a-n])'
+      P27: '^Test([A-R]|S[a-s]|StoppedA)'
+      P28: '^Test([A-R]|S[a-s]|Stopped([AB]|Whe|WhileA))'
+      P29: '^Test([A-S]|T[a-g]|The([AB]|C[a-o]))'
+      P30: '^Test([A-S]|T[a-g]|The([A-L]|M[a-i]))'
+      P31: '^Test([A-S]|T[a-g]|The[A-M])'
+      P32: '^Test([A-S]|T[a-g]|The[A-O])'
+      P33: '^Test([A-S]|T[a-g]|The[A-R])'
+      P34: '^Test([A-S]|T[a-i])'
+      P35: '^Test([A-V]|What[A-G])'
+      P36: '^Test([A-V]|What([A-H]|Is[A-C]))'
+      P37: '^Test([A-V]|What([A-H]|Is[A-N]))'
+      P38: '^Test([A-V]|What[A-S])'
+      P39: '^Test([A-V]|What([A-V]|Was([A-O]|Pa)))'
+      P40: '^Test([A-V]|What([A-V]|Wa))'
+      P41: '^Test([A-V]|What([A-W]|ever([A-H]|Is[A-P])))'
+      P42: '^Test([A-V]|Wh([a-n]|o([A-U]|m)))'
 
     steps:
       - uses: actions/checkout@v7
@@ -333,11 +341,11 @@ jobs:
       - name: coverage of every package
         if: needs.slow.result != 'skipped'
         run: |
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-slow-0,$RUNNER_TEMP/counts/counts-slow-1,$RUNNER_TEMP/counts/counts-slow-2,$RUNNER_TEMP/counts/counts-slow-3,$RUNNER_TEMP/counts/counts-slow-4,$RUNNER_TEMP/counts/counts-slow-5,$RUNNER_TEMP/counts/counts-slow-6,$RUNNER_TEMP/counts/counts-slow-7,$RUNNER_TEMP/counts/counts-slow-8,$RUNNER_TEMP/counts/counts-slow-9,$RUNNER_TEMP/counts/counts-slow-10,$RUNNER_TEMP/counts/counts-slow-11,$RUNNER_TEMP/counts/counts-slow-12,$RUNNER_TEMP/counts/counts-slow-13,$RUNNER_TEMP/counts/counts-slow-14,$RUNNER_TEMP/counts/counts-slow-15,$RUNNER_TEMP/counts/counts-slow-16,$RUNNER_TEMP/counts/counts-slow-17,$RUNNER_TEMP/counts/counts-slow-18,$RUNNER_TEMP/counts/counts-slow-19,$RUNNER_TEMP/counts/counts-slow-20,$RUNNER_TEMP/counts/counts-slow-21,$RUNNER_TEMP/counts/counts-slow-22,$RUNNER_TEMP/counts/counts-slow-23,$RUNNER_TEMP/counts/counts-slow-24" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-39,$RUNNER_TEMP/counts/counts-40,$RUNNER_TEMP/counts/counts-41,$RUNNER_TEMP/counts/counts-42,$RUNNER_TEMP/counts/counts-slow-0,$RUNNER_TEMP/counts/counts-slow-1,$RUNNER_TEMP/counts/counts-slow-2,$RUNNER_TEMP/counts/counts-slow-3,$RUNNER_TEMP/counts/counts-slow-4,$RUNNER_TEMP/counts/counts-slow-5,$RUNNER_TEMP/counts/counts-slow-6,$RUNNER_TEMP/counts/counts-slow-7,$RUNNER_TEMP/counts/counts-slow-8,$RUNNER_TEMP/counts/counts-slow-9,$RUNNER_TEMP/counts/counts-slow-10,$RUNNER_TEMP/counts/counts-slow-11,$RUNNER_TEMP/counts/counts-slow-12,$RUNNER_TEMP/counts/counts-slow-13,$RUNNER_TEMP/counts/counts-slow-14,$RUNNER_TEMP/counts/counts-slow-15,$RUNNER_TEMP/counts/counts-slow-16,$RUNNER_TEMP/counts/counts-slow-17,$RUNNER_TEMP/counts/counts-slow-18,$RUNNER_TEMP/counts/counts-slow-19,$RUNNER_TEMP/counts/counts-slow-20,$RUNNER_TEMP/counts/counts-slow-21,$RUNNER_TEMP/counts/counts-slow-22,$RUNNER_TEMP/counts/counts-slow-23,$RUNNER_TEMP/counts/counts-slow-24" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"
 
       - name: coverage without the long tests, shown and not judged
         if: needs.slow.result == 'skipped'
         run: |
           echo "The long tests did not run here, so no package is held to its minimum. Without them:"
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-39,$RUNNER_TEMP/counts/counts-40,$RUNNER_TEMP/counts/counts-41,$RUNNER_TEMP/counts/counts-42"
