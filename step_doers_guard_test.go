@@ -85,7 +85,7 @@ func everyKind(t *testing.T, s *store.Store, form string, tw *twentytest.Twenty,
 func savesIn(t *testing.T, s *store.Store, step string, tw *twentytest.Twenty, address string) {
 	t.Helper()
 	if err := errors.Join(s.Connect(store.Connection{Kind: store.StepTwenty, Address: address, Key: tw.Key, Since: time.Now()}),
-		s.RemapStep(step, store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}, {From: "message", To: store.ToNote}}))); err != nil {
+		s.ChangeStep(store.Step{ID: step, Fields: store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}, {From: "message", To: store.ToNote}})})); err != nil {
 		t.Fatal(err)
 	}
 }

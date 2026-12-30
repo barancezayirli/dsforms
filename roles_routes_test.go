@@ -285,7 +285,7 @@ func everyOfferOf(t *testing.T, v *visitor, table chi.Routes, look func(path str
 						fields.Set(other.attr("name"), other.attr("value"))
 					}
 				}
-				if fields.Has("name") {
+				if fields.Has("name") && !fields.Has("shown") { // which says what was read beside it
 					fields.Set("name", "") // settings that are sent as they stand change nothing
 				}
 				for name, other := range map[string]string{"trap": "zz-trap", "spam_threshold": "4", "text": "zz-new"} {

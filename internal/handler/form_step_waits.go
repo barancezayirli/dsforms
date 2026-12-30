@@ -38,7 +38,8 @@ type stepWaitsData struct {
 // stepFact is one line of what the page says of the step.
 type stepFact struct {
 	Name, Value string
-	Address     bool // it is where the step leads, which stands out
+	Address     bool   // it is where the step leads, which stands out
+	Under       string // a line under it
 }
 
 // ListAddress is the list.
@@ -99,6 +100,9 @@ func (h *AdminHandler) waitingData(w http.ResponseWriter, r *http.Request, form 
 	data.Says = waitingSays(step, data.May)
 	if to != "" {
 		data.Facts = []stepFact{{Name: "Goes to", Value: to, Address: true}}
+		if step.Kind == store.StepEmail {
+			data.Facts[0].Under = otherLetters(step.Target)
+		}
 	}
 	data.Facts = append(data.Facts, []stepFact{
 		{Name: "What is sent", Value: whatIsSent(step)},
@@ -267,8 +271,12 @@ func (h *AdminHandler) isOn(step store.Step) string {
 	default:
 		return onNow
 	}
+	said := fmt.Sprintf(onEvery, to)
 	if step.OnlyTag != "" {
-		return fmt.Sprintf(onTagged, to, step.OnlyTag)
+		said = fmt.Sprintf(onTagged, to, step.OnlyTag)
 	}
-	return fmt.Sprintf(onEvery, to)
+	if step.Kind == store.StepEmail {
+		return withLetters(said, step.Target)
+	}
+	return said
 }

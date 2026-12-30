@@ -78,6 +78,24 @@ func TestWhoMayTurnAStepOn(t *testing.T) { // TAG-AC9, TAG-R6, E9, form.action.w
 	}
 }
 
+// TestAFalseEmailAddressIsReadAsOneOnTheService too: in the list, on its page, and once it is on.
+func TestAFalseEmailAddressIsReadAsOneOnTheService(t *testing.T) { // TAG-AC9, E9
+	t.Parallel()
+	const address = "аda@example.com" // its first а is Cyrillic
+	h, _, _ := goesOut(t, 100)
+	ada := h.as(h.ada, h.acme)
+	at, _ := h.asksToBeOn("f1", "", "email "+address)
+	list := plainly(must(t, ada.get(ada.root+"/admin/forms/f1/after"), http.StatusOK))
+	page := plainly(must(t, ada.get(ada.root+at), http.StatusOK))
+	done := plainly(ada.lands(ada.press(page, turnItOn, nil)))
+	for where, a := range map[string]answer{"the list": mainOf(list), "its page": mainOf(page), "the list once it is on": mainOf(done)} {
+		tellsLetters(t, where, address, a)
+	}
+	if says := notices(done); strings.Contains(says, "@") {
+		tellsLetters(t, "the notice", address, piece(done, "", says))
+	}
+}
+
 // TestAMemberReadsNoWholeAddressOfWhatWaits, of any kind of step, in no part of what a page is made of, whichever
 // way they ask for it. What they read of a chat and of a webhook is what the list says of one that is on, and of an
 // email and a page the kind alone.
@@ -96,6 +114,7 @@ func TestAMemberReadsNoWholeAddressOfWhatWaits(t *testing.T) { // ACT-R5, TAG-AC
 		"slack https://hooks.slack.example/services/T0/zz-secret9f3k": {"Post to Slack", "Goes to hooks.slack.example, ends in 9f3k", []string{"services/T0", "zz-secret", "t9f3k"}},
 		"discord https://discord.example/api/zz-hook/zz-token9f3k":    {"Post to Discord", "Goes to discord.example, ends in 9f3k", []string{"zz-hook", "zz-token", "n9f3k"}},
 		"email zz-out@zz-people.example":                              {"Send an email", "", []string{"zz-out", "zz-people"}},
+		"email zz-жut@zz-people.example":                              {"Send an email", "", []string{"zz-ж", "ж", "letters other than", "zz-people"}},
 		"page https://zz-shop.example/zz-own/thanks":                  {"Show a page", "", []string{"zz-shop", "zz-own"}},
 	} {
 		tag := "sales lead"
@@ -388,7 +407,7 @@ func TestTwentyIsNotTurnedOnWithoutThePlan(t *testing.T) { // TAG-AC9, TAG-R6, A
 	h.twentyOf(h.acme, "f1", h.ada, tw, func(c *crm) {
 		c.connects(c.Key)
 		id := agentAdds(t, c.s, "f1", "", "twenty")
-		if err := c.s.RemapStep(id, store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}})); err != nil {
+		if err := c.s.SaveStep(store.Step{ID: id, Kind: store.StepTwenty, Fields: store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}})}); err != nil {
 			t.Fatal(err)
 		}
 		was := theStepOf(t, c.s, "f1", id)

@@ -30,7 +30,8 @@ type played struct {
 	old         bool      // its message is from before what the step is for now
 	moved       bool      // its step got another tag while somebody was at it
 	asked       bool      // somebody asked for it again, though it is old
-	free        bool      // it was owed when its step got its first tag, or lost it: it goes out whatever its tags
+	free        bool      // it was owed when its step ran for every message: it goes out whatever tags come and go since
+	vague       bool      // it had failed by a tag when its step became one for every message: whether it may be tried again after that is not said
 	lost        bool      // its message had lost the tag while somebody was at it, and the step is for every one since
 }
 
@@ -47,7 +48,7 @@ func TestWhateverHappensAStepForATagRunsOnce(t *testing.T) { // TAG-R3, TAG-AC5,
 	t.Parallel()
 	var sum sync.Map
 	t.Run("plays", func(t *testing.T) {
-		for seed := range uint64(6) {
+		for seed := range uint64(16) {
 			t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
 				t.Parallel()
 				p := newPlay(t, seed)
@@ -72,6 +73,7 @@ func TestWhateverHappensAStepForATagRunsOnce(t *testing.T) { // TAG-R3, TAG-AC5,
 	for _, what := range []string{"sent because of a tag", "tried again", "not tried again", "paused", "in a pause without its tag", "failed for good", "cut off at the last try", "tagged since it was turned on",
 		"under way as its step got another tag", "spam as its step got another tag",
 		"owed as its step got its first tag", "owed as its step lost its tag", "sent after its step got a tag",
+		"owed as its step got one more tag", "owed as its message lost the tag", "tried again without the tag",
 		"not spam, and from before its step was for every message", "not spam, and owed as it came as spam"} {
 		if saw[what] < 3 && !t.Failed() {
 			t.Errorf("%s: %d times over all plays, so this tests little", what, saw[what])
@@ -187,8 +189,10 @@ func (p *play) does(n int) string {
 			if p.tag[step] != tag {
 				continue
 			}
-			if one.free { // it is not owed because of the tag; nothing says that it stays
-				one.unsure = true
+			if one.free { // it is not owed because of the tag
+				if gone && one.owed {
+					p.saw["owed as its message lost the tag"]++
+				}
 				continue
 			}
 			one.owed = false
@@ -211,7 +215,7 @@ func (p *play) does(n int) string {
 			// Whoever says "Not spam" has it sent at once, a last try that was cut off as well.
 			one.until = time.Time{}
 			// One that is old goes by "Try again" alone, and not by that.
-			one.unsure = one.unsure || one.old
+			one.unsure = one.unsure || one.old && !one.free
 			if one.cut {
 				one.cut, one.unsure, one.most = false, true, one.tries+1
 			}
@@ -244,9 +248,12 @@ func (p *play) does(n int) string {
 }
 
 // letsIn has somebody say "Not spam". One that comes to the inbox for the first time gets the steps for
-// every message that are on, but for one that was made so after it came.
+// every message that are on, but for one that was made so after it came. So may one that has no run yet, as
+// each of them was off when it came (phase 4).
 func (p *play) letsIn(id string) {
 	p.t.Helper()
+	before, err := p.b.Runs(id)
+	p.b.must(err)
 	p.b.release(999, id)
 	for step, one := range p.of[id] {
 		if p.tag[step] != "" || !p.on[step] {
@@ -258,6 +265,8 @@ func (p *play) letsIn(id string) {
 		case p.never[id] && !one.old:
 			one.owed, one.had = true, true
 			p.saw["not spam, and owed as it came as spam"]++
+		case len(before) == 0 && !one.old:
+			one.had, one.unsure = true, true
 		}
 	}
 	p.held[id], p.never[id] = false, false
@@ -333,14 +342,20 @@ func (p *play) changes(step, tag string) string {
 			continue
 		}
 		if free { // what is owed stays so
-			if one.free = one.free || one.owed || one.unsure; one.owed && !one.unsure && !p.held[id] {
+			// One of every message has its rule from the start, also where it failed.
+			if one.free = one.free || one.owed || one.unsure || one.had && tag != ""; one.owed && !one.unsure && !p.held[id] {
 				p.saw[map[bool]string{true: "owed as its step lost its tag", false: "owed as its step got its first tag"}[tag == ""]]++
 			}
-			one.unsure = one.unsure || p.held[id]
+			one.vague = one.vague || one.failed && tag == ""
 			one.lost = one.lost || one.begun && !one.owed && !one.moved
 			continue
 		}
-		one.free = false
+		if one.free { // whichever tag the step has
+			if one.owed {
+				p.saw["owed as its step got one more tag"]++
+			}
+			continue
+		}
 		if one.had = false; one.begun {
 			one.moved = true
 			p.saw["under way as its step got another tag"]++
@@ -421,7 +436,7 @@ func (p *play) again(id, tag string) string {
 	}
 	mine, err := p.b.AgainRun(all[at].ID, p.b.now)
 	p.b.must(err)
-	if want := one.failed && p.on[tag] && !p.held[id] && p.has(id, tag); mine != want && !one.free {
+	if want := one.failed && p.on[tag] && !p.held[id] && p.has(id, tag); mine != want && !one.vague {
 		p.fails("%q of %s is tried again: %v, want %v; it was %+v", tag, id, mine, want, all[at])
 	}
 	if !mine {
@@ -431,7 +446,10 @@ func (p *play) again(id, tag string) string {
 		return fmt.Sprintf("not tried again: %q of %s", tag, id)
 	}
 	p.saw["tried again"]++
-	one.failed, one.cut, one.owed, one.had, one.unsure, one.until, one.most = false, false, true, true, one.free, time.Time{}, max(one.tries, RunTries)+1
+	if p.tag[tag] != "" && !slices.Contains(p.tags[id], p.tag[tag]) {
+		p.saw["tried again without the tag"]++
+	}
+	one.failed, one.cut, one.owed, one.had, one.unsure, one.until, one.most = false, false, true, true, one.vague, time.Time{}, max(one.tries, RunTries)+1
 	one.tries, one.asked, one.moved = one.most-1, one.old, false
 	return fmt.Sprintf("tried again: %q of %s", tag, id)
 }

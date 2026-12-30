@@ -31,8 +31,10 @@ type Freebie struct {
 	Subject, Text string // of its email
 	Since         time.Time
 	// LinkWaits is a link that LinkBy, an agent, set, and that nobody is given until a person has
-	// turned it on. SaveFreebie leaves both as they are.
-	LinkWaits, LinkBy string
+	// turned it on. Visitors read LinkName for it then, and LinkAt is when it was set. SaveFreebie
+	// leaves all four as they are.
+	LinkWaits, LinkName, LinkBy string
+	LinkAt                      time.Time
 	// file is the number of the file that was read with the rest: the bytes are those of it, or
 	// none.
 	file string
@@ -124,11 +126,11 @@ var (
 // filePiece is how much of a file one row holds, so that no more of it is in memory.
 const filePiece = 256 << 10
 
-const freebieColumns = "form_id, id, link, name, size, file, subject, body, since, link_waits, link_by"
+const freebieColumns = "form_id, id, link, name, size, file, subject, body, since, link_waits, link_name, link_by, link_at"
 
 func scanFreebie(row dbconn.RowScanner) (f Freebie, err error) {
 	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since),
-		(*text)(&f.LinkWaits), (*text)(&f.LinkBy))
+		(*text)(&f.LinkWaits), (*text)(&f.LinkName), (*text)(&f.LinkBy), (*when)(&f.LinkAt))
 	return f, err
 }
 
@@ -530,12 +532,11 @@ func (s *Store) TurnOnLink(shown Freebie) (turned bool, err error) {
 		if err != nil || now.LinkWaits == "" {
 			return err
 		}
-		if now.LinkWaits != shown.LinkWaits {
+		if now.LinkWaits != shown.LinkWaits || now.LinkName != shown.LinkName {
 			return ErrLinkChanged
 		}
-		// The name is that of a link: that of a file is not.
-		if _, err := tx.Exec("UPDATE freebies SET link = link_waits, name = CASE link WHEN '' THEN '' ELSE name END, "+
-			"size = 0, file = '', since = ?, link_waits = '', link_by = '' WHERE form_id = ?",
+		if _, err := tx.Exec("UPDATE freebies SET link = link_waits, name = link_name, "+
+			"size = 0, file = '', since = ?, link_waits = '', link_name = '', link_by = '', link_at = '' WHERE form_id = ?",
 			dbconn.Timestamp(time.Now()), shown.FormID); err != nil {
 			return err
 		}
@@ -562,7 +563,7 @@ func (s *Store) DropLink(form string) error {
 		if now.LinkWaits == "" {
 			return ErrNotFound
 		}
-		drop := "UPDATE freebies SET link_waits = '', link_by = '' WHERE form_id = ?"
+		drop := "UPDATE freebies SET link_waits = '', link_name = '', link_by = '', link_at = '' WHERE form_id = ?"
 		if now.Empty() {
 			drop = "DELETE FROM freebies WHERE form_id = ?"
 		}

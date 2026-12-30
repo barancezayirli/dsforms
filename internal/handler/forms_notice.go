@@ -118,7 +118,7 @@ func emailGoes(c Consents, address string, oldest time.Time) bool {
 func linkNotice(answer LinkAnswer, to string) (kind, words string) {
 	switch answer {
 	case LinkSent:
-		return "success", linkSentTo + to + "."
+		return "success", withLetters(linkSentTo+readableAddress(to)+".", to)
 	case NoMoreLinks:
 		return refusedNotice, noMoreToday
 	case LinkFailed:

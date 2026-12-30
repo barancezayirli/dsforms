@@ -66,18 +66,19 @@ func saysOf(one store.Step) string {
 		}
 		return "1 field"
 	case store.StepEmail:
-		return one.Target
+		return readableAddress(one.Target)
 	case store.StepPage:
 		if one.Target == "" {
 			return oursPage
 		}
-		return one.Target
+		return readableAddress(one.Target)
 	}
-	end := one.Target
+	address := readableAddress(one.Target)
+	end := address
 	if r := []rune(end); len(r) > endOfAddress {
 		end = string(r[sender.WholeSigns(r, len(r)-endOfAddress):])
 	}
-	u, err := url.Parse(one.Target)
+	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || strings.Contains(u.Hostname(), end) {
 		return "Ends in " + end
 	}
@@ -92,6 +93,7 @@ type stepRow struct {
 	Failing           bool
 	Up, Down, Switch  string // the names of its buttons
 	LookAt, Look      string // of one that waits: its page, and the name of the link to it
+	Letters           string // what an email address has that looks like a to z and is not
 }
 
 // stepsData is the list of a form's steps.
@@ -135,6 +137,9 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		}
 		if one.Kind == store.StepTwenty && twentySays != "" {
 			row.Says = twentySays
+		}
+		if one.Kind == store.StepEmail {
+			row.Letters = otherLetters(one.Target)
 		}
 		if one.Waits {
 			// Whoever reads this list may change the form, and has to know the whole address.

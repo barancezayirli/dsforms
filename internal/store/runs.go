@@ -426,8 +426,9 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 	})
 }
 
-// tagThere is true of a run whose message has the tag, where its step is for one.
-const tagThere = "NOT EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND only_tag <> '' " +
+// tagThere is true of a run whose message has the tag, where a tag made it and its step is for
+// one. One that is owed for every message asks for none (runs.for_tag).
+const tagThere = "NOT EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND only_tag <> '' AND runs.for_tag = 1 " +
 	"AND NOT EXISTS (SELECT 1 FROM tags WHERE tags.submission_id = runs.submission_id AND tags.key = steps.only_tag))"
 
 // canBeAgain is which runs can be tried once more: one that failed, whose step is on, of a message
@@ -486,15 +487,8 @@ func leaveOutRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 	return err
 }
 
-// owedBefore is true of a run of a step for a tag whose message came before the step was for
-// that tag: it is of the time when the step was for every message, as a run for a tag is made
-// of no older one (addTagRuns).
-const owedBefore = "EXISTS (SELECT 1 FROM steps s, submissions m WHERE s.id = runs.step_id AND m.id = runs.submission_id " +
-	"AND m.created_at < s.added_at)"
-
 // takeUpRuns has the runs that were left out because of the mark wait again, due at once, but
-// for those of a step for a tag that the message has not, unless they waited before the step
-// got it, and
+// for those that a tag made and whose message has not the tag of the step, and
 // so those of a message that was too old to be sent at the update: somebody asks for it now.
 // What it was given works from now on, where its email was one of those.
 func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
@@ -509,7 +503,7 @@ func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 		}
 	}
 	_, err := tx.Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '' "+
-		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?) AND ("+tagThere+" OR "+owedBefore+")",
+		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?) AND "+tagThere,
 		submissionID, WhySpam, WhyOld)
 	return err
 }

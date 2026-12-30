@@ -722,7 +722,7 @@ export const states: State[] = [
     await expect(button(at.page, 'Turn it on')).toBeVisible();
   } },
   { name: 'form freebie, a link that waits for a person', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
-    linkWaits(join(at.app.folder, 'app.db'), at.d.form.id, `https://files.example.net/${'w'.repeat(200)}`);
+    linkWaits(join(at.app.folder, 'app.db'), at.d.form.id, `https://files.example.net/${'w'.repeat(200)}`, 'N'.repeat(200));
     await at.page.goto(`/admin/forms/${at.d.form.id}/freebie`);
     await expect(button(at.page, 'Turn it on')).toBeVisible();
   } },

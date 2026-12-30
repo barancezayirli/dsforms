@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -134,7 +135,8 @@ func TestAPersonSeesAllOfWhatTheyTurnOn(t *testing.T) { // TAG-AC9, TAG-R6, E9, 
 		{"email sales@example.com", "", []string{"Goes to sales@example.com"}, nil},
 		// A tag changes what is sent, so nobody is told of every message.
 		{"webhook " + ordersHook + "/2", "sales lead", []string{"Goes to " + ordersHook + "/2", "sales lead"}, []string{"Every new message", "every new message"}},
-		{"waitlist " + kindNamed(store.StepWaitlist).good, "", []string{"Workshop places"}, []string{kindNamed(store.StepWaitlist).good}},
+		{"waitlist " + kindNamed(store.StepWaitlist).good, "", []string{"Workshop places", "What is sent The person who wrote is added to it."}, []string{kindNamed(store.StepWaitlist).good}},
+		{"waitlist " + kindNamed(store.StepWaitlist).good, "sales lead", []string{"What is sent The person who wrote, once their message gets the tag sales lead."}, []string{"who wrote is added"}},
 		// Nobody is sent a message there: a visitor lands on it.
 		{"page https://shop.example/thanks", "", []string{"https://shop.example/thanks"}, []string{"Every new message", "every new message"}},
 	} {
@@ -154,9 +156,16 @@ func TestAPersonSeesAllOfWhatTheyTurnOn(t *testing.T) { // TAG-AC9, TAG-R6, E9, 
 	}
 }
 
-// foreign are addresses that look like others, with what has to be read of them. The host in the
-// letters of a computer is from Python's idna codec.
+// foreign are addresses that look like others, with what has to be read of them: what is called. The host in the
+// letters of a computer is from Python's idna codec, and the bytes of a letter are those of UTF-8.
 var foreign = []struct{ step, reads, host string }{
+	{"webhook https://%D0%B0pple.com/x", "https://xn--pple-43d.com/x", "xn--pple-43d.com"}, // its а is Cyrillic, as each here
+	{"webhook https://%d0%b0pple.com:8443/x", "https://xn--pple-43d.com:8443/x", "xn--pple-43d.com"},
+	{"slack https://hooks.slack.com/services/Т0/АBC", "https://hooks.slack.com/services/%D0%A20/%D0%90BC", "hooks.slack.com"},
+	{"slack https://hooks.slack.com/services/T0/\u200bABC", "https://hooks.slack.com/services/T0/%E2%80%8BABC", "hooks.slack.com"},
+	{"slack https://hooks.slack.com/services/T0/%D0%90BC", "https://hooks.slack.com/services/T0/%D0%90BC", "hooks.slack.com"},
+	{"webhook https://evil.example/in?to=АBC&n=\u202e1", "https://evil.example/in?to=%D0%90BC&n=%E2%80%AE1", "evil.example"},
+	{"webhook https://evil.example/in#АBC", "https://evil.example/in#%D0%90BC", "evil.example"},
 	{"webhook https://hооks.slack.com/services/T0/zz", "https://xn--hks-seda.slack.com/services/T0/zz", "xn--hks-seda.slack.com"}, // the two о are Cyrillic
 	{"webhook https://größe.example/in?a=1", "https://xn--gre-6ka8i.example/in?a=1", "xn--gre-6ka8i.example"},
 	{"slack https://xn--hks-seda.slack.com/a", "https://xn--hks-seda.slack.com/a", "xn--hks-seda.slack.com"},
@@ -166,6 +175,41 @@ var foreign = []struct{ step, reads, host string }{
 	{"webhook https://evil.example/" + strings.Repeat("long-", 200) + "end", "https://evil.example/" + strings.Repeat("long-", 200) + "end", "evil.example"},
 	{"email ada@exаmple.com", "ada@xn--exmple-4nf.com", ""}, // its а is Cyrillic
 	{"email hooks.example.com@evil.example", "hooks.example.com@evil.example", ""},
+	{"email аda@example.com", "аda@example.com", ""},
+	{"email Zoё.аdaё+а1@example.com", "Zoё.аdaё+а1@example.com", ""},
+	{"email größe.жаwаn.рсд@example.com", "größe.жаwаn.рсд@example.com", ""},
+}
+
+// lookLike are the letters before the "@" of those that are none of a to z: each once, and five at most.
+var lookLike = map[string]string{"аda@example.com": "а", "Zoё.аdaё+а1@example.com": "ёа", "größe.жаwаn.рсд@example.com": "ößжар"}
+
+const otherLetters = "It has letters other than a to z: "
+
+// tellsLetters fails unless what names an email address says which of its letters are none of a to z, where it has any.
+func tellsLetters(t *testing.T, where, address string, a answer) {
+	t.Helper()
+	_, line, says := strings.Cut(a.reads(), otherLetters)
+	line = line[:max(0, strings.IndexFunc(line+"a", func(r rune) bool { return r < unicode.MaxASCII && unicode.IsLetter(r) }))]
+	got := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) {
+			return r
+		}
+		return -1
+	}, line)
+	if want := lookLike[address]; got != want || says != (want != "") {
+		t.Errorf("E9 %s says of %q the letters %q, want %q: %.500q", where, address, got, want, a.reads())
+	}
+}
+
+// saysNoneOf fails where a page has a letter of a web address that is not called so.
+func saysNoneOf(t *testing.T, where, address string, a answer) {
+	t.Helper()
+	for _, r := range address {
+		if r > unicode.MaxASCII && strings.ContainsRune(a.words, r) {
+			t.Errorf("E9 %s has %+q of %q: %.500q", where, r, address, a.reads())
+			return
+		}
+	}
 }
 
 // TestAFalseAddressIsReadAsOne: whole, and in the letters that show it, in the list, on the page and
@@ -179,11 +223,15 @@ func TestAFalseAddressIsReadAsOne(t *testing.T) { // TAG-AC9, E9
 			v := admin(t, r)
 			aForm(t, s, "f1", "Quote request")
 			id := agentAdds(t, s, "f1", "", tc.step)
+			_, target, _ := strings.Cut(tc.step, " ")
 			row := v.stepAt(v.theList("f1"), 1)
 			page := v.looksAt("f1", 1)
 			for where, a := range map[string]answer{"the list": row.part, "its page": mainOf(page)} {
 				if !strings.Contains(a.reads(), tc.reads) {
 					t.Errorf("E9 %s does not say %q: %.500q", where, tc.reads, a.reads())
+				}
+				if tellsLetters(t, where, target, a); tc.host != "" {
+					saysNoneOf(t, where, target, a)
 				}
 			}
 			done := v.lands(v.press(page, turnItOn, nil))
@@ -193,11 +241,37 @@ func TestAFalseAddressIsReadAsOne(t *testing.T) { // TAG-AC9, E9
 			if tc.host != "" && !strings.Contains(notices(plainly(done)), "New messages go to "+tc.host+" from now on.") {
 				t.Errorf("E9 once it is on, the list says %q, want %q named", notices(done), tc.host)
 			}
-			_, target, _ := strings.Cut(tc.step, " ")
+			// Once it is on, its row and the notice name what is called as well.
+			if row := v.stepAt(plainly(done), 1).part; tc.host == "" {
+				if tellsLetters(t, "its row once it is on", target, row); strings.Contains(notices(done), "@") {
+					tellsLetters(t, "the notice", target, piece(done, "", notices(done)))
+				}
+			} else {
+				if saysNoneOf(t, "the list once it is on", target, mainOf(done)); !strings.Contains(row.reads(), tc.host) {
+					t.Errorf("E9 once it is on, its row says %q, want %q named", row.reads(), tc.host)
+				}
+			}
 			if got := theStepOf(t, s, "f1", id).Target; got != target {
 				t.Errorf("E9 it goes to %q, want what the agent set, %q", got, target)
 			}
 		})
+	}
+}
+
+// TestAnEmailAddressThatOnlyLooksLikeAnotherIsNotReadAsIt: also with a sign that is no letter, or that nobody sees.
+func TestAnEmailAddressThatOnlyLooksLikeAnotherIsNotReadAsIt(t *testing.T) { // TAG-AC9, E9
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	for n, address := range []string{"\u200bada1@example.com", "a\u00adda1@example.com", "ada1\u2060@example.com", "\uff41da1@example.com", "ada\uff11@example.com", "a\u0323da1@example.com"} {
+		form := fmt.Sprint("f", n)
+		aForm(t, s, form, "Quote request")
+		agentAdds(t, s, form, "", "email "+address)
+		for where, a := range map[string]answer{"the list": v.stepAt(v.theList(form), 1).part, "its page": mainOf(v.looksAt(form, 1))} {
+			if says := a.reads(); !strings.Contains(says, "other than a to z") && !strings.Contains(says, "%") {
+				t.Errorf("E9 %s says %.300q of %+q, as if it was ada1@example.com", where, says, address)
+			}
+		}
 	}
 }
 
@@ -360,10 +434,14 @@ func TestSomebodyElseIsAtItJustThen(t *testing.T) { // TAG-AC9, TAG-R6, E9
 		fine func(now *store.Step, says string) bool // now is nil where the step is gone
 	}{
 		"changes the address": {
-			func(s *store.Store, was store.Step) error { return s.RetargetStep(was.ID, other) },
+			// An agent can change it while it waits alone.
+			func(s *store.Store, was store.Step) error {
+				_, err := s.DB().Exec("UPDATE steps SET target = ? WHERE id = ? AND waits = 1", other, was.ID)
+				return err
+			},
 			// Turned on first as it was shown, or not at all.
 			func(now *store.Step, says string) bool {
-				return now != nil && (now.On && strings.Contains(says, itIsOn) || now.Waits && !strings.Contains(says, itIsOn))
+				return now != nil && (now.On && now.Target == ordersHook && strings.Contains(says, itIsOn) || now.Waits && now.Target == other && !strings.Contains(says, itIsOn))
 			}},
 		"removes it": {
 			func(s *store.Store, was store.Step) error { return s.RemoveStep(was.ID) },
@@ -552,7 +630,14 @@ func TestAPersonSaysNo(t *testing.T) { // TAG-R6, E9, form.action.waiting
 	aForm(t, s, "f1", "Quote request")
 	ofSteps(t, s, "f1", "email sales@example.com")
 	agentAdds(t, s, "f1", "", "webhook "+ordersHook)
-	a := v.lands(v.removesStep(v.looksAt("f1", 2)))
+	page := v.looksAt("f1", 2)
+	_, asks := questionBefore(page, "/admin/forms/f1/after/"+theStepsOf(t, s, "f1")[1].ID+"/remove")
+	for where, text := range map[string]string{"the box": asks, "the page that asks": mainOf(plainly(v.press(page, "Remove", nil))).reads()} {
+		if !strings.Contains(text, "Nothing was sent there.") || strings.Contains(text, "already done") || strings.Contains(text, "will not run") {
+			t.Errorf("E9 %s says %q of one that did nothing yet", where, text)
+		}
+	}
+	a := v.lands(v.removesStep(page))
 	if got := flow(t, s, "f1"); got != "email sales@example.com" || !strings.Contains(notices(a), "Action removed.") {
 		t.Errorf("TAG-R6 removed, the steps are %q, and the list says %q", got, notices(a))
 	}
@@ -608,11 +693,11 @@ func TestWhatGoesIntoTwentyIsSeenFirst(t *testing.T) { // TAG-AC9, TAG-R6, E9
 	c.Forget()
 	page := c.v.looksAt("f1", 1)
 	page.saysAll(t, "TAG-AC9 in Twenty", "Twenty", "zz phone", "Added by "+formBuilder)
-	page.saysNone(t, "TAG-AC9 in Twenty", "with all its fields", runItFor)
+	page.saysNone(t, "TAG-AC9 in Twenty", "with all its fields", runItFor, "when a message gets")
 	if got := buttonsOf(mainOf(page)); !slices.Equal(got, []string{turnItOn, "Remove"}) {
 		t.Errorf("TAG-AC9 in Twenty the buttons are %q", got)
 	}
-	if err := c.s.RemapStep(made.ID, store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}, {From: "zz phone", To: store.ToNote}, {From: "zz salary", To: store.ToCompany}})); err != nil {
+	if err := c.s.SaveStep(store.Step{ID: made.ID, Kind: store.StepTwenty, Fields: store.MapTo([]store.Mapped{{From: "email", To: store.ToEmail}, {From: "zz phone", To: store.ToNote}, {From: "zz salary", To: store.ToCompany}})}); err != nil {
 		t.Fatal(err)
 	}
 	a := plainly(c.v.lands(c.v.press(page, turnItOn, nil)))
@@ -626,4 +711,10 @@ func TestWhatGoesIntoTwentyIsSeenFirst(t *testing.T) { // TAG-AC9, TAG-R6, E9
 	if n := c.writesThere(); n != 0 {
 		t.Errorf("TAG-R6 it wrote %d times to Twenty with no message", n)
 	}
+	aForm(t, c.s, "f2", "Contact")
+	if _, err := c.s.AddStep(store.Step{FormID: "f2", Kind: store.StepTwenty, OnlyTag: "sales lead", Waits: true, AddedBy: formBuilder, AddedAt: time.Now(),
+		Fields: store.MapTo([]store.Mapped{{From: "zz phone", To: store.ToNote}})}); err != nil {
+		t.Fatal(err)
+	}
+	c.v.looksAt("f2", 1).saysAll(t, "TAG-AC9 in Twenty for a tag", "zz phone", ", when a message gets the tag sales lead.")
 }

@@ -297,6 +297,12 @@
 
 /* — notice: the icon and the words say which kind, not a colour — */
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; border-radius: 18px; background: var(--notice); color: var(--notice-ink); font-size: 14px; }
+/* The facts under a notice in a card stand apart from it, as drawn (form.action.waiting). */
+.card > .notice + .field-grid { margin-top: 14px; }
+/* On a phone a long name of a fact goes over two lines, so that an address beside it stays whole. */
+@media (max-width: 640px) {
+  .card > .notice + .field-grid.field-beside { grid-template-columns: fit-content(90px) minmax(0, 1fr); }
+}
 .notice span { flex: 1 1 min(200px, 100% - 40px); min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .notice-info .i { align-self: center; }
 .notice-warning, .notice-error { font-weight: 550; }

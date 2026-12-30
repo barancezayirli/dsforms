@@ -48,7 +48,8 @@ var withoutTags = []string{`PRAGMA foreign_keys = OFF;
 	);
 	INSERT INTO zz SELECT form_id, id, link, name, size, file, subject, body, since FROM freebies ORDER BY rowid;
 	DROP TABLE freebies;
-	ALTER TABLE zz RENAME TO freebies`}
+	ALTER TABLE zz RENAME TO freebies;
+	ALTER TABLE runs DROP COLUMN for_tag`}
 
 // theVersionBefore is what the version before does with a file.
 type theVersionBefore struct {
@@ -108,7 +109,7 @@ func TestTheStepsFromBeforeRunForEveryMessage(t *testing.T) { // TAG-R13
 					t.Errorf("TAG-R13 a step from before is %+v, want one for every message that waits for nobody", one)
 				}
 			}
-			if given, err := b.Freebie("f1"); err != nil || given.Link != "https://boxworks.example/guide" || given.LinkWaits != "" || given.LinkBy != "" {
+			if given, err := b.Freebie("f1"); err != nil || given.Link != "https://boxworks.example/guide" || given.LinkWaits != "" || given.LinkBy != "" || given.LinkName != "" || !given.LinkAt.IsZero() {
 				t.Errorf("TAG-R13 it gives %+v, %v; want the link of before", given, err)
 			}
 			b.want("TAG-R13 what waited", b.runOf("old", StepEmail).State, RunWaits)
