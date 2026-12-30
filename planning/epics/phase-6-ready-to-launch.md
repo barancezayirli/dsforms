@@ -108,7 +108,7 @@ Builder: screen-builder · strict review; the texts by the lead
 - [x] LCH-AC4
 
 ### T64 · The plans on the website
-Status: to-do
+Status: done
 Covers: LCH-R2, LCH-AC2
 Depends on: T61
 Touches: internal/website, internal/hosted (pay)
@@ -120,7 +120,7 @@ Builder: screen-builder
 - LCH-R2: "Choose this" signed out → sign-up, then the choice of that plan (default)
 
 #### Criteria
-- [ ] LCH-AC2
+- [x] LCH-AC2
 
 ### T65 · Accepting the terms again
 Status: to-do
