@@ -10,8 +10,9 @@ First the ground: a supported Go version, and the two things that we have only r
 - W1: T59 ∥ T60      (T59 every file that names Go; T60 writes notes only)
 - W2: T61 ∥ T62 ∥ T63      (T61 the website; T62 the main database and every place that asks for an organization; T63 the texts and settings)
 - W3: T64 ∥ T65 ∥ T66 ∥ T67 ∥ T72      (T64 prices; T65 accepting; T66 the owner's MCP; T67 the night; T72 waitlist emails)
-- W4: T68 ∥ T69 ∥ T70      (T68 deletions; T69 events; T70 usage data of an install)
-- W5: T71
+- W4: T68 ∥ T69      (T68 deletions; T69 events)
+- W5: T70      (usage data of an install, received and passed on by T69's package)
+- W6: T71
 
 ### T59 · A supported Go version
 Status: to-do
@@ -71,7 +72,7 @@ Builder: adapter-builder · strict review
 - LCH-R14: suspended while a step, an email and a list of 1,000 are under way, stopped at any point → the next one is not sent; restored → each goes on once (E7)
 - LCH-R14: it pays: suspended, the 1st, restored; Stripe away at each step; a failed payment, a dispute, a smaller plan that waits → paused, not charged, charged from the next 1st; tried again until done (E8)
 - LCH-R11: twice, by two at once, one that is being deleted, one that is not there → one end, one email (E9)
-- LCH-R13: every way in, done and refused → a line with its end; no name, address or text in any (E13)
+- LCH-AC13: every way in, done and refused → a line with its end; no name, address or text in any (E13)
 - LCH-AC11: owner, admin and member open any page → as drawn; export goes on for the owner alone
 - LCH-R11: `formward org suspend` and `org open` for when there is no agent → the same (default)
 
@@ -85,6 +86,7 @@ Depends on: none
 Touches: internal/legal (new), internal/config, internal/website, hosted.go, docs/hosted.md
 Builder: screen-builder · strict review; the texts by the lead
 #### Cases
+- LCH-R4: a value changed while it runs, then started again → the old one until the start, then everywhere the new one
 - LCH-AC4: person, company, another address, each setting missing or blank, a line break or a sign that turns the direction in one → as set; does not start and names it (E4)
 - LCH-R3: every number in a text → from the code; changed there, changed here
 - LCH-R3: every sentence about the program → a list beside the text names what holds it, and a sentence without one fails
@@ -136,6 +138,7 @@ Depends on: T62
 Touches: internal/ownermcp (new), internal/oauth, internal/service, hosted.go, mcp.go
 Builder: adapter-builder · strict review
 #### Cases
+- LCH-AC9: the page to let an agent in, at three widths, light and dark, nothing ticked → as drawn; refused with a sentence
 - LCH-R9: an owner's token at the customers' address, a customer's at the owner's; an app allowed at one, used at the other; another account at the approval → "not found" in all, and no hint that there is one
 - LCH-R9: SERVICE_OWNER missing, not confirmed, changed, its account deleted → no owner's address; the old tokens end at once
 - LCH-R10: find by part of a name or an email, 10,000 organizations → pages of fifty, under a second (default)
