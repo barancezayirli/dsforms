@@ -14,7 +14,7 @@ First what everything stands on: the tags with their steps, and the rules for se
 - W5: T56
 
 ### T47 · Tags, and steps that run for one
-Status: todo
+Status: done
 Covers: TAG-R1, TAG-R3, TAG-R13, TAG-AC3, TAG-AC5
 Depends on: none
 Touches: internal/tags (new), internal/store, internal/takeout, internal/hosted (steps noted), AGENTS.md §3
@@ -31,8 +31,8 @@ Builder: adapter-builder · strict review
 - TAG-R1: 50,000 messages with three tags each → list, counts, filter, next and previous no slower than twice today's (default)
 
 #### Criteria
-- [ ] TAG-AC3
-- [ ] TAG-AC5
+- [x] TAG-AC3
+- [x] TAG-AC5
 
 ### T48 · One set of rules for setting up a form
 Status: done
