@@ -340,6 +340,9 @@ func TestAnOwnerDeletesASuspendedOrganization(t *testing.T) { // LCH-R14, PAY-AC
 		t.Errorf("PAY-AC36 \"Cancel\" leads to an answer %d: %.200q", back.status, saidBy(back))
 	}
 	plainly(must(t, ada.lands(ada.post(ada.typesName(question, "Acme"))), http.StatusOK)).saysAll(t, "PAY-AC36 with another name", notItsName, "Delete "+acmeName+"?")
+	for what, form := range map[string]url.Values{"no name": {"name": {""}}, "nothing at all": {}, "blanks": {"name": {"  "}}} {
+		plainly(must(t, ada.lands(ada.post(ada.root+removePage, form)), http.StatusOK)).saysAll(t, "PAY-AC36 with "+what, notItsName, "Delete "+acmeName+"?")
+	}
 	for _, who := range []access.User{h.jon, h.mia} {
 		v := h.as(who, h.acme)
 		for how, a := range map[string]answer{"asks": v.get(v.root + removePage), "presses": v.post(v.root+removePage, url.Values{"name": {acmeName}})} {
@@ -632,5 +635,53 @@ func TestAnOnlyOwnerIsNotSentToAPageThatIsClosed(t *testing.T) { // LCH-R14, des
 	ada.hasNoMenu("account/delete", a, h.nameOf(h.acme))
 	if !slices.ContainsFunc(a.elements, func(el element) bool { return el.name == "a" && el.attr("href") == ada.root+removePage }) {
 		t.Errorf("design E6 the page to delete an account doesn't lead to that to delete the organization: %.400q", saidBy(a))
+	}
+}
+
+// TestAPageWithoutTheMenuHasTheScriptsOfOneWithIt: a page of an organization is made to work with them, and a suspended
+// one has a frame of its own. The pages are read off the route table, so that one which goes on later is asked too.
+func TestAPageWithoutTheMenuHasTheScriptsOfOneWithIt(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	h := theService(t, withContact)
+	ada := h.as(h.ada, h.acme)
+	pages := map[string]answer{}
+	read := func(path string) answer {
+		return ada.lands(ada.get(ada.root + path))
+	}
+	for _, route := range h.everyRoute() {
+		method, path, _ := strings.Cut(route, " ")
+		if method == http.MethodGet && strings.HasPrefix(path, "/admin/") && path != "/admin/login" && listedAs(route, theyGoOn()) != "" {
+			pages[path] = read(path)
+		}
+	}
+	// What makes a page work, in its order: each script, the mark that there are scripts, and where the drawer goes.
+	needs := func(a answer) (all []string) {
+		for _, el := range a.elements {
+			switch src, _, _ := strings.Cut(el.attr("src"), "?"); {
+			case el.name == "script" && src != "":
+				all = append(all, src)
+			case el.name == "script" && strings.Contains(el.text, "classList.add('js')"):
+				all = append(all, "says that there are scripts")
+			case el.attr("id") == "drawer-root":
+				all = append(all, "a place for the drawer")
+			}
+		}
+		return all
+	}
+	h.suspends(h.acme)
+	compared := 0
+	for path, open := range pages {
+		want, got := needs(open), needs(read(path))
+		if len(want) < 5 {
+			t.Errorf("%s of an open organization has only %q, so this looks at the wrong page", path, want)
+			continue
+		}
+		compared++
+		if !slices.Equal(got, want) {
+			t.Errorf("design E6 %s of a suspended organization has %q, want as in an open one %q", path, got, want)
+		}
+	}
+	if compared < 5 {
+		t.Errorf("only %d pages were compared: %q", compared, slices.Sorted(maps.Keys(pages)))
 	}
 }

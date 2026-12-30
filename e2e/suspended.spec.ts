@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { drawn, fillIn, press, setUp, stillTyped } from './support/ready.ts';
 import { first, form, list, people, world } from './support/service-pages.ts';
@@ -65,16 +65,128 @@ test('org.suspended: the card, its buttons and the line at its foot are as wide 
   hosted.suspends(first);
   const page = await (await browserOf(people.owner)).newPage();
   const box = async (name: string | RegExp, role: 'link' | 'button' = 'link') => (await page.getByRole(role, { name }).boundingBox())!;
-  for (const width of [768, 1280]) {
+  for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(hosted.at(first, '/admin'));
-    expect((await page.locator('.bare .card').boundingBox())!.width, `the card at ${width}`).toBe(430);
+    if (width >= 768) expect((await page.locator('.bare .card').boundingBox())!.width, `the card at ${width}`).toBe(430);
     const [writes, takes] = [await box('Write to us'), await box('Export everything')];
     expect(takes.y - writes.y - writes.height, `between the buttons at ${width}`).toBeCloseTo(18, 0);
     const foot = { change: page.getByRole('link', { name: 'Change organization' }), out: page.getByRole('button', { name: 'Sign out' }) };
     for (const [name, one] of Object.entries(foot)) {
       await expect(one, `${name} at ${width}`).toHaveCSS('font-size', '13px');
       await expect(one, `${name} at ${width}`).toHaveCSS('font-weight', '400');
+    }
+  }
+});
+
+for (const suspended of [false, true]) {
+  const of = suspended ? 'a suspended organization' : 'an open one';
+
+  test(`org.delete.confirm: ${of} is deleted by the keyboard alone, and not before its name is typed`, async ({ hosted, browserOf, allowStatus }) => {
+    if (suspended) hosted.suspends(first);
+    allowStatus(403);
+    const page = await (await browserOf(people.owner)).newPage();
+    const question = page.getByRole('dialog');
+    const its = { name: question.getByRole('textbox'), yes: question.getByRole('button', { name: 'Delete everything', exact: true }), no: question.getByRole('link', { name: 'Cancel', exact: true }) };
+    await page.goto(hosted.at(first, '/admin/organization/delete'));
+    await expect(its.name, 'the focus is in the question').toBeFocused();
+    expect(await question.evaluate((el) => el.matches(':modal')), 'nothing behind it can be reached').toBe(true);
+    await expect(its.yes, 'before its name is typed').toBeDisabled();
+    const outside = () => page.evaluate(() => { const at = document.activeElement!; return at === document.body || at.closest('dialog') ? '' : at.outerHTML.slice(0, 120); });
+    for (let n = 0; n < 6; n++) {
+      await page.keyboard.press('Tab');
+      expect(await outside(), 'Tab goes behind the question').toBe('');
+    }
+    await page.keyboard.press('Escape');
+    await expect(question, 'Escape says no').toHaveCount(0);
+
+    await page.goto(hosted.at(first, '/admin/organization/delete'));
+    await expect(its.name).toBeFocused();
+    await page.keyboard.type('Another name');
+    await expect(its.yes, 'with another name').toBeDisabled();
+    await its.name.fill('');
+    await page.keyboard.type(first);
+    await expect(its.yes, 'with its name').toBeEnabled();
+    await page.keyboard.press('Tab');
+    await expect(its.yes).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: /is deleted$/ })).toBeVisible();
+  });
+}
+
+test('design E6: the page of the account does with a script what it does in an open organization', async ({ hosted, browserOf }) => {
+  const page = await (await browserOf(people.owner)).newPage();
+  const does = async () => {
+    await page.goto(hosted.at(first, '/admin/account'));
+    const strength = () => page.locator('.field-strength').first().evaluate((el) => el.outerHTML);
+    const before = await strength();
+    await page.getByLabel('New password', { exact: true }).pressSequentially('a long passphrase of zz');
+    const shown = await page.locator('main').evaluate((el) => [...el.querySelectorAll<HTMLElement>('[data-js], [data-no-js]')].map((one) => `${one.textContent!.trim()}: ${one.hidden ? 'hidden' : 'shown'}`));
+    await page.evaluate(() => { document.body.dataset['zzHere'] = 'yes'; });
+    const says = { strength: (await strength()) !== before, shown };
+    await page.getByRole('link', { name: 'Delete my account', exact: true }).click();
+    await expect.poll(() => page.getByRole('dialog').evaluateAll((all) => all.map((el) => el.matches(':modal')))).toEqual([true]);
+    const over = (await page.locator('body[data-zz-here]').count()) === 1; // laid over the page, which stays
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    return { ...says, over };
+  };
+  const open = await does();
+  expect(open, 'in an open one, or this shows nothing').toMatchObject({ strength: true, over: true });
+  hosted.suspends(first);
+  expect(await does()).toEqual(open);
+});
+
+test.describe('org.suspended: who is named', () => {
+  const [short, long] = [{ owner: 'ada@boxworks.example', member: 'jon@boxworks.example' }, { owner: people.owner, member: people.member }];
+  /** The lines that an email stands on, and how far it reaches out of its card. */
+  const linesOf = (at: Locator) =>
+    at.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const [all, card] = [[...range.getClientRects()].filter((r) => r.width > 0), el.closest('.card')!.getBoundingClientRect()];
+      return { lines: new Set(all.map((r) => Math.round(r.top))).size, beyond: Math.max(0, ...all.map((r) => Math.max(r.right - card.right, card.left - r.left))) };
+    });
+
+  for (const [what, who] of Object.entries({ short, long })) {
+    test.describe(what, () => {
+      test.use({ holds: { organizations: [{ name: 'Boxworks', members: [{ email: who.owner, role: 'owner' }, { email: who.member, role: 'member' }] }] } });
+      test(`an email that is ${what} ${what === 'short' ? 'stands whole on one line' : 'is broken, and pushes nothing sideways'}`, async ({ hosted, browserOf, allowStatus }) => {
+        allowStatus(403);
+        hosted.suspends('Boxworks');
+        for (const by of [who.owner, who.member]) {
+          const page = await (await browserOf(by)).newPage();
+          for (const width of [320, 390, 768, 1280, 1440]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.goto(hosted.at('Boxworks', '/admin'));
+            const at = page.locator('.card').getByText(who.owner, { exact: true });
+            const { lines, beyond } = await linesOf(at);
+            const when = `for ${by === who.owner ? 'the owner' : 'the member'} at ${width}`;
+            if (what === 'short') expect.soft(lines, `lines of the email, ${when}`).toBe(1);
+            expect.soft(beyond, `px out of the card, ${when}`).toBe(0);
+            expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `px sideways, ${when}`).toBeLessThanOrEqual(0);
+          }
+        }
+      });
+    });
+  }
+});
+
+test('design E6: "Go back" has a place for a finger', async ({ hosted, browserOf }) => {
+  hosted.suspends(first);
+  const page = await (await browserOf(people.owner)).newPage();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ['/admin/organization/data', '/admin/account']) {
+      await page.goto(hosted.at(first, path));
+      // A link in a sentence is left out of the look at every page, so it is asked here: by what a press hits.
+      const high = await page.getByRole('link', { name: 'Go back', exact: true }).evaluate((el) => {
+        el.scrollIntoView({ block: 'center' });
+        const box = el.getBoundingClientRect();
+        const [x, y] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+        return Array.from({ length: 81 }, (_, i) => y - 40 + i).filter((at) => el.contains(document.elementFromPoint(x, at))).length;
+      });
+      expect.soft(high, `${path} at ${width}`).toBeGreaterThanOrEqual(44);
     }
   }
 });
