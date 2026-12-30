@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/legal"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -63,6 +64,10 @@ type BackgroundOptions struct {
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
 	Site     string // the service's own address, for the links to leave a waitlist and to end emails
+	// Texts are the legal texts of now, the terms first, and Helpers the companies that help to run
+	// the service: whoever is to hear of a new one is told by email. Nil tells nobody.
+	Texts   []legal.Page
+	Helpers []legal.Helper
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.

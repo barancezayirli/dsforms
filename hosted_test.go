@@ -232,7 +232,7 @@ func fillTwo(t *testing.T, dir string) (o two) {
 	_, err = main.SetPlan("first", service.PlanChange{Name: ptrTo("The first one"), First: true, Change: allOn(100, 100)})
 	ok(err)
 	person := func(name string) access.User {
-		u, err := main.CreateAccount(name+"@people.example", theirPassphrase, "2027-01")
+		u, err := main.CreateAccount(name+"@people.example", theirPassphrase, termsNow)
 		ok(err)
 		return u
 	}

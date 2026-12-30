@@ -46,7 +46,8 @@ You allow us to have help. These companies may come near your messages:
 Each has promised in writing to protect the data as we do here, and we answer for them as for ourselves.
 	promise there is a contract with each
 **Before a new one begins, we email the owners of every organization, at least {{.NoticeDays}} days ahead.**
-	waits T65 the email about a new helper
+	test TestTheOwnersAreToldOfANewHelper
+	test TestEachOfManyIsToldOnce
 	constant internal/legal.NoticeDays
 Only if one of them stops working for us and we must replace it at once, we tell you right away instead.
 	promise it is told at once
@@ -55,7 +56,7 @@ If you have a good reason against it, tell us. If we find no way that suits both
 The places you connect yourself, such as Twenty, Slack or your own webhook, are your choice and work for you, not for us.
 	rule who answers for them
 If data that we keep for you gets lost, changed or seen by somebody who shouldn't, we email the owners **without delay once we know,** even while we are still finding out more. We say what happened, whose data it is as far as we know, what it can lead to and what we do about it. Then you can tell the people concerned and your authority in time.
-	waits T65 a text of the operator's to the owners of all organizations
+	test TestATextOfTheOperatorsGoesOut
 	promise it is sent
 Export everything first: you get it in formats that other programs can read.
 	guide a zip of files that a spreadsheet opens

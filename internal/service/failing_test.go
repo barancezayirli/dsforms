@@ -387,7 +387,11 @@ func writing() map[string]dbfail.Method[*filled] {
 		"DeleteUser":    func(f *filled) error { return f.DeleteUser(f.omar.ID) },
 		"DeleteAccount": func(f *filled) error { return f.DeleteAccount(f.checkedOmar) },
 		"EndException":  func(f *filled) error { return f.EndException(f.id) },
-		"CopyTally":     func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		"Tell": func(f *filled) error {
+			_, _, err := f.Tell(service.Telling{Subject: "zz-subject", Text: "zz-text"})
+			return err
+		},
+		"CopyTally": func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
 		"CopyTallies": func(f *filled) error {
 			of := service.MonthOf{Organization: f.id, Month: "2027-03"}
 			return f.CopyTallies(map[service.MonthOf]service.Tally{of: {Accepted: 9, Held: 9}})[f.id]

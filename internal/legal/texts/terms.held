@@ -184,15 +184,18 @@ Formward changes, so these terms sometimes have to. We may change the parts "Wha
 	promise what is changed and why
 	test TestThePartsThatTheTermsNameAreThere
 We email you the new text and what changes, **at least {{.NoticeDays}} days and at most 60 days before.**
-	waits T65 the email
+	test TestWhatTheEmailAboutTheNewTermsSays
+	test TestNobodyIsAskedSoonerThanTheyWereTold
+	test TestNobodyIsToldOfNewTermsMoreThan60DaysAhead
 	constant internal/legal.NoticeDays
 If you don't agree, you can leave before that day or after it, free of charge, and we pay back what you paid for the time after you left.
-	waits T65 leaving before the new terms are accepted
+	test TestSomebodyLeavesWithoutAcceptingTheNewTerms
 	promise it is paid back by hand
 The new terms hold for you once you agreed to them in Formward.
-	waits T65 accepting them
+	test TestTheNewTermsAreAskedForOnceAndThenLeadOn
+	test TestNobodyIsAskedWhoWasNotTold
 If a limit of your plan goes down, we tell you in the same way and as long before.
-	waits T65 a text of the operator's to the owners on one plan
+	test TestATextIsForThoseOfAPlan
 	promise it is sent before the limit is changed in Stripe
 The law of {{.Law}} applies, and its courts can decide. **If you are a consumer, you keep every right that the law of the place where you live gives you,** and you can go to a court there.
 	setting SERVICE_LAW

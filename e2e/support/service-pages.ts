@@ -100,6 +100,13 @@ const givesOne = (words: string) => async ({ page, hosted }: Here) => {
   await says(page, words);
 };
 const nameSwitch = (page: Page) => main(page).getByRole('switch', { name: /Made with Formward/ });
+/** To the page that asks for the new terms, in the place of this one of the first organization. */
+const isToAccept = async ({ page, hosted, mail, allowStatus }: Here, wanted: string) => {
+  allowStatus(403);
+  await hosted.areToAccept(mail);
+  await page.goto(at(wanted)(hosted));
+  await heading(page, 'Our terms have changed');
+};
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
 
@@ -519,6 +526,22 @@ export const ofTheService: ServiceState[] = [
     await heading(page, 'Your email is verified');
   } },
   { name: 'a link to confirm that is too old', template: 'account_state.html', path: '/verify/', drawn: 'auth.verify.old', act: ({ page }) => heading(page, 'This link is too old') },
+
+  // New terms, asked for in the place of the page that somebody wanted (LCH-AC5).
+  { name: 'new terms, for an owner', template: 'terms.html', who: owner, holds: { ...world, earlier: [owner] }, drawn: 'terms.changed', act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await expect(main(here.page).getByRole('link', { name: 'Export everything', exact: true })).toBeVisible();
+  } },
+  { name: 'new terms, for a member', template: 'terms.html', who: member, holds: { ...world, earlier: [member] }, drawn: { not: '"terms.changed" without the export, which is for owners' }, act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await expect(main(here.page).getByRole('link', { name: 'Export everything', exact: true })).toHaveCount(0);
+  } },
+  { name: 'new terms, without a tick', template: 'terms.html', who: owner, holds: { ...world, earlier: [owner] }, drawn: { not: '"terms.changed" with the error of the box in "auth.signup.errors"' }, act: async (here) => {
+    await isToAccept(here, '/admin/forms');
+    await sends(here.page, {}, 'Go on');
+    await says(here.page, 'Accept the terms to go on.');
+    await isWrong(here.page, 1);
+  } },
 
   // Signing in, and a new password.
   { name: 'sign in', template: 'login.html', path: '/admin/login', drawn: { not: '"auth.signin", drawn as batch 1 has it, with the two links of the service' } },

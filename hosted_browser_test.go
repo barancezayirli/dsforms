@@ -202,7 +202,7 @@ func chosenIn(after []element) (value string, any bool) {
 }
 
 // terms is the tick of the sign-up, as its label reads.
-const terms = "I accept the terms and the privacy policy"
+const terms = "I accept the terms"
 
 // typing is what somebody types, by the label of the field. "on" ticks a box.
 type typing map[string]string

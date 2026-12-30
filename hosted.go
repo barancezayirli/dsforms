@@ -299,6 +299,8 @@ type hostedDeps struct {
 	// many bytes are free in a folder; nil asks the system.
 	takeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
 	room    func(dir string) (free uint64, err error)
+	// texts fills in the legal texts, the terms first; nil is legalPages.
+	texts func(config.Config) ([]legal.Page, error)
 }
 
 // door answers for the whole service.
@@ -397,7 +399,10 @@ func newDoor(d hostedDeps) *door {
 	d.guard.Own = d.cfg.Hosted.Own
 
 	// The settings were checked at the start, so what is left to go wrong is in the program.
-	pages, err := legalPages(d.cfg)
+	if d.texts == nil {
+		d.texts = legalPages
+	}
+	pages, err := d.texts(d.cfg)
 	if err != nil {
 		panic(err)
 	}
