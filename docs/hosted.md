@@ -114,11 +114,12 @@ While it is suspended:
 - Its tokens and connected apps are refused, and no app can be connected. None is
   ended: they work again once it is open.
 - Nothing runs for it: no step after a message, no email to a waitlist, no notice of a
-  limit. A step whose last try fell into the suspension is not done later. Old messages
-  are deleted as always.
+  limit. A step that waited as the suspension began, and whose last try fell into it, is
+  not done later; "Try again" at its message does it. Old messages are deleted as
+  always. An email about a payment that was late waits until it is open.
 - Nothing is charged. Its subscriptions are paused at Stripe, what was taken meanwhile
   is paid back, and a payment that was missing gets these days on top of its two weeks.
-  A dispute runs on.
+  A dispute runs on, and so do the emails about it.
 - Its owner can delete it without cancelling first. What is left of a paid month is not
   paid back.
 
@@ -126,6 +127,10 @@ The command only writes in the database. The running service then pauses Stripe 
 sends the emails, within about a minute, or when it is started next. Opened on the
 1st of a month before 11:00 UTC, or while Stripe still has the month's bill as a
 draft, it goes on being paused until that month has passed, so that it isn't charged.
+
+The service marks each pause that it sets in the subscription's metadata
+(`formward_pause`), and ends only those. A pause that you set by hand at Stripe stays,
+and the service's log names it: end it at Stripe.
 
 ### The log
 
