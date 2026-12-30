@@ -182,7 +182,7 @@ func (b *box) waiting() (n int) {
 // what is hidden, the people on the waitlists, how many wait, and the counts of the month.
 func (b *box) sees() string {
 	b.t.Helper()
-	inbox, err := b.ListSubmissionsFiltered("", ReadAny, TagFilter{}, access.AllForms(), 10000, 0)
+	inbox, err := b.ListSubmissionsFiltered("", ReadAny, AnyTag(), access.AllForms(), 10000, 0)
 	b.must(err)
 	slices.Reverse(inbox)
 	quarantine, err := b.HeldSubmissions(access.AllForms(), 10000, 0)

@@ -481,7 +481,7 @@ func TestWhereNoTagGoes(t *testing.T) { // TAG-R1, E5, E6
 		"a wrong name on held mail": {"held", "sales\nlead", nil},
 	} {
 		added, err := b.Tag(tc.id, tc.tag, true, b.now)
-		if added || err == nil || tc.says != nil && !errors.Is(err, tc.says) || errors.Is(err, errNotBuilt) {
+		if added || err == nil || tc.says != nil && !errors.Is(err, tc.says) {
 			t.Errorf("TAG-R1 %s: %v, %v; want it refused with %v", name, added, err, tc.says)
 		}
 		if err != nil && strings.Contains(err.Error(), tc.tag) && tc.tag != " " {
@@ -556,4 +556,239 @@ func TestAStepForATagFailsAndIsTriedAgainAsAnyOther(t *testing.T) { // TAG-R3, E
 	b.want("TAG-R3 tried again", must2(b.AgainRun(run.ID, b.now)), true)
 	b.want("TAG-R3 to be done", b.due(), "m1 twenty")
 	b.must(b.RunDone(b.claims("m1", StepTwenty).ID, "Saved", b.now))
+}
+
+// TestATagTypedWithItsMarksApartIsTheSame: no message has it twice, and it is taken off and looked
+// for however it is typed.
+func TestATagTypedWithItsMarksApartIsTheSame(t *testing.T) { // TAG-AC5, E2, I4
+	t.Parallel()
+	b := inMemoryBox(t)
+	b.hasFor("mu\u0308s\u0327teri", "f1", mailTo)
+	b.comes("m1", 9)
+	b.tags("m1", "Mu\u0308s\u0327teri")
+	b.want("TAG-AC5 its runs", b.ran("m1"), "email waits 0")
+	b.want("TAG-AC5 as it is shown", b.tagged("m1"), "Müşteri")
+	if added, err := b.Tag("m1", "müşteri", false, b.later()); added || err != nil {
+		t.Errorf("TAG-AC5 typed the other way: %v, %v; want nothing new", added, err)
+	}
+	b.untags("m1", "MU\u0308S\u0327TERI")
+	b.want("TAG-AC5 taken off", b.tagged("m1")+", "+b.ran("m1"), ", email left_out untagged 0")
+}
+
+// TestAPauseOutlastsItsTag: the other program asked to be left alone until a time, and whoever takes
+// a tag off and puts it back has said nothing of that. A row of pauses ends as it would have.
+func TestAPauseOutlastsItsTag(t *testing.T) { // TAG-AC5, E3, I3
+	t.Parallel()
+	pauses := func(b *box, id string) error { return b.RunFailed(id, WhyPutOff, "", b.now, b.now.Add(time.Hour)) }
+	for name, ends := range map[string]func(b *box, run string) (first, until time.Time){
+		"it waits for the end": func(b *box, run string) (first, until time.Time) {
+			b.must(pauses(b, run))
+			b.untags("m1", forLead)
+			return b.now.Add(-time.Minute), b.now.Add(59 * time.Minute)
+		},
+		"it is paused for the second time": func(b *box, run string) (first, until time.Time) {
+			first = b.now
+			b.must(pauses(b, run))
+			b.now = b.now.Add(time.Hour)
+			b.must(pauses(b, b.claims("m1", StepEmail).ID))
+			b.untags("m1", forLead)
+			return first, b.now.Add(59 * time.Minute)
+		},
+		"it is asked for while the tag is gone": func(b *box, run string) (first, until time.Time) {
+			b.untags("m1", forLead)
+			b.must(pauses(b, run))
+			return b.now, b.now.Add(time.Hour)
+		},
+		"for the second time while it is gone": func(b *box, run string) (first, until time.Time) {
+			first = b.now
+			b.must(pauses(b, run))
+			b.now = b.now.Add(time.Hour)
+			run = b.claims("m1", StepEmail).ID
+			b.untags("m1", forLead)
+			b.must(pauses(b, run))
+			return first, b.now.Add(time.Hour)
+		},
+		"its claim is given back while it is gone": func(b *box, run string) (first, until time.Time) {
+			first = b.now
+			b.must(pauses(b, run))
+			b.now = b.now.Add(time.Hour)
+			until, run = b.now, b.claims("m1", StepEmail).ID
+			b.untags("m1", forLead)
+			b.must(b.RunPutBack(run, time.Time{}))
+			return first, until
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.hasFor(forLead, "f1", mailTo)
+			b.comes("m1", 9)
+			b.tags("m1", forLead)
+			first, until := ends(b, b.claims("m1", StepEmail).ID)
+			for range 2 {
+				b.want("TAG-AC5 without the tag", b.ran("m1"), "email left_out untagged 0")
+				b.tags("m1", forLead)
+				b.want("TAG-AC5 with it again", b.ran("m1"), "email waits put_off 0")
+				if run := b.runOf("m1", StepEmail); !run.NotBefore.Equal(until) || !run.PutOff.Equal(first) {
+					t.Errorf("TAG-AC5 it waits until %v, put off since %v; want %v, since %v", run.NotBefore, run.PutOff, until, first)
+				}
+				b.untags("m1", forLead)
+			}
+			b.tags("m1", forLead)
+			if b.now.Before(until) {
+				b.want("TAG-AC5 to be done before the end", b.due(), "")
+				b.now = until
+			}
+			b.want("TAG-AC5 to be done at the end", b.due(), "m1 email")
+		})
+	}
+	t.Run("a try that failed", func(t *testing.T) {
+		t.Parallel()
+		b := inMemoryBox(t)
+		b.hasFor(forLead, "f1", mailTo)
+		b.comes("m1", 9)
+		b.tags("m1", forLead)
+		again := b.now.Add(time.Hour)
+		b.must(b.RunFailed(b.claims("m1", StepEmail).ID, "", "It did not answer", b.now, again))
+		b.untags("m1", forLead)
+		b.tags("m1", forLead)
+		if run := b.runOf("m1", StepEmail); !run.NotBefore.Equal(again) || !run.PutOff.IsZero() || run.Tries != 1 {
+			t.Errorf("TAG-AC5 the run is %+v, want its second try at %v", run, again)
+		}
+		b.want("TAG-AC5 to be done before", b.due(), "")
+	})
+}
+
+// TestTheLastTryIsTheLastWithoutItsTagToo: nobody lived to say what came of it, so it may have
+// arrived, and a tag that goes and comes must not send it once more.
+func TestTheLastTryIsTheLastWithoutItsTagToo(t *testing.T) { // TAG-AC5, E3, I3
+	t.Parallel()
+	failed := fmt.Sprintf("email failed tries %d", RunTries)
+	for name, tc := range map[string]struct {
+		untagged bool // while the last try is under way, and not after it
+		ends     func(b *box, run string) error
+	}{
+		"the tag is taken off after it": {false, func(*box, string) error { return nil }},
+		"the tag is taken off during it": {true, func(b *box, run string) error {
+			_, _, mine, err := b.ClaimRun(run, b.now)
+			if mine {
+				return errors.New("a worker has it once more")
+			}
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.hasFor(forLead, "f1", mailTo)
+			b.comes("m1", 9)
+			b.tags("m1", forLead)
+			var run Run
+			for n := range RunTries {
+				run = b.claims("m1", StepEmail)
+				if n < RunTries-1 {
+					b.must(b.RunFailed(run.ID, "", "It did not answer", b.now, b.now))
+				}
+			}
+			if tc.untagged {
+				b.untags("m1", forLead)
+			}
+			b.now = b.now.Add(ClaimedFor + time.Minute)
+			if !tc.untagged {
+				b.untags("m1", forLead)
+			}
+			b.must(tc.ends(b, run.ID))
+			b.want("TAG-AC5 without the tag", b.ran("m1"), failed)
+			b.want("TAG-AC5 it says", b.runOf("m1", StepEmail).Said, CutOff)
+			b.tags("m1", forLead)
+			b.want("TAG-AC5 with it again", b.ran("m1"), failed)
+			b.now = b.now.Add(24 * time.Hour)
+			b.want("TAG-AC5 to be done a day later", b.due(), "")
+		})
+	}
+	t.Run("one before the last is not", func(t *testing.T) {
+		t.Parallel()
+		b := inMemoryBox(t)
+		b.hasFor(forLead, "f1", mailTo)
+		b.comes("m1", 9)
+		b.tags("m1", forLead)
+		b.claims("m1", StepEmail)
+		b.now = b.now.Add(ClaimedFor + time.Minute)
+		b.untags("m1", forLead)
+		b.want("TAG-AC5 without the tag", b.ran("m1"), "email left_out untagged 1")
+		b.tags("m1", forLead)
+		b.want("TAG-AC5 with it again", b.ran("m1"), "email waits 1")
+	})
+}
+
+// TestAStepSwitchedOffIsNotTakenUpByItsTag: to switch it off is for good for what it was at,
+// whatever becomes of the tag and of the step until that ends.
+func TestAStepSwitchedOffIsNotTakenUpByItsTag(t *testing.T) { // TAG-AC5, E3
+	t.Parallel()
+	b := inMemoryBox(t)
+	b.now = time.Now().UTC().Truncate(time.Second) // by which a step is switched off
+	ids := b.hasFor(forLead, "f1", mailTo)
+	b.comes("m1", 9)
+	b.tags("m1", forLead)
+	run := b.claims("m1", StepEmail)
+	b.must(b.SwitchOffStep(ids[0]))
+	b.want("TAG-AC5 its run is still under way", b.ran("m1"), "email waits off 1")
+	b.untags("m1", forLead)
+	b.tags("m1", forLead)
+	b.must(b.SwitchOnStep(ids[0]))
+	b.must(b.RunFailed(run.ID, "", "It did not answer", b.now, b.now))
+	b.want("TAG-AC5 its run", b.ran("m1"), "email left_out off 1")
+	b.want("TAG-AC5 to be done", b.due(), "")
+}
+
+// TestNotSpamDoesNotTakeUpAClaimThatWasGivenBack, by a program that ends, once the tag is gone.
+func TestNotSpamDoesNotTakeUpAClaimThatWasGivenBack(t *testing.T) { // TAG-AC5, E3, E5
+	t.Parallel()
+	b := inMemoryBox(t)
+	b.hasFor(forLead, "f1", mailTo)
+	b.comes("m1", 9)
+	b.tags("m1", forLead)
+	run := b.claims("m1", StepEmail)
+	b.untags("m1", forLead)
+	b.marked("m1")
+	b.must(b.RunPutBack(run.ID, time.Time{}))
+	b.want("TAG-AC5 its run", b.ran("m1"), "email left_out untagged 0")
+	b.release(99, "m1")
+	b.want("TAG-AC5 given back it is", b.ran("m1"), "email left_out untagged 0")
+	b.want("TAG-AC5 to be done", b.due(), "")
+}
+
+// TestNotSpamTakesUpNothingWhoseTagIsGoneAndStepWasOff: both can happen to a run while somebody is
+// at it, in either order, and to say of one must not hide the other.
+func TestNotSpamTakesUpNothingWhoseTagIsGoneAndStepWasOff(t *testing.T) { // TAG-AC5, E3, E5
+	t.Parallel()
+	untag := func(b *box, _ string) { b.untags("m1", forLead) }
+	off := func(b *box, step string) { b.must(b.SwitchOffStep(step)) }
+	for name, both := range map[string][2]func(b *box, step string){"off first": {off, untag}, "the tag first": {untag, off}} {
+		for what, ends := range map[string]func(b *box, run string) error{
+			"failed":     func(b *box, run string) error { return b.RunFailed(run, "", "It did not answer", b.now, b.now) },
+			"put off":    func(b *box, run string) error { return b.RunFailed(run, WhyPutOff, "", b.now, b.now) },
+			"given back": func(b *box, run string) error { return b.RunPutBack(run, time.Time{}) },
+		} {
+			t.Run(name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				b := inMemoryBox(t)
+				b.now = time.Now().UTC().Truncate(time.Second) // by which a step is switched off
+				step := b.hasFor(forLead, "f1", mailTo)[0]
+				b.comes("m1", 9)
+				b.tags("m1", forLead)
+				run := b.claims("m1", StepEmail).ID
+				both[0](b, step)
+				both[1](b, step)
+				b.must(b.SwitchOnStep(step))
+				b.marked("m1")
+				b.must(ends(b, run))
+				b.release(99, "m1")
+				if _, _, mine, err := b.ClaimRun(run, b.later()); mine || err != nil {
+					t.Errorf("TAG-AC5 its step runs without the tag: %v, %v", mine, err)
+				}
+				b.want("TAG-AC5 to be done", b.due(), "")
+			})
+		}
+	}
 }

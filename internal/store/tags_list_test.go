@@ -45,7 +45,7 @@ func TestAListHasTheMessagesWithATag(t *testing.T) { // TAG-R1
 		limit, offset int
 		want          string
 	}{
-		"every message":             {"f1", ReadAny, TagFilter{}, all, 99, 0, "none2 order lead2 both lead1 none1"},
+		"every message":             {"f1", ReadAny, AnyTag(), all, 99, 0, "none2 order lead2 both lead1 none1"},
 		"one tag":                   {"f1", ReadAny, TagFilter{Key: "sales lead"}, all, 99, 0, "lead2 both lead1"},
 		"another":                   {"f1", ReadAny, TagFilter{Key: "big order"}, all, 99, 0, "order both"},
 		"and not read":              {"f1", ReadUnread, TagFilter{Key: "sales lead"}, all, 99, 0, "lead2 both"},
@@ -70,7 +70,7 @@ func TestAListHasTheMessagesWithATag(t *testing.T) { // TAG-R1
 func TestTheNextMessageIsTheNextOfTheList(t *testing.T) { // TAG-R1
 	t.Parallel()
 	b := sorted(t)
-	for name, tag := range map[string]TagFilter{"every message": {}, "a tag": {Key: "sales lead"}, "without a tag": {None: true}} {
+	for name, tag := range map[string]TagFilter{"every message": AnyTag(), "a tag": {Key: "sales lead"}, "without a tag": {None: true}} {
 		all, err := b.ListSubmissionsFiltered("f1", ReadAny, tag, access.AllForms(), 99, 0)
 		b.must(err)
 		list := append(append([]string{""}, subIDs(all)...), "")
@@ -92,8 +92,7 @@ func TestHowManyMessagesATagIsOn(t *testing.T) { // TAG-R1
 	b := sorted(t)
 	counts := func(form string) string {
 		t.Helper()
-		all, err := b.TagCounts(form)
-		b.must(err)
+		all, _ := b.tagCounts(form)
 		var out []string
 		for _, one := range all {
 			out = append(out, fmt.Sprintf("%s=%s %d", one.Key, one.Name, one.Count))
@@ -141,5 +140,85 @@ func TestAMessageInAnotherListIsNotBesideIt(t *testing.T) { // TAG-R1
 	newer, older, at, _, err := b.Neighbours("f1", "none1", TagFilter{Key: "sales lead"})
 	if err != nil && !errors.Is(err, ErrNotFound) || newer != "" || older != "" || at != 0 {
 		t.Errorf("TAG-R1 beside one without the tag are %q and %q at %d, %v", newer, older, at, err)
+	}
+}
+
+// inUse is what TagCounts says.
+type inUse struct {
+	Tags []TagCount
+	More bool
+}
+
+func tagCounts(s *Store, form string) (c inUse, err error) {
+	switch s := any(s).(type) {
+	case interface {
+		TagCounts(form string) ([]TagCount, bool, error)
+	}:
+		c.Tags, c.More, err = s.TagCounts(form)
+	case interface { // before it said whether there are more
+		TagCounts(form string) ([]TagCount, error)
+	}:
+		c.Tags, err = s.TagCounts(form)
+	default:
+		err = errors.New("there is no TagCounts")
+	}
+	return c, err
+}
+
+func (b *box) tagCounts(form string) (all []TagCount, more bool) {
+	b.t.Helper()
+	c, err := tagCounts(b.Store, form)
+	b.must(err)
+	return c.Tags, c.More
+}
+
+// TestOnlyTheMostUsedTagsAreCounted: an agent can invent one for each message, and a page names 200.
+func TestOnlyTheMostUsedTagsAreCounted(t *testing.T) { // TAG-R1, S2
+	t.Parallel()
+	b := inMemoryBox(t)
+	b.comes("m1", 9)
+	b.comes("m2", 9)
+	b.must(second(b.TakeSubmission(b.typed("other", "f2"), b.limits(9, 9))))
+	b.comes("spam", 9)
+	b.marked("spam")
+	on := func(id, form string, from, to int) {
+		t.Helper()
+		b.must(second(b.DB().Exec("WITH RECURSIVE n(i) AS (SELECT ? UNION ALL SELECT i + 1 FROM n WHERE i < ?) "+
+			"INSERT INTO tags (submission_id, form_id, key, name) SELECT ?, ?, printf('tag %03d', i), printf('Tag %03d', i) FROM n", from, to, id, form)))
+	}
+	on("m1", "f1", 1, 200)
+	on("other", "f2", 1, 3)
+	on("spam", "f1", 150, 400) // which nobody finds in the inbox
+	all, more := b.tagCounts("f1")
+	if len(all) != 200 || more {
+		t.Errorf("TAG-R1 of 200 there are %d, and more: %v; want all, and no more", len(all), more)
+	}
+	on("m1", "f1", 201, 205)
+	on("m2", "f1", 204, 204)
+	all, more = b.tagCounts("f1")
+	if len(all) != 200 || !more {
+		t.Fatalf("TAG-R1 of 205 there are %d, and more: %v; want 200, and that there are more", len(all), more)
+	}
+	b.want("TAG-R1 the first of them", fmt.Sprint(all[:2]), "[{tag 204 Tag 204 2} {tag 001 Tag 001 1}]")
+	b.want("TAG-R1 the last of them", fmt.Sprint(all[199]), "{tag 199 Tag 199 1}")
+	if all, more := b.tagCounts("f2"); len(all) != 3 || more {
+		t.Errorf("TAG-R1 of the other form there are %d, and more: %v; want its 3", len(all), more)
+	}
+}
+
+// TestAFilterThatNamesNoTagIsRefused: whoever asks by a tag, and lost its name on the way, must not
+// see every message.
+func TestAFilterThatNamesNoTagIsRefused(t *testing.T) { // TAG-R1
+	t.Parallel()
+	b := sorted(t)
+	for what, tag := range map[string]TagFilter{"an empty key": {Key: ""}, "blanks": {Key: "  "}} {
+		for _, form := range []string{"f1", ""} {
+			if all, err := b.ListSubmissionsFiltered(form, ReadAny, tag, access.AllForms(), 99, 0); err == nil || len(all) > 0 {
+				t.Errorf("TAG-R1 by %s the list of %q has %q, %v; want it refused", what, form, idsOf(all), err)
+			}
+		}
+		if newer, older, at, of, err := b.Neighbours("f1", "both", tag); err == nil || newer != "" || older != "" || at != 0 || of != 0 {
+			t.Errorf("TAG-R1 by %s beside it are %q and %q, %d of %d, %v; want it refused", what, newer, older, at, of, err)
+		}
 	}
 }

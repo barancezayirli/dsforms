@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,5 +209,61 @@ func TestATagGoesWithItsMessageInTheVersionBefore(t *testing.T) { // TAG-R13
 	b.want("TAG-R13 the tags of a message deleted there", b.tagRows("m1"), 0)
 	b.comes("m2", 9)
 	b.want("TAG-R1 a new message", b.tagged("m2"), "")
-	b.want("TAG-R1 the tags in the inbox", fmt.Sprint(must2(b.TagCounts("f1"))), "[]")
+	b.want("TAG-R1 the tags in the inbox", fmt.Sprint(must2(tagCounts(b.Store, "f1"))), "{[] false}")
+}
+
+// TestWhatTheVersionBeforeSwitchesOnMeanwhileRunsForNobody: both can have the file open, as while an
+// update is rolled out, and that version switches on whatever it shows as off.
+func TestWhatTheVersionBeforeSwitchesOnMeanwhileRunsForNobody(t *testing.T) { // TAG-R13, TAG-R3, TAG-R6, I1
+	t.Parallel()
+	for name, gives := range notOfAll {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b, path := inFile(t)
+			b.must(b.SaveBasics("f1", "Quotes", ""))
+			gives(b, "f1", "email zz@lead.example", "slack https://hooks.example/zz")
+			b.has("f1", "discord https://discord.example/own")
+			ids, before := b.stepIDs("f1"), theVersionBefore{t, path}
+			// It writes this of one step or, with its page of a form, of all.
+			before.does("UPDATE steps SET is_on = 1 WHERE id IN (?, ?)", ids[0], ids[1])
+			before.does("UPDATE steps SET is_on = 1 WHERE form_id = 'f1'")
+			waits := strings.HasPrefix(name, "waiting")
+
+			b.later()
+			b.must(second(b.TakeSubmission(b.typed("m1", "f1"), NoLimit())))
+			b.must(second(b.TakeHeldSubmission(b.typed("held", "f1"), 9, 6, reasons, NoLimit())))
+			b.must(second(b.ReleaseHeld([]string{"held"}, NoLimit())))
+			for _, id := range []string{"m1", "held"} {
+				b.want("TAG-R13 a new message has", b.ran(id), "discord waits 0")
+			}
+			b.must(b.SaveBasics("f1", "Renamed", "")) // which writes them for the version before
+			for place, got := range b.ownSettings("f1") {
+				if want := []string{"", "https://discord.example/own", ""}; !slices.Equal(got, want) {
+					t.Errorf("TAG-R13 %s has the settings %q, want %q", place, got, want)
+				}
+			}
+			all, err := b.Steps("f1")
+			b.must(err)
+			for _, one := range all[:2] {
+				if one.Waits != waits || waits && one.On {
+					t.Errorf("TAG-R13 the step is %+v, want it as this version left it", one)
+				}
+			}
+			b.tags("m1", forLead)
+			want := "email waits 0, slack waits 0, discord waits 0"
+			if waits {
+				want = "discord waits 0"
+			}
+			if got := strings.Split(b.ran("m1"), ", "); !sameOf(got, strings.Split(want, ", ")) {
+				t.Errorf("TAG-R13 with the tag it has %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// sameOf says whether two lists have the same in them, in whatever order.
+func sameOf(a, b []string) bool {
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }

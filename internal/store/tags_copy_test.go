@@ -1,10 +1,15 @@
 package store
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Tags, steps for one and what waits are in a copy, and come back with it (T47; TAG-AC3).
@@ -113,4 +118,127 @@ func TestACopyFromBeforeTheTagsIsTaken(t *testing.T) { // TAG-AC3, TAG-R13
 			b.want("TAG-AC3 a new message with a tag", b.ran("m2"), "email waits 0, slack waits 0")
 		})
 	}
+}
+
+// TestACopyThatSaysThatAWaitingStepIsOnIsNotBelieved: whoever wrote it so by hand gets no step past
+// the person who is to turn it on.
+func TestACopyThatSaysThatAWaitingStepIsOnIsNotBelieved(t *testing.T) { // TAG-R6, TAG-AC3, I2
+	t.Parallel()
+	eachPutBack(t, func(t *testing.T, b *box, back func(string)) {
+		b.waitsFor("", "f1", mailTo)
+		b.waitsFor(forLead, "f1", chatTo, hookTo)
+		b.comes("m1", 99)
+		b.tags("m1", forLead)
+		b.want("the runs before", b.ran("m1"), "")
+		copied := b.copied()
+		asItWas(t, copied, `UPDATE steps SET is_on = 1, on_for_tag = 1;
+			INSERT INTO runs (id, submission_id, step_id, kind, place, state) SELECT 'run-' || kind, 'm1', id, kind, place, CASE kind WHEN 'slack' THEN 'waits' ELSE 'failed' END FROM steps`)
+		back(copied)
+
+		b.want("TAG-R6 the steps", b.listedNow("f1"), "waiting email ada@example.com, waiting slack https://hooks.example/a for sales lead, waiting webhook https://crm.example/in for sales lead")
+		for _, kind := range []StepKind{StepEmail, StepSlack, StepWebhook} {
+			run := b.runOf("m1", kind)
+			b.want("TAG-R6 tried again by hand", must2(b.AgainRun(run.ID, b.now)), false)
+			if _, _, mine, err := b.ClaimRun(run.ID, b.now); mine || err != nil {
+				t.Errorf("TAG-R6 a worker has the %s: %v, %v", kind, mine, err)
+			}
+		}
+		b.comes("m2", 99)
+		b.tags("m2", forLead)
+		b.want("TAG-R6 a new message with the tag", b.ran("m2"), "")
+	})
+}
+
+// TestACopyThatIsWrongAboutATagIsRefused as one is that is wrong about a freebie.
+func TestACopyThatIsWrongAboutATagIsRefused(t *testing.T) { // TAG-AC3, I2, E6
+	t.Parallel()
+	named := func(key, name string) string {
+		return fmt.Sprintf("UPDATE tags SET key = %s, name = %s WHERE submission_id = 'm1'", key, name)
+	}
+	stepFor := func(key string) string { return "UPDATE steps SET only_tag = " + key + " WHERE kind = 'slack'" }
+	tagged := func(n int) string {
+		return fmt.Sprintf("DELETE FROM tags; WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d) "+
+			"INSERT INTO tags (submission_id, form_id, key, name) SELECT 'm1', 'f1', 'tag ' || i, 'Tag ' || i FROM n", n)
+	}
+	for whose, by := range looksAt {
+		s, err := by.open(filepath.Join(t.TempDir(), "data.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		b := &box{Store: s, t: t, now: noon}
+		b.must(s.CreateForm(Form{ID: "f1", Name: "f1"}))
+		b.must(s.CreateForm(Form{ID: "f2", Name: "f2"}))
+		b.hasFor("Müşteri", "f1", mailTo)
+		b.waitsFor(forLead, "f1", chatTo)
+		b.has("f1", "page /thanks")
+		b.comes("m1", 9)
+		b.tags("m1", "Müşteri")
+		content, err := os.ReadFile(b.copied())
+		b.must(err)
+		for what, tc := range map[string]struct {
+			do    string
+			sound bool
+		}{
+			"as it was made":                    {"SELECT 1", true},
+			"ten tags on a message":             {tagged(10), true},
+			"eleven tags on a message":          {tagged(11), false},
+			"a tag in capitals":                 {named("'müşteri'", "'MÜŞTERİ'"), true},
+			"a key of another name":             {named("'müşteri'", "'Lead'"), false},
+			"a key in capitals":                 {named("'Müşteri'", "'Müşteri'"), false},
+			"a key that is no text":             {named("CAST('müşteri' AS BLOB)", "'Müşteri'"), false},
+			"a name that is no text":            {named("'müşteri'", "CAST('Müşteri' AS BLOB)"), false},
+			"no name":                           {named("''", "''"), false},
+			"a name of blanks":                  {named("''", "'  '"), false},
+			"a name with two blanks":            {named("'a b'", "'a  b'"), false},
+			"a name with a blank at its end":    {named("'lead'", "'lead '"), false},
+			"a name with a line break":          {named("'a' || char(10) || 'b'", "'a' || char(10) || 'b'"), false},
+			"a name that turns the direction":   {named("'a' || char(8238) || 'b'", "'a' || char(8238) || 'b'"), false},
+			"a name of 41 letters":              {named("'"+strings.Repeat("a", 41)+"'", "'"+strings.Repeat("a", 41)+"'"), false},
+			"a name that is a formula":          {named("'=1+1'", "'=1+1'"), false},
+			"a name of a sign alone":            {named("'-'", "'-'"), false},
+			"a name with its marks apart":       {named("'müşteri'", "'Mu' || char(776) || 'şteri'"), false},
+			"a tag of another form":             {"UPDATE tags SET form_id = 'f2'", false},
+			"a tag of no form":                  {"UPDATE tags SET form_id = 'zz'", false},
+			"a step for a tag in capitals":      {stepFor("'Sales Lead'"), false},
+			"a step for a tag of blanks":        {stepFor("' '"), false},
+			"a step for a tag with a break":     {stepFor("'sales' || char(10) || 'lead'"), false},
+			"a step for a tag of 41 letters":    {stepFor("'" + strings.Repeat("a", 41) + "'"), false},
+			"a step for a tag with marks apart": {stepFor("'mu' || char(776) || 'şteri'"), false},
+			"a step for a tag that is no text":  {stepFor("CAST('sales lead' AS BLOB)"), false},
+			"a step for another tag":            {stepFor("'a new one'"), true},
+			"a page for a tag":                  {"UPDATE steps SET only_tag = 'sales lead' WHERE kind = 'page'", false},
+		} {
+			given := filepath.Join(t.TempDir(), "given.db")
+			b.must(errors.Join(os.WriteFile(given, content, 0o600), support.AFreebie{What: what, Do: tc.do}.Make(given)))
+			switch err := by.usable(given); {
+			case tc.sound && err != nil:
+				t.Errorf("TAG-AC3 %s, %s: %v, want it to be taken", whose, what, err)
+			case !tc.sound && !errors.Is(err, sqlfile.ErrWrongValue):
+				t.Errorf("TAG-AC3 %s, %s: %v, want %v", whose, what, err, sqlfile.ErrWrongValue)
+			}
+		}
+	}
+}
+
+// TestACopyEndsWhatLostItsTagAsLeftOut: it was under way as the copy was made. It has not failed, so
+// that nobody is asked to try it again.
+func TestACopyEndsWhatLostItsTagAsLeftOut(t *testing.T) { // TAG-AC3, E3
+	t.Parallel()
+	eachPutBack(t, func(t *testing.T, b *box, back func(string)) {
+		b.has("f1", chatTo)
+		b.hasFor(forLead, "f1", mailTo)
+		for _, id := range []string{"m1", "m2"} {
+			b.comes(id, 99)
+			b.tags(id, forLead)
+			b.claims(id, StepEmail)
+			b.untags(id, forLead)
+		}
+		b.marked("m2")
+		back(b.copied())
+		b.want("TAG-AC3 its runs", b.ran("m1"), "slack failed copy 0, email left_out untagged 1")
+		b.want("TAG-AC3 to be done", b.due(), "")
+		b.release(99, "m2")
+		b.want("TAG-AC3 to be done once it is no spam", b.due(), "m2 slack")
+	})
 }

@@ -29,8 +29,10 @@ func TestSlow_TagsMakeALongInboxAtMostHalfAsFast(t *testing.T) { // TAG-R1 (defa
 	fill(`INSERT INTO tags (submission_id, form_id, key, name, tagged_at)
 		SELECT s.id, 'f1', 'tag ' || (k.value * 10 + (s.rowid + k.value) % 10), 'Tag ' || (k.value * 10 + (s.rowid + k.value) % 10), s.created_at
 		FROM submissions s, json_each('[0,1,2]') k WHERE s.form_id = 'f1'`)
-	if n := value(t, b.Store, "SELECT COUNT(*) FROM tags"); n != "150000" {
-		t.Fatalf("there are %s tags, want 150,000", n)
+	// But the oldest thirty, which a list of those without a tag has to look for behind all others.
+	fill("DELETE FROM tags WHERE submission_id IN (SELECT id FROM submissions WHERE form_id = 'f1' ORDER BY created_at LIMIT 30)")
+	if n := value(t, b.Store, "SELECT COUNT(*) FROM tags"); n != "149910" {
+		t.Fatalf("there are %s tags, want 149,910", n)
 	}
 	took := func(do func() error) time.Duration {
 		t.Helper()
@@ -51,11 +53,11 @@ func TestSlow_TagsMakeALongInboxAtMostHalfAsFast(t *testing.T) { // TAG-R1 (defa
 				return err
 			}
 			on, err := b.TagsOf(subIDs(list))
-			if err != nil || len(on) != 25 {
+			if err != nil || (len(on) == 25) == tag.None {
 				return fmt.Errorf("%d of the list have tags, %w", len(on), err)
 			}
-			counts, err := b.TagCounts(form)
-			if err != nil || len(counts) != 30 || counts[0].Count != 5000 {
+			counts, err := tagCounts(b.Store, form)
+			if err != nil || len(counts.Tags) != 30 || counts.Tags[0].Count != 4997 {
 				return fmt.Errorf("the counts are %v, %w", counts, err)
 			}
 			return nil
@@ -72,10 +74,12 @@ func TestSlow_TagsMakeALongInboxAtMostHalfAsFast(t *testing.T) { // TAG-R1 (defa
 	}
 	one := value(t, b.Store, "SELECT submission_id FROM tags WHERE key = 'tag 7' ORDER BY rowid LIMIT 1 OFFSET 2500")
 	for name, of := range map[string]struct{ now, before func() error }{
-		"the inbox":               {page("f1", TagFilter{}, true), page("f2", TagFilter{}, false)},
-		"the inbox by a tag":      {page("f1", TagFilter{Key: "tag 7"}, true), page("f2", TagFilter{}, false)},
-		"next and previous":       {beside("f1", one, TagFilter{}), beside("f2", "f2-25000", TagFilter{})},
-		"next and previous by it": {beside("f1", one, TagFilter{Key: "tag 7"}), beside("f2", "f2-25000", TagFilter{})},
+		"the inbox":               {page("f1", AnyTag(), true), page("f2", AnyTag(), false)},
+		"the inbox by a tag":      {page("f1", TagFilter{Key: "tag 7"}, true), page("f2", AnyTag(), false)},
+		"next and previous":       {beside("f1", one, AnyTag()), beside("f2", "f2-25000", AnyTag())},
+		"next and previous by it": {beside("f1", one, TagFilter{Key: "tag 7"}), beside("f2", "f2-25000", AnyTag())},
+		"the inbox without a tag": {page("f1", TagFilter{None: true}, true), page("f2", AnyTag(), false)},
+		"next and previous there": {beside("f1", "f1-9", TagFilter{None: true}), beside("f2", "f2-25000", AnyTag())},
 	} {
 		now, before := time.Hour, time.Hour
 		for range 15 {

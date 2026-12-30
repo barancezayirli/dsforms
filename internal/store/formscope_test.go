@@ -76,7 +76,7 @@ func TestEveryScopedReadHonoursTheScope(t *testing.T) {
 	})
 
 	t.Run("ListSubmissionsFiltered", func(t *testing.T) {
-		subs, err := s.ListSubmissionsFiltered("", ReadAny, TagFilter{}, mine, 50, 0)
+		subs, err := s.ListSubmissionsFiltered("", ReadAny, AnyTag(), mine, 50, 0)
 		if err != nil {
 			t.Fatalf("ListSubmissionsFiltered: %v", err)
 		}
@@ -243,7 +243,7 @@ func TestAScopedListingFiltersInSQLNotAfterPaging(t *testing.T) {
 		}
 	}
 
-	subs, err := s.ListSubmissionsFiltered("", ReadAny, TagFilter{}, access.OnlyForms([]string{"mine"}), 25, 0)
+	subs, err := s.ListSubmissionsFiltered("", ReadAny, AnyTag(), access.OnlyForms([]string{"mine"}), 25, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestAScopeThatNamesNothingReadsNothing(t *testing.T) {
 	seedTwoForms(t, s)
 
 	var unset access.FormScope
-	subs, err := s.ListSubmissionsFiltered("", ReadAny, TagFilter{}, unset, 50, 0)
+	subs, err := s.ListSubmissionsFiltered("", ReadAny, AnyTag(), unset, 50, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}

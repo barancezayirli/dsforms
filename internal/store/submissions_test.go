@@ -516,7 +516,7 @@ func TestListSubmissionsFiltered(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := s.ListSubmissionsFiltered(tt.formID, tt.read, TagFilter{}, access.AllForms(), tt.limit, tt.offset)
+			got, err := s.ListSubmissionsFiltered(tt.formID, tt.read, AnyTag(), access.AllForms(), tt.limit, tt.offset)
 			if err != nil {
 				t.Fatalf("ListSubmissionsFiltered: %v", err)
 			}
@@ -550,7 +550,7 @@ func TestListSubmissionsFilteredPopulatesTheWholeStruct(t *testing.T) {
 		t.Fatalf("TakeSubmission: %v", err)
 	}
 
-	got, err := s.ListSubmissionsFiltered("f1", ReadAny, TagFilter{}, access.AllForms(), 10, 0)
+	got, err := s.ListSubmissionsFiltered("f1", ReadAny, AnyTag(), access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}
@@ -605,7 +605,7 @@ func TestListSubmissionsFilteredAppliesReadInSQL(t *testing.T) {
 	}
 
 	// The default page size, which is what a client actually asks for.
-	got, err := s.ListSubmissionsFiltered("f1", ReadRead, TagFilter{}, access.AllForms(), 25, 0)
+	got, err := s.ListSubmissionsFiltered("f1", ReadRead, AnyTag(), access.AllForms(), 25, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}
@@ -617,7 +617,7 @@ func TestListSubmissionsFilteredAppliesReadInSQL(t *testing.T) {
 	}
 
 	// And the complement still holds: the unread listing is unaffected by it.
-	unread, err := s.ListSubmissionsFiltered("f1", ReadUnread, TagFilter{}, access.AllForms(), 25, 0)
+	unread, err := s.ListSubmissionsFiltered("f1", ReadUnread, AnyTag(), access.AllForms(), 25, 0)
 	if err != nil {
 		t.Fatalf("ListSubmissionsFiltered: %v", err)
 	}
@@ -645,7 +645,7 @@ func TestListSubmissionsFilteredRefusesAnUnknownFilter(t *testing.T) {
 	}
 
 	for _, bad := range []ReadFilter{"", "READ", "unread ", "anything"} {
-		got, err := s.ListSubmissionsFiltered("f1", bad, TagFilter{}, access.AllForms(), 10, 0)
+		got, err := s.ListSubmissionsFiltered("f1", bad, AnyTag(), access.AllForms(), 10, 0)
 		if err == nil {
 			t.Errorf("ReadFilter(%q) was accepted and returned %d rows", bad, len(got))
 		}

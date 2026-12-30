@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 )
@@ -354,5 +355,130 @@ func TestOnlyWhatWasShownIsTurnedOn(t *testing.T) { // TAG-R6, E9
 	b.must(b.RemoveStep(id))
 	if turned, err := b.TurnOn(all[0]); turned || !errors.Is(err, ErrNotFound) {
 		t.Errorf("TAG-R6 one that is gone: %v, %v; want that there is none", turned, err)
+	}
+}
+
+// TestAStepThatWaitsRunsForNothingWhateverItsRowSays: a file from elsewhere can say of it that it is
+// on as well, and that something is to be done by it.
+func TestAStepThatWaitsRunsForNothingWhateverItsRowSays(t *testing.T) { // TAG-R6, I2
+	t.Parallel()
+	b, path := inFile(t)
+	ids := append(b.waitsFor("", "f1", "twenty"), b.waitsFor(forLead, "f1", mailTo)...)
+	b.must(second(b.DB().Exec("UPDATE steps SET is_on = 1, on_for_tag = 1")))
+	b.comes("m1", 9)
+	b.want("TAG-R6 a new message has the runs", b.ran("m1"), "")
+	b.tags("m1", forLead)
+	b.want("TAG-R6 with the tag", b.ran("m1"), "")
+	for id, kind := range map[string]StepKind{ids[0]: StepTwenty, ids[1]: StepEmail} {
+		b.must(second(b.DB().Exec("INSERT INTO runs (id, submission_id, step_id, kind, place, state) VALUES (?1, 'm1', ?1, ?2, 1, 'failed')", id, kind)))
+		b.want("TAG-R6 one that failed is tried again", must2(b.AgainRun(id, b.now)), false)
+	}
+	b.want("TAG-R6 those that Twenty missed", must2(b.Missed(StepTwenty)), 0)
+	b.want("TAG-R6 those of them that are tried again", must2(b.TryMissed(StepTwenty)), 0)
+	b.must(second(b.DB().Exec("UPDATE runs SET state = 'waits'")))
+	for _, id := range ids {
+		if _, _, mine, err := b.ClaimRun(id, b.now); mine || err != nil {
+			t.Errorf("TAG-R6 a worker has one that waits: %v, %v", mine, err)
+		}
+	}
+	b.want("TAG-R6 to be done", b.due(), "")
+	b.want("TAG-R6 the steps", b.listedNow("f1"), "waiting twenty , waiting email ada@example.com for sales lead")
+	b.must(b.Close())
+	b = &box{Store: openWork(t, path), t: t, now: b.now}
+	b.want("TAG-R6 the rows that say so once it is opened again", value(t, b.Store, "SELECT COUNT(*) FROM steps WHERE is_on = 1 OR on_for_tag = 1"), 0)
+}
+
+// aWhileAgo has the clock of a box be two hours before that of the computer: what a person changes
+// in a step holds from the moment at which they do it.
+func (b *box) aWhileAgo() { b.now = time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour) }
+
+// TestATurnedOnStepRunsForNoMessageFromBefore: who turned it on saw what it does, and not that what
+// came while it waited goes there too, whenever that is tagged.
+func TestATurnedOnStepRunsForNoMessageFromBefore(t *testing.T) { // TAG-R6, E9
+	t.Parallel()
+	b := inMemoryBox(t)
+	b.aWhileAgo()
+	b.waitsFor(forLead, "f1", mailTo)
+	b.waitsFor("", "f1", chatTo)
+	b.now = b.now.Add(time.Hour)
+	b.comes("before", 9)
+	b.comes("tagged before", 9)
+	b.tags("tagged before", forLead)
+	all, err := b.Steps("f1")
+	b.must(err)
+	from := time.Now().Truncate(time.Second)
+	for _, one := range all {
+		b.must(second(b.TurnOn(one)))
+	}
+	to := time.Now()
+	all, err = b.Steps("f1")
+	b.must(err)
+	for _, one := range all {
+		if one.AddedAt.Before(from) || one.AddedAt.After(to) {
+			t.Errorf("TAG-R6 the %s step is from %v, want from when it was turned on, %v", one.Kind, one.AddedAt, from)
+		}
+	}
+	b.now = to.UTC().Truncate(time.Second).Add(time.Minute)
+	b.tags("before", forLead)
+	b.want("TAG-R6 tagged since, one that came while it waited", b.ran("before"), "")
+	b.untags("tagged before", forLead)
+	b.tags("tagged before", forLead)
+	b.want("TAG-R6 tagged once more", b.ran("tagged before"), "")
+	b.comes("after", 9)
+	b.tags("after", forLead)
+	b.want("TAG-R6 one that came since", b.ran("after"), "email waits 0, slack waits 0")
+}
+
+// TestAStepWithAnotherTagIsANewRule: it runs for what comes from then on, and what its old rule had
+// left to do is not sent under the new one. To say no tag changes none.
+func TestAStepWithAnotherTagIsANewRule(t *testing.T) { // TAG-R3, E4, E9
+	t.Parallel()
+	for name, had := range map[string]string{"it had none": "", "it had another": "big order"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.aWhileAgo()
+			id := b.hasFor(had, "f1", mailTo)[0]
+			old := b.now
+			saved := func(what string, one Step, want string, anew bool) {
+				t.Helper()
+				from := time.Now().Truncate(time.Second)
+				one.ID, one.Kind, one.Target = id, StepEmail, "ada@example.com"
+				b.must(b.SaveStep(one))
+				all, err := b.Steps("f1")
+				b.must(err)
+				if at := all[0].AddedAt; all[0].OnlyTag != want || anew && (at.Before(from) || at.After(time.Now())) || !anew && !at.Equal(old) {
+					t.Errorf("TAG-R3 %s: it is for %q, from %v; want for %q, from now: %v", what, all[0].OnlyTag, at, want, anew)
+				}
+			}
+			b.now = b.now.Add(time.Hour)
+			b.comes("before", 9)
+			if had != "" {
+				b.tags("before", had)
+				saved("with the same tag", Step{On: true, OnlyTag: " Big  ORDER"}, had, false)
+			}
+			b.want("TAG-R3 what waits by the old rule", b.ran("before"), "email waits 0")
+			saved("without a word of a tag", Step{On: true}, had, false)
+			b.want("TAG-R3 what waits after it was saved", b.ran("before"), "email waits 0")
+			for what, bad := range map[string]Step{
+				"what is no tag":   {ID: id, Kind: StepEmail, On: true, Target: "zz@example.com", OnlyTag: "sales\nlead"},
+				"blanks":           {ID: id, Kind: StepEmail, On: true, Target: "zz@example.com", OnlyTag: "  "},
+				"a page for a tag": {ID: id, Kind: StepPage, On: true, Target: "/thanks", OnlyTag: forLead},
+			} {
+				if err := b.SaveStep(bad); err == nil {
+					t.Errorf("TAG-R3 it is saved with %s", what)
+				}
+			}
+
+			saved("with a new tag", Step{On: true, OnlyTag: "Sales  Lead"}, forLead, true)
+			b.want("TAG-R3 what the old rule had left", b.due(), "")
+			b.now = time.Now().UTC().Truncate(time.Second).Add(time.Minute)
+			b.tags("before", forLead)
+			b.want("TAG-R3 one from before that gets the new tag", b.due(), "")
+			b.comes("after", 9)
+			b.want("TAG-R3 one that came since, without it", b.ran("after"), "")
+			b.tags("after", forLead)
+			b.want("TAG-R3 and with it", b.due(), "after email")
+		})
 	}
 }

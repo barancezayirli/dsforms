@@ -209,7 +209,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"NavCounts":            func(w *world) (any, error) { return w.NavCounts(all) },
 		"HeldCountForForm":     func(w *world) (any, error) { return w.HeldCountForForm("f1") },
 		"Neighbours": func(w *world) (any, error) {
-			newer, older, at, of, err := w.Neighbours("f1", "s1", TagFilter{})
+			newer, older, at, of, err := w.Neighbours("f1", "s1", AnyTag())
 			return []any{newer, older, at, of}, err
 		},
 		"Neighbours, by a tag": func(w *world) (any, error) {
@@ -220,10 +220,10 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 			return w.ListSubmissionsFiltered("f1", ReadAny, TagFilter{Key: "zz-tag"}, all, 9, 0)
 		},
 		"TagsOf":                   func(w *world) (any, error) { return w.TagsOf([]string{"s0", "s1"}) },
-		"TagCounts":                func(w *world) (any, error) { return w.TagCounts("f1") },
+		"TagCounts":                func(w *world) (any, error) { return tagCounts(w.Store, "f1") },
 		"SearchSubmissions":        func(w *world) (any, error) { return w.SearchSubmissions("price", all, 9) },
 		"ListSubmissions":          func(w *world) (any, error) { return w.ListSubmissions("f1") },
-		"ListSubmissionsFiltered":  func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, TagFilter{}, all, 9, 0) },
+		"ListSubmissionsFiltered":  func(w *world) (any, error) { return w.ListSubmissionsFiltered("f1", ReadAny, AnyTag(), all, 9, 0) },
 		"CountAllSubmissions":      func(w *world) (any, error) { return w.CountAllSubmissions(all) },
 		"GetSubmission":            func(w *world) (any, error) { return w.GetSubmission("s1") },
 		"ListSubmissionsPaged":     func(w *world) (any, error) { return w.ListSubmissionsPaged("f1", 9, 0) },
