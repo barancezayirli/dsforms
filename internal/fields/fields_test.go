@@ -270,6 +270,14 @@ func TestAMessageIsWholeOrRefused(t *testing.T) { // ACT-AC24, ACT-AC25
 			}
 			value, has := kept[f.Name]
 			switch {
+			case len(spelled) > 1 && f.RefusesNothing(): // each is kept, see joined_test.go
+				for _, name := range spelled {
+					for _, one := range post.Values[name] {
+						if !sender.Blank(one) && !strings.Contains(value, one) {
+							t.Fatalf("ACT-AC24 %s: %q is kept as %q, without %q", where, f.Name, value, one)
+						}
+					}
+				}
 			case len(spelled) > 1:
 				t.Fatalf("ACT-AC25 %s: %q came in two spellings, and one was picked", where, f.Name)
 			case has != (len(spelled) == 1), has && !keeps(f, value, post.Values[spelled[0]]):

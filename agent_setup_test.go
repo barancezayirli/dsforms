@@ -213,6 +213,18 @@ func TestAnActionThatAPersonSwitchedOffStaysOff(t *testing.T) { // TAG-R7, E15
 				t.Fatalf("TAG-R7 as %q it is added beside the one that is off: %.300s, %d actions", to, said.all, len(b.steps("f1")))
 			}
 		}
+		// Nor is it another one under another kind, whichever it was.
+		called := []string{"slack", "discord", "webhook"}
+		for _, was := range called {
+			form := b.form("of-" + was)
+			b.in(func(s *store.Store) { id = ofSteps(t, s, form, "-"+was+" "+knownHook)[0] })
+			for _, kind := range called {
+				if again, said := b.adds(form, kind, knownHook, ""); again != id || said.at("state") != "off" || len(b.steps(form)) != 1 {
+					t.Errorf("TAG-R7 switched off as %s it is added as %s: %.300s, %d actions", was, kind, said.all, len(b.steps(form)))
+				}
+			}
+			b.writes(form, "message=Tea")
+		}
 		b.form("f2")
 		b.in(func(s *store.Store) { id = ofSteps(t, s, "f2", "-email "+knownMail)[0] })
 		for _, to := range []string{strings.ToUpper(knownMail), knownMail + ".", " " + knownMail} {
@@ -349,6 +361,13 @@ func TestWhatCameInBeforeComesInAfterAnAgentAddedAField(t *testing.T) { // TAG-A
 					sent, _ := b.writes(form, url.Values{"message": {"Tea boxes"}, strings.TrimSpace(name): {value}}.Encode())
 					if after := b.value("SELECT count(*) FROM submissions WHERE form_id = ?", form); after == before || sent.status >= 400 {
 						t.Errorf("E11 %s the field %q a message with %q in it is answered %d, and there are %s, before it %s; want it in", when, name, value, sent.status, after, before)
+					}
+					// A form of long ago can send it under two spellings.
+					before = b.value("SELECT count(*) FROM submissions WHERE form_id = ?", form)
+					one := strings.TrimSpace(name)
+					sent, _ = b.writes(form, url.Values{"message": {"Tea boxes"}, strings.ToUpper(one): {value}, strings.ToLower(one): {"tea"}}.Encode())
+					if after := b.value("SELECT count(*) FROM submissions WHERE form_id = ?", form); after == before || sent.status >= 400 {
+						t.Errorf("E11 %s the field %q a message with two spellings of it, one with %q, is answered %d, and there are %s, before it %s; want it in", when, name, value, sent.status, after, before)
 					}
 				}
 			}
@@ -766,7 +785,7 @@ func TestNoWordsOfAnAgentLeadAnywhere(t *testing.T) { // TAG-AC10, E12, E21
 		no := func(said toolSaid) bool { return regexp.MustCompile(`(?i)\ba person\b`).MatchString(said.refused) }
 		for _, words := range []string{"See https://zz-new.example/pay", "HTTP://ZZ-NEW.EXAMPLE", "Go to www.zz-new.example now", "zz-new.example/pay", "zz-new.com",
 			"Write to boss@zz-new.example", "tel me: ftp://zz-new.example", "https:\u200b//zz-new.example/pay", "see zz\u00adnew.example/pay", "ｗｗｗ.zz-new.example", "https://zz-new。example/pay",
-			"Pay at zz-new.{{name}}com", "Pay at zz-new {{name}}.com", "zz-new.{{name}}", "zz-new.рф", "zz-new.♥", "185.12.4.9", "sms:5550100",
+			"Pay at zz-new.{{name}}com", "Pay at zz-new {{name}}.com", "zz-new.{{name}}", "zz-new.рф", "zz-new.♥", "185.12.4.9", "sms:5550100", "Call 030 123 45 67", "+49 (0)30/1234-567", "\u0660\u0663\u0660 \u0661\u0662\u0663\u0664 \u0665\u0666",
 			"{{evil.com}}", "{{ https://zz-new.example }}", "{{evil}}.com", "Pay at {{ boss@zz-new }}", "{{sms:5550100}}", "{{zz{{name}}new.com}}"} {
 			for _, in := range []string{"subject", "text", "link_name"} {
 				args := map[string]any{"form_id": "f1", "link": gift, "link_name": "Price list", "subject": "Yours", "text": "Here it is."}

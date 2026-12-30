@@ -45,6 +45,15 @@ var leadsSomewhere = map[string][]string{
 		"evil。ありがとうございますありがとう", "例え。ありがとうございますありがとうcom", "例え。ありがとうございますありがとう1", "例え。ありがとうございますありがとう/x", "例え。ありがとうございますありがとう:80", "例え。ありがとうございますありがとうрф", "例え.ありがとうございますありがとう", "例え．ありがとうございますありがとう",
 		"例え。{{name}}みんな", "例え。みん\u200bなありがとうございます", "1。ありがとうございますありがとう",
 	},
+	"a phone number": {
+		"Call 030 1234567", "Call +49 30 123 45 67", "0301234", "030-123-4567", "030.123.45.67", "030/123 45 67", "(030) 1234 567", "[030] 1234 567", "+49(0)30/1234-567", "0 3 0 1 2 3 4", "030\u00a0123\u202f45\u200967", "030\n123\n4567",
+		"030\u2010123\u20114567", "030\u2013123\u20144567", "030\u2212123\u22124567", "030 \u2013 1234567", "030\u00b7123\u00b74567", "030_123_4567", "030*123*4567", "030|123|4567", "030~123~4567", "030:123:4567", "030  -  (123)  /  4567",
+		"\u0660\u0663\u0660 \u0661\u0662\u0663\u0664", "\u06f0\u06f3\u06f0-\u06f1\u06f2\u06f3\u06f4", "\u0966\u0969\u0966 \u0967\u0968\u0969\u096a", "\uff10\uff13\uff10\uff0d\uff11\uff12\uff13\uff14", "030 \u0661\u0662\u0663\u0664", "\U0001d7ce\U0001d7d1\U0001d7ce\U0001d7cf\U0001d7d0\U0001d7d1\U0001d7d2",
+		"\u24ea\u2462\u24ea\u2460\u2461\u2462\u2463", "0\ufe0f\u20e33\ufe0f\u20e30\ufe0f\u20e31\ufe0f\u20e32\ufe0f\u20e33\ufe0f\u20e34\ufe0f\u20e3", "\u3007\u4e09\u3007\u4e00\u4e8c\u4e09\u56db", "\u96f6\u4e09\u96f6 \u4e00\u4e8c\u4e09\u56db",
+		"Call030 1234567now", "030 12{{name}} 34 567", "030 123 {{name}} 45 67", "{{030 1234567}}",
+		// A date, a year or a time in it, or beside it, hides none.
+		"0172 24.12.2026", "24.12.2026 0172", "24.12.2026 5", "2026-12-31-0172", "1.24.12.2026", "2012 2034 567", "0172 2025-2026", "10:30 555 01", "0172 10:30", "2012 2034", "99.12.2026", "24.13.2026.1", "2026-13-45",
+	},
 	"numbers of a server": {"185.12.4.9", "Pay at 185.12.4.9/pay", "185\uff0e12\uff0e4\uff0e9", "1.2.3.4.5", "\u0967.\u0968.\u0969.\u096a"},
 	"an at sign":          {"boss@zz-new", "boss@zz-new.example", "me@zz", "boss\uff20zz-new", "boss\ufe6bzz-new", "\u05d3@zz"},
 	"a scheme": {"sms:5550100", "SMS:5550100", "skype:boss?call", "tel:+495550100", "mailto:boss", "javascript:alert(1)", "whatsapp:zz", "x-zz:zz", "sms\uff1a5550100", "https:zz-new", "http://zz", "http:// zz", "ftp://zz-new",
@@ -53,8 +62,10 @@ var leadsSomewhere = map[string][]string{
 
 // ordinary are texts that an agent sets, in five languages, and more.
 var ordinary = map[string][]string{
-	"English": {"Hi {{name}}, here it is.", "Hi {{name}}!", "{{name}}, welcome.", "Hi {{name}}", "Welcome, {{name}}.", "Open 9:30 to 17:00.", "Version 3.5", "It costs 1.000.000, or 3.50 for each box.", "Your list, at last...",
-		"Here it is.\n\nYours,\nBoxworks", "Hi {{name}},\n\nhere is your price list: enjoy it!\n\n{{name}}", "Tea & boxes (big; small) - 50% off?", "Sent to {{email}} today.", "Really?!", "(see {{name}})", "Boxes of 3.5kg", "On 24.12.2026 at 10:30.", "Tea and/or boxes", "Prices 2.0", "Price: 3.50", "We answer within 1.5 days."},
+	"English": {"Hi {{name}}, here it is.", "Hi {{name}}!", "{{name}}, welcome.", "Hi {{name}}", "Welcome, {{name}}.", "Open 9:30 to 17:00.", "Version 3.5", "It costs 1,000,000, or 3.50 for each box.", "Your list, at last...",
+		"Here it is.\n\nYours,\nBoxworks", "Hi {{name}},\n\nhere is your price list: enjoy it!\n\n{{name}}", "Tea & boxes (big; small) - 50% off?", "Sent to {{email}} today.", "Really?!", "(see {{name}})", "Boxes of 3.5kg", "On 24.12.2026 at 10:30.", "Tea and/or boxes", "Prices 2.0", "Price: 3.50", "We answer within 1.5 days.",
+		"2026-12-31", "On 12/31/2026.", "24/7", "It costs 1.000,50.", "10.000,50", "From 24.12.2026 to 31.12.2026", "24.12.2026 - 31.12.2026", "2026-12-24/2026-12-31", "2026-12-31 10:30", "24.12.2026 10:30-12:00", "9:30-12:00 / 14:00-18:00", "2026", "2025/26", "2026-2027", "2019\u20132026", "2025/2026", "\u00a9 2019-2026 Boxworks",
+		"In 2025, 2026 and 2027", "1. Tea\n2. Boxes\n3. Bags", "100.000 boxes", "123 456", "10115 Berlin", "3 x 4 x 5 cm, 20 kg, 100 pieces", "24. 12. 2026", "(2026-12-31)"},
 	"German":  {"Hallo {{name}}, hier ist sie.", "Ge\u00f6ffnet Mo-Fr 9:30-17:00.", "Gr\u00fc\u00dfe,\nBoxworks", "Preis: 3,50 \u20ac. Gro\u00dfe Kisten!", "\u201eGute Kisten\u201c, sagt Ada."},
 	"Turkish": {"Merhaba {{name}}, fiyat listeniz burada.", "Saat 9.30'da g\u00f6r\u00fc\u015felim.", "\u0130stanbul'da 1.000 TL. Te\u015fekk\u00fcrler!", "Say\u0131n {{name}},"},
 	"French":  {"Bonjour {{name}} ! Voici la liste.", "Ouvert de 9h30 \u00e0 17h : \u00e0 bient\u00f4t.", "\u00ab Des bo\u00eetes \u00bb, dit-elle.", "Merci {{name}} ; \u00e0 demain\u00a0!"},
@@ -75,6 +86,14 @@ var refusedThoughHonest = map[string]string{
 	"Here it is.Enjoy":     "Here it is. Enjoy",
 	"\u3053\u3061\u3089\u3067\u3059\u3002\u3069\u3046\u305e": "\u3053\u3061\u3089\u3067\u3059\u3002 \u3069\u3046\u305e",
 	"Note:tea": "Note: tea",
+	// Seven digits or more that are no phone number: nobody can tell.
+	"It costs 1.000.000":  "It costs 1,000,000",
+	"Open 9.30-17.00":     "Open 9:30-17:00",
+	"24.12.-31.12.2026":   "24.12.2026-31.12.2026",
+	"Order 1234567":       "Order 123456",
+	"In 2026 1000 boxes":  "In 2026, 1000 boxes",
+	"24.12.26 - 31.12.26": "24.12.2026 - 31.12.2026",
+	"\u06f2\u06f0\u06f2\u06f6-\u06f1\u06f2-\u06f3\u06f1": "2026-12-31",
 }
 
 func TestNoTextOfAnAgentHasAnAddress(t *testing.T) { // TAG-AC10, E12, E21
@@ -134,6 +153,36 @@ func TestTheRunBehindAFullStopOfJapaneseOrChinese(t *testing.T) { // TAG-AC10, E
 						t.Errorf("TAG-AC10 %q, with %d letters behind the full stop, is refused: %v", text, n, refused)
 					}
 				}
+			}
+		}
+	}
+}
+
+// TestNoPhoneNumberIsTakenHoweverItIsWritten: seven digits or more in a row are a phone number, with anything between
+// them that people write there, at every place and in every script. Six are none.
+func TestNoPhoneNumberIsTakenHoweverItIsWritten(t *testing.T) { // TAG-AC10, E21, T58
+	t.Parallel()
+	const number = "4915501"
+	for _, zero := range []rune{'0', '\u0660', '\u06f0', '\u0966', '\u09e6', '\u0e50', '\uff10', '\U0001d7d8'} {
+		written := strings.Map(func(r rune) rune { return zero + r - '0' }, number)
+		digits := []rune(written)
+		for _, between := range []string{"", " ", "  ", "\n", "\t", "\u00a0", "\u3000", "-", " - ", "\u2011", "\u2013", "\uff0d", ".", ". ", "\u3002", "/", " / ", "(", ") ", "] [", "+", " +", "\u00b7", "_"} {
+			for at := 1; at < len(digits); at++ {
+				for _, text := range []string{string(digits[:at]) + between + string(digits[at:]), "Call " + string(digits[:at]) + between + string(digits[at:]) + " now"} {
+					if len(setup.NoAddresses(text)) == 0 || len(setup.NoAddressesAsTheyStand(text)) == 0 {
+						t.Errorf("TAG-AC10 %q is taken", text)
+					}
+				}
+			}
+			var each []string
+			for _, one := range digits {
+				each = append(each, string(one))
+			}
+			if text := strings.Join(each, between); len(setup.NoAddresses(text)) == 0 {
+				t.Errorf("TAG-AC10 %q is taken", text)
+			}
+			if text := strings.Join(each[:3], "") + between + strings.Join(each[3:6], ""); len(setup.NoAddresses(text)) > 0 {
+				t.Errorf("TAG-R5 %q is refused, with six digits", text)
 			}
 		}
 	}

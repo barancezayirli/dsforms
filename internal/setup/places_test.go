@@ -63,6 +63,27 @@ type aPlace struct {
 	known  bool
 }
 
+// TestTheSameAddressIsOneActionWhateverItIsCalled: what is sent there is told apart by the address alone, so what a
+// person switched off as one kind is not added as another. The same words mean another place to every other kind.
+func TestTheSameAddressIsOneActionWhateverItIsCalled(t *testing.T) { // TAG-R7, E15, T58
+	t.Parallel()
+	called := []store.StepKind{store.StepSlack, store.StepDiscord, store.StepWebhook}
+	for _, a := range store.StepKinds {
+		for _, b := range store.StepKinds {
+			both := slices.Contains(called, a) && slices.Contains(called, b)
+			has := store.Step{Kind: a, Target: chatAt, OnlyTag: "Lead"}
+			for _, to := range []string{chatAt, "HTTPS://HOOKS.chat.example.:443/services/T0/AbC?k=1"} {
+				if same := setup.SameAction(has, store.Step{Kind: b, Target: to, OnlyTag: "Lead"}); same != (both || a == b && (a != store.StepEmail || to == chatAt)) {
+					t.Errorf("TAG-R7 a step of the kind %s and one of the kind %s to %q: the same %v", a, b, to, same)
+				}
+			}
+			if setup.SameAction(has, store.Step{Kind: b, Target: chatAt}) || both && setup.SameAction(has, store.Step{Kind: b, Target: chatAt + "2", OnlyTag: "Lead"}) {
+				t.Errorf("TAG-R7 %s and %s are the same with another tag, or to another address", a, b)
+			}
+		}
+	}
+}
+
 func judged(t *testing.T, p setup.Places, all []aPlace) {
 	t.Helper()
 	for _, one := range all {

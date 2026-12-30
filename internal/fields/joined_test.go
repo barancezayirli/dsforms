@@ -294,3 +294,50 @@ func TestAFileAmongTheValuesIsNoAddressAndNoNumber(t *testing.T) { // TAG-R14, E
 		}
 	}
 }
+
+// TestAFieldThatRefusesNothingTakesEverySpelling: a form of long ago can post "Phone" and "phone", and was taken
+// before the field was chosen. Every value is kept, in the order of the spellings, and is looked at as others are. A
+// field that refuses anything still refuses two (ACT-AC24).
+func TestAFieldThatRefusesNothingTakesEverySpelling(t *testing.T) { // TAG-AC11, E11, T58
+	t.Parallel()
+	for what, tt := range map[string]struct {
+		sent Posted
+		kept string
+	}{
+		"two":                      {sent("phone", "2", "Phone", "1"), "1, 2"},
+		"three, one with blanks":   {sent(" phone", "0", "PHONE", "1", "phone", "2"), "0, 1, 2"},
+		"the same in both":         {sent("phone", "1", "Phone", "1"), "1"},
+		"one empty":                {sent("phone", "2", "Phone", ""), "2"},
+		"both empty":               {sent("phone", "", "Phone", " "), ""},
+		"several under each":       {sent("phone", "3", "phone", "4", "Phone", "1", "Phone", "2"), "1, 2, 3, 4"},
+		"lines, and two addresses": {sent("phone", "ada@b.example", "Phone", "a\nb"), "a\nb, ada@b.example"},
+	} {
+		for range 20 { // whatever order a map gives
+			kept, wrong := only(Field{"phone", Long, false}).Judge(tt.sent)
+			if value, has := kept["phone"]; len(wrong) > 0 || !has || value != tt.kept {
+				t.Fatalf("E11 %s: kept is %q, refused for %q; want %q", what, kept, wrong, tt.kept)
+			}
+		}
+		for _, f := range []Field{{"phone", Long, true}, {"phone", Text, false}, {"phone", Number, false}, {"phone", Email, false}} {
+			if _, wrong := only(f).Judge(tt.sent); !slices.Equal(wrong, []Problem{{"phone", SentTwice}}) {
+				t.Errorf("ACT-AC24 %s, in %+v: refused for %q", what, f, wrong)
+			}
+		}
+	}
+
+	list := only(Field{"phone", Long, false})
+	if got := list.Apart(sent("phone", "ada@b.example", "Phone", "eve@b.example")); !slices.Equal(slices.Sorted(slices.Values(got)), []string{"ada@b.example", "eve@b.example"}) {
+		t.Errorf("TAG-R14 of two spellings %q are looked at, want both", got)
+	}
+	two := sent("phone", "x").withFile("Phone", "cv.pdf")
+	if got := list.Files(two); !maps.Equal(got, values{"phone": "cv.pdf"}) {
+		t.Errorf("ACT-AC24 the files of two spellings are %q", got)
+	}
+	two = two.withFile("phone", "photo.png")
+	if got := list.Files(two); got["phone"] != "cv.pdf, photo.png" {
+		t.Errorf("ACT-AC24 the files of two spellings are %q, want both", got)
+	}
+	if got := only(Field{"phone", Text, false}).Files(two); len(got) > 0 {
+		t.Errorf("ACT-AC24 a field that refuses two spellings has the files %q", got)
+	}
+}
