@@ -585,6 +585,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		d.mailer, d.confirms, d.sendMailer = planned, planned, m
 	}
 	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
+	worker.Organization = d.from
 	h.behind.StartSender(o, worker)
 	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
 	d.sending = h.sending

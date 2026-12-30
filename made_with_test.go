@@ -317,7 +317,7 @@ func visitorsPlaces() []aVisitorsPlace {
 			e.Says(w.t, "You are in", "You get this because you joined Launch", leaveIt)
 			return anEmailOf(e)
 		}},
-		{name: "an email to everyone on a list", look: func(w *aWorld) (*answer, *postbox.Email) {
+		{name: toEveryone, look: func(w *aWorld) (*answer, *postbox.Email) {
 			who := w.signsUp()
 			mailTo(w.t, w.box, who, 1)
 			w.writes(fmt.Sprint("News-", w.came))
@@ -351,10 +351,16 @@ func (a answer) says(t *testing.T, all ...string) {
 	}
 }
 
-// goesBy looks at every place there is, with the switch as it stands.
-func goesBy(t *testing.T, w *aWorld, when string, on bool) {
+// toEveryone is the place of an email to a waitlist, which waits for its postal address.
+const toEveryone = "an email to everyone on a list"
+
+// goesBy looks at every place there is, with the switch as it stands, but for those that are named.
+func goesBy(t *testing.T, w *aWorld, when string, on bool, but ...string) {
 	t.Helper()
 	for _, place := range visitorsPlaces() {
+		if slices.Contains(but, place.name) {
+			continue
+		}
 		item, on := fmt.Sprintf("ACT-AC41 %s, %s:", when, place.name), on
 		if place.never != nil && place.never(w) != "" {
 			on = false

@@ -1778,7 +1778,7 @@ func (b *Background) Queue(organization string, queue func() error) error {
 }
 
 // Waitlists is the waitlists of an organization as its pages use them: an email that is
-// written to one goes through Queue.
+// written to one goes through Queue, and none is written where no postal address is kept.
 func (b *Background) Waitlists(organization string, s handler.WaitlistStore) handler.WaitlistStore {
 	return queued{s, b, organization}
 }
@@ -1790,6 +1790,7 @@ type queued struct {
 }
 
 func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err error) {
+	one.NeedsPostal = true
 	err = q.b.Queue(q.organization, func() error {
 		var err error
 		n, err = q.WaitlistStore.BroadcastToWaitlist(one, shown)

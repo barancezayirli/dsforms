@@ -91,6 +91,27 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
   expect(small).toEqual([]);
 }
 
+/**
+ * The reason at the first field that is wrong, where whoever sent the page does not see all of it: it is out of the window,
+ * or under something. A script may still bring it there, so it is given a while. `part` is what lies in front (inFront).
+ */
+export async function reasonOutOfSight(page: Page, part = 'main'): Promise<string[]> {
+  const unseen = () => page.locator(part).first().evaluate((el) => {
+    const field = [...el.querySelectorAll('[aria-invalid="true"]')].find((one) => one.checkVisibility());
+    const reasons = (field?.getAttribute('aria-describedby') ?? '').split(/\s+/).flatMap((id) => (id && document.getElementById(id)) || []).filter((one) => one.checkVisibility() && one.textContent!.trim());
+    return reasons.flatMap((reason) => {
+      const box = reason.getBoundingClientRect();
+      const what = `"${reason.textContent!.trim().slice(0, 60)}" from ${Math.round(box.top)} to ${Math.round(box.bottom)}, in a window of ${innerHeight}`;
+      if (box.top < 0 || box.bottom > innerHeight) return [what];
+      const over = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      return over && (reason.contains(over) || over.contains(reason)) ? [] : [`${what}, under something`];
+    }).join('; ');
+  });
+  let last = '';
+  await expect.poll(async () => (last = await unseen()), { timeout: 2_000 }).toBe('').catch(() => {});
+  return last ? [last] : [];
+}
+
 /** The buttons in the head of a page that stand on more than one row, though there is room for all of them on one. */
 export const headApart = (page: Page) =>
   page.locator('.header-actions').evaluateAll((all) =>

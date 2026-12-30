@@ -61,7 +61,7 @@ var beforeLimits = map[string]int{
 	"/admin/waitlists":                              4,
 	"/admin/waitlists/new":                          3,
 	"/admin/waitlists/{id}":                         7,
-	"/admin/waitlists/{id}/broadcast":               7, // one more since: how many left the list (ACT-AC42)
+	"/admin/waitlists/{id}/broadcast":               8, // two more since: how many left the list (ACT-AC42), and the postal address in the emails (T72 of phase 6)
 	"/admin/waitlists/{id}/edit":                    7, // T37: the forms that put people on it
 	"/admin/waitlists/{id}/export":                  4,
 	"/admin?range":                                  10, // the same as without it

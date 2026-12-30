@@ -47,6 +47,7 @@ var ofThePagesAlone = map[string]string{
 	"checkWaitlist: mistake at name":                           "a waitlist",
 	"checkWaitlist: mistake at redirect":                       "a waitlist",
 	"WaitlistHandler.CreateBroadcast: mistake at body":         "an email to a waitlist",
+	"WaitlistHandler.CreateBroadcast: mistake at postal":       "an email to a waitlist",
 	"WaitlistHandler.CreateBroadcast: mistake at subject":      "an email to a waitlist",
 }
 

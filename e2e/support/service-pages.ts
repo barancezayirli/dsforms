@@ -108,6 +108,15 @@ const givesOne = (words: string) => async ({ page, hosted }: Here) => {
   await page.goto(section);
   await says(page, words);
 };
+/** Six lines, one of them long, made up. */
+export const postalAddress = ['Boxworks B.V.', 'c/o Wilhelmina Doe', 'Flat 3, 2nd floor', `1 ${'Sample'.repeat(20)} Street`, '00000 Exampletown', 'Nowhereland'].join('\n');
+/** The first email of an organization to a waitlist, on the page to write one. */
+const writesTheFirst = async (page: Page) => {
+  await fills(page, { Subject: 'The doors are open', Text: 'Come in.', 'Postal address': postalAddress });
+  await button(page, /^Send to/).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+  await page.waitForURL(/\/broadcasts\/[^/]+$/);
+};
 const nameSwitch = (page: Page) => main(page).getByRole('switch', { name: /Made with Formward/ });
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
@@ -1501,12 +1510,29 @@ export const ofTheService: ServiceState[] = [
   { name: 'form, after more room', template: 'form_detail.html', who: owner, path: at(`/admin/forms/${form.id}`), drawn: 'limit.waiting.released', holds: with_({}, { forms: [{ ...form, tells: [owner], waits: [{ daysAgo: 1, many: 5 }], cameIn: 5 }] }), act: ({ page }) => notice(page, 'moved to your inbox') },
   { name: 'waitlist, while some wait', template: 'waitlist_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}`), drawn: 'limit.waiting.waitlist', holds: waiting },
   { name: 'new email, with a plan that has none', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.plan', holds: with_({ emails: 0 }) },
-  { name: 'new email', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.empty" with "It goes on after you leave this page."' } },
+  { name: 'new email, the first one', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.address', act: async ({ page }) => {
+    await expect(field(page, 'Postal address')).toHaveValue('');
+    await expect(main(page)).toContainText('It goes on after you leave this page.');
+  } },
+  { name: 'new email, the postal address left empty', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.address.errors', act: async ({ page }) => {
+    await fills(page, { Subject: 'Places open on Monday', Text: 'Hello, the first places open on Monday at nine.', 'Postal address': '   ' });
+    await button(page, 'Send to 2 people').click();
+    await says(page, 'Type the address people can write to.');
+    await isWrong(page, 1);
+  } },
+  { name: 'new email, with everything wrong', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.address.errors" with a reason at each field, and a long line in the address' }, act: async ({ page }) => {
+    await fills(page, { Subject: '   ', Text: '   ', 'Postal address': 'a'.repeat(500) });
+    await button(page, 'Send to 2 people').click();
+    await says(page, 'The address is too long: at most 300 characters.');
+    await isWrong(page, 3);
+  } },
+  { name: 'new email, once an address is kept', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.address" with the address in its field' }, act: async ({ page, hosted }) => {
+    await writesTheFirst(page);
+    await page.goto(at(`/admin/waitlists/${list.id}/broadcast`)(hosted));
+    await expect(field(page, 'Postal address')).toHaveValue(postalAddress);
+  } },
   { name: 'email to a waitlist, on its way', template: 'broadcast_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.sent.sending', holds: with_({}, { waitlists: [{ ...list, people: ['one@silent.example', 'two@silent.example'] }] }), act: async ({ page }) => {
-    await field(page, 'Subject').fill('The doors are open');
-    await field(page, 'Text').fill('Come in.');
-    await button(page, /^Send to/).click();
-    await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+    await writesTheFirst(page);
     await expect(main(page).getByText('It goes on.')).toBeVisible();
   } },
   { name: 'rules', template: 'rules.html', who: owner, path: at('/admin/rules'), drawn: { not: '"spam.rules" with the sentence of the service on the threshold' } },

@@ -36,7 +36,6 @@ var waiting = map[string]string{
 	"T65": "what is told before it changes, and accepting the terms once more",
 	"T66": "suspending with a reason, by a person or by the owner's agent",
 	"T69": `visits, and "Don't count my visits"`,
-	"T72": "the postal address in every email to a waitlist",
 }
 
 // piece is some words of a text with what holds them.

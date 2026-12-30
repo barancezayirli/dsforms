@@ -609,3 +609,33 @@ func TestWhenAMonthTurnsIsSaidInOnePlace(t *testing.T) { // PAY-R14, design E22;
 		}
 	}
 }
+
+// TestASettingIsWrittenInOnePlace: what one writer does with a value that is there, each does.
+func TestASettingIsWrittenInOnePlace(t *testing.T) { // LCH-R17, ACT-AC40
+	t.Parallel()
+	writes := regexp.MustCompile(`(?i)\binto\s+settings\b`)
+	in := func(f *ast.File) (n int) {
+		ast.Inspect(f, func(node ast.Node) bool {
+			if said, ok := writtenOut(node); ok && writes.MatchString(said) {
+				n++
+				return false
+			}
+			return true
+		})
+		return n
+	}
+	for body, want := range map[string]int{
+		"tx.Exec(\"INSERT INTO settings (name) VALUES (?)\", a)": 1, "tx.Exec(`INSERT OR REPLACE\n\tINTO settings VALUES (?)`, a); tx.Exec(\"insert into settings VALUES (?)\", b)": 2, "tx.Query(\"SELECT value FROM settings\")": 0,
+	} {
+		if got := in(astcheck.File(t, inside(body))); got != want {
+			t.Fatalf("in %s it finds %d, want %d", body, got, want)
+		}
+	}
+	all := 0
+	for _, f := range everyFile(t) {
+		all += in(f)
+	}
+	if all != 1 {
+		t.Errorf("a setting is written in %d places, want one that all of them call", all)
+	}
+}

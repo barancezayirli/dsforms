@@ -242,7 +242,7 @@ func (o offer) send(v *visitor) answer {
 }
 
 // fillIns is what somebody writes into the fields that a page leaves empty.
-var fillIns = url.Values{"name": {"zz-new"}, "add": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "email": {"zz-new@people.example"}, "password": {"another long passphrase"}}
+var fillIns = url.Values{"name": {"zz-new"}, "add": {"zz-new"}, "subject": {"zz-new"}, "body": {"zz-new"}, "postal": {"zz-new"}, "value": {"zz-new"}, "username": {"zz-new"}, "email": {"zz-new@people.example"}, "password": {"another long passphrase"}}
 
 // offersOf opens every page there is, as somebody who follows every link, with what the side
 // panel shows, and gives the first offer of each route: of a link, and of a form with what

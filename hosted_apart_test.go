@@ -168,7 +168,7 @@ var callsOf = map[string][]call{
 	"GET /admin/waitlists/{id}/export":                    {{path: "/admin/waitlists/<waitlist>/export"}},
 	"POST /admin/waitlists/{id}/entries/{entryID}/delete": {{path: "/admin/waitlists/<waitlist>/entries/<entry>/delete?page=1"}},
 	"GET /admin/waitlists/{id}/broadcast":                 {{path: "/admin/waitlists/<waitlist>/broadcast"}},
-	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2")}},
+	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2", "postal", "zz-new")}},
 	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {{path: "/admin/waitlists/<waitlist>/broadcasts/<letter>"}},
 
 	"GET /admin/skills":        {{no: noID}},

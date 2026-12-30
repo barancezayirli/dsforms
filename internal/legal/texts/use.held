@@ -20,7 +20,8 @@ A waitlist is for people who asked to hear from you.
 	rule for the reader
 	test TestAnEmailToAVisitorComesFromItsOrganization
 its postal address,
-	waits T72 the address
+	test TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress
+	test TestEachEmailHasTheAddressAsItIsNow
 and a link to leave the list.
 	test TestAnEmailToAWaitlistEndsWithTheWayOut
 Don't hide them.
