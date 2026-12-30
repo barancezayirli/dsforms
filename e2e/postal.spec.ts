@@ -110,3 +110,28 @@ for (const javaScriptEnabled of [true, false]) {
     await kept(address, 'nobody changed the field of the page that was refused');
   });
 }
+
+test('the page is not pulled back to the reason from under somebody who has moved on', async ({ browserOf, hosted }) => {
+  const page = await (await browserOf(ada, {})).newPage();
+  await page.setViewportSize(phone);
+  // One picture comes late, and the page is loaded only after it.
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.goto(hosted.at('Acme', '/admin/waitlists/acme-list/broadcast'));
+  await fills(page, { Subject: subject, Text: text, 'Postal address': 'boxworks.example' });
+  await page.route(/zz-late\.svg$/, async (route) => { await held; await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }); });
+  await button(page, 'Send to 2 people').click();
+  await page.route(/\/broadcast$/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replace('</main>', '<img src="/zz-late.svg" alt=""></main>') });
+  });
+  await page.getByRole('dialog').getByRole('button', { name: 'Send to 2 people' }).click({ noWaitAfter: true });
+  await expect(field(page, 'Postal address')).toHaveAttribute('aria-invalid', 'true');
+  expect(await page.evaluate(() => document.readyState), 'the page still loads').not.toBe('complete');
+  await page.keyboard.press('Shift');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  go();
+  await page.waitForLoadState('load');
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await page.evaluate(() => window.scrollY), 'px, where the person had gone').toBe(0);
+});

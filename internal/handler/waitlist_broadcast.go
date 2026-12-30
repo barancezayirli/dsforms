@@ -111,7 +111,7 @@ func (d broadcastNewData) PostalHint() string {
 // asks sets what is asked before sending where the email does not go now.
 func (d *broadcastNewData) asks(later string) {
 	d.Later = later
-	if d.PostalUnread {
+	if d.PostalUnread && !d.Hosted { // the service sends nothing then
 		d.Later = "The email waits until the postal address can be read."
 	}
 }
@@ -251,6 +251,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		data := h.compose(w, r, wl, subject, body)
 		_, none := letter.Postal("")
 		data.mistakes = mistakes{{"postal", none}}
+		data.PostalShown = nil // what the page showed is kept no more: the next send gives it
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case err != nil:

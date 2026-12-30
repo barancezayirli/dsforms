@@ -276,3 +276,42 @@ func TestAnAddressFromAPageThatSaysNothingOfWhatItShowed(t *testing.T) { // LCH-
 		is("with an empty one", "")
 	})
 }
+
+// TestAnAddressThatWentIsGivenByThePageThatShowsIt: the page is opened with an address, which then goes, as when a copy
+// from before it is put back. The service refuses the first send, and takes what stands in the field with the next.
+func TestAnAddressThatWentIsGivenByThePageThatShowsIt(t *testing.T) { // LCH-R17, LCH-AC16, T72
+	t.Parallel()
+	eachWriter(t, func(t *testing.T, writer func(t *testing.T) *aWriter) {
+		w := writer(t)
+		w.gives(aPostalAddress)
+		page := must(t, w.v.get(w.path), http.StatusOK)
+		w.sql("DELETE FROM settings WHERE name LIKE '%postal%'")
+		if got := w.kept(); got != "" {
+			t.Fatalf("%q is kept still", got)
+		}
+		a := w.sends(t, page, writtenOn("zz-mine"), true)
+		if !w.hosted { // where it may be left out, nothing is said of it
+			must(t, a, http.StatusFound)
+			return
+		}
+		saysWhy(t, "LCH-AC16", must(t, a, http.StatusOK), map[string]string{"postal": typeAnAddress})
+		must(t, w.sends(t, a, writtenOn("zz-mine"), true), http.StatusFound)
+		if got := w.kept(); got != aPostalAddress {
+			t.Errorf("LCH-R17 %q is kept, want %q", got, aPostalAddress)
+		}
+	})
+}
+
+// TestTheServiceSaysOfNoEmailThatItWaitsForTheAddress: where the address can't be read, nothing is sent there at all.
+func TestTheServiceSaysOfNoEmailThatItWaitsForTheAddress(t *testing.T) { // LCH-R17, T72
+	t.Parallel()
+	eachWriter(t, func(t *testing.T, writer func(t *testing.T) *aWriter) {
+		w := writer(t)
+		w.gives(aPostalAddress)
+		w.sql("ALTER TABLE settings RENAME TO zz_settings")
+		page := must(t, w.v.get(w.path), http.StatusOK)
+		if waits := strings.Contains(page.body, "The email waits until the postal address can be read."); waits == w.hosted {
+			t.Errorf("LCH-R17 on the service (%v) it is asked that the email waits: %v", w.hosted, waits)
+		}
+	})
+}

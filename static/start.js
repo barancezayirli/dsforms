@@ -350,9 +350,14 @@
       .filter(function (el) { return el && el.getClientRects().length && el.textContent.trim(); })[0];
     if (reason) reason.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
-  // After the page's own autofocus, which is done before the first frame that follows.
+  // After the page's own autofocus, which is done before the first frame that follows. Whoever
+  // has moved on by themselves by then, as on a slow connection, stays where they are.
+  var movedOn = false;
+  ['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach(function (what) {
+    window.addEventListener(what, function () { movedOn = true; }, { once: true, passive: true });
+  });
   window.addEventListener('load', function () {
-    window.requestAnimationFrame(function () { showWrong(document); });
+    window.requestAnimationFrame(function () { if (!movedOn) showWrong(document); });
   });
 
   forScript();
