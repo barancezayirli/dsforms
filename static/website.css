@@ -133,4 +133,5 @@
   /* A legal text is printed by itself. */
   .web:has(.web-legal) > .web-nav, .web:has(.web-legal) > .web-foot, .web-legal nav { display: none; }
   .web-legal { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
+  .web-legal h2 { break-after: avoid; }
 }
