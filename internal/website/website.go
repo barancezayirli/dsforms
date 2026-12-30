@@ -72,11 +72,14 @@ func (s Site) show(w http.ResponseWriter, file string) {
 }
 
 // robots lets robots look at the pages of the website and at the files they are made with,
-// and at nothing else: the app and the forms of customers are not to be listed.
+// and at the ready-made forms: the app and what customers are sent are not to be listed.
 func (s Site) robots(w http.ResponseWriter, _ *http.Request) {
-	text := "User-agent: *\nDisallow: /\nAllow: /static/\nAllow: /sitemap.xml$\n"
+	// A ready-made form and its script are loaded by customers' own pages, and a search
+	// robot has to see the form there. The form's answer says itself that it is not to be listed.
+	text := "User-agent: *\nDisallow: /\nAllow: /static/\nAllow: /sitemap.xml$\nAllow: /embed.js\nAllow: /f/*/form$\n"
 	for _, page := range Pages {
-		text += "Allow: " + page.Path + "$\n"
+		// With a query too, so that a shared link that carries one keeps its preview.
+		text += "Allow: " + page.Path + "$\nAllow: " + page.Path + "?\n"
 	}
 	text += "\nSitemap: " + s.whole() + "/sitemap.xml\n"
 	send(w, "text/plain; charset=utf-8", []byte(text))

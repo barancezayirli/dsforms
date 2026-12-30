@@ -42,6 +42,14 @@ the service doesn't start without them: it says so, and how many organizations p
 Put them back. To try something on a copy, start from a folder without subscriptions,
 never from a copy of the live data.
 
+## The website
+
+At `/`, a visitor who isn't signed in reads the website: what Formward does, and at
+`/self-hosting` how to run it on a server of one's own. Whoever is signed in gets the app at
+`/`. `/robots.txt` lets search robots read those pages, the files they are made with and the
+ready-made forms, which say themselves that they are not to be listed. `/sitemap.xml` lists
+the pages. Every whole address in them is made of `BASE_URL`. An install has no website.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the

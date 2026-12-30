@@ -13,7 +13,7 @@ import { root } from './harness.ts';
 import { expect, test } from './test.ts';
 
 const out = join(root, 'static/web');
-const owner = 'sam@box.example';
+const owner = 'al@b.example';
 
 /** The newest last. The first words of a message are what a list shows of it. */
 const asked: Record<string, string>[] = [
@@ -45,7 +45,7 @@ function fill(hosted: Hosted): { amara: string; held: string } {
     const fields = JSON.stringify({ rows: ['name', 'email', 'company'].map((from) => ({ from, to: from })).concat({ from: 'message', to: 'note' }) });
     const steps: [id: string, kind: string, target: string, fields: string, tag: string][] = [
       ['email', 'email', 'sales@boxworks.example', '{}', ''], ['twenty', 'twenty', '', fields, ''],
-      ['slack', 'slack', 'https://hooks.slack.com/services/T0000/B0000/madeupsales', '{}', 'sales lead'], ['page', 'page', 'https://boxworks.example/thanks', '{}', ''],
+      ['slack', 'slack', 'https://hooks.slack.com/services/T0000/B0000/madeupd7q4k', '{}', 'sales lead'], ['page', 'page', 'https://boxworks.example/thanks', '{}', ''],
     ];
     db.prepare('DELETE FROM steps').run();
     db.prepare('DELETE FROM runs').run();
@@ -101,22 +101,29 @@ const message: Shot['take'] = async (page, at, { amara }) => {
   return page.screenshot({ animations: 'disabled' });
 };
 
+/** The card of the steps, so many pixels wide. */
+const actions = async (page: Page, at: (path: string) => string, wide: number) => {
+  await page.goto(at('/admin/forms/quote-request/after'));
+  const card = page.locator('.card').filter({ has: page.getByText('What happens after a submit', { exact: true }) }).last();
+  await card.evaluate((el, wide) => Object.assign(el.style, { width: `${wide}px`, maxWidth: 'none' }), wide);
+  await settled(page);
+  return card.screenshot({ animations: 'disabled' });
+};
+
 const shots: Shot[] = [
   { name: 'message', width: 1440, height: 900, scale: 1.5, take: message },
-  { name: 'message-phone', width: 390, height: 780, scale: 2, take: message },
+  // Tall enough for the three rows of what happened next.
+  { name: 'message-phone', width: 390, height: 920, scale: 2, take: message },
   {
     name: 'actions', width: 1100, height: 900, scale: 2,
-    take: async (page, at) => {
-      await page.goto(at('/admin/forms/quote-request/after'));
-      const card = page.locator('.card').filter({ has: page.getByText('What happens after a submit', { exact: true }) }).last();
-      // As wide as it is drawn, so that its words stay large enough where it stands on the website.
-      await card.evaluate((el) => (el.style.width = '680px'));
-      await settled(page);
-      return card.screenshot({ animations: 'disabled' });
-    },
+    // As wide as it is drawn, so that its words stay large enough where it stands on the website.
+    take: (page, at) => actions(page, at, 680),
   },
+  // The same card as a phone shows it, so that its words can be read on one.
+  { name: 'actions-phone', width: 390, height: 900, scale: 3, take: (page, at) => actions(page, at, 354) },
   {
-    name: 'held', width: 1440, height: 1100, scale: 3,
+    // Sharp where it stands across a tablet.
+    name: 'held', width: 1440, height: 1100, scale: 4,
     take: async (page, at, { held }) => {
       await page.goto(at(`/admin/quarantine?sel=${held}`));
       const panel = page.locator('#held-panel, .side-panel').filter({ visible: true }).first();

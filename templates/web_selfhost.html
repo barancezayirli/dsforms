@@ -21,10 +21,11 @@
 </section>
 <section class="web-sec web-split">
   <div>
-    <h2>Install it with one command</h2>
+    <h2 id="install">Install it with one command</h2>
     <p>One small image and one data file. No database to set up. Open it on port 8080 and sign in with <strong>admin</strong> and <strong>admin</strong>. It asks you to change the password.</p>
   </div>
-  {{template "code" (dict "Wrap" true "Text" `docker run -d --name formward -p 8080:8080 \
+  {{template "code" (dict "Scrolls" "install" "Text" `docker run -d --name formward \
+  -p 8080:8080 \
   -e SECRET_KEY="$(openssl rand -base64 32)" \
   -v dsforms_data:/data \
   ghcr.io/barancezayirli/formward:latest`)}}
