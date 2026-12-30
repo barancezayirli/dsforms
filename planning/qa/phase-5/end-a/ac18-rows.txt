@@ -1,0 +1,23 @@
+# a copy of the database of 1.3.0 (testdata/upgrade), MCP tools per token from before
+careers alone -> 9 tools; new: [] | call tag: {'code': -32602, 'message': 'unknown tool "tag_submissions"' | setup: {'code': -32602, 'message': 'unknown tool "add_action"'}
+everything -> 14 tools; new: [] | call tag: {'code': -32602, 'message': 'unknown tool "tag_submissions"' | setup: {'code': -32602, 'message': 'unknown tool "add_action"'}
+expired -> 401 invalid token
+reads -> 7 tools; new: [] | call tag: {'code': -32602, 'message': 'unknown tool "tag_submissions"' | setup: {'code': -32602, 'message': 'unknown tool "add_action"'}
+taken back -> 401 invalid token
+two forms -> 6 tools; new: [] | call tag: {'code': -32602, 'message': 'unknown tool "tag_submissions"' | setup: {'code': -32602, 'message': 'unknown tool "add_action"'}
+app assistant -> 401 invalid token
+app disconnected -> 401 invalid token
+app helper -> 401 invalid token
+app idle -> 401 invalid token
+app never finished -> 401 no bearer token
+# apps from before, refreshed asking for 'read write tag setup'
+assistant: scope "read write", 9 tools, none of the new ones
+helper: scope "read", 7 tools, none of the new ones
+disconnected, idle, never finished: invalid_grant
+# after the update, install
+a message to a form from before is emailed to its address as before
+38 messages from before tagged in one call; no run; untagged: 0; CSV and backup have 38
+a new form of an agent with an action: its message is emailed
+change_form of a form with messages from before: refused
+# hosted, empty folder, the whole way
+create_form, add_action (member: on; outside: waits), set_freebie (waits), a person turns both on, a message: email to the owner, the freebie to the visitor, the outside address only its question; tag added by agent runs the action for the tag once

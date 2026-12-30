@@ -1,0 +1,29 @@
+# only_these_fields not given (form 'Quote requests'): what was stored for two sends with the field 'Work email' of the kind Email
+kind|state|why
+email|done|
+webhook|done|
+waitlist|left_out|no_address
+email|done|
+webhook|done|
+waitlist|left_out|no_address
+name|email
+Pat|
+Kim|
+name|kind|required
+name|text|1
+Work email|email|1
+message|long|0
+Services|text|0
+sent to the same form without the required name and address -> 200 {"success":true,...}
+
+# only_these_fields true (form 'Callback requests')
+missing required -> 422 {"error":"some fields are not right","fields":{"Work email":"This is needed.","name":"This is needed."}}
+kind|state|why
+email|done|
+webhook|done|
+waitlist|done|
+freebie|done|
+['RCPT TO:<robin@example.com>']
+To: robin@example.com
+Subject: Your list
+01:43:18 /known {"form_name":"Callback requests","form_id":"cba7d6fd-43d9-47c9-8644-d51a68cd7f2f","submitted_at":"2026-12-30T08:43:18Z","fields":{"Work email":"robin@example.com","message":"Call me","name":"Robin"}}
