@@ -6,16 +6,17 @@ import (
 
 	"github.com/barancezayirli/formward/internal/screen/internal/rules"
 	"github.com/barancezayirli/formward/internal/screen/internal/score"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
-// Pieces is a kept value as a rule is tried on it later: the whole, and what stands between ", " in it, as a
+// Pieces is a kept value as a rule is tried on it later: the whole, and what stands between sender.Between in it, as a
 // field that was sent several values keeps them so (fields.Joined). A value may have a ", " of its own, so
 // that a rule finds a little more in the pieces than it did when the message came.
 func Pieces(kept string) []string {
-	if !strings.Contains(kept, ", ") {
+	if !strings.Contains(kept, sender.Between) {
 		return []string{kept}
 	}
-	return append([]string{kept}, strings.Split(kept, ", ")...)
+	return append([]string{kept}, strings.Split(kept, sender.Between)...)
 }
 
 // Caught says whether a block rule would have held a message that is kept with these fields.

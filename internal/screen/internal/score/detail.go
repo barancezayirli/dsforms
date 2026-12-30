@@ -196,7 +196,7 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 		if nameFieldKeys[strings.ToLower(key)] && containsLink(lower) {
 			score += urlInNameWeight
 			signals = append(signals, Signal{
-				Check: CheckURLInName, Field: key, Match: truncateMatch(value), Weight: urlInNameWeight,
+				Check: CheckURLInName, Field: key, Match: sender.Head(value, maxMatchRunes), Weight: urlInNameWeight,
 			})
 		}
 
@@ -210,7 +210,7 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 		if token, ok := gibberishToken(value, counted); ok {
 			score += gibberishWeight
 			signals = append(signals, Signal{
-				Check: CheckGibberish, Field: key, Match: truncateMatch(token), Weight: gibberishWeight,
+				Check: CheckGibberish, Field: key, Match: sender.Head(token, maxMatchRunes), Weight: gibberishWeight,
 			})
 		}
 	}
@@ -224,14 +224,4 @@ func DetailFields(data, files map[string]string, extraKeywords []string) (int, [
 	}
 
 	return score, signals
-}
-
-// truncateMatch bounds submitter-supplied text at maxMatchRunes, and never cuts
-// within what a reader sees as one character.
-func truncateMatch(s string) string {
-	runes := []rune(s)
-	if len(runes) <= maxMatchRunes {
-		return s
-	}
-	return string(runes[:sender.WholeSigns(runes, maxMatchRunes)])
 }
