@@ -47,7 +47,8 @@ func TestTheOwnerLetsAnAgentRunTheService(t *testing.T) { // LCH-R9, LCH-AC9, se
 		"Look things up", "Organizations, accounts, plans, usage and how the service is doing. Never what is in a message.",
 		"Stop and start", "Suspend an organization and restore it, and give it other limits until a day.",
 		"Ask to delete", "It prepares a deletion. You say yes or no on a page of your own.",
-		"You can disconnect it at any time in API tokens.")
+		"You can disconnect it at any time on your account page.")
+	page.saysNone(t, "LCH-AC9", "API tokens")
 	// It isn't drawn: an app calls itself what it likes, and where its answer goes is all there is to know it by.
 	page.saysAll(t, "LCH-AC9", "127.0.0.1:9")
 	page.saysNone(t, "LCH-AC9", "Which forms", "zz-")
@@ -413,51 +414,127 @@ func TestAnInstallHasNoOwner(t *testing.T) { // LCH-R9, design E2
 			}
 		}
 	}
-	for _, path := range []string{"/admin/tokens", "/admin/tokens/new", "/.well-known/oauth-authorization-server"} {
-		must(t, v.get(path), http.StatusOK).saysNone(t, "LCH-R9 E2", "run the service", forTheOwner+"/", mayAskToDelete)
+	for _, path := range []string{"/admin/account", "/admin/tokens", "/admin/tokens/new", "/.well-known/oauth-authorization-server"} {
+		must(t, v.get(path), http.StatusOK).saysNone(t, "LCH-R9 E2", "run the service", "Disconnect", forTheOwner+"/", mayAskToDelete)
 	}
 }
 
-// TestTheOwnerDisconnectsAnAgentInTheTokens of an organization he is in, where the page of approving says he can.
-// Nobody else sees it there, or can end it.
-func TestTheOwnerDisconnectsAnAgentInTheTokens(t *testing.T) { // LCH-R9, LCH-AC9, service.approve
+// accountOf is the page of somebody's own account, wherever it stands for them: it is there without an organization too.
+func accountOf(t *testing.T, v *visitor) answer {
+	t.Helper()
+	return must(t, v.lands(v.get("/admin/account")), http.StatusOK)
+}
+
+// runners are the agents of the owner's that a page offers to disconnect.
+func runners(a answer) int {
+	return len(slices.DeleteFunc(buttonsOf(a), func(name string) bool { return name != "Disconnect Runner" }))
+}
+
+// TestTheOwnerDisconnectsAnAgentOnTheirAccountPage, where the page of approving says so: with its name, since when it is
+// connected and when it was last used, as the apps of the customers are listed. Nobody else sees it, or can end it.
+func TestTheOwnerDisconnectsAnAgentOnTheirAccountPage(t *testing.T) { // LCH-R9, LCH-AC9, service.approve
+	t.Parallel()
+	const ourTime = "Jan 2, 2006 15:04" // as on the page of tokens
+	for name, tc := range map[string]struct {
+		who func(h *hosted) access.User
+		// before is done before anybody lets an agent in.
+		before func(h *hosted)
+	}{
+		"in an organization":     {func(h *hosted) access.User { return h.ben }, func(*hosted) {}},
+		"in a suspended one":     {func(h *hosted) access.User { return h.ben }, func(h *hosted) { h.suspends(h.box) }},
+		"in no organization yet": {func(h *hosted) access.User { return h.jon }, func(*hosted) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := theService(t, func(d *hostedDeps) {
+				withApps(d)
+				if name == "in no organization yet" {
+					d.cfg.Hosted.Owner = "jon@people.example"
+				}
+			})
+			tc.before(h)
+			who := tc.who(h)
+			owner := h.as(who, h.box)
+			if none := accountOf(t, owner); runners(none) != 0 || strings.Contains(none.body, "Agents that run the service") {
+				t.Errorf("LCH-R9 before any agent is let in there is a list of them: %.900s", none.reads())
+			}
+
+			g := h.runBy(who, mayLook, mayStop)
+			connected := h.now().UTC().Format(ourTime)
+			list := accountOf(t, owner)
+			list.saysAll(t, "LCH-AC9", "Agents that run the service", "Runner", connected, "Never")
+			if runners(list) != 1 || !strings.Contains(list.body, "It stops working at once, and has to be approved again to come back.") {
+				t.Fatalf("LCH-AC9 the owner let one agent in, and their account page has %d to disconnect, or asks nothing before: %.900s", runners(list), list.reads())
+			}
+			h.later(30 * time.Minute)
+			g.works("half an hour later,")
+			list = accountOf(t, owner)
+			list.saysAll(t, "LCH-AC9", connected, h.now().UTC().Format(ourTime))
+			list.saysNone(t, "LCH-AC9", "Never")
+			if leaks := []string{g.Access, g.Refresh}; strings.Contains(list.body, leaks[0]) || strings.Contains(list.body, leaks[1]) {
+				t.Error("LCH-R9 the account page has a token or a key of the agent")
+			}
+
+			other := h.runBy(who, mayLook)
+			list = accountOf(t, owner)
+			if runners(list) != 2 {
+				t.Fatalf("LCH-AC9 the owner let two agents in, and their account page has %d", runners(list))
+			}
+			form := list.buttonOf("Disconnect Runner")
+			for name, v := range map[string]*visitor{"an owner of an organization": h.as(h.ada, h.acme), "somebody in the organization of the owner": h.as(h.mia, h.box)} {
+				if page := accountOf(t, v); runners(page) != 0 || strings.Contains(page.body, "Runner") || strings.Contains(page.body, forTheOwner+"/") {
+					t.Errorf("LCH-R9 %s is shown the agents that run the service: %.900s", name, page.reads())
+				}
+				if got := v.post(form.action, form.values); got.status != http.StatusNotFound {
+					t.Errorf("LCH-R9 %s disconnects the owner's agent, and is answered %d", name, got.status)
+				}
+			}
+			if got := h.browser().send(asBrowser("POST", form.action)); !strings.HasPrefix(got.to, "/admin/login") && got.status != http.StatusNotFound {
+				t.Errorf("LCH-R9 nobody at all disconnects the owner's agent, and is answered %d, to %q", got.status, got.to)
+			}
+			g.works("after others tried to end it,")
+			other.works("after others tried to end it,")
+
+			back := said(t, owner, owner.post(form.action, form.values))
+			if !strings.HasSuffix(back.path, "/admin/account") {
+				t.Errorf("LCH-AC9 after disconnecting the owner is on %q, want their account page", back.path)
+			}
+			gone, left := g, other
+			if strings.HasPrefix(g.asksAt(forTheOwner, g.Access, "find_organizations", nil), "200 ") {
+				gone, left = other, g
+			}
+			left.works("with the other one disconnected,")
+			h.isNobody("disconnected, its access", gone.Access)
+			if p := gone.app.renews(gone.Refresh); p.status < 400 || p.Access != "" {
+				t.Errorf("LCH-R9 disconnected it renews its access: %d", p.status)
+			}
+			if n := runners(accountOf(t, owner)); n != 1 {
+				t.Errorf("LCH-AC9 one of two agents is disconnected, and the list has %d", n)
+			}
+		})
+	}
+}
+
+// TestTheTwoListsOfAppsAreApart: "API tokens" has the apps that the customers let in, the account page of the owner the
+// agents that run the service, and neither has one of the other. Who runs it no longer has no such list.
+func TestTheTwoListsOfAppsAreApart(t *testing.T) { // LCH-R9, LCH-AC9
 	t.Parallel()
 	h := theService(t, withApps)
-	g, other := h.run(), h.runBy(h.ben, mayLook)
-	h.becomes(h.mia, h.box, "owner")
-	ben, mia := h.as(h.ben, h.box), h.as(h.mia, h.box)
-	list := must(t, ben.get(ben.root+"/admin/tokens"), http.StatusOK)
-	listed := func(a answer) int {
-		return len(slices.DeleteFunc(buttonsOf(a), func(name string) bool { return name != "Disconnect Runner" }))
+	h.run()
+	h.app("Reader").in(h.ben, h.box, "read")
+	ben := h.as(h.ben, h.box)
+	tokens, account := must(t, ben.get(ben.root+"/admin/tokens"), http.StatusOK), accountOf(t, ben)
+	if !slices.Contains(buttonsOf(tokens), "Disconnect Reader") || strings.Contains(tokens.body, "Runner") || strings.Contains(tokens.body, forTheOwner+"/") {
+		t.Errorf("LCH-R9 the customers' apps are not listed alone: %.900s", tokens.reads())
 	}
-	if listed(list) != 2 {
-		t.Fatalf("LCH-AC9 the owner let two agents run the service, and of these his tokens list: %.900s", list.reads())
+	if runners(account) != 1 || strings.Contains(account.body, "Reader") {
+		t.Errorf("LCH-R9 the owner's agents are not listed alone: %.900s", account.reads())
 	}
-	if theirs := must(t, mia.get(mia.root+"/admin/tokens"), http.StatusOK); strings.Contains(theirs.body, "Runner") || strings.Contains(theirs.body, forTheOwner) {
-		t.Errorf("LCH-R9 another owner of his organization is shown the agents that run the service: %.900s", theirs.body)
-	}
-	form := list.buttonOf("Disconnect Runner")
-	for name, v := range map[string]*visitor{"another owner of his organization": mia, "somebody else": h.as(h.ada, h.acme), "nobody": h.browser()} {
-		if got := v.post(form.action, form.values); name != "nobody" && got.status != http.StatusNotFound {
-			t.Errorf("LCH-R9 %s disconnects the owner's agent, and is answered %d", name, got.status)
+	h.startsAgain(func(d *hostedDeps) { withApps(d); d.cfg.Hosted.Owner = h.ada.Username })
+	for _, who := range []access.User{h.ben, h.ada} {
+		if page := accountOf(t, h.as(who, h.box)); strings.Contains(page.body, "Runner") || strings.Contains(page.body, forTheOwner+"/") {
+			t.Errorf("LCH-R9 with somebody else as the owner %s is shown an agent of before: %.900s", who.Username, page.reads())
 		}
-	}
-	g.works("after others tried to end it,")
-	other.works("after others tried to end it,")
-
-	said(t, ben, ben.post(form.action, form.values))
-	list = must(t, ben.get(ben.root+"/admin/tokens"), http.StatusOK)
-	gone, left := g, other
-	if strings.HasPrefix(g.asksAt(forTheOwner, g.Access, "find_organizations", nil), "200 ") {
-		gone, left = other, g
-	}
-	left.works("with the other one disconnected,")
-	h.isNobody("disconnected, its access", gone.Access)
-	if p := gone.app.renews(gone.Refresh); p.status < 400 || p.Access != "" {
-		t.Errorf("LCH-R9 disconnected it renews its access: %d", p.status)
-	}
-	if n := listed(list); n != 1 {
-		t.Errorf("LCH-AC9 one of two agents is disconnected, and the list has %d", n)
 	}
 }
 

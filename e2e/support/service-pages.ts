@@ -313,6 +313,17 @@ const asksToRunIt = async ({ page, hosted }: Here, client = 'Claude') => {
   await page.goto(path);
   await heading(page, new RegExp(client));
 };
+/** Lets such an agent in, which is connected once it has fetched its token. */
+const letsRunIt = async ({ page, hosted }: Here, client: string) => {
+  const { path, verifier } = await appThatAsks(hosted.url, client, { at: '/service', redirect: `${hosted.url}/success` });
+  await page.goto(path);
+  await button(page, 'Allow').click();
+  await page.waitForURL('**/success?*');
+  const asks = new URLSearchParams(path.split('?')[1]);
+  const got = await fetch(`${hosted.url}/service/oauth/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code',
+    code: new URL(page.url()).searchParams.get('code')!, client_id: asks.get('client_id')!, redirect_uri: asks.get('redirect_uri')!, code_verifier: verifier }) });
+  expect(got.status, 'the agent gets a token').toBe(200);
+};
 /** An invite from the owner, and the page of its link in this browser. */
 const invited = async ({ as, hosted, mail, page }: Here, email: string, role?: string) => {
   const from = await as(owner);
@@ -603,6 +614,11 @@ export const ofTheService: ServiceState[] = [
 
   // The account, and another email.
   { name: 'account', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.hosted' },
+  { name: 'account, of whoever runs the service, with two agents', template: 'account.html', who: owner, path: at('/admin/account'), drawn: { not: '"settings.account.hosted" with the connected apps of "settings.tokens" as a card of its own' }, act: async (here) => {
+    for (const client of ['Claude', 'Assistant'.repeat(8)]) await letsRunIt(here, client);
+    await here.page.goto(here.hosted.at(first, '/admin/account'));
+    await expect(button(here.page, /^Disconnect /)).toHaveCount(2);
+  } },
   { name: 'account, another email with mistakes', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.errors', act: async ({ page }) => {
     await sentAsItIs(page);
     await asksForAnotherEmail(page, 'moved@boxworks', 'a passphrase that is wrong');

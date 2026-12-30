@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -111,6 +112,9 @@ func TestAReasonThatNoCustomerCanBeToldIsRefused(t *testing.T) { // LCH-R11
 			args["reason"] = reason
 		}
 		told := g.refused("with "+what+" for a reason", "suspend_organization", args)
+		if _, wrong := service.ReasonToTell(fmt.Sprint(reason)); reason != nil && wrong != nil && !errors.Is(wrong, service.ErrNoReason) && !strings.Contains(told, wrong.Error()) {
+			t.Errorf("LCH-R11 with %s for a reason it is told %.300s, want the words of the command: %q", what, told, wrong)
+		}
 		if strings.Contains(told, "evil") {
 			t.Errorf("LCH-R11 with %s for a reason it is told %.300s, which repeats it", what, told)
 		}
@@ -171,12 +175,18 @@ func TestOtherLimitsHoldUntilTheirLastDay(t *testing.T) { // LCH-R11
 		}
 		isAsWritten(t, "LCH-R11 what it may now, as is told", is.Limits, g.looksAt(h.acme).Limits)
 	}
-	// Today is a day too, and what is nothing is a number: no message more.
-	g.uses("set_limits", h.aLimit(map[string]any{"limits": map[string]any{"messages": 0}, "last_day": h.now().UTC().Format(time.DateOnly)}), nil)
-	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 0 || is.LimitsLastDay == "" {
-		t.Errorf("LCH-R11 with none until today it says %+v", is)
+	// They end early by another last day, and tomorrow is the first that is taken. What is nothing is a number: no message more.
+	tomorrow := h.now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+	g.uses("set_limits", h.aLimit(map[string]any{"limits": map[string]any{"messages": 0}, "last_day": tomorrow}), nil)
+	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 0 || is.LimitsLastDay != tomorrow {
+		t.Errorf("LCH-R11 with none until tomorrow it says %+v", is)
 	}
-	h.later(24 * time.Hour)
+	for _, one := range g.tools() {
+		if one.Name == "set_limits" && !(strings.Contains(one.Description, "early") && strings.Contains(one.Description, "new last day")) {
+			t.Errorf("LCH-R11 set_limits doesn't say that other limits end early by a new last day: %q", one.Description)
+		}
+	}
+	h.later(48 * time.Hour)
 	g = h.run()
 	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 100 || is.LimitsLastDay != "" {
 		t.Errorf("LCH-R11 the day after it says %+v, want what the plan has", is)
@@ -196,7 +206,7 @@ func TestOtherLimitsWithoutAnEndAreRefused(t *testing.T) { // LCH-R11
 		return map[string]any{"limits": map[string]any{name: value}}
 	}
 	for what, change := range map[string]map[string]any{
-		"no last day": {"last_day": nil}, "an empty last day": {"last_day": ""}, "yesterday": {"last_day": h.now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)}, "a day that there isn't": {"last_day": "2031-02-30"},
+		"no last day": {"last_day": nil}, "an empty last day": {"last_day": ""}, "today": {"last_day": h.now().UTC().Format(time.DateOnly)}, "yesterday": {"last_day": h.now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)}, "a day that there isn't": {"last_day": "2031-02-30"},
 		"a day in other words": {"last_day": "next week"}, "a day with a time": {"last_day": "2031-02-03T04:05:06Z"}, "a number for a day": {"last_day": 20310203}, "never": {"last_day": "9999999-01-01"},
 		"no limits": {"limits": nil}, "limits with nothing in them": {"limits": map[string]any{}}, "a limit that is null": one("messages", nil), "a list of limits": {"limits": []int{1}},
 		"a limit that there isn't": one("price", 0), "one that there is, with one that there isn't": {"limits": map[string]any{"messages": 1, "plan": "x"}},

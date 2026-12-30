@@ -352,7 +352,7 @@ export const ofTheOwner: Omit<OnlyThere, 'sentences'> & { forAgents: string[] } 
   pages: ['/service/oauth/authorize'], posts: ['/service/oauth/authorize'],
   /** What an agent asks, and no person: hosted_owner_*_test.go. */
   forAgents: ['/service/mcp', '/service/oauth/register', '/service/oauth/token', '/service/apps/{id}/disconnect', '/.well-known/oauth-protected-resource/service/mcp', '/.well-known/oauth-authorization-server/service'],
-  templates: ['service_approve.html'], partsOf: {},
+  templates: ['service_approve.html'], partsOf: { 'account.html': { says: ['Agents that run the service'] } },
 };
 
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */

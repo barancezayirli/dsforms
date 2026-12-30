@@ -87,7 +87,7 @@ test('LCH-AC9: by keyboard alone, and what is wrong is told with the ticks', asy
 });
 
 for (const javaScriptEnabled of [true, false]) {
-  test(`LCH-AC9, LCH-R9: ${javaScriptEnabled ? 'with a script' : 'without a script'} an agent is let in, is on the page of tokens, and is disconnected`, async ({ browserOf, hosted }) => {
+  test(`LCH-AC9, LCH-R9: ${javaScriptEnabled ? 'with a script' : 'without a script'} an agent is let in, is on the account page, and is disconnected`, async ({ browserOf, hosted }) => {
     const page = await (await browserOf(ben, { javaScriptEnabled })).newPage();
     const { path, verifier } = await asked(page, hosted.url);
     await button(page, 'Allow').click();
@@ -103,10 +103,11 @@ for (const javaScriptEnabled of [true, false]) {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).status;
     expect(await works(), 'the agent is let in').toBe(200);
 
-    await page.goto(hosted.at('Boxworks', '/admin/tokens'));
+    await page.goto('/admin/account');
     await button(page, 'Disconnect Claude').click();
     if (javaScriptEnabled) await page.getByRole('dialog').getByRole('button', { name: /^Disconnect/ }).click();
     await expect(button(page, 'Disconnect Claude')).toHaveCount(0);
+    expect(new URL(page.url()).pathname, 'the owner is on the account page again').toMatch(/\/admin\/account$/);
     expect(await works(), 'its access ended at once').toBe(404);
   });
 }
