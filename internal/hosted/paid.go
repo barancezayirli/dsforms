@@ -8,13 +8,16 @@ package hosted
 //
 // A payment that was seen is judged, or named as one that couldn't be. Where a night can tell
 // nothing of one, it stays to be judged (service.PaidCheck: Due, and Looked, the moment up to
-// which the payments of it are judged).
+// which the payments of it are judged). That its month is over by then changes nothing: what there
+// was is kept with how the subscription stands (paid_over.go).
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
@@ -35,41 +38,33 @@ const (
 	paidMargin, paidFirst, paidLongest = 24 * time.Hour, 8 * 24 * time.Hour, 40 * 24 * time.Hour
 )
 
-// unjudged is said of a payment whose month is over, where nothing here says any more what
-// there was in that month. Stripe doesn't keep it, so it is not guessed.
-const unjudged = "paid in a month that is over, which couldn't be judged in time"
-
 // billed is how long after a month began its bill is surely confirmed, and unpaid how long
 // after that a month without a paid bill is one that nobody paid.
 const billed, unpaid = 2 * time.Hour, 24 * time.Hour
 
 // paidNight is what a comparison knows of what was paid.
 type paidNight struct {
-	lately map[string]time.Time // of each customer on the list, when the last payment was
-	since  time.Time            // from when on the list was asked for
-	kept   map[string]service.PaidCheck
-	blind  bool // what was kept can't be read: nothing is judged or told
-	whole  bool // nothing went wrong so far
+	lately map[string]time.Time         // of each customer on the list, when the last payment was
+	since  time.Time                    // from when on the list was asked for
+	kept   map[string]service.PaidCheck // as the night began
+	whole  bool                         // nothing went wrong so far
 }
 
 // verdict is what a look says of one organization.
 type verdict struct {
-	line  string    // what differs, "" for nothing
-	month time.Time // the end of the paid month
-	known bool      // else nothing is known of the running month, and what was found before stays
+	line  string    // what differs in the running month, "" for nothing
+	month time.Time // the end of that month
+	known bool      // else nothing is known of it, and what was found before stays
+	over  []string  // what differs in months that are over
 	upTo  time.Time // the last payment that was judged, zero for none
-	aside bool      // it is suspended: nothing is said of it, also not what was still to be told
 }
 
 // paidLately reads what the last nights kept, and the list of what was paid lately. With an
 // error the night is not whole, and what could be read is there.
 func (b *Background) paidLately(ctx context.Context, begun, asked time.Time) (*paidNight, error) {
-	p := &paidNight{lately: map[string]time.Time{}, kept: map[string]service.PaidCheck{}}
-	kept, err := b.o.Main.PaidChecks()
-	if err == nil {
-		p.kept = kept
-	}
-	p.blind = err != nil
+	p := &paidNight{lately: map[string]time.Time{}}
+	var err error
+	p.kept, err = b.o.Main.PaidChecks()
 	since := asked.Add(-paidFirst)
 	last, noted := b.o.Main.PaidNight()
 	// A night noted in the future is one of a clock that ran ahead, and counts as none.
@@ -115,35 +110,52 @@ func (p *paidNight) newest(customer string, listed []pay.Subscription) time.Time
 	return newest
 }
 
-// keep changes what is kept of one, and writes it where that is a change.
-func (b *Background) keep(p *paidNight, organization string, change func(*service.PaidCheck)) error {
-	now := p.kept[organization]
-	change(&now)
-	if p.blind || now == p.kept[organization] {
+// checked is what is kept of one organization now.
+func (b *Background) checked(organization string) (service.PaidCheck, error) {
+	all, err := b.o.Main.PaidChecks(organization)
+	return all[organization], err
+}
+
+// keep changes what is kept of one, and writes it where that is a change. It has the organization's
+// turn for that: a look that goes on by day writes there too.
+func (b *Background) keep(ctx context.Context, organization string, change func(*service.PaidCheck)) error {
+	// Also once a stop begins, which ends whatever has the turn: what was told is noted.
+	release, _ := b.turnAt(context.WithoutCancel(ctx), organization)
+	defer release()
+	return b.keepInTurn(organization, change)
+}
+
+func (b *Background) keepInTurn(organization string, change func(*service.PaidCheck)) error {
+	was, err := b.checked(organization)
+	if err != nil {
+		return err
+	}
+	now := was
+	if change(&now); now == was {
 		return nil
 	}
-	p.kept[organization] = now
 	return b.o.Main.KeepPaidCheck(organization, now)
+}
+
+// owe has a line be told whatever comes after it, beside those that are still to be told.
+func owe(c *service.PaidCheck, line string) {
+	switch {
+	case isOwed(*c, line):
+	case c.Owed == "":
+		c.Owed = line
+	default:
+		c.Owed += between + line
+	}
+}
+
+const between = "; "
+
+func isOwed(c service.PaidCheck, line string) bool {
+	return slices.Contains(strings.Split(c.Owed, between), line)
 }
 
 // toJudge says that there is a payment of one that isn't judged yet.
 func toJudge(c service.PaidCheck, newest time.Time) bool { return c.Due || newest.After(c.Looked) }
-
-// judgedOrNot keeps how far one is judged after a look: up to the payments that it judged.
-// Where it could say nothing of the running month and there is a payment to judge, it stays to
-// be judged.
-func (b *Background) judgedOrNot(p *paidNight, organization string, says verdict, newest time.Time) error {
-	return b.keep(p, organization, func(c *service.PaidCheck) {
-		due := !says.known && toJudge(*c, newest)
-		if says.upTo.After(c.Looked) {
-			c.Looked = says.upTo
-		}
-		c.Due = due
-		if due && c.Looked.IsZero() {
-			c.Looked = p.since
-		}
-	})
-}
 
 // lookAndJudge looks at one, with patience, and holds what was paid beside what is there. That
 // is done too where a later step of the look fails, as closing what waits for the bank: how it
@@ -152,15 +164,12 @@ func (b *Background) judgedOrNot(p *paidNight, organization string, says verdict
 // before each try. newest is the last payment that the list has of it. The error is the look's,
 // or that of the judging.
 func (b *Background) lookAndJudge(ctx context.Context, begun time.Time, p *paidNight, organization string, newest time.Time, reason why, again func()) error {
-	// What was here before the look is all that says what there was in a month that is over.
-	before, err := b.o.Main.Standing(organization)
+	kept, err := b.o.Main.Standing(organization)
 	if err != nil {
 		return err
 	}
-	// A suspended one, and one whose restore is under way, is not named.
-	deeds, err := b.deedsOf(organization)
-	if err != nil {
-		return err
+	if kept.State == pay.Ended && !slices.ContainsFunc(reason.listed, func(s pay.Subscription) bool { return s.State != pay.Ended }) {
+		return b.judgeEnded(ctx, begun, p, organization, kept.Subscription, newest)
 	}
 	var first, second []pay.Subscription
 	reason.found = &first
@@ -168,21 +177,15 @@ func (b *Background) lookAndJudge(ctx context.Context, begun time.Time, p *paidN
 		again()
 		return b.look(ctx, organization, reason)
 	})
-	// A look that lifted a pause of ours has written it down beside what was read here.
-	b.takeLifted(p, organization)
 	if first == nil {
-		return errors.Join(looked, b.judgedOrNot(p, organization, verdict{}, newest))
+		return errors.Join(looked, b.judged(ctx, p, organization, verdict{}, newest))
 	}
-	was := beforeLook{organization: organization, before: before, p: p}
-	says := verdict{aside: true}
-	if _, is := deeds.suspended(); !is && deeds.owes == "" {
-		if says, err = b.heldBeside(was, first); err != nil {
-			return errors.Join(looked, err)
-		}
+	says, err := b.heldBeside(ctx, p, organization, newest, first)
+	if err != nil {
+		return errors.Join(looked, err)
 	}
-	if says.line != "" && says.line != p.kept[organization].Differs {
+	if len(says.over) > 0 || says.line != "" && says.line != p.kept[organization].Differs {
 		looked = b.patiently(ctx, begun, func() error { return b.look(ctx, organization, why{found: &second}) })
-		b.takeLifted(p, organization)
 		// What has ended is found by the first read alone: it stays as that one says.
 		now, err := b.o.Main.Standing(organization)
 		if err != nil {
@@ -190,21 +193,14 @@ func (b *Background) lookAndJudge(ctx context.Context, begun time.Time, p *paidN
 		}
 		switch _, again := byID(second, now.Subscription); {
 		case again:
-			if says, err = b.heldBeside(was, second); err != nil {
+			if says, err = b.heldBeside(ctx, p, organization, newest, second); err != nil {
 				return errors.Join(looked, err)
 			}
 		case looked != nil:
-			return errors.Join(looked, b.judgedOrNot(p, organization, verdict{}, newest))
+			says = verdict{}
 		}
 	}
-	return errors.Join(looked, b.judged(p, organization, says), b.judgedOrNot(p, organization, says, newest))
-}
-
-// beforeLook is what a look is held beside: what was here before it.
-type beforeLook struct {
-	organization string
-	before       pay.Standing
-	p            *paidNight
+	return errors.Join(looked, b.judged(ctx, p, organization, says, newest))
 }
 
 func byID(all []pay.Subscription, id string) (pay.Subscription, bool) {
@@ -215,17 +211,18 @@ func byID(all []pay.Subscription, id string) (pay.Subscription, bool) {
 	return all[i], true
 }
 
-// heldBeside is what differs after a look that found these: of the month that is running, and
-// of one that is over in which something was paid that no night has judged.
-func (b *Background) heldBeside(h beforeLook, found []pay.Subscription) (verdict, error) {
-	d, err := b.deedsOf(h.organization)
+// heldBeside is what differs after a look that found these: of the month that is running, and of
+// those that are over in which something was paid that no night has judged. Of one that is suspended,
+// or whose restore is under way, nothing is known.
+func (b *Background) heldBeside(ctx context.Context, p *paidNight, organization string, newest time.Time, found []pay.Subscription) (verdict, error) {
+	d, err := b.deedsOf(organization)
 	if err != nil {
 		return verdict{}, err
 	}
-	if _, is := d.suspended(); is || d.owes != "" {
-		return verdict{aside: true}, nil
+	if d.shut() {
+		return verdict{}, nil
 	}
-	kept, err := b.o.Main.Standing(h.organization)
+	kept, err := b.o.Main.Standing(organization)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -233,109 +230,93 @@ func (b *Background) heldBeside(h beforeLook, found []pay.Subscription) (verdict
 	if !is {
 		return verdict{known: kept.State == pay.Ended}, nil
 	}
-	// What is failing or disputed is told of elsewhere, and is not settled. Nor is a change that
-	// was won after it had lapsed.
-	if sub.State != pay.Ended && sub.State != pay.Active ||
-		slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
-			return p.Disputed || p.Until.Equal(sub.PaidUntil) && pay.WonTooLate(p)
-		}) {
+	if !settled(sub) {
 		return verdict{}, nil
 	}
 	sold, err := b.soldNames()
 	if err != nil {
 		return verdict{}, err
 	}
-	past := b.monthsOver(h, kept, sub, sold)
+	c, err := b.checked(organization)
+	if err != nil {
+		return verdict{}, err
+	}
 	out := verdict{known: true}
 	if sub.State != pay.Ended {
-		if out, err = b.running(h.organization, d, kept, sub, sold); err != nil {
+		if out, err = b.running(organization, d, kept, sub, sold); err != nil {
 			return verdict{}, err
 		}
 	}
-	// Here it may have ended with the month, while Stripe has not turned it yet: that is judged
-	// by running.
-	if past.upTo.After(out.upTo) {
-		out.upTo = past.upTo
+	over, err := b.monthsOver(p, c, sub, sold)
+	if err != nil {
+		return verdict{}, err
 	}
-	switch {
-	case past.line == "":
-	case out.line == "":
-		out.line, out.month = past.line, past.month
-	default:
-		out.line += "; " + past.line
+	if over.waits { // only as far as that: what comes after it is judged with it
+		out.upTo, out.known = time.Time{}, false
+	}
+	all := []monthsPaid{over}
+	if toJudge(c, newest) {
+		before, err := b.before(ctx, p, organization, c, sub, sold)
+		if err != nil || before.waits {
+			return verdict{}, err
+		}
+		all = []monthsPaid{before, over}
+	}
+	for _, one := range all {
+		out.over = append(out.over, one.lines...)
+		if one.upTo.After(out.upTo) {
+			out.upTo = one.upTo
+		}
 	}
 	return out, nil
 }
 
-// monthsOver judges what was paid in a month that is over and that no night has judged. What
-// there was in it is told by what was here before the look, where that was still of that month.
-// Where it wasn't, a month in which something was bought that isn't there any more is named as
-// one that couldn't be judged.
-func (b *Background) monthsOver(h beforeLook, kept pay.Standing, sub pay.Subscription, sold soldNames) (out verdict) {
-	c := h.p.kept[h.organization]
-	after := c.Looked
-	if after.IsZero() {
-		after = h.p.since
-	}
-	at := b.now()
-	var until time.Time // the newest such month
-	for _, one := range sub.Payments {
-		if !one.At.After(after) || pay.WentBack(one) || pay.WonTooLate(one) || one.Until.After(at) || !one.Until.Before(sub.PaidUntil) && sub.State != pay.Ended {
-			continue
-		}
-		if one.At.After(out.upTo) {
-			out.upTo = one.At
-		}
-		if one.Until.After(until) {
-			until = one.Until
-		}
-	}
-	if until.IsZero() {
-		return out
-	}
-	last := pay.MonthBegins(until).Add(-time.Second)
-	paid, whole, ok := paidIn(sub, until, last)
-	if !ok {
-		return out
-	}
-	out.month = until
-	now := kept.At(b.now()).Prices
-	if h.before.Subscription != sub.ID || h.before.State != pay.Active || !h.before.PaidUntil.Equal(until) {
-		// What was bought in it and is there still was not lost. Else it can't be said any more.
-		var bought []pay.Price
-		for _, one := range sub.Payments {
-			if one.Change && one.Until.Equal(until) && !pay.WentBack(one) {
-				bought = append(bought, one.Prices...)
-			}
-		}
-		// One that ended at another time than with that month was ended on purpose.
-		onPurpose := sub.State == pay.Ended && sub.EndedAt.Sub(until).Abs() > 24*time.Hour
-		if !onPurpose && differsFrom(bought, now, false) {
-			out.line = unjudged
-		}
-		return out
-	}
-	has := h.before.At(last).Prices
-	if differsFrom(paid, has, whole) {
-		out.line = "paid " + sold.of(paid) + ", has " + sold.of(has)
-	}
-	return out
+// settled says that nothing of the payments of sub is open: what is failing or disputed is told of
+// elsewhere. Nor is a change that was won after it had lapsed.
+func settled(sub pay.Subscription) bool {
+	return (sub.State == pay.Ended || sub.State == pay.Active) && !slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
+		return p.Disputed || p.Until.Equal(sub.PaidUntil) && pay.WonTooLate(p)
+	})
 }
 
-// paidIn is what was paid for the month that ends at until. whole is false where the month's own
-// bill isn't paid and only what was bought in it is: then what is paid need not be all that there
-// is. ok is false where nothing of the month is paid.
-func paidIn(sub pay.Subscription, until, last time.Time) (paid []pay.Price, whole, ok bool) {
-	if paid, ok = pay.PaidFor(sub, until, last); ok {
-		return paid, true, true
+// paidIn is what was paid for the month that ends at until, beside what there was as it ended. whole is
+// false where the month's own bill isn't paid and only what was bought in it is: then what is paid need
+// not be all that there is. ok is false where nothing of the month is paid.
+func (all soldNames) paidIn(sub pay.Subscription, until time.Time, has []pay.Price) (paid []pay.Price, whole, ok bool) {
+	if paid, ok = pay.PaidFor(sub, until, pay.LastMoment(until)); ok {
+		// More of it can have gone back than by its bills alone, for a wish that Stripe didn't take.
+		if pay.LeftFor(sub, until, has) {
+			paid = has
+		}
+		return all.onePlan(paid), true, true
 	}
-	for _, one := range sub.Payments {
-		// What a change took the place of is credited on its bill, paid for or not.
-		if one.Change && one.Until.Equal(until) && !pay.WentBack(one) {
-			paid, ok = append(paid, one.Prices...), true
+	paid = all.bought(sub, until)
+	return paid, false, len(paid) > 0
+}
+
+// bought is what was bought for the month that ends at until, and stood as it ended.
+func (all soldNames) bought(sub pay.Subscription, until time.Time) (out []pay.Price) {
+	for _, one := range pay.Bought(sub, until) {
+		out = append(out, one.Prices...)
+	}
+	return all.onePlan(out)
+}
+
+// onePlan is these with the last plan of them alone, where they are in the order in which they were
+// bought: it takes the place of the one before it, also where its bill doesn't say so, as in the last
+// minutes of a month, when what is left of that one comes to nothing.
+func (all soldNames) onePlan(prices []pay.Price) []pay.Price {
+	isPlan := func(p pay.Price) bool {
+		return slices.ContainsFunc(all, func(one soldName) bool { return one.plan && one.product == p.Product })
+	}
+	var out []pay.Price
+	seen := false
+	for _, p := range slices.Backward(prices) {
+		if is := isPlan(p); !is || !seen {
+			out, seen = append(out, p), seen || is
 		}
 	}
-	return paid, false, ok
+	return out
 }
 
 // differsFrom says whether what was paid is not what there is. Where not all of the month is
@@ -363,8 +344,7 @@ func (b *Background) running(organization string, d deeds, kept pay.Standing, su
 	if _, late := latePurchase(plans, sub); late {
 		return verdict{}, nil
 	}
-	// Choices are kept to the full second, so the last moment of a month is a second before the next.
-	last := pay.MonthBegins(sub.PaidUntil).Add(-time.Second)
+	last := pay.LastMoment(sub.PaidUntil)
 	has := waited(pay.StandsDue(sub, last), change)
 	if has.State == pay.Ended {
 		return verdict{known: true}, nil
@@ -372,7 +352,7 @@ func (b *Background) running(organization string, d deeds, kept pay.Standing, su
 	if has.State != pay.Active {
 		return verdict{}, nil
 	}
-	paid, whole, ok := paidIn(sub, sub.PaidUntil, last)
+	paid, whole, ok := sold.paidIn(sub, sub.PaidUntil, has.Prices)
 	billedFor := slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool { return !p.Change && p.Until.Equal(sub.PaidUntil) })
 	if !whole && sub.Paused { // nothing is charged while it is paused: what was paid last
 		if before, is := pay.PaidFor(sub, time.Time{}, last); is {
@@ -382,9 +362,7 @@ func (b *Background) running(organization string, d deeds, kept pay.Standing, su
 	// A month without a paid bill, well after it began, is one that nobody paid: unless we had
 	// it paused when it was to be charged, and so nothing was asked for.
 	began := sub.PaidUntil.AddDate(0, -1, 0)
-	free := slices.ContainsFunc(d.spans, func(s span) bool {
-		return s.from.Before(began.Add(billed)) && (s.to.IsZero() || s.to.After(began))
-	})
+	free := d.freeAt(began)
 	// While its bill is still to come, what a change brought says nothing of the month yet.
 	due := b.now().Sub(began) > unpaid
 	if !ok && !billedFor && !free && due {
@@ -421,61 +399,37 @@ func (b *Background) running(organization string, d deeds, kept pay.Standing, su
 		out.line += ", Stripe goes on with " + sold.of(there)
 	}
 	if sub.Paused {
-		out.line += ", paused at Stripe"
+		out.line += pausedThere
 	}
 	return out, nil
 }
 
-// restoredLately says that the log has a restore of the last days: a pause of ours that is found
-// now is one of that suspension, asked for before it and landed after.
-func (d deeds) restoredLately(now time.Time) bool {
-	n := len(d.spans)
-	return n > 0 && !d.spans[n-1].to.IsZero() && now.Sub(d.spans[n-1].to) < 8*24*time.Hour
-}
-
-// notePaused writes down a pause of ours that is lifted and that the log doesn't account for, as
-// one from before a copy was put back, so that whoever runs the service is told at night.
+// notePaused writes down a pause of ours that is lifted and that is of no suspension of the log, as
+// one from before a copy was put back, so that whoever runs the service is told at night. It is
+// called in the organization's turn.
 func (b *Background) notePaused(organization string, kept pay.Standing, sub pay.Subscription) error {
-	all, err := b.o.Main.PaidChecks()
-	if err != nil {
-		return err
-	}
 	sold, err := b.soldNames()
 	if err != nil {
 		return err
 	}
-	last := pay.MonthBegins(sub.PaidUntil).Add(-time.Second)
-	paid, _, ok := paidIn(sub, sub.PaidUntil, last)
+	has := kept.At(b.now()).Prices
+	paid, _, ok := sold.paidIn(sub, sub.PaidUntil, has)
 	if !ok {
-		paid, _ = pay.PaidFor(sub, time.Time{}, last)
+		paid, _ = pay.PaidFor(sub, time.Time{}, pay.LastMoment(sub.PaidUntil))
 	}
-	line := "paid " + sold.of(paid) + ", has " + sold.of(kept.At(b.now()).Prices) + ", paused at Stripe"
-	c := all[organization]
-	c.Told = c.Told && c.Differs == line
-	// With no month: being lifted mends nothing, so a later look doesn't drop it untold.
-	c.Differs, c.Month = line, time.Time{}
-	b.mu.Lock()
-	b.till.lifted[organization] = true
-	b.mu.Unlock()
-	return b.o.Main.KeepPaidCheck(organization, c)
+	line := "paid " + sold.of(paid) + ", has " + sold.of(has) + pausedThere
+	return b.keepInTurn(organization, func(c *service.PaidCheck) {
+		if !strings.HasSuffix(c.Differs, pausedThere) {
+			owe(c, line)
+		} else if !c.Told { // a night has found it, while Stripe doesn't take that it ends
+			c.Told = true
+			owe(c, c.Differs)
+		}
+	})
 }
 
-// takeLifted takes over what a look wrote down of a pause that it lifted.
-func (b *Background) takeLifted(p *paidNight, organization string) {
-	b.mu.Lock()
-	lifted := b.till.lifted[organization]
-	delete(b.till.lifted, organization)
-	b.mu.Unlock()
-	if !lifted || p.blind {
-		return
-	}
-	all, err := b.o.Main.PaidChecks()
-	if err != nil {
-		p.blind = true
-		return
-	}
-	p.kept[organization] = all[organization]
-}
+// pausedThere ends what is said of one that is paused at Stripe.
+const pausedThere = ", paused at Stripe"
 
 // sameProducts says whether two lists of prices are for the same things: a price from before is
 // for the same as the one of now.
@@ -490,7 +444,12 @@ func sameProducts(a, b []pay.Price) bool {
 }
 
 // soldNames are what is sold, or was, the plans first, each with its place.
-type soldNames []struct{ product, name string }
+type soldNames []soldName
+
+type soldName struct {
+	product, name string
+	plan          bool
+}
 
 func (b *Background) soldNames() (soldNames, error) {
 	plans, err := b.o.Main.Plans()
@@ -502,14 +461,11 @@ func (b *Background) soldNames() (soldNames, error) {
 		return nil, err
 	}
 	var all soldNames
-	add := func(product, name string) {
-		all = append(all, struct{ product, name string }{product, name})
-	}
 	for _, one := range plans {
-		add(one.Product, one.Name)
+		all = append(all, soldName{one.Product, one.Name, true})
 	}
 	for _, one := range extras {
-		add(one.Product, one.Name)
+		all = append(all, soldName{one.Product, one.Name, false})
 	}
 	return all, nil
 }
@@ -524,7 +480,7 @@ func (all soldNames) of(prices []pay.Price) string {
 		}
 	}
 	for _, p := range prices {
-		if !slices.ContainsFunc(all, func(one struct{ product, name string }) bool { return one.product == p.Product }) {
+		if !slices.ContainsFunc(all, func(one soldName) bool { return one.product == p.Product }) {
 			unknown++
 		}
 	}
@@ -537,40 +493,58 @@ func (all soldNames) of(prices []pay.Price) string {
 	return sqlfile.List(out)
 }
 
-// judged keeps what a look says. What was told is forgotten once it is right, so that it is told
-// when it comes back. What is still to be told is dropped where it was mended within its month:
-// that the month is over mends nothing.
-func (b *Background) judged(p *paidNight, organization string, says verdict) error {
-	forget := func(c *service.PaidCheck) { c.Differs, c.Month, c.Told = "", time.Time{}, false }
-	return b.keep(p, organization, func(c *service.PaidCheck) {
-		switch {
-		case says.aside:
-			if !c.Told {
-				forget(c)
-			}
-		case says.line != "":
-			if c.Differs != says.line {
-				c.Differs, c.Month, c.Told = says.line, says.month, false
-			}
-		case !says.known:
-		case c.Told || says.month.Equal(c.Month):
-			forget(c)
+// judged keeps what a look says, and how far one is judged after it. Where nothing is known of the
+// running month and there is a payment to judge, it stays to be judged. What was told is forgotten once
+// it is right, so that it is told when it comes back. What is still to be told of the running month
+// gives way to what is so now, and that of a month that is over is told whatever comes.
+func (b *Background) judged(ctx context.Context, p *paidNight, organization string, says verdict, newest time.Time) error {
+	return b.keep(ctx, organization, func(c *service.PaidCheck) {
+		due := !says.known && toJudge(*c, newest)
+		if says.upTo.After(c.Looked) {
+			c.Looked = says.upTo
+		}
+		if c.Due = due; due && c.Looked.IsZero() {
+			c.Looked = p.since
+		}
+		for _, line := range says.over {
+			owe(c, line)
+		}
+		if says.line == c.Differs || says.line == "" && !says.known {
+			return
+		}
+		if c.Differs != "" && !c.Told && !c.Month.Equal(says.month) {
+			owe(c, c.Differs)
+		}
+		c.Differs, c.Month, c.Told = says.line, says.month, false
+		if says.line == "" {
+			c.Month = time.Time{}
+		} else if isOwed(*c, says.line) { // and so it is told
+			c.Told = true
 		}
 	})
 }
 
-// tellDiffering writes to whoever runs the service, in one email, what differs and wasn't told.
-func (b *Background) tellDiffering(p *paidNight, organizations []service.Organization) error {
-	if p.blind {
-		return nil
+// tellDiffering writes to whoever runs the service, in one email, what differs and wasn't told. Of one
+// that is suspended, or whose restore is under way, it waits.
+func (b *Background) tellDiffering(ctx context.Context) error {
+	kept, err := b.o.Main.PaidChecks()
+	if err != nil {
+		return err
 	}
-	var untold []string
-	for _, one := range organizations {
-		if kept := p.kept[one.ID]; kept.Differs != "" && !kept.Told {
-			untold = append(untold, one.ID)
+	log, err := b.o.Main.ServiceLog()
+	if err != nil {
+		return err
+	}
+	deeds, said := readDeeds(log), map[string]string{}
+	for id, c := range kept {
+		if c.Differs != "" && !c.Told {
+			owe(&c, c.Differs)
+		}
+		if c.Owed != "" && !deeds[id].shut() {
+			said[id] = c.Owed
 		}
 	}
-	slices.Sort(untold)
+	untold := slices.Sorted(maps.Keys(said))
 	if len(untold) == 0 {
 		return nil
 	}
@@ -578,14 +552,18 @@ func (b *Background) tellDiffering(p *paidNight, organizations []service.Organiz
 	named := untold[:min(len(untold), mostNamed)]
 	var lines []string
 	for _, id := range named {
-		lines = append(lines, sender.OneLine(id, sender.BreaksOrTurns)+": "+p.kept[id].Differs)
+		lines = append(lines, sender.OneLine(id, sender.BreaksOrTurns)+": "+said[id])
 	}
 	if !b.toRunner("the email about what was paid", differingEmail(lines, len(untold)-len(named))) {
 		return nil
 	}
 	var failed []error
 	for _, id := range named {
-		failed = append(failed, b.keep(p, id, func(c *service.PaidCheck) { c.Told = true }))
+		failed = append(failed, b.keep(ctx, id, func(c *service.PaidCheck) {
+			// What a look has added since is still to be told.
+			c.Owed = strings.TrimPrefix(strings.TrimPrefix(c.Owed, kept[id].Owed), between)
+			c.Told = c.Told || c.Differs != "" && c.Differs == kept[id].Differs
+		}))
 	}
 	return errors.Join(failed...)
 }

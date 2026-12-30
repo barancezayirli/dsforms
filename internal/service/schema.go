@@ -234,7 +234,9 @@ CREATE TABLE IF NOT EXISTS paid_checks (
     due             INTEGER NOT NULL DEFAULT 0,
     differs         TEXT NOT NULL DEFAULT '',
     month           INTEGER NOT NULL DEFAULT 0,
-    told            INTEGER NOT NULL DEFAULT 0
+    told            INTEGER NOT NULL DEFAULT 0,
+    owed            TEXT NOT NULL DEFAULT '',
+    months          TEXT NOT NULL DEFAULT '' -- as JSON, written with how the subscription stands
 );
 
 CREATE TABLE IF NOT EXISTS paid_night (

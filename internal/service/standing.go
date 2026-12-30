@@ -240,6 +240,9 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 			return err
 		}
 	}
+	if err := keepMonth(tx, organization, s); err != nil {
+		return err
+	}
 	if err := keepMissing(tx, organization, s); err != nil {
 		return err
 	}

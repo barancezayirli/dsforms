@@ -98,8 +98,9 @@ func (b *Background) suspendedNow(organization string) bool {
 	return is || err != nil
 }
 
-// span is a time for which an organization was suspended; to is zero while it still is.
-type span struct{ from, to time.Time }
+// span is a time for which an organization was suspended; to is zero while it still is. charged is when
+// Stripe had taken that its months are charged again, zero until then.
+type span struct{ from, to, charged time.Time }
 
 // deeds is what the log says of one organization.
 type deeds struct {
@@ -117,11 +118,30 @@ func (d deeds) suspended() (since time.Time, is bool) {
 	return time.Time{}, false
 }
 
+// shut says that it is suspended, or that Stripe hasn't taken yet that it is open again.
+func (d deeds) shut() bool {
+	_, is := d.suspended()
+	return is || d.owes != ""
+}
+
 // takenMeanwhile says of a payment that it was taken while the organization was suspended.
 func (d deeds) takenMeanwhile(p pay.Payment) bool {
 	return slices.ContainsFunc(d.spans, func(s span) bool {
 		return takenAfter(s.from)(p) && (s.to.IsZero() || p.At.Before(s.to))
 	})
+}
+
+// freeAt says that the month that began then was not charged for one of these: its pause is over only once
+// Stripe has taken that.
+func (d deeds) freeAt(began time.Time) bool {
+	return slices.ContainsFunc(d.spans, func(s span) bool {
+		return s.from.Before(began.Add(billed)) && (s.charged.IsZero() || s.charged.After(began))
+	})
+}
+
+// knows says that one of these began at this moment, which a pause of ours says that it is for.
+func (d deeds) knows(since time.Time) bool {
+	return slices.ContainsFunc(d.spans, func(s span) bool { return s.from.Equal(since) })
 }
 
 // readDeeds reads the lines of the log that are about each organization.
@@ -142,6 +162,11 @@ func readDeeds(lines []service.LogLine) map[string]deeds {
 			d.owes = ""
 		case l.Did == service.DidCharge && l.End == service.EndDone && d.owes == service.DidCharge:
 			d.owes = ""
+			for n := range d.spans { // also one that was suspended again before Stripe took it
+				if d.spans[n].charged.IsZero() {
+					d.spans[n].charged = l.At
+				}
+			}
 		}
 		all[l.About] = d
 	}
@@ -258,13 +283,11 @@ func (b *Background) forDeed(ctx context.Context, organization string, d deeds, 
 	if !is {
 		did = service.DidCharge
 	}
-	// A pause of ours on an open one that no suspension of the log asks for is one to tell of.
+	// A pause of ours on an open one that is of no suspension of the log is one to tell of.
 	var noted error
-	if !is && d.owes != service.DidCharge && !d.restoredLately(b.now()) {
-		for _, s := range found {
-			if s.Paused && !s.PausedByHand {
-				noted = b.notePaused(organization, kept, s)
-			}
+	for _, s := range found {
+		if !is && s.Paused && !s.PausedByHand && !d.knows(s.PausedFor) {
+			noted = b.notePaused(organization, kept, s)
 		}
 	}
 	if is {
@@ -351,7 +374,7 @@ func (b *Background) stopOne(ctx context.Context, organization string, listed pa
 	// do is tried again.
 	pauses := func(failed error) error {
 		if !listed.Paused && listed.State != pay.Ended {
-			failed = errors.Join(failed, b.o.Till.Pause(ctx, id))
+			failed = errors.Join(failed, b.o.Till.Pause(ctx, id, since))
 		}
 		return failed
 	}
@@ -383,7 +406,7 @@ func (b *Background) stopOne(ctx context.Context, organization string, listed pa
 		}
 		s.State = pay.Ended
 	case !s.Paused:
-		if err := b.o.Till.Pause(ctx, id); err != nil {
+		if err := b.o.Till.Pause(ctx, id, since); err != nil {
 			return err
 		}
 		s.Paused = true

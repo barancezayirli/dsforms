@@ -266,7 +266,7 @@ func everyCall() []call {
 			return nothing(s.client.EndNow(ctx, aKey, s.subscription))
 		}, true},
 		{"Pause", paying, func(ctx context.Context, s *shop) (any, error) {
-			return nothing(s.client.Pause(ctx, s.subscription))
+			return nothing(s.client.Pause(ctx, s.subscription, time.Time{}))
 		}, true},
 		{"GoOn", func(t *testing.T, s *shop) {
 			paying(t, s)

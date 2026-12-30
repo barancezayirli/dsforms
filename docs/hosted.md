@@ -366,9 +366,10 @@ it goes.
   after this month, or that the subscription is paused at Stripe though the organization
   is not suspended, "paid nothing, has Small" where nobody paid for the month that is
   running, and that something was paid in a month that is over, which couldn't be judged in
-  time. A difference is told once, and again if it comes back after it was
-  right. Nothing is changed by it, at Stripe or here: look at the subscription and its
-  invoices in Stripe. For this Stripe is asked at most 25
+  time: then nothing here says what there was in that month, as after a backup was put
+  back. A difference is told once, and again if it comes back after it was right. Nothing
+  is changed by it, at Stripe or here: look at the subscription and its invoices in
+  Stripe. For this Stripe is asked at most 25
   questions a second (money that goes back is not held up), and what one night does not come
   to is done in the next.
 - A message that has waited for a month is deleted only once that night's list of

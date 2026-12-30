@@ -58,9 +58,9 @@ type Till interface {
 	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
-	// Pause has the bills of the months be void, and GoOn has them charged again from the next one on. GoOn is
+	// Pause has the bills of the months be void, for a suspension of that moment, and GoOn has them charged again from the next one on. GoOn is
 	// pay.ErrNotYet as long as the bill of a paused month would still be charged by it.
-	Pause(ctx context.Context, subscription string) error
+	Pause(ctx context.Context, subscription string, since time.Time) error
 	GoOn(ctx context.Context, subscription string) error
 	// PayAgain has an open invoice tried once more, with the card of the plan. StopTries has
 	// Stripe itself try it no more.
@@ -118,8 +118,6 @@ type atTill struct {
 	pages     *ratelimit.Limiter
 	asking    map[string]*orgTurn
 	lostSince map[string]time.Time
-	// lifted are those of which a look has written down that it lifted a pause of ours.
-	lifted map[string]bool
 	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
 	// it. All under Background.mu.
 	failedAt  map[string]time.Time

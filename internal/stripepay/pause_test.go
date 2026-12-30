@@ -28,7 +28,7 @@ func (s *shop) months() string {
 
 func (s *shop) pausesIt(t *testing.T) {
 	t.Helper()
-	if err := s.client.Pause(t.Context(), s.subscription); err != nil {
+	if err := s.client.Pause(t.Context(), s.subscription, time.Time{}); err != nil {
 		t.Fatalf("LCH-R14 to pause it: %v", err)
 	}
 }
@@ -161,12 +161,12 @@ func TestWhatEndedCanBePausedNoMore(t *testing.T) { // LCH-R14, design E8b
 	s.bought(stripetest.Good, s.small)
 	s.pausesIt(t)
 	s.Does("DELETE", "subscriptions/"+s.subscription)
-	for what, does := range map[string]func() error{"to pause it": func() error { return s.client.Pause(t.Context(), s.subscription) }, "to go on": func() error { return s.goesOnWith(t) }} {
+	for what, does := range map[string]func() error{"to pause it": func() error { return s.client.Pause(t.Context(), s.subscription, time.Time{}) }, "to go on": func() error { return s.goesOnWith(t) }} {
 		if err := does(); err != nil {
 			t.Errorf("design E8b once it has ended %s is %v, want nothing to do", what, err)
 		}
 	}
-	if err := s.client.Pause(t.Context(), "sub_never"); !errors.Is(err, pay.ErrMissing) {
+	if err := s.client.Pause(t.Context(), "sub_never", time.Time{}); !errors.Is(err, pay.ErrMissing) {
 		t.Errorf("LCH-R14 one that Stripe hasn't got is %v, want missing", err)
 	}
 }

@@ -475,7 +475,9 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		was := paid.kept[o.ID]
 		// One that ended and has a payment to judge is looked at all the same.
 		if !goes && (kept.Subscription == "" || kept.State == pay.Ended && !toJudge(was, newest)) {
-			ended = errors.Join(ended, b.judged(paid, o.ID, verdict{known: true}))
+			if was.Differs != "" {
+				ended = errors.Join(ended, b.judged(ctx, paid, o.ID, verdict{known: true}, newest))
+			}
 			continue
 		}
 		differs, err := b.differs(kept, theirs[o.ID])
@@ -544,8 +546,8 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		found.unsettled[one.organization] = true
 	}
 	found.listed = true
-	said(b.tellDiffering(paid, organizations))
-	if paid.whole && !paid.blind {
+	said(b.tellDiffering(ctx))
+	if paid.whole {
 		said(b.o.Main.PaidNightDone(asked))
 	}
 	ours, err := b.anySold(all)
