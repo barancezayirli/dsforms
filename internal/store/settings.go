@@ -37,3 +37,6 @@ func (s *Store) ChooseName(on bool) error {
 		return err
 	})
 }
+
+// Postal is the postal address that stands in every email to a waitlist, "" where none is kept.
+func (s *Store) Postal() (string, error) { panic("todo") }

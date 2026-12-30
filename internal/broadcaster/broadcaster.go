@@ -24,6 +24,7 @@ type Store interface {
 	GetBroadcast(id string) (store.Broadcast, error)
 	DeliveryRecipient(deliveryID string) (store.Recipient, error)
 	LeaveKey(waitlistID, email string) (string, error)
+	Postal() (string, error)
 	StartDelivery(id string) (bool, error)
 	ReturnDelivery(id string) error
 	SettleDeliveries() error
@@ -72,6 +73,10 @@ type Worker struct {
 	// Sent is told, after each email that May let through, whether it was handed over or may
 	// have been: with false it surely was not sent. Nil is none.
 	Sent func(handed bool)
+
+	// Organization is the name of whose waitlists these are, which stands in each email; one whose
+	// name can't be read waits, with no try counted. Nil is an install, which has none.
+	Organization func() (string, error)
 
 	signal     chan struct{}
 	signalOnce sync.Once

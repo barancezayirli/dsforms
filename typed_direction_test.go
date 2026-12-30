@@ -140,7 +140,7 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 	}
 	must(t, stranger.post("/w/"+list, url.Values{"email": {"dana@example.com"}, "name": {rtl + "joined"}}), 302)
 	writes := "/admin/waitlists/" + list + "/broadcast"
-	must(t, sendsLetter(t, v, v.get(writes), url.Values{"subject": {rtl + "subject"}, "body": {rtl + "letter"}}), 302)
+	must(t, sendsLetter(t, v, v.get(writes), url.Values{"subject": {rtl + "subject"}, "body": {rtl + "letter"}, "postal": {rtl + "postal"}}), 302)
 	must(t, v.post("/admin/rules", url.Values{"kind": {"allow"}, "type": {"email"}, "value": {"dana@example.org"}, "note": {rtl + "note"}}), 303)
 	must(t, v.post("/admin/rules", url.Values{"kind": {"block"}, "type": {"keyword"}, "value": {rtl + "keyword"}}), 303)
 	made := must(t, said(t, v, v.post(addToken, url.Values{"name": {rtl + "token"}, "scopes": {"read"}, "reach": {"listed"}, "form_ids": {form, second}})), 200)
@@ -190,11 +190,11 @@ func TestWhatPeopleTypedHasItsOwnDirectionOnEveryAdminPage(t *testing.T) { // GR
 	bad := url.Values{"redirect": {"nowhere"}}
 	look("a new waitlist with a mistake", v.post("/admin/waitlists/new", merged(bad, url.Values{"name": {rtl + "again"}, "confirm_subject": {rtl + "again"}, "confirm_body": {rtl + "again"}})))
 	look("a form's settings with a mistake", v.post("/admin/forms/"+form+"/edit", merged(bad, url.Values{"name": {rtl + "again"}})))
-	look("an email with a mistake", v.post(writes, url.Values{"subject": {rtl + "again"}, "body": {""}}))
+	look("an email with a mistake", v.post(writes, url.Values{"subject": {rtl + "again"}, "body": {""}, "postal": {rtl + "again"}}))
 	look("a new user with a mistake", v.post("/admin/users/new", url.Values{"username": {rtl + "again"}, "password": {"short"}, "confirm_password": {"short"}}))
 	look("a new token with a mistake", v.post("/admin/tokens", url.Values{"name": {rtl + "again"}, "reach": {"all"}}))
 
-	for _, kind := range []string{"form", "waitlist", "confirmation", "text", "second", "message", "held", "sender", "field", "value", "subject", "letter", "note", "keyword", "token", "user", "app", "again"} {
+	for _, kind := range []string{"form", "waitlist", "confirmation", "text", "second", "message", "held", "sender", "field", "value", "subject", "letter", "postal", "note", "keyword", "token", "user", "app", "again"} {
 		if !all[kind] {
 			t.Errorf("no page showed what was typed as %q: this test looks past it", kind)
 		}

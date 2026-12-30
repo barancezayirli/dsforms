@@ -30,7 +30,7 @@ const (
 // fieldNamed is a field of a page by its name, or nil.
 func (a answer) fieldNamed(name string) *element {
 	for i, el := range a.elements {
-		if el.name == "input" && el.attr("name") == name {
+		if (el.name == "input" || el.name == "textarea") && el.attr("name") == name {
 			return &a.elements[i]
 		}
 	}
