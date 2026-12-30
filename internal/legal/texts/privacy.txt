@@ -19,7 +19,7 @@ Did you write to somebody through a form on their website? Then **that website**
 
 We need this to give you what you signed up for. Without an email address and a password there is no account.
 
-**When somebody invites you, or wants a form's messages sent to you:** your email address, and whether you said yes or no. An invite goes once you answered it or it was taken back. The rest stays as long as the organization is there, so that nobody asks you again after a no.
+**When somebody invites you, or wants a form's messages sent to you:** your email address, and whether you said yes or no. An invite goes once you answered it or it was taken back. The rest stays as long as the organization is there, so that we don't ask you again by ourselves for this organization after a no. If you have an account and delete it, that goes too.
 
 **When you pay:** what you chose and what was paid, and the kind of card with its last four digits. The full card number goes to Stripe alone; we never see it. We need this for the contract with you, and the law asks for some of it.
 

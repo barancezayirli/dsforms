@@ -39,9 +39,11 @@ Without an email address and a password there is no account.
 	test TestEveryColumnThatNamesAPersonIsDecided
 An invite goes once you answered it or it was taken back.
 	test TestAnInviteIsGoneOnceItIsAnsweredOrTakenBack
-The rest stays as long as the organization is there, so that nobody asks you again after a no.
+The rest stays as long as the organization is there, so that we don't ask you again by ourselves for this organization after a no.
 	test TestAnAddressOutsideStaysAsLongAsTheOrganization
 	test TestAfterANoOnlyTheButtonSendsALink
+If you have an account and delete it, that goes too.
+	test TestNothingIsLeftOfWhoeverIsGone
 **When you pay:** what you chose and what was paid, and the kind of card with its last four digits.
 	test TestTheCustomersCardIsNamedAndPays
 	guide with the card's kind, brand and last four digits

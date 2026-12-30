@@ -349,13 +349,18 @@ func (o *offices) staysFull(copied string) (may func()) {
 	return may
 }
 
-// TestACopyThatARestoreReadsStays until a copy is made after it.
+// notNow is a line of its own. Another copy that looks for old ones keeps this one from it as well, and nobody can tell which it is.
+const notNow = "No old copy is removed now: a restore or another copy is at work.\n"
+
+// TestACopyThatARestoreReadsStays until a copy is made after it, and whoever makes one meanwhile is told.
 func TestACopyThatARestoreReadsStays(t *testing.T) { // LCH-R3, ORG-AC31
 	s := newStory(t)
 	s.madeOn(then.Add(20 * aDay)) // so that the one it reads is not one of the two that stay
 	restore := atWork(t, s)
 	s.at(then.Add(100 * aDay))
-	works(t, "backup", "create")
+	if said := works(t, "backup", "create"); !strings.HasPrefix(said, "Backup created: ") || strings.Count(said, notNow) != 1 || strings.Count(said, "\n") != 2 {
+		t.Errorf("LCH-R3 beside a restore it says %q, want where the copy is and %q", said, notNow)
+	}
 	if _, err := os.Stat(s.given); err != nil {
 		t.Errorf("LCH-R3 the copy that a restore reads is gone: %v", err)
 	}
@@ -364,7 +369,9 @@ func TestACopyThatARestoreReadsStays(t *testing.T) { // LCH-R3, ORG-AC31
 		t.Errorf("ORG-AC31 the restore beside it ends with %d, %q and %q", code, out, errOut)
 	}
 	s.at(then.Add(100*aDay + time.Hour))
-	works(t, "backup", "create")
+	if said := works(t, "backup", "create"); strings.Contains(said, notNow) {
+		t.Errorf("LCH-R3 with no restore at work it says %q", said)
+	}
 	if _, err := os.Stat(s.given); err == nil {
 		t.Error("LCH-R3 it is still there after the next copy")
 	}
@@ -386,17 +393,43 @@ func TestTwoCopiesAtOnceRemoveTheOldOnesTogether(t *testing.T) { // LCH-R3
 			t.Errorf("LCH-R3 beside the other it ends with %d, %q and %q", code, out, errOut)
 		}
 	}
-	// Where the one that is ahead is the last to look, the newest old one is still one of the two of the other.
-	all := slices.DeleteFunc(o.inBackups(), func(name string) bool { return name == old[3] })
-	if want := []string{wholeName + then.Add(100*aDay).Format(stamp), wholeName + then.Add(100*aDay+time.Minute).Format(stamp)}; !slices.Equal(slices.Sorted(slices.Values(all)), want) {
-		t.Errorf("LCH-R3 there is %q, want the two new copies and at most %s", all, old[3])
-	}
+	o.isLeft("after both, with the newest one from before their day", old[3], wholeName+then.Add(100*aDay).Format(stamp), wholeName+then.Add(100*aDay+time.Minute).Format(stamp))
 }
 
-// TestAClockThatWasSetBackRemovesNothing: a copy with a later day than now is not old.
-func TestAClockThatWasSetBackRemovesNothing(t *testing.T) { // LCH-R3
+// TestTheSecondCopyThatStaysIsOfAnEarlierDay: after a pause somebody runs it a few times in a row, and whatever is wrong with
+// the data by then is in each of those. One that a timer makes each day comes a little early or late.
+func TestTheSecondCopyThatStaysIsOfAnEarlierDay(t *testing.T) { // LCH-R3
 	o := newOffices(t)
-	ahead := o.madeOn(then.Add(300 * aDay))
-	now := o.madeOn(then)
-	o.isLeft("with the clock set back", ahead, now)
+	first, second := o.madeOn(then), o.madeOn(then.Add(aDay))
+	pause := then.Add(61 * aDay)
+	third, fourth, fifth := o.madeOn(pause), o.madeOn(pause.Add(time.Minute)), o.madeOn(pause.Add(2*time.Minute))
+	o.isLeft("after a pause and three in a row", second, third, fourth, fifth)
+	if slices.Contains(o.whole(), first) {
+		t.Errorf("LCH-R3 %s is still there, with one of another day after it", first)
+	}
+	sixth := o.madeOn(pause.Add(22*time.Hour - time.Second))
+	o.isLeft("less than 22 hours after the first of them", second, third, fourth, fifth, sixth)
+	seventh := o.madeOn(pause.Add(22 * time.Hour))
+	o.isLeft("22 hours after it", third, fourth, fifth, sixth, seventh)
+}
+
+// TestACopyFromAfterNowIsNamed: the clock was ahead when it was made, or is behind now. It is there longer than the page
+// about privacy says, so whoever runs it hears of it, and it is none of the two that stay. Within a day it may be the time of
+// another place.
+func TestACopyFromAfterNowIsNamed(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	o.madeOn(then)
+	second := o.madeOn(then.Add(aDay))
+	little, ahead := o.madeOn(then.Add(101*aDay)), wholeName+then.Add(101*aDay+time.Minute).Format(stamp)
+	partly := "not-whole-" + ahead
+	for _, name := range []string{ahead, partly} {
+		o.must(os.CopyFS(filepath.Join(o.backups, name), os.DirFS(filepath.Join(o.backups, second))))
+	}
+	o.at(then.Add(100 * aDay))
+	out, errOut, code := run("backup", "create")
+	now := wholeName + then.Add(100*aDay).Format(stamp)
+	o.isLeft("with two from after now", second, now, little, ahead, partly)
+	if code != 1 || !strings.Contains(out, "Backup created: ") || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, " "+ahead+" ") || !strings.Contains(errOut, partly) || strings.Contains(errOut, little) {
+		t.Errorf("LCH-R3 it ends with %d, %q and %q; want 1, the new copy, and that %s and %s are from after now, and nothing of %s", code, out, errOut, ahead, partly, little)
+	}
 }

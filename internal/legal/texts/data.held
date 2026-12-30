@@ -34,8 +34,8 @@ Formward isn't made for data that needs special care, such as details about heal
 	test TestDeletedMessagesAreGoneAndCounted
 If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
 	promise both
-- **Proof.** We give you what you need to see that we keep to this, in writing. If that doesn't answer it, or an authority asks for more, you or somebody you send may check it, once a year and at your cost. Tell us in good time, and don't look at what belongs to others.
-	promise whoever asks may check
+- **Proof.** We give you what you need to see that we keep to this, in writing. If that doesn't answer it, you or somebody you send may check it, once a year and at your cost. If an authority asks for a check, it may be done whenever it asks. Tell us in good time, and don't look at what belongs to others.
+	promise whoever asks may check, and an authority at any time
 You allow us to have help. These companies may come near your messages:
 	setting HELPER_SERVER
 	promise each company that comes near them is said to in the settings
@@ -50,7 +50,7 @@ Each has promised in writing to protect the data as we do here, and we answer fo
 	constant internal/legal.NoticeDays
 Only if one of them stops working for us and we must replace it at once, we tell you right away instead.
 	promise it is told at once
-If you have a good reason against it, tell us. If we find no way that suits both, you can leave before it begins, and we pay back what you paid for the time after.
+If you have a good reason against it, tell us. If we find no way that suits both, you can leave, before it begins or right after we told you, and we pay back what you paid for the time after.
 	promise it is looked at, and paid back by hand
 The places you connect yourself, such as Twenty, Slack or your own webhook, are your choice and work for you, not for us.
 	rule who answers for them

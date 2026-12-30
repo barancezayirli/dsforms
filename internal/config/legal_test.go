@@ -284,6 +284,26 @@ func TestTheServiceStartsWithAnEncryptedAddressAlone(t *testing.T) { // LCH-R3
 	}
 }
 
+// TestOneSlashAtTheEndOfAnInstallsAddressIsTakenOff, as it is for the service: every address that is shown is this one with
+// a path after it. Whatever else stands in it is as it was typed.
+func TestOneSlashAtTheEndOfAnInstallsAddressIsTakenOff(t *testing.T) { // LCH-R3
+	dataFolder(t)
+	t.Setenv("HOSTED_DIR", "")
+	t.Setenv("DB_PATH", "mine.db")
+	t.Setenv("SECRET_KEY", "test-secret-key-32-chars-long!!")
+	for address, want := range map[string]string{
+		"https://forms.example/": "https://forms.example", "http://forms.example:8080/": "http://forms.example:8080", "http://localhost/": "http://localhost", "http://[::1]:8080/": "http://[::1]:8080",
+		"https://forms.example": "https://forms.example", "": "",
+		// A path stays, with its slash and without.
+		"https://example.com/forms": "https://example.com/forms", "https://example.com/forms/": "https://example.com/forms/",
+	} {
+		t.Setenv("BASE_URL", address)
+		if cfg := Load(); cfg.BaseURL != want {
+			t.Errorf("LCH-R3 an install with BASE_URL=%q has %q, want %q", address, cfg.BaseURL, want)
+		}
+	}
+}
+
 // TestAnInstallMayBeReachedWithoutEncryption, as before: many stand in a network of their own.
 func TestAnInstallMayBeReachedWithoutEncryption(t *testing.T) { // LCH-R3
 	dataFolder(t)
