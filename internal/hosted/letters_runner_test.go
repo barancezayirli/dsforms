@@ -63,7 +63,7 @@ func toTheRunner() map[string]struct {
 // toSomebodyElse are the functions that make an email to an owner, or to whoever has an account or
 // an invite.
 var toSomebodyElse = []string{"verifyEmail", "accountAlready", "newPassword", "newAddress", "inviteLetter", "noticeLetter", "exportReady",
-	"addressChanged", "nearEmail", "nearEmailsEmail", "allEmailsUsedEmail", "overEmail", "failedEmail", "tellMissed"}
+	"addressChanged", "nearEmail", "nearEmailsEmail", "allEmailsUsedEmail", "overEmail", "failedEmail", "tellMissed", "deedLetter"}
 
 // TestAnEmailToWhoeverRunsTheServiceLeadsInToItsList: what leads in to it stands right before it, and
 // what is to be done after it, in its page and in its plain text.

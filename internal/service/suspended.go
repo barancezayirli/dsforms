@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -159,6 +158,10 @@ func (m *Main) LogCharges(organization, did, end string) error {
 	return nil
 }
 
+// isSuspended is whether the organization o of a statement is suspended. One that is being deleted, or is
+// not there, is not.
+const isSuspended = "COALESCE(o.suspended_at IS NOT NULL AND o.leaving_at IS NULL, 0)"
+
 // Suspended is how it stands, ErrNotFound for one that isn't here.
 func (m *Main) Suspended(organization string) (Suspension, error) {
 	var s Suspension
@@ -184,10 +187,8 @@ func (m *Main) ServiceLog(about ...string) ([]LogLine, error) {
 	query := "SELECT rowid, at, person, agent, did, about, ended FROM service_log WHERE did IN (?, ?, ?, ?)"
 	args := []any{DidSuspend, DidRestore, DidStopCharges, DidCharge}
 	if len(about) > 0 {
-		query += " AND about IN (?" + strings.Repeat(", ?", len(about)-1) + ")"
-		for _, one := range about {
-			args = append(args, one)
-		}
+		query += " AND about" + dbconn.InList
+		args = append(args, dbconn.List(about))
 	}
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (l LogLine, err error) {
 		err = sc.Scan(&l.ID, &l.At, &l.By.Person, &l.By.Agent, &l.Did, &l.About, &l.End)

@@ -229,7 +229,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go and failed_mail.go have the words of emails and no page: limit_mail_test.go and failed_mail_test.go ask for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !/(limit|fail\w*)_mail\.go$/.test(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !ofSuspending.sentences(file) && !/(limit|fail\w*)_mail\.go$/.test(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -334,6 +334,14 @@ export const ofRemoving = {
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
 };
 
+/** Of a suspended organization: suspended.spec.ts comes to each. */
+export const ofSuspending: OnlyThere = {
+  pages: [], posts: [], templates: [],
+  // The line over a page that goes on.
+  partsOf: { 'base.html': { says: ['is suspended.', 'Go back'] } },
+  sentences: (file: string) => file.endsWith('/suspended.go'),
+};
+
 /**
  * The website: the states of every-service-page.spec.ts come to each, and website.spec.ts goes its ways. Its home page is at
  * "/", which an install answers too, so that address is not on the list.
@@ -356,7 +364,7 @@ export const ofTheOwner: Omit<OnlyThere, 'sentences'> & { forAgents: string[] } 
 };
 
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
-const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofTheWebsite, { ...ofTheOwner, pages: [...ofTheOwner.pages, ...ofTheOwner.forAgents], posts: [...ofTheOwner.posts, ...ofTheOwner.forAgents] }];
+const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofSuspending, ofTheWebsite, { ...ofTheOwner, pages: [...ofTheOwner.pages, ...ofTheOwner.forAgents], posts: [...ofTheOwner.posts, ...ofTheOwner.forAgents] }];
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {

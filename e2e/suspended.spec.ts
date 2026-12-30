@@ -1,6 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test as ofTheService, type Hosted } from './support/hosted.ts';
+import { expect, ofSuspending, test as ofTheService, type Hosted } from './support/hosted.ts';
+import { wordsOn } from './support/program.ts';
 import { drawn, fillIn, press, setUp, stillTyped } from './support/ready.ts';
+import { notComeTo } from './support/seen.ts';
 import { first, form, list, people, world } from './support/service-pages.ts';
 
 // What somebody on a website sees whose form or waitlist belongs to an organization that was suspended since they opened
@@ -189,4 +191,19 @@ test('design E6: "Go back" has a place for a finger', async ({ hosted, browserOf
       expect.soft(high, `${path} at ${width}`).toBeGreaterThanOrEqual(44);
     }
   }
+});
+
+test('GRD-R11: every sentence that only a suspended organization has is come to', async ({ hosted, browserOf, allowStatus }) => {
+  allowStatus(403);
+  hosted.suspends(first);
+  let seen = '';
+  for (const who of [people.owner, people.member]) {
+    const page = await (await browserOf(who)).newPage();
+    for (const path of ['/admin', '/admin/account']) {
+      await page.goto(hosted.at(first, path));
+      seen += await wordsOn(page);
+    }
+  }
+  const unseen = { person: 'whom an email was for, in the log' };
+  expect(notComeTo(ofSuspending, { asked: [], seen, unseen })).toEqual([]);
 });

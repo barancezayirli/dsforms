@@ -1,6 +1,6 @@
 <!-- A page of the hosted service that says how something stands: a link on its way, an
      address to confirm, a link that no longer works. At most one thing to do. -->
-{{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true)}}
+{{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true "Mid" .SignOut)}}
 <div class="card{{if .Delete}} bare-question{{end}}">
   {{if .Delete}}{{template "delete-account" .Delete}}{{else}}
   {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}

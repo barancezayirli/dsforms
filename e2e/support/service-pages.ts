@@ -821,6 +821,13 @@ export const ofTheService: ServiceState[] = [
       await expect(here.page.getByRole('link', { name: 'Sign out', exact: true }).or(here.page.getByRole('button', { name: 'Sign out', exact: true }))).toBeVisible();
     },
   })),
+  { name: 'the export of a suspended organization, in a frame without the menu', template: 'base.html', who: owner, frame: true, drawn: { not: '"org.suspended", whose frame it has' }, act: async (here) => {
+    await toASuspended(here, '/admin');
+    await here.page.getByRole('link', { name: 'Export everything', exact: true }).click();
+    await says(here.page, 'is suspended.');
+    await expect(here.page.getByRole('link', { name: 'Go back', exact: true })).toBeVisible();
+    await expect(here.page.getByRole('navigation')).toHaveCount(0);
+  } },
   { name: 'delete a suspended organization', template: 'organization.html', who: owner, drawn: { not: '"org.delete.confirm" of one that is suspended' }, act: async (here) => {
     await toASuspended(here, '/admin');
     await here.page.getByRole('link', { name: 'Delete organization', exact: true }).click();

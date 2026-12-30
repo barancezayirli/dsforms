@@ -88,8 +88,16 @@ func (a *Accounts) question(userID string) (q handler.DeleteQuestion, err error)
 	}
 	for _, one := range alone {
 		root, _ := urlsafe.Root(one.ID)
-		q.Owned = append(q.Owned, handler.OwnedAlone{Name: one.Name, Members: root + "/admin/members",
-			Delete: root + "/admin/organization/delete"})
+		owned := handler.OwnedAlone{Name: one.Name, Delete: root + "/admin/organization/delete"}
+		// Of a suspended one the page of its members is closed.
+		is, err := a.Store.Suspended(one.ID)
+		if err != nil {
+			return q, err
+		}
+		if is.At.IsZero() {
+			owned.Members = root + "/admin/members"
+		}
+		q.Owned = append(q.Owned, owned)
 	}
 	if len(alone) > 0 {
 		return q, nil
