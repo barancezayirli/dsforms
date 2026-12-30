@@ -142,3 +142,35 @@ func TestOpenIsForAFileThatIsThere(t *testing.T) {
 		t.Errorf("GRD-R6 there is no first admin: %v", err)
 	}
 }
+
+// TestAnInstallHasNoMostOfConnections: the main database of the hosted service has one (design
+// E12), and an install's has as many as are asked for, as before.
+func TestAnInstallHasNoMostOfConnections(t *testing.T) { // T32
+	t.Parallel()
+	for name, open := range map[string]func(string) (*Store, error){"New": New, "Open": Open} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "data.db")
+			dataFile(t, path, "f1")
+			s, err := open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			const many = 70 // more than the service has
+			for n := range many {
+				if may := s.DB().Stats().MaxOpenConnections; may > 0 && n >= may {
+					t.Fatalf("it has at most %d connections, want no most", may)
+				}
+				one, err := s.DB().Conn(t.Context())
+				if err != nil {
+					t.Fatalf("reader %d of %d at once: %v", n+1, many, err)
+				}
+				defer one.Close()
+			}
+			if now := s.DB().Stats(); now.InUse != many || now.WaitCount != 0 {
+				t.Errorf("%d read at once and %d had to wait, want %d and none", now.InUse, now.WaitCount, many)
+			}
+		})
+	}
+}

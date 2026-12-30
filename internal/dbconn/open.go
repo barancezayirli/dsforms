@@ -167,23 +167,34 @@ func ping(db *sql.DB, wait time.Duration) error {
 }
 
 // Create makes the file at name, which is a plain path, when nothing has that name.
-func Create(name string) error { return create(name, 0o644) }
+func Create(name string) error { return unlessThere(create(name, 0o644)) }
 
 // CreatePrivate is Create for a file that the account which runs the program reads, and
 // no other, from the moment it is there. SQLite gives what it keeps beside a file, its
 // log and the rest, the rights of the file.
-func CreatePrivate(name string) error { return create(name, 0o600) }
+func CreatePrivate(name string) error { return unlessThere(create(name, 0o600)) }
 
+// CreatePrivateNew is CreatePrivate that fails, with fs.ErrExist, where something has the name.
+// For whoever takes the file away again when what follows fails.
+func CreatePrivateNew(name string) error { return create(name, 0o600) }
+
+// unlessThere is create's answer for whom a file that is there is as good.
+func unlessThere(err error) error {
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	return err
+}
+
+// create makes the file, and fails where something has the name.
 func create(name string, mode fs.FileMode) error {
 	// Made here and nowhere else, and only if nothing has the name: the pool
 	// itself never makes a file.
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	switch {
-	case err == nil:
-		if err := f.Close(); err != nil {
-			return fmt.Errorf("create database: %w", err)
-		}
-	case !errors.Is(err, fs.ErrExist):
+	if err == nil {
+		err = f.Close()
+	}
+	if err != nil {
 		return fmt.Errorf("create database: %w", err)
 	}
 	return nil

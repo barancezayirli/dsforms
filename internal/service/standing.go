@@ -268,10 +268,15 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 // one, but for a Customer that is known, where nothing was ever paid. A cancellation that Stripe
 // hasn't heard of ends it all the same, from the midnight at which its month begins here.
 func (m *Main) Standing(organization string) (pay.Standing, error) {
+	return m.standingBy(m.db.QueryRow, organization)
+}
+
+// standingBy is Standing for whoever has a connection already, and asks on that one.
+func (m *Main) standingBy(ask func(string, ...any) *sql.Row, organization string) (pay.Standing, error) {
 	var s pay.Standing
 	var prices, next string
 	var nextAt, paidUntil, failed, asked int64
-	err := m.db.QueryRow("SELECT COALESCE(b.customer, ''), COALESCE(b.subscription, ''), COALESCE(b.state, 0), "+
+	err := ask("SELECT COALESCE(b.customer, ''), COALESCE(b.subscription, ''), COALESCE(b.state, 0), "+
 		"COALESCE(b.prices, 'null'), COALESCE(b.next, 'null'), COALESCE(b.next_at, 0), COALESCE(b.paid_until, 0), "+
 		"COALESCE(b.failed, 0), COALESCE(b.card_kind, ''), COALESCE(b.card_brand, ''), COALESCE(b.card_last4, ''), "+
 		"COALESCE(b.asked, 0), COALESCE(p.disputed, 0), COALESCE(p.confirm, 0), COALESCE(p.invoice, '') FROM organizations o "+
@@ -294,7 +299,7 @@ func (m *Main) Standing(organization string) (pay.Standing, error) {
 	var turn int64
 	var begun bool
 	// A row by which nothing waits to be asked of Stripe is no choice: what Stripe has counts then.
-	err = m.db.QueryRow("SELECT "+wishOf+", c.turn, "+choiceBegun+" FROM changes c WHERE c.organization_id = ? "+
+	err = ask("SELECT "+wishOf+", c.turn, "+choiceBegun+" FROM changes c WHERE c.organization_id = ? "+
 		"AND c.kind NOT IN (?, ?, ?, ?) AND NOT (c.kind = ? AND c.next_from = 0) "+ofItsOwn,
 		inNanos(m.now()), organization, ChangeDenied, ChangeUnread, ChangeHeld, ChangeLate, ChangeBack).Scan(&wish, &turn, &begun)
 	switch {

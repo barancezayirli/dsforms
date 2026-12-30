@@ -423,17 +423,33 @@ func writing() map[string]dbfail.Method[*filled] {
 	for name, ask := range writes {
 		out[name] = dbfail.Method[*filled]{Ask: ask, Writes: true}
 	}
-	many := out["StepsDueOfMany"] // whose write is tried once more
-	many.Again = func(f *filled) error {
-		var noted bool
-		err := f.DB().QueryRow("SELECT EXISTS (SELECT 1 FROM steps_due WHERE organization_id = ? AND due = ? AND note <> ?)",
-			f.id, dbconn.Timestamp(noon.Add(-time.Hour)), f.steps.Note).Scan(&noted)
-		if err == nil && !noted {
+	// Notes are written together, and a write of them that fails is tried once more.
+	noteIs := func(f *filled, table, is string, args ...any) error {
+		var there bool
+		err := f.DB().QueryRow("SELECT EXISTS (SELECT 1 FROM "+table+" WHERE organization_id = ? AND "+is+")", append([]any{f.id}, args...)...).Scan(&there)
+		if err == nil && !there {
 			err = errors.New("the note is as it was")
 		}
 		return err
 	}
-	out["StepsDueOfMany"] = many
+	earlier, later := dbconn.Timestamp(noon.Add(-time.Hour)), dbconn.Timestamp(noon.Add(time.Hour))
+	for name, again := range map[string]func(f *filled) error{
+		"StepsDue":       func(f *filled) error { return noteIs(f, "steps_due", "due = ? AND note <> ?", earlier, f.steps.Note) },
+		"StepsDueOfMany": func(f *filled) error { return noteIs(f, "steps_due", "due = ? AND note <> ?", earlier, f.steps.Note) },
+		"StepsNext":      func(f *filled) error { return noteIs(f, "steps_due", "due = ?", later) },
+		"MailDue":        func(f *filled) error { return noteIs(f, "mail_due", "due = ? AND note <> ?", earlier, f.mail.Note) },
+		"MailSent": func(f *filled) error {
+			_, found, err := f.MailNote(f.id)
+			if err == nil && found {
+				err = errors.New("the note is still there")
+			}
+			return err
+		},
+	} {
+		one := out[name]
+		one.Again = again
+		out[name] = one
+	}
 	return out
 }
 

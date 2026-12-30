@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 )
 
 // The three shapes of what is asked of a database: many rows read, several statements
@@ -75,9 +76,11 @@ func Write(db interface{ Begin() (*sql.Tx, error) }, what string, do func(tx *sq
 }
 
 // Undo takes back what tx wrote, where it has not ended, and logs under what that it could
-// not. It is for a defer.
+// not. It is for a defer. SQLite undoes some failed writes itself, one that finds the disk
+// full for one: there is nothing to take back then, and whoever wrote has the failure.
 func Undo(tx interface{ Rollback() error }, what string) {
-	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) &&
+		!strings.Contains(err.Error(), "cannot rollback - no transaction is active") {
 		log.Printf("%s: rollback: %v", what, err)
 	}
 }

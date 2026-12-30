@@ -1,7 +1,9 @@
 package sqlfile
 
 import (
+	"errors"
 	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +25,18 @@ const Aside = ".rollback"
 
 // Files lists what is added to a database's name for each of its files.
 func Files() []string { return []string{Journal, Log, Shared, ""} }
+
+// Remove deletes the database at name with what stands beside it, the file last. One that is
+// not there is no error.
+func Remove(name string) error {
+	var failed []error
+	for _, ending := range Files() {
+		if err := os.Remove(name + ending); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failed = append(failed, err)
+		}
+	}
+	return errors.Join(failed...)
+}
 
 // Standing is what stands beside one database's name.
 type Standing struct {

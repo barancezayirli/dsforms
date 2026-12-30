@@ -519,6 +519,20 @@ func (o *offices) isWhole(folder string, ids []string) {
 	}
 }
 
+// hasOnly says so where a copy has more or less than the databases of these: a part of one that could
+// not be copied, or what SQLite kept beside it.
+func (o *offices) hasOnly(folder string, ids ...string) {
+	o.t.Helper()
+	var want []string
+	for _, id := range ids {
+		want = append(want, id+".db")
+	}
+	slices.Sort(want)
+	if got := namesIn(o.t, filepath.Join(folder, "orgs")); !slices.Equal(got, want) {
+		o.t.Errorf("ORG-AC31 the copy has %q for the organizations, want %q", got, want)
+	}
+}
+
 // TestACopyWaitsForNobodyWhoWrites: a visitor's message that is being written holds it up as
 // little as a copy of an install is held up.
 func TestACopyWaitsForNobodyWhoWrites(t *testing.T) { // ORG-AC31, ORG-AC29
@@ -602,9 +616,7 @@ func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 			}
 			folder := filepath.Join(o.backups, left[0])
 			o.isWhole(folder, []string{o.acme, o.pub})
-			if _, err := os.Lstat(filepath.Join(folder, "orgs", o.box+".db")); !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("ORG-AC31 a part of the one that could not be copied is in it: %v", err)
-			}
+			o.hasOnly(folder, o.acme, o.pub)
 			// It was told to the owner, so it stays until they take it away.
 			old := time.Now().Add(-48 * time.Hour)
 			o.must(os.Chtimes(folder, old, old))
@@ -862,14 +874,7 @@ func TestACopyThatCanNotBeWritten(t *testing.T) { // ORG-AC31
 // limits is how large a file may be from now on, as on a full disk.
 func limits(t *testing.T, bytes uint64) {
 	t.Helper()
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
-	limit.Cur = bytes
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
+	ownprocess.FilesUpTo(t, bytes)
 }
 
 // TestTwoCopiesOfOneSecond: neither is lost, and neither is changed by the other.

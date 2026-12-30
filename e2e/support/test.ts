@@ -232,7 +232,7 @@ export const test = base.extend<{ watched: void; unchanged: void; allowed: Set<n
     await request.dispose();
     keepUnread(app);
     await share(app, shared, () => use({ app, d }));
-  }), { scope: 'worker' }],
+  }), { scope: 'worker', timeout: 150_000 }], // So the first test that asks for it keeps its own time.
   startOwn: async ({}, use) => {
     const started: App[] = [];
     await use(async (env) => {

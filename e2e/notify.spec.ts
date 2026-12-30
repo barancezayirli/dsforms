@@ -34,6 +34,7 @@ for (const javaScriptEnabled of [true, false]) {
       await owner.request.post(`${hosted.url}/f/acme-form`, { form: { message: 'Written after the yes' }, headers: { 'X-Forwarded-For': '203.0.113.9', Accept: 'text/html' }, maxRedirects: 0 });
       expect((await mail.letter(stranger, 2)).text).toContain('Written after the yes');
       await owner.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
+      await expect(main(owner).getByLabel('Send an email to', { exact: true })).toHaveValue(stranger);
       await expect(main(owner)).not.toContainText('gets no emails yet');
     } finally {
       await hosted.stop();

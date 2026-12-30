@@ -556,9 +556,24 @@ func (c *crowd) saysNoTrouble(t *testing.T, what string) (full int, waits []time
 	if len(waits) == 0 {
 		t.Fatalf("%s: nobody was answered", what)
 	}
-	t.Logf("%s: %d answers, %d of them to come again; half of them within %v, 95 of 100 within %v, the longest wait %v",
-		what, len(waits), full, waits[len(waits)/2], waits[len(waits)*95/100], waits[len(waits)-1])
+	var tenths []string
+	for part := 10; part < 100; part += 10 {
+		tenths = append(tenths, longestOf(waits, part).Round(time.Millisecond).String())
+	}
+	t.Logf("%s: %d answers, %d of them to come again; a wait of %v in the mean, 95 of 100 within %v, the longest wait %v; each tenth of them within %s",
+		what, len(waits), full, mean(waits), longestOf(waits, 95), waits[len(waits)-1], strings.Join(tenths, ", "))
 	return full, waits
+}
+
+// longestOf is within what time so many of 100 were answered, of waits with the shortest first.
+func longestOf(waits []time.Duration, part int) time.Duration { return waits[len(waits)*part/100] }
+
+func mean(waits []time.Duration) time.Duration {
+	var all time.Duration
+	for _, one := range waits {
+		all += one
+	}
+	return all / time.Duration(len(waits))
 }
 
 // few fails with the first of many lines, and says how many there are.

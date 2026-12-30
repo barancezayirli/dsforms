@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -47,7 +48,9 @@ func bare(t testing.TB) *world {
 	return w
 }
 
-// opened opens the same database once more, as another program beside the server does.
+// opened opens the same database once more, as another program beside the server does. It has
+// one connection, so whoever holds it and asks for a second is found at once (design E12):
+// dbfail.OneConnection.
 func (w *world) opened() *service.Main {
 	w.t.Helper()
 	m, err := service.Open(w.dir)
@@ -56,6 +59,7 @@ func (w *world) opened() *service.Main {
 	}
 	m.Now = func() time.Time { return w.now }
 	w.t.Cleanup(func() { m.Close() })
+	dbfail.OneConnection(w.t, m.DB())
 	return m
 }
 

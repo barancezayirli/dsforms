@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Dialog, Download, Page } from '@playwright/test';
+import { comes } from './support/comes.ts';
 import { expectAccessible, expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { emailsEnded } from './support/happened.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
@@ -181,10 +182,8 @@ for (const javaScriptEnabled of [true, false]) {
         await admin.keyboard.press('Enter');
         const second = await opens(2);
         expect(second, 'the second email has another').not.toBe(first);
-        await expect.poll(async () => {
-          await admin.goto(list);
-          return main(admin).innerText();
-        }, 'the line says that it was sent').not.toMatch(/email failed/);
+        await comes(admin, main(admin).getByText('email', { exact: true }), { at: list, what: 'the line says that it was sent' });
+        await expect(main(admin)).not.toContainText('email failed');
         await expect(again, 'and has no button').toHaveCount(0);
         expect(new URL(admin.url()).pathname).toBe(list);
       } finally {

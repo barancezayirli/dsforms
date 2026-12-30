@@ -225,7 +225,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
 - `sheet` (the one writer of CSV, for a download and for that file) → sender
-- `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
+- `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, safe, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { BrowserContextOptions, Page } from '@playwright/test';
+import { comes } from './support/comes.ts';
 import { expect, navigations, ofBilling, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
 import { button, heading, main, rows, says } from './support/parts.ts';
 import { wordsOn } from './support/program.ts';
@@ -404,14 +405,11 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
   await stripe.turnsTo(new Date(Date.UTC(year, month + 1, 12, 12)));
   await stripe.tells(hosted);
-  await expect.poll(async () => {
-    await own.goto(payment);
-    return main(own).getByText('Open', { exact: true }).count();
-  }, 'the bank was never answered, so the month is open').toBe(1);
+  await comes(own, main(own).getByText('Open', { exact: true }), { at: payment, what: 'the bank was never answered, so the month is open' });
   await stripe.does('POST', 'refunds', 'payment_intent', through.payment.payment_intent);
   await own.reload();
-  await expect(main(own)).not.toContainText('partly');
   await expect(rows(own).filter({ hasText: 'paid back' })).toHaveCount(1);
+  await expect(main(own)).not.toContainText('partly');
   await look(own);
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();

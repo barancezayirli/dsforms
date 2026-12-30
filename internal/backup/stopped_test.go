@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
-	"syscall"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
@@ -147,23 +146,12 @@ func TestARestoreWithNoRoomForIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
-	none := limit.Cur
-	most := func(size uint64) {
-		limit.Cur = size
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-			t.Fatal(err)
-		}
-	}
 	refused, enough := uint64(info.Size())/2, uint64(info.Size())*3/2
 	works := func(size uint64) bool {
 		put(source)
-		most(size)
+		back := ownprocess.FilesUpTo(t, size)
 		err := Restore(live, uploaded)
-		most(none)
+		back()
 		when := fmt.Sprintf("with room for %d bytes", size)
 		if err != nil {
 			if !errors.Is(err, ErrRejected) || !errors.Is(err, ErrNotAttempted) {
