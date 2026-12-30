@@ -285,7 +285,8 @@ func TestAnAgentOnlyAddsToAFormThatHasMessages(t *testing.T) { // TAG-AC11, TAG-
 }
 
 // TestAnAgentWritesNothingOverWhatAPersonWrote on the ready-made form, once it has messages: it fills in what is
-// empty, and nothing of a call that would change one of the texts, or empty it. Without messages it may write them all.
+// empty, and nothing of a call that would change one of the texts, or empty it, or take other colours than those that
+// were chosen. Without messages it may write them all.
 func TestAnAgentWritesNothingOverWhatAPersonWrote(t *testing.T) { // TAG-AC11, TAG-R7, E11
 	t.Parallel()
 	atBoth(t, func(t *testing.T, b *builds) {
@@ -305,6 +306,8 @@ func TestAnAgentWritesNothingOverWhatAPersonWrote(t *testing.T) { // TAG-AC11, T
 				"no title":                      {"title": ""},
 				"another thanks":                {"thanks": "zz-over"},
 				"a button beside another title": {"button": "Go", "title": "zz-over"},
+				"other colours":                 {"colours": "light"},
+				"a button beside other colours": {"button": "Go", "colours": "visitor"},
 			} {
 				args["form_id"] = form
 				b.says("E11 "+has+", "+what+":", b.asks("change_form", args), b.open(form, "/ready"))
@@ -319,13 +322,13 @@ func TestAnAgentWritesNothingOverWhatAPersonWrote(t *testing.T) { // TAG-AC11, T
 		}
 		b.form("new")
 		b.in(func(s *store.Store) {
-			if err := s.SaveReady("new", "Ask Ada", "", "She writes back.", ""); err != nil {
+			if err := s.SaveReady("new", "Ask Ada", "", "She writes back.", "dark"); err != nil {
 				t.Fatal(err)
 			}
 		})
-		b.does("change_form", map[string]any{"form_id": "new", "title": "Ask us", "name": "Orders"})
-		if now := b.theirs("new"); !strings.HasPrefix(now, "Orders|Ask us||She writes back.|") {
-			t.Errorf("E11 without messages the form is %s, want the name and the title of the agent", now)
+		b.does("change_form", map[string]any{"form_id": "new", "title": "Ask us", "name": "Orders", "colours": "light"})
+		if now := b.theirs("new"); !strings.HasPrefix(now, "Orders|Ask us||She writes back.|light|") {
+			t.Errorf("E11 without messages the form is %s, want the name, the title and the colours of the agent", now)
 		}
 	})
 }
