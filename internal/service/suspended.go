@@ -38,7 +38,8 @@ const (
 // ErrLogStays is that a line of the log was to be changed or taken away.
 var ErrLogStays = errors.New("the log is only added to")
 
-var errNoReason = errors.New("the reason is empty")
+// ErrNoReason is Suspend without a reason, which its owners would be told.
+var ErrNoReason = errors.New("the reason is empty")
 
 // How something ended.
 const (
@@ -125,7 +126,7 @@ func (m *Main) deed(doing, did, organization string, by By, do func(tx *sql.Tx, 
 	case end == EndNotThere:
 		return false, noOrganization(organization)
 	case end == EndRefused:
-		return false, fmt.Errorf("%s: %w", doing, errNoReason)
+		return false, fmt.Errorf("%s: %w", doing, ErrNoReason)
 	}
 	return end == EndDone, nil
 }
