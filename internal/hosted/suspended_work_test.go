@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -326,6 +327,7 @@ func TestNoStrangerHasAnEmailOfLongAgo(t *testing.T) { // LCH-R14, design E7
 		stands time.Duration
 		off    bool // nobody suspended it: the service was off for that long
 		held   bool // the filter held it, and it is "Not spam" once it is open again
+		waits  bool // it waited for room in the plan, which there is once it is open again
 		late   bool
 	}{
 		"open again within the tries":              {stands: 7 * time.Hour},
@@ -333,6 +335,9 @@ func TestNoStrangerHasAnEmailOfLongAgo(t *testing.T) { // LCH-R14, design E7
 		"open again after weeks":                   {stands: 20 * day, late: true},
 		"held, and \"Not spam\" after the opening": {stands: 5 * day, held: true},
 		"the service was off, and not suspended":   {stands: 5 * day, off: true},
+		"let in after weeks, and suspended since":  {stands: 20 * day, waits: true, late: true},
+		"let in within the tries, and suspended":   {stands: 7 * time.Hour, waits: true},
+		"let in after weeks, and never suspended":  {stands: 20 * day, waits: true, off: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -343,7 +348,11 @@ func TestNoStrangerHasAnEmailOfLongAgo(t *testing.T) { // LCH-R14, design E7
 				return errors.Join(no, s.SaveFreebie(store.Freebie{FormID: "f0", Link: "https://boxworks.example/guide", Name: "The guide", Subject: gift, Text: "Here it is."}, nil))
 			})
 			f.fills(0, func(s *store.Store) (err error) {
-				a := store.Allow(f.now(), 9, 9, theirDays)
+				room := 9
+				if tc.waits {
+					room = 0
+				}
+				a := store.Allow(f.now(), room, 9, theirDays)
 				if tc.held {
 					_, err = s.TakeHeldSubmission(message(0, "m1", f.now()), 9, 5, nil, a)
 				} else {
@@ -351,6 +360,9 @@ func TestNoStrangerHasAnEmailOfLongAgo(t *testing.T) { // LCH-R14, design E7
 				}
 				return err
 			})
+			if tc.waits {
+				f.is("before there is room its steps are", f.list(0, "SELECT count(*) FROM runs"), "0")
+			}
 			f.by(func(m *service.Main) error { return m.StepsDue(f.ids[0], f.now()) })
 			if !tc.off {
 				f.suspends(0)
@@ -358,6 +370,10 @@ func TestNoStrangerHasAnEmailOfLongAgo(t *testing.T) { // LCH-R14, design E7
 			f.later(f.now().Add(tc.stands))
 			if !tc.off {
 				f.restores(0)
+			}
+			if tc.waits {
+				nine, plenty := 9, support.Plenty
+				f.excepts(0, plan.Change{Messages: &nine, Emails: &plenty})
 			}
 			r := f.starts(setup{})
 			if tc.held {
