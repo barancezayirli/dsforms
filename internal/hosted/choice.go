@@ -73,7 +73,7 @@ func (a *Accounts) chooses(w http.ResponseWriter, r *http.Request) (handled bool
 }
 
 func (a *Accounts) keepChoice(w http.ResponseWriter, id string) {
-	a.cookie(w, questionCookie, verifyFor, planAsked, id)
+	a.cookie(w, questionCookie, questionFor, planAsked, id)
 }
 
 // keepChoiceFor keeps the choice again for whoever was led to the payment and is in no
@@ -97,6 +97,19 @@ func (a *Accounts) chosen(r *http.Request) (string, bool) {
 	}
 	return kept[1], true
 }
+
+// SignUpAt is where "Create an account" of the sign-in page leads: whoever has chosen a plan
+// keeps the choice on the way.
+func (a *Accounts) SignUpAt(r *http.Request) string {
+	if _, chose := a.chosen(r); chose {
+		return "/signup?" + startOver
+	}
+	return "/signup"
+}
+
+// ForgetChoice drops the plan that was chosen, and no question of an app: somebody signed in
+// to go to another page.
+func (a *Accounts) ForgetChoice(w http.ResponseWriter, r *http.Request) { a.forgetChoice(w, r) }
 
 func (a *Accounts) forgetChoice(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.chosen(r); ok { // and no question of an app

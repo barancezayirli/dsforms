@@ -57,6 +57,11 @@ type SignInRules interface {
 	// Onward is where a sign-in goes that was on its way nowhere: home, or what this browser
 	// was asked before, which it is led to once.
 	Onward(w http.ResponseWriter, r *http.Request, root, home string) string
+	// ForgetChoice drops what Onward would have led to but for the address that was named,
+	// where that is not to be led to days later.
+	ForgetChoice(w http.ResponseWriter, r *http.Request)
+	// SignUpAt is where the sign-in page leads whoever wants an account.
+	SignUpAt(r *http.Request) string
 }
 
 // LoginData holds data passed to the login template.
@@ -65,6 +70,7 @@ type SignInRules interface {
 // links the same content-hashed stylesheet, and an unversioned URL would be
 // cached for a year and go stale on the next upgrade.
 type LoginData struct {
+	SignUpAt   string // where "Create an account" leads, on the hosted service
 	LoginError bool
 	// Failed means the sign-in could not be finished, whatever was typed.
 	Failed bool
@@ -139,7 +145,11 @@ func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 
 // loginData is what the sign-in page shows in every state.
 func (h *AuthHandler) loginData(r *http.Request) LoginData {
-	return LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: h.loginNext(r.FormValue("next")), Root: h.Root, Hosted: h.Hosted}
+	d := LoginData{AssetVer: h.AssetVer, Version: h.Version, Host: r.Host, Next: h.loginNext(r.FormValue("next")), Root: h.Root, Hosted: h.Hosted}
+	if h.Service != nil {
+		d.SignUpAt = h.Service.SignUpAt(r)
+	}
+	return d
 }
 
 // LoginSubmit processes a login form submission.
@@ -239,6 +249,8 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		if h.Service != nil {
 			next = h.Service.Onward(w, r, h.Root, next)
 		}
+	} else if h.Service != nil {
+		h.Service.ForgetChoice(w, r)
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }

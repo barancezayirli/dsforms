@@ -707,7 +707,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `bare-start`/`bare-end`, `web-start`/`web-end` (the frame of every page of the website of the hosted service, with `static/website.css`), `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `plan-head`, `extra-rows`, `extras-box`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `bare-start`/`bare-end`, `web-start`/`web-end` (the frame of every page of the website of the hosted service, with `static/website.css`), `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be

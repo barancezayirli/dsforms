@@ -9,11 +9,8 @@
 <div class="plans">
   {{range .Plans}}
   <div data-plan="{{.ID}}" class="card {{if .Theirs}}plan-theirs{{end}}">
-    <div class="card-head">
-      <h2 class="card-title" dir="auto">{{.Name}}</h2>
-      {{if .Theirs}}<span class="tag tag-blue">your plan</span>{{end}}
-    </div>
-    {{with .Price}}<p><span class="price">{{.}}</span> <span class="muted nowrap">a month</span></p>{{end}}
+    {{- $tag := ""}}{{if .Theirs}}{{$tag = "your plan"}}{{end}}
+    {{template "plan-head" (dict "Name" .Name "Price" .Price "Per" "a month" "Tag" $tag)}}
     {{template "plan-has" .Lines}}
     {{if and .To .Down}}<a class="btn btn-secondary" href="{{.To}}">Go down</a>
     {{else if .To}}<a class="btn btn-primary" href="{{.To}}">Upgrade</a>
@@ -22,11 +19,5 @@
   {{end}}
 </div>
 
-{{with .Extras}}
-<div class="card">
-  <h2 class="card-title">Extras</h2>
-  <p class="card-meta">Added to any plan. Add or stop one at any time.</p>
-  {{template "extra-rows" .}}
-</div>
-{{end}}
+{{with .Extras}}{{template "extras-box" .}}{{end}}
 {{end}}
