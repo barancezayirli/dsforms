@@ -3,6 +3,7 @@ package hosted_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -661,5 +662,170 @@ func TestWhatWasPaidForAnEarlierOneIsJudgedOnceTheBankHasDecided(t *testing.T) {
 			}
 			s.isNamed("LCH-R15 nine nights after the bank has decided", 0, want...)
 		})
+	}
+}
+
+// ---- what a night found and could not confirm ----
+
+// foundUnpaid are differences that no payment shows, and what is told of each.
+var foundUnpaid = map[string]struct {
+	does func(s *shop, subscription string)
+	want string
+}{
+	"another plan by hand": {func(s *shop, subscription string) { s.isMovedByHand(subscription, "big") }, ofBig},
+	"a pause by hand": {func(s *shop, subscription string) {
+		s.stripe.Does("POST", "subscriptions/"+subscription, "pause_collection[behavior]", "void")
+	}, "paid Small, has Small, paused at Stripe"},
+}
+
+// TestWhatANightFoundAndCouldNotConfirmIsForTheNextNight, of whoever it is: there are eight, and one night in seven asks
+// about each whatever is known of it.
+func TestWhatANightFoundAndCouldNotConfirmIsForTheNextNight(t *testing.T) { // LCH-R15, LCH-AC14, design E8, E19
+	t.Parallel()
+	const many = 8
+	for found, one := range foundUnpaid {
+		for _, heard := range []bool{false, true} {
+			for _, way := range []string{"the second read fails", "it is suspended as the night looks", "it is suspended between the two reads"} {
+				t.Run(fmt.Sprintf("%s, heard of by day %v, %s", found, heard, way), func(t *testing.T) {
+					t.Parallel()
+					s, r, all := manyPay(t, many)
+					s.goesOnTo(r, marchThe(24, 12, 0)) // whose nights judge what they paid
+					for _, subscription := range all {
+						one.does(s, subscription)
+					}
+					if heard {
+						s.hears(r)
+						r.catchesUp()
+					}
+					s.unheard()
+					r.stops()
+					between := &between{to: s.stripe.Transport()}
+					r = s.starts(setup{till: s.clientBy(between)})
+					reads := map[string]int{}
+					between.from(func(n int) (cut, lost bool) {
+						for i, subscription := range all {
+							if between.requests()[n-1] != "GET /v1/subscriptions/"+subscription {
+								continue
+							}
+							reads[subscription]++
+							switch at := reads[subscription]; way {
+							case "the second read fails":
+								return at > 1, false
+							case "it is suspended as the night looks":
+								if at == 1 {
+									s.suspends(i)
+								}
+							default:
+								if at == 2 {
+									s.suspends(i)
+								}
+							}
+						}
+						return false, false
+					})
+					s.sleeps(r)
+					between.from(nil)
+					var met []int // those that this night came to
+					for n, subscription := range all {
+						if reads[subscription] > 0 {
+							met = append(met, n)
+							s.isNamed("LCH-R15 in that night", n)
+						}
+					}
+					if way != "the second read fails" {
+						s.at(s.now().Add(time.Hour))
+						r.turn()
+						for _, n := range met {
+							s.restores(n)
+						}
+						r.turn()
+					}
+					s.sleeps(r)
+					if len(met) == 0 {
+						t.Fatal("nobody was asked about, so this tests nothing")
+					}
+					for _, n := range met {
+						s.isNamed("LCH-AC14 the next night", n, one.want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestOneThatStripeRefusesEachNightIsAskedOnceANight, and by day not at all. Once it is answered it is told if it is so still,
+// and else nobody asks about it any more but on its own night of the week.
+func TestOneThatStripeRefusesEachNightIsAskedOnceANight(t *testing.T) { // LCH-R15, PAY-R16, design E19, E24
+	t.Parallel()
+	for found, one := range foundUnpaid {
+		for _, gone := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, gone by then %v", found, gone), func(t *testing.T) {
+				t.Parallel()
+				s, r, all := manyPay(t, 2)
+				s.goesOnTo(r, marchThe(22, 12, 0)) // whose nights judge what they paid
+				one.does(s, all[0])
+				s.unheard()
+				r.stops()
+				way := &between{to: s.stripe.Transport()}
+				r = s.starts(setup{till: s.clientBy(way)})
+				reads, mended := 0, func() {}
+				way.from(func(n int) (cut, lost bool) {
+					if way.requests()[n-1] == "GET /v1/subscriptions/"+all[0] {
+						if reads++; reads == 2 {
+							mended = s.stripe.Breaks("GET /v1/subscriptions/"+all[0], stripetest.Refuses)
+						}
+					}
+					return false, false
+				})
+				s.sleeps(r)
+				way.from(nil)
+				if reads != 2 {
+					t.Fatalf("it was read %d times, so this tests nothing", reads)
+				}
+				asked := func(does func()) (times int) {
+					since := len(s.stripe.Asked())
+					does()
+					for _, one := range s.stripe.Asked()[since:] {
+						if one.Method == http.MethodGet && one.Path == "/v1/subscriptions/"+all[0] {
+							times++
+						}
+					}
+					return times
+				}
+				var nights []int
+				for range 4 {
+					if n := asked(func() { s.at(s.now().Add(time.Hour)); r.minute(); r.minute() }); n != 0 {
+						t.Errorf("PAY-R16 by day it is asked about %d times, want not at all", n)
+					}
+					nights = append(nights, asked(func() { s.sleeps(r) }))
+				}
+				if !slices.Equal(nights, []int{1, 1, 1, 1}) {
+					t.Errorf("LCH-R15 in four nights that refuse it is asked about %v times, want once in each", nights)
+				}
+				s.isNamed("LCH-R15 while Stripe refuses it", 0)
+				mended()
+				if gone {
+					s.isMovedByHand(all[0], "small")
+					s.stripe.Does("POST", "subscriptions/"+all[0], "pause_collection", "")
+					s.unheard()
+					s.sleeps(r)
+					s.isNamed("LCH-R15 it is right again", 0)
+					nights = nil
+					for range 4 { // until April 1, which has them all asked about
+						nights = append(nights, asked(func() { s.sleeps(r) }))
+					}
+					if slices.Max(nights) > 1 || len(slices.DeleteFunc(nights, func(n int) bool { return n == 0 })) > 1 {
+						t.Errorf("PAY-R16 it is right, and in four nights it is asked about %v times, want once on one of them at most", nights)
+					}
+					return
+				}
+				s.sleeps(r)
+				s.isNamed("LCH-AC14 the first night that Stripe answers", 0, one.want)
+				for range 5 {
+					s.sleeps(r)
+				}
+				s.isNamed("LCH-R15 five nights later", 0, one.want)
+			})
+		}
 	}
 }
