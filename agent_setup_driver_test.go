@@ -128,6 +128,7 @@ func buildsOnTheService(t *testing.T) *builds {
 		d.sendsTo(b.box)
 		d.guard = b.tw.Guard()
 	})
+	h.letterIsOver()
 	yes := true
 	h.allows(plan.Change{Forms: number(1000), Messages: number(100000), Emails: number(100000), Twenty: &yes, Freebie: &yes})
 	b.service, b.do, b.v, b.person, b.settled = h, h, h.as(h.ada, h.acme), h.ada.Username, h.settled

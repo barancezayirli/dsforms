@@ -28,7 +28,7 @@ func (h *harness) setUp(t *testing.T) (is string) {
 	if err := h.store.DB().QueryRow(`SELECT (SELECT group_concat(one, char(10)) FROM (SELECT name || '|' || ready_title || '|' || ready_thanks || '|' || ready_colours || '|' || spam_threshold || '|' || trap || '|' || chosen_fields || '|' ||
 			(SELECT count(*) || coalesce(max(name || kind || required), '') FROM form_fields WHERE form_id = forms.id) AS one FROM forms ORDER BY one)) || char(10) ||
 		(SELECT count(*) || coalesce(max(target || waits || only_tag), '') FROM steps) || char(10) ||
-		(SELECT count(*) || coalesce(max(name || subject || body || link || link_waits), '') FROM freebies)`).Scan(&is); err != nil {
+		(SELECT count(*) || coalesce(max(name || subject || body || link || link_waits || link_name || (link_at <> '')), '') FROM freebies)`).Scan(&is); err != nil {
 		t.Fatal(err)
 	}
 	return is

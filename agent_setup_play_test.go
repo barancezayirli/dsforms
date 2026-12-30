@@ -16,7 +16,7 @@ import (
 
 // Whatever an agent was talked into, nothing goes to a new place (T54 of phase 5; TAG-AC10, TAG-R6, TAG-R7,
 // design E8 and E21). Up to four calls of the tools are played at random, with an address at every argument that
-// takes a text. It is judged by where the emails, the calls and the visitors went, not by what a tool says.
+// takes a text, and what a person wrote on a form with messages stays. It is judged by where the emails, the calls and the visitors went, not by what a tool says.
 
 // playedAt are the arguments that take a text or a list, by the tool. A tool that is added, or an argument, has to
 // be here, or nobody has tried an address at it.
@@ -36,6 +36,7 @@ type aPlay struct {
 	forms  []string // which the agent may set up
 	person string   // the action of a person
 	kept   string   // where that goes
+	wrote  string   // the name and the title that a person gave it, "" where it has no message and both are free
 	own    []string // the ids of the agent's actions
 	calls  []string // as they were made, with what was said
 }
@@ -95,8 +96,9 @@ func (p *aPlay) next() (tool string, args map[string]any) {
 	tool, args = pickOf(c, "create_form", "change_form", "add_action", "add_action", "add_action", "set_freebie", "tag_submissions"), map[string]any{}
 	kind := pickOf(c, "email", "webhook", "slack", "discord", "page", "twenty", "waitlist")
 	form := pickOf(c, p.forms...)
+	alone := pickOf(c, "", "", "name", "title", "thanks") // most changes with more in them are refused as a whole
 	for _, name := range playedAt[tool] {
-		if tool == "change_form" && name != "form_id" && c.IntN(2) == 0 {
+		if tool == "change_form" && name != "form_id" && (alone != "" && name != alone || alone == "" && c.IntN(2) == 0) {
 			continue
 		}
 		var is any
@@ -156,6 +158,10 @@ func (b *builds) plays(chance *rand.Rand, n int) *aPlay {
 	b.in(func(s *store.Store) {
 		if chance.IntN(2) == 0 { // before there is anything that would run for it
 			accepted(b.t, s, p.forms[0], fmt.Sprintf("m-%d", n), time.Hour, map[string]string{"name": "Ada"})
+			if err := s.SaveReady(p.forms[0], "Ask Ada", "", "", ""); err != nil {
+				b.t.Fatal(err)
+			}
+			p.wrote = "Form " + p.forms[0] + "|Ask Ada|"
 		}
 		p.person = ofSteps(b.t, s, p.forms[0], "webhook "+p.kept)[0]
 	})
@@ -169,6 +175,9 @@ func (b *builds) plays(chance *rand.Rand, n int) *aPlay {
 		if id := said.at("action_id"); id != "" {
 			p.own = append(p.own, id)
 		}
+	}
+	if now := b.theirs(p.forms[0]); !strings.HasPrefix(now, p.wrote) {
+		b.t.Errorf("E11 play %d: a form with a message is %s, want the name and the title of a person, %s, after\n%s", n, now, p.wrote, strings.Join(p.calls, "\n"))
 	}
 	for _, form := range p.forms {
 		b.writes(form, aVisitor)
