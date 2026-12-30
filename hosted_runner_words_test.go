@@ -177,7 +177,7 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 	h.puts()
 	h.letterIsOver()
 	ada := h.as(h.ada, h.acme)
-	paths := []string{"", "/forms", "/forms/zz-acme-f", "/forms/zz-acme-f/edit", "/waitlists/zz-acme-w", "/quarantine", "/rules", "/tokens", "/members", "/plan"}
+	paths := []string{"", "/forms", "/forms/zz-acme-f", "/forms/zz-acme-f/edit", "/waitlists/zz-acme-w", "/quarantine", "/rules", "/tokens", "/skills", "/members", "/plan"}
 	for _, path := range paths {
 		_ = ada.get(ada.root + "/admin" + path)
 	}
