@@ -87,7 +87,7 @@ Builder: adapter-builder · strict review
 - [ ] LCH-AC13
 
 ### T63 · The legal pages
-Status: to-do
+Status: done
 Covers: LCH-R3, LCH-R4, LCH-AC3, LCH-AC4
 Depends on: none
 Touches: internal/legal (new), internal/config, internal/website, hosted.go, docs/hosted.md
@@ -104,8 +104,8 @@ Builder: screen-builder · strict review; the texts by the lead
 - LCH-R3: today's settings TERMS_URL and PRIVACY_URL → no longer needed; set, they are said to be unused (default)
 
 #### Criteria
-- [ ] LCH-AC3
-- [ ] LCH-AC4
+- [x] LCH-AC3
+- [x] LCH-AC4
 
 ### T64 · The plans on the website
 Status: to-do
