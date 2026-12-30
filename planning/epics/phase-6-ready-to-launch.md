@@ -99,6 +99,7 @@ Builder: screen-builder · strict review; the texts by the lead
 - LCH-R3: every sentence about the program → a list beside the text names what holds it, and a sentence without one fails
 - LCH-R3: who helps run the service → the list on the page is that of the settings that are on
 - LCH-AC3: the four pages at three widths, light and dark; links from website, sign-up, invite, app and emails → as drawn, no dead link
+- LCH-R3: the hosted service with a BASE_URL of http:// → does not start and names it, but for this computer's own address (localhost, 127.0.0.1, [::1]); the browser is told to stay with https; an install is as before
 - LCH-R3: today's settings TERMS_URL and PRIVACY_URL → no longer needed; set, they are said to be unused (default)
 
 #### Criteria
