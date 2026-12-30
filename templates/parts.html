@@ -139,11 +139,12 @@
      for a waitlist's, Fields (each Name, Label, Type, Required and Long) for a form
      that accepts only those, Trap, the name of its trap, and Unread when what it is made of can't be read. ID and
      Copy, for a button named Copy that copies it. The keyboard can reach the
-     box, to scroll what is too wide. */}}
+     box, to scroll what is too wide: Still is for a box that wraps and so never scrolls, and
+     Scrolls is the id of the words that name one that does. */}}
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code{{if .Wrap}} code-wrap{{end}}" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
+  <pre class="code{{if .Wrap}} code-wrap{{end}}" dir="auto" {{with .ID}}id="{{.}}"{{end}}{{if not .Still}} tabindex="0"{{end}}{{with .Scrolls}} role="region" aria-labelledby="{{.}}"{{end}}>{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
 {{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else if .Fields}}{{range $i, $f := .Fields}}{{if $i}}
 {{end}}  &lt;label&gt;{{inPasted .Label}} {{if .Long}}&lt;textarea name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;&lt;/textarea&gt;{{else}}&lt;input type="{{.Type}}" name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;{{end}}&lt;/label&gt;{{end}}{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
@@ -536,9 +537,11 @@
     <a class="web-link" href="/admin/login">Sign in</a>
     <a class="btn btn-primary" href="/signup">Start free</a>
   </div>
-  <a class="web-link" href="/">How it works</a>
-  <a class="web-link" href="/pricing">Prices</a>
-  <a class="web-link" href="/self-hosting"{{if eq .Path "/self-hosting"}} aria-current="page"{{end}}>Host it yourself</a>
+  <nav class="web-links" aria-label="Website">
+    <a class="web-link" href="/">How it works</a>
+    <a class="web-link" href="/pricing">Prices</a>
+    <a class="web-link" href="/self-hosting"{{if eq .Path "/self-hosting"}} aria-current="page"{{end}}>Host it yourself</a>
+  </nav>
   <div class="web-way-in web-way-in-wide">
     <a class="web-link" href="/admin/login">Sign in</a>
     <a class="btn btn-primary" href="/signup">Start free</a>

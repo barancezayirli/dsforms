@@ -44,9 +44,9 @@ Block this IP
 Webhooks
 Straight into the channel you already watch.
 Slack
-Formatted attachment per submission
+Formatted message per submission
 Discord
-Embed with every field
+Embed with up to 25 fields
 Generic JSON
 POST it anywhere you like
 POST your-endpoint
@@ -96,7 +96,7 @@ Email per submission
 Sent asynchronously, so a slow SMTP server never delays the visitor.
 SMTP_HOST
 Webhooks
-Slack, Discord or generic JSON, testable from the form's settings page.
+Slack, Discord or generic JSON, testable from the action's page.
 per form
 Waitlist broadcasts
 Throttled, retried per recipient, and resumed after a restart.

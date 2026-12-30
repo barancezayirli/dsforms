@@ -7,6 +7,7 @@ import (
 	picture "image"
 	_ "image/jpeg"
 	_ "image/png"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,13 +18,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/website"
 )
 
 // The website of the hosted service (T61 of phase 6): the home page, "Hosted, or on your own server", and the frame that
 // the prices and the legal pages get too. What is expected comes from the spec (planning/specs/ready-to-launch.md), E1 to
 // E3 of the design, the README, and the drawings web.home and web.selfhost of batch-6, whose words are in
-// planning/design/sketch/gen/b6.py. How it looks is in e2e/website.spec.ts and e2e/every-service-page.spec.ts.
+// planning/design/sketch/gen/b6.py; four sentences of the home page are newer (oldWords). How it looks is in e2e/website.spec.ts and e2e/every-service-page.spec.ts.
 //
 // What holds for every page of a website is asked of website.Pages, so that a page that is added is held to it by itself.
 
@@ -170,6 +173,10 @@ func codeOn(a answer) (all []string) {
 	return all
 }
 
+// oldWords are what the drawings said and the program does not do: it lets go of a message at the end of its time, a waitlist
+// sends an email to each person only where one is written, and a new place that an agent sets waits for a person.
+var oldWords = []string{"keeps every message", "Each held message shows", "a position, a confirmation email", "its steps and its freebie."}
+
 func TestTheHomePageSaysWhatIsDrawn(t *testing.T) { // LCH-AC1, web.home.page
 	t.Parallel()
 	a := must(t, theService(t, nil).browser().get("/"), http.StatusOK)
@@ -181,19 +188,27 @@ func TestTheHomePageSaysWhatIsDrawn(t *testing.T) { // LCH-AC1, web.home.page
 		t.Errorf("LCH-AC1 the headings are %q\nand drawn %q", got, want)
 	}
 	inThisOrder(t, "LCH-AC1", mainOf(a),
-		"Point any HTML form at Formward. It keeps every message, holds the spam, and passes the real ones on to the tools you use.",
+		"Point any HTML form at Formward. It keeps your messages, holds the spam, and passes the real ones on to the tools you use.",
 		"Start free", "Host it yourself",
 		"Keep your own HTML and your own design. No script, no plugin. No HTML yet? Paste a ready-made form instead.",
 		"Save the person in Twenty, post to Slack, call your own webhook, send your price list. You choose the steps, and each message shows what ran. If one fails, you try it again.",
-		"Each held message shows what it says and why it was held. A real customer in there is one press away from your inbox. The rest is deleted by itself.",
+		"You see why each message was held.", "A real customer in there is one press away from your inbox. The rest is deleted by itself.",
 		"Connect your own agent. You choose what it may do and which forms it sees, and you can take it back at any time.",
 		"It goes through what is held, suggests rules and says why. You agree, or not.",
 		"It tags each message, and the tag can start an action, like a post to your sales channel.",
-		"Say what you need. You get the form, its steps and its freebie.",
-		"Each person gets a position, a confirmation email, and your news when you launch.",
+		"Say what you need. You get the form, its steps and its freebie, and you approve each new place.",
+		"Each person gets a position, your confirmation email if you write one, and your news when you launch.",
 		"A price list or a guide for whoever fills in the form, on the page and by email.",
 		"Export it at any time, or run all of it on your own server.",
 		"Put your first form to work", "Start free", "Host it yourself")
+	if says := metaOf(a)["description"]; !strings.Contains(says, "It keeps your messages, holds the spam,") {
+		t.Errorf("LCH-R1 a search shows the home page with %q, which is not what the page says", says)
+	}
+	for _, old := range oldWords {
+		if strings.Contains(a.body, old) || strings.Contains(a.reads(), old) {
+			t.Errorf("LCH-R1 the home page still says %q", old)
+		}
+	}
 	want := "<form method=\"POST\"\n  action=\"https://forms.example.com/f/quote\">\n  <input name=\"email\" type=\"email\">\n  <textarea name=\"message\"></textarea>\n  <button>Send</button>\n</form>"
 	if got := codeOn(a); !slices.Equal(got, []string{want}) {
 		t.Errorf("LCH-AC1 the code is %q\nand drawn %q", got, want)
@@ -491,7 +506,7 @@ func (p pictureOn) files() (all []string) {
 	return all
 }
 
-// TestTheHomePageShowsTheAppInLightAndDark: three pictures of it, each with one for the dark, and the first with one for a
+// TestTheHomePageShowsTheAppInLightAndDark: three pictures of it, each with one for the dark, and the first two with one for a
 // phone. That they are of the running program is looked at by hand; what they are of is in the words for whoever can't see.
 func TestTheHomePageShowsTheAppInLightAndDark(t *testing.T) { // LCH-AC1
 	t.Parallel()
@@ -528,8 +543,8 @@ func TestTheHomePageShowsTheAppInLightAndDark(t *testing.T) { // LCH-AC1
 		if dark == 0 {
 			t.Errorf("LCH-AC1 %q has no picture for the dark", drawn[i])
 		}
-		if i == 0 && phone < 2 {
-			t.Errorf("LCH-AC1 %q has %d sources for a phone, want one for the light and one for the dark: the whole window is too small to read there", drawn[i], phone)
+		if i < 2 && phone < 2 {
+			t.Errorf("LCH-AC1 %q has %d sources for a phone, want one for the light and one for the dark: the one of a computer is too small to read there", drawn[i], phone)
 		}
 		for _, file := range p.files() {
 			if got := h.browser().get(file); got.status != http.StatusOK || !strings.HasPrefix(got.header.Get("Content-Type"), "image/") || !strings.HasPrefix(http.DetectContentType([]byte(got.body)), "image/") {
@@ -651,11 +666,12 @@ func TestASharedLinkToTheWebsiteShowsWhatItIs(t *testing.T) { // LCH-R1
 	}
 }
 
-// mayLookAt says whether robots.txt lets every robot look at a path, as RFC 9309 has it read: of the rules for "*" that fit
-// the longest decides, and "Allow" where two are as long.
-func mayLookAt(t *testing.T, robots, path string) bool {
-	t.Helper()
-	forAll, may, longest, groups := false, true, -1, 0
+// mayLookAt says whether robots.txt lets a robot that it does not name look at a path, as RFC 9309 has it read. The lines of
+// "User-agent" that stand together name one group, and every group for "*" counts. Of its rules that fit from the start of the
+// path, with the query, the longest decides, and "Allow" where two are as long. In a rule "*" is any number of letters, and
+// "$" at its end is the end of the path.
+func mayLookAt(robots, path string) bool {
+	forAll, naming, may, longest := false, false, true, -1
 	for line := range strings.Lines(robots) {
 		line, _, _ = strings.Cut(line, "#")
 		name, value, ok := strings.Cut(line, ":")
@@ -665,10 +681,10 @@ func mayLookAt(t *testing.T, robots, path string) bool {
 		name, value = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(value)
 		switch name {
 		case "user-agent":
-			if forAll = value == "*"; forAll {
-				groups++
-			}
+			forAll = value == "*" || naming && forAll
+			naming = true
 		case "allow", "disallow":
+			naming = false
 			if !forAll || value == "" {
 				continue
 			}
@@ -684,24 +700,65 @@ func mayLookAt(t *testing.T, robots, path string) bool {
 			}
 		}
 	}
-	if groups != 1 {
-		t.Fatalf("robots.txt has %d groups for every robot, want one: %q", groups, robots)
-	}
 	return may
 }
 
-// TestRobotsTxtIsReadAsRobotsReadIt: the reader above.
+// TestRobotsTxtIsReadAsRobotsReadIt holds the reader above to the examples of RFC 9309 (2.2.1 to 2.2.3 and 5) and to those that
+// Google gives for the rules of the same length and of "*" and "$" (its "robots.txt specification").
 func TestRobotsTxtIsReadAsRobotsReadIt(t *testing.T) { // LCH-R1
 	t.Parallel()
-	const some = "User-agent: x\nDisallow: /all\n\nUser-agent: *\nDisallow: / # all\nAllow: /$\nAllow: /open\nDisallow: /open/*/not\n"
-	for path, may := range map[string]bool{"/": true, "/?a": false, "/x": false, "/all": false, "/open": true, "/open/x": true, "/open/x/not": false} {
-		if got := mayLookAt(t, some, path); got != may {
-			t.Errorf("a robot may look at %s: %v, want %v", path, got, may)
+	const all = "User-agent: *\n"
+	for _, tc := range []struct {
+		robots     string
+		may, mayNo []string
+	}{
+		{"User-agent: x\nDisallow: /all\n\n" + all + "Disallow: / # all\nAllow: /$\nAllow: /open\nDisallow: /open/*/not\n",
+			[]string{"/", "/open", "/open/x", "/opens"}, []string{"/?a", "/x", "/all", "/open/x/not", "/open/x/y/not/z"}},
+		// 5.1 and 2.2.1: a group with several names, and one without a rule.
+		{"User-Agent: *\nDisallow: *.gif$\nDisallow: /example/\nAllow: /publications/\n\nUser-Agent: foobot\nDisallow:/\nAllow:/example/page.html\n",
+			[]string{"/", "/publications/x", "/a.gif?b", "/example"}, []string{"/a.gif", "/example/page.html", "/b/c.gif"}},
+		{"User-agent: *\nUser-agent: x\nDisallow: /a\nUser-agent: y\nDisallow: /b\nuser-AGENT: *\ndisallow: /c", []string{"/", "/b"}, []string{"/a", "/c"}},
+		{all + "Disallow:\n", []string{"/", "/a"}, nil},
+		{"Disallow: /\nUser-agent: x\nDisallow: /", []string{"/", "/a"}, nil},
+		// 5.2: the longest, wherever it stands.
+		{all + "Allow: /example/page/\nDisallow: /example/page/disallowed.gif", []string{"/example/page/", "/example/page/a.gif"}, []string{"/example/page/disallowed.gif"}},
+		{all + "Disallow: /example/page/disallowed.gif\nAllow: /example/page/", []string{"/example/page/a.gif"}, []string{"/example/page/disallowed.gif"}},
+		// 2.2.3: the signs.
+		{all + "Disallow: /\nAllow: /this/path/exactly$", []string{"/this/path/exactly"}, []string{"/this/path/exactly/", "/this/path/exactly?a", "/this/path"}},
+		{all + "Disallow: /\nAllow: /this/*/exactly", []string{"/this/path/exactly", "/this/a/b/exactly/c", "/this//exactly"}, []string{"/this/exactly", "/x/this/a/exactly"}},
+		// Google's: the length, "Allow" where two are as long, and "$".
+		{all + "allow: /p\ndisallow: /", []string{"/page"}, []string{"/a"}},
+		{all + "disallow: /folder\nallow: /folder", []string{"/folder/page"}, nil},
+		{all + "allow: /page\ndisallow: /*.htm", nil, []string{"/page.htm"}},
+		{all + "allow: /page\ndisallow: /*.ph", []string{"/page.php5"}, []string{"/a.php"}},
+		{all + "allow: /$\ndisallow: /", []string{"/"}, []string{"/page.htm"}},
+		{all + "disallow: /*.php$", []string{"/filename.php?parameters", "/filename.php/", "/filename.php5", "/windows.PHP"}, []string{"/filename.php", "/folder/filename.php"}},
+		// A sign that means something in an expression means nothing here.
+		{all + "Disallow: /\nAllow: /a?\nAllow: /b.c$\nAllow: /d$e", []string{"/a?x=1", "/b.c", "/d$e"}, []string{"/a", "/", "/bxc", "/d"}},
+	} {
+		for _, path := range tc.may {
+			if !mayLookAt(tc.robots, path) {
+				t.Errorf("a robot may not look at %s, want that it may, with\n%s", path, tc.robots)
+			}
+		}
+		for _, path := range tc.mayNo {
+			if mayLookAt(tc.robots, path) {
+				t.Errorf("a robot may look at %s, want that it may not, with\n%s", path, tc.robots)
+			}
 		}
 	}
 }
 
+// shared are the ways in which a link to an address is written that somebody shares: as it is, and with what an
+// advertisement, a newsletter or a social network adds to it.
+func sharedAs(path string) []string {
+	return []string{path, path + "?utm_source=x", path + "?fbclid=y&utm_medium=a%2Fb", path + "?"}
+}
+
 // TestRobotsFindTheWebsiteAlone: every address that the front door has, asked of its own table, is the website's or closed.
+// Open beside it are the ready-made form and its script, and what they load: they are a part of the pages of customers, which
+// are judged without them otherwise, and a robot has to come to the form to read that it is not to be listed
+// (TestAReadyMadeFormOfTheServiceIsNotListed).
 func TestRobotsFindTheWebsiteAlone(t *testing.T) { // LCH-R1
 	t.Parallel()
 	h := theService(t, withApps)
@@ -712,21 +769,44 @@ func TestRobotsFindTheWebsiteAlone(t *testing.T) { // LCH-R1
 	if !regexp.MustCompile(`(?m)^Sitemap: ` + regexp.QuoteMeta(site) + `/sitemap\.xml$`).MatchString(a.body) {
 		t.Errorf("LCH-R1 robots.txt does not say where the sitemap is: %q", a.body)
 	}
-	open := pathsOfTheWebsite()
-	for _, path := range pathsOfTheWebsite() {
-		if !mayLookAt(t, a.body, path) {
-			t.Errorf("LCH-R1 no robot may look at %s", path)
-		}
-		// Without its sheets and pictures a page is judged as one that is broken.
-		for _, file := range loadedBy(h.browser().get(path)) {
-			if !mayLookAt(t, a.body, file) {
-				t.Errorf("LCH-R1 no robot may load %s, which %s is made with", file, path)
-			}
+	// A robot that is named goes by its own rules alone, which are read by nothing here.
+	if named := regexp.MustCompile(`(?im)^\s*user-agent\s*:.*$`).FindAllString(a.body, -1); len(named) != 1 {
+		t.Errorf("LCH-R1 robots.txt has the groups %q, want one for every robot", named)
+	}
+	may := func(path, why string) {
+		if !mayLookAt(a.body, path) {
+			t.Errorf("LCH-R1 no robot may look at %s, %s", path, why)
 		}
 	}
-	closed := []string{"/o/" + h.acme + "/admin/forms", "/f/zz-acme-f/form", "/w/zz-acme-w", "/admin"}
+	const script, form = "/embed.js", "/f/{formID}/form"
+	open := append(pathsOfTheWebsite(), "/robots.txt", "/sitemap.xml", "/static/*", script, form)
+	may("/sitemap.xml", "which robots.txt names")
+	for _, path := range pathsOfTheWebsite() {
+		for _, one := range sharedAs(path) {
+			may(one, "which is a page of the website")
+		}
+		page := h.browser().get(path)
+		// Without its sheets and pictures a page is judged as one that is broken.
+		for _, file := range append(loadedBy(page), strings.TrimPrefix(metaOf(page)["og:image"], site)) {
+			may(file, "which "+path+" is made with")
+		}
+	}
+	must(t, h.browser().get(script), http.StatusOK)
+	may(script, "which the pages of customers load")
+	for _, path := range []string{"/f/zz-acme-f/form", "/f/A1b2_-c3/form"} {
+		may(path, "which the pages of customers load")
+	}
+	files := loadedBy(must(t, h.browser().get("/f/zz-acme-f/form"), http.StatusOK))
+	if len(files) < 3 {
+		t.Errorf("the ready-made form loads only %q, so this looks at the wrong page", files)
+	}
+	for _, file := range files {
+		may(file, "which the ready-made form is made with")
+	}
+
+	closed := []string{"/o/" + h.acme + "/admin/forms", "/f/zz-acme-f", "/f/zz-acme-f/thanks", "/w/zz-acme-w", "/w/zz-acme-w/form", "/admin", "/admin/forms/zz-acme-f/form"}
 	if err := chi.Walk(h.Handler.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if method == http.MethodGet && !slices.Contains(open, route) && !slices.Contains([]string{"/robots.txt", "/sitemap.xml", "/static/*"}, route) {
+		if method == http.MethodGet && !slices.Contains(open, route) {
 			closed = append(closed, inBraces.ReplaceAllString(strings.TrimSuffix(route, "*"), "zz"))
 		}
 		return nil
@@ -737,14 +817,116 @@ func TestRobotsFindTheWebsiteAlone(t *testing.T) { // LCH-R1
 		t.Errorf("the front door has %d other addresses, so this reads the wrong table", len(closed))
 	}
 	for _, path := range closed {
-		if mayLookAt(t, a.body, path) {
-			t.Errorf("LCH-R1 a robot may look at %s, which is not of the website", path)
+		for _, one := range append(sharedAs(path), sharedAs(strings.TrimSuffix(path, "/")+"/")...) {
+			if mayLookAt(a.body, one) {
+				t.Errorf("LCH-R1 a robot may look at %s, which is not of the website", one)
+			}
 		}
 	}
 	// What is closed is named by no more than where it begins: robots.txt is read by everybody.
 	if strings.Contains(a.body, "zz-") || strings.Contains(a.body, h.acme) {
 		t.Errorf("LCH-R1 robots.txt names what belongs to an organization: %q", a.body)
 	}
+}
+
+// ---- the ready-made form, which is not to be found by itself ----
+
+// notToBeListed is the header that keeps an answer out of what a search shows.
+const notToBeListed = "X-Robots-Tag"
+
+// TestAReadyMadeFormOfTheServiceIsNotListed: whether it is shown, closed, can't be shown, or is asked for too often. A robot
+// comes to it from the pages of customers (robots.txt), so that the answer has to say it, and also where it is only asked about.
+func TestAReadyMadeFormOfTheServiceIsNotListed(t *testing.T) { // LCH-R1
+	t.Parallel()
+	notListed := func(where string, a answer, status int) {
+		t.Helper()
+		if a.status != status {
+			t.Errorf("%s: %d, want %d, so this looks at another state", where, a.status, status)
+		}
+		if got := a.header.Values(notToBeListed); !slices.Equal(got, []string{"noindex"}) {
+			t.Errorf("LCH-R1 %s: %s is %q, want noindex", where, notToBeListed, got)
+		}
+	}
+	h := theService(t, nil)
+	h.addsForm(h.box, store.Form{ID: "zz-shown", Name: "Shown"})
+	h.addsForm(h.box, store.Form{ID: "zz-gone", Name: "Gone"})
+	h.in(h.box, func(s *store.Store) {
+		if err := s.DeleteForm("zz-gone"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for id, status := range map[string]int{
+		"zz-shown": http.StatusOK, "zz-gone": http.StatusNotFound, "zz-acme-w": http.StatusNotFound, // the last is a waitlist
+		"never": http.StatusNotFound, "%22%3E%3Cb%3E": http.StatusNotFound, strings.Repeat("a", 3000): http.StatusNotFound,
+	} {
+		for _, method := range []string{"GET", "HEAD"} {
+			for _, query := range []string{"", "?utm_source=x"} {
+				notListed(method+" "+id[:min(len(id), 20)]+query, h.browser().send(asBrowser(method, "/f/"+id+"/form"+query)), status)
+			}
+		}
+	}
+	var a answer
+	broken := 0
+	dbfail.Watch(t, h.main.DB()).Each(t, func() { a = h.browser().get("/f/zz-shown/form") }, func(refused string) {
+		if a.status != http.StatusOK {
+			broken++
+			// At the front door 503, where whose the form is can't be read, and past it 500.
+			if a.status != http.StatusServiceUnavailable && a.status != http.StatusInternalServerError {
+				t.Errorf("a query is refused: %s: %d, want that it can't be shown", refused, a.status)
+			}
+			notListed("a query is refused: "+refused, a, a.status)
+		}
+	})
+	if broken == 0 {
+		t.Error("whichever query is refused, the form is shown, so this tests nothing")
+	}
+	v := h.browser()
+	for looks := 0; a.status != http.StatusTooManyRequests; looks++ {
+		if looks == 5000 {
+			t.Fatal("looking 5000 times comes to no limit")
+		}
+		a = v.get("/f/zz-shown/form")
+	}
+	notListed("asked for too often", a, http.StatusTooManyRequests)
+}
+
+// TestAnInstallsReadyMadeFormIsAnsweredAsBefore: whether a form is to be listed is for whoever runs the install to say, and
+// their proxy may say it already. The headers are those of version 4 of it, before the service had a website.
+func TestAnInstallsReadyMadeFormIsAnsweredAsBefore(t *testing.T) { // LCH-R16
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	asBefore := func(where string, a answer, status int) {
+		t.Helper()
+		if a.status != status {
+			t.Errorf("%s: %d, want %d, so this looks at another state", where, a.status, status)
+		}
+		want := []string{"Cache-Control", "Content-Security-Policy", "Content-Type", "Referrer-Policy", "X-Content-Type-Options"}
+		if got := slices.Sorted(maps.Keys(a.header)); !slices.Equal(got, want) {
+			t.Errorf("LCH-R16 %s has the headers %q, want those it always had, %q", where, got, want)
+		}
+		if strings.Contains(strings.ToLower(a.body), "noindex") {
+			t.Errorf("LCH-R16 %s asks not to be listed", where)
+		}
+	}
+	for _, method := range []string{"GET", "HEAD"} {
+		asBefore(method+" the form", newVisitor(t, r).send(asBrowser(method, "/f/f1/form")), http.StatusOK)
+		asBefore(method+" one that never was", newVisitor(t, r).send(asBrowser(method, "/f/never/form")), http.StatusNotFound)
+	}
+	v := newVisitor(t, r)
+	watchQueries(t, s).eachRefused(v, func() answer { return v.get("/f/f1/form") }, func(where string, a answer) {
+		if a.status != http.StatusOK {
+			asBefore(where, a, http.StatusInternalServerError)
+		}
+	})
+	var a answer
+	for looks := 0; a.status != http.StatusTooManyRequests; looks++ {
+		if looks == 5000 {
+			t.Fatal("looking 5000 times comes to no limit")
+		}
+		a = v.get("/f/f1/form")
+	}
+	asBefore("asked for too often", a, http.StatusTooManyRequests)
 }
 
 func TestTheSitemapHasThePagesOfTheWebsiteAlone(t *testing.T) { // LCH-R1

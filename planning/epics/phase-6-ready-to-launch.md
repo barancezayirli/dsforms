@@ -15,7 +15,7 @@ First the ground: a supported Go version, and the two things that we have only r
 - W6: T71
 
 ### T59 · A supported Go version
-Status: to-do
+Status: done
 Covers: LCH-R16
 Depends on: none
 Touches: go.mod, Dockerfile, .github/workflows, docs/development.md, .claude/workflow
@@ -30,7 +30,7 @@ Builder: adapter-builder
 None of its own: the tests that are there hold it.
 
 ### T60 · Two things tried for real
-Status: to-do
+Status: done
 Covers: LCH-R6, LCH-R14
 Depends on: none
 Touches: planning/research
@@ -44,7 +44,7 @@ Builder: none (researcher)
 None of its own: the design's §5 says what follows.
 
 ### T61 · The website
-Status: to-do
+Status: done
 Covers: LCH-R1, LCH-R16, LCH-AC1
 Depends on: none
 Touches: internal/website (new), hosted.go, routes.go, static, docs/index.html
@@ -58,7 +58,7 @@ Builder: screen-builder
 - LCH-R1: the page's own size and pictures → under 500 KB for the first view (default)
 
 #### Criteria
-- [ ] LCH-AC1
+- [x] LCH-AC1
 
 ### T62 · A suspended organization, and the log
 Status: to-do

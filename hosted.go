@@ -467,7 +467,8 @@ func newDoor(d hostedDeps) *door {
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		h.leaving(&handler.LeaveHandler{Pages: h.visitors}),
-		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
+		// The ready-made form is loaded by customers' pages, and is no page to be found by itself.
+		posted{through: chi.Middlewares{noIndex}, do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
 		h.thanks(), staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
@@ -694,6 +695,14 @@ func (h *hosting) leaving(page *handler.LeaveHandler) http.HandlerFunc {
 // whose hands what a visitor asks on to the organization that the address in param is of.
 func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return h.whoseWithin(nil, param, gone, unavailable, tooMany)
+}
+
+// noIndex asks search engines to keep an answer out of what they list.
+func noIndex(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // whoseWithin is whose with so many at once of one organization, counted once it is known whose
