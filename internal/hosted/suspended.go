@@ -258,6 +258,15 @@ func (b *Background) forDeed(ctx context.Context, organization string, d deeds, 
 	if !is {
 		did = service.DidCharge
 	}
+	// A pause of ours on an open one that no suspension of the log asks for is one to tell of.
+	var noted error
+	if !is && d.owes != service.DidCharge && !d.restoredLately(b.now()) {
+		for _, s := range found {
+			if s.Paused && !s.PausedByHand {
+				noted = b.notePaused(organization, kept, s)
+			}
+		}
+	}
 	if is {
 		err = b.stopCharges(ctx, organization, since, d, kept, page, chosen)
 	} else {
@@ -275,9 +284,9 @@ func (b *Background) forDeed(ctx context.Context, organization string, d deeds, 
 		err = errors.Join(err, b.o.Main.LogCharges(organization, did, end))
 	}
 	if errors.Is(err, pay.ErrNotYet) {
-		return true, nil // the log says that it waits
+		return true, noted // the log says that it waits
 	}
-	return is || err != nil, err
+	return is || err != nil, errors.Join(noted, err)
 }
 
 // waitsForDeed notes that what a deed asks for can't be done now.

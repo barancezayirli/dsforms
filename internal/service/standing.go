@@ -175,8 +175,9 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 	var asked int64
 	var paidPlan bool
 	var had string
-	err := tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0), COALESCE(b.prices, 'null') FROM organizations o "+
-		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan, &had)
+	var stood pay.State
+	err := tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0), COALESCE(b.prices, 'null'), COALESCE(b.state, 0) FROM organizations o "+
+		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan, &had, &stood)
 	if errors.Is(err, sql.ErrNoRows) {
 		return noOrganization(organization)
 	}
@@ -232,8 +233,9 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		return err
 	}
 	// Whoever has other prices than before, as news can have it, is asked about in the next
-	// night, though no list of Stripe's may show anything then (paid_checks.go).
-	if kept[0] != had {
+	// night, though no list of Stripe's may show anything then (paid_checks.go). So is one whose
+	// month was missing and is not any more: its bill may have been given up, and nothing paid.
+	if kept[0] != had || stood == pay.Late && s.State != pay.Late {
 		if err := paidDue(tx, organization); err != nil {
 			return err
 		}

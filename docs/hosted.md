@@ -364,7 +364,9 @@ it goes.
   differ you get one email a night, with a line for each organization by its number, as
   "paid Big and Email, has Small and Email". A line can also say what Stripe goes on with
   after this month, or that the subscription is paused at Stripe though the organization
-  is not suspended. A difference is told once, and again if it comes back after it was
+  is not suspended, "paid nothing, has Small" where nobody paid for the month that is
+  running, and that something was paid in a month that is over, which couldn't be judged in
+  time. A difference is told once, and again if it comes back after it was
   right. Nothing is changed by it, at Stripe or here: look at the subscription and its
   invoices in Stripe. For this Stripe is asked at most 25
   questions a second (money that goes back is not held up), and what one night does not come

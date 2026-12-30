@@ -118,6 +118,8 @@ type atTill struct {
 	pages     *ratelimit.Limiter
 	asking    map[string]*orgTurn
 	lostSince map[string]time.Time
+	// lifted are those of which a look has written down that it lifted a pause of ours.
+	lifted map[string]bool
 	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
 	// it. All under Background.mu.
 	failedAt  map[string]time.Time

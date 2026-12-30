@@ -25,3 +25,8 @@ func PaidFor(s Subscription, until time.Time, asked time.Time) (prices []Price, 
 	}
 	return nil, false
 }
+
+// WonTooLate says of a payment that its dispute was won after it had counted as lost.
+func WonTooLate(p Payment) bool {
+	return !p.WonBack.IsZero() && p.WonBack.After(EndsUnpaid(p.WonTaken))
+}

@@ -382,9 +382,16 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	ctx, done := b.endedByStop(ctx)
 	defer done()
 	ctx = pay.Paced(ctx, ratelimit.NewPace(asksASecond).Await)
-	said := func(err error) {
+	// Said once for a night, so that a trouble that lasts is one line.
+	var failed []error
+	defer func() {
 		if !b.o.Work.Stopped() {
-			b.say("Stripe: its subscriptions couldn't be compared", "", err)
+			b.say("Stripe: its subscriptions couldn't be compared", "", errors.Join(failed...))
+		}
+	}()
+	said := func(err error) {
+		if err != nil {
+			failed = append(failed, err)
 		}
 	}
 	asked := b.now()
@@ -464,7 +471,10 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			ended = errors.Join(ended, err)
 		}
 		goes := slices.ContainsFunc(theirs[o.ID], func(s pay.Subscription) bool { return s.State != pay.Ended })
-		if !goes && (kept.Subscription == "" || kept.State == pay.Ended) {
+		newest := paid.newest(kept.Customer, theirs[o.ID])
+		was := paid.kept[o.ID]
+		// One that ended and has a payment to judge is looked at all the same.
+		if !goes && (kept.Subscription == "" || kept.State == pay.Ended && !toJudge(was, newest)) {
 			ended = errors.Join(ended, b.judged(paid, o.ID, verdict{known: true}))
 			continue
 		}
@@ -479,12 +489,11 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		b.mu.Unlock()
 		// Whose paid month is over here may have been charged the next one with no news of it.
 		over := !kept.PaidUntil.IsZero() && !asked.Before(kept.PaidUntil)
-		one := toAsk{organization: o.ID, newest: paid.newest(kept.Customer, theirs[o.ID])}
-		was := paid.kept[o.ID]
+		one := toAsk{organization: o.ID, newest: newest}
 		differed := was.Differs != ""
 		switch {
 		case differs || marked || over || slices.Contains(owing, o.ID) || slices.Contains(back, kept.Customer) || differed && !was.Told:
-		case one.newest.After(was.Looked) || was.Due:
+		case toJudge(was, newest):
 			one.rank = 1
 		case differed || (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 == 0:
 			one.rank = 2
@@ -501,12 +510,10 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		id := one.organization
 		// Its failure is said by the look, and it is looked at again another night.
 		before := len(missing)
-		err := b.lookAndJudge(ctx, begun, paid, id, why{listed: append([]pay.Subscription{}, theirs[id]...), at: asked, lost: &missing},
+		err := b.lookAndJudge(ctx, begun, paid, id, one.newest, why{listed: append([]pay.Subscription{}, theirs[id]...), at: asked, lost: &missing},
 			func() { missing = missing[:before] }) // what a try that is run again noted is not noted twice
 		if err != nil {
 			found.unsettled[id], paid.whole = true, false
-		} else {
-			ended = errors.Join(ended, b.askedAbout(paid, id, one.newest))
 		}
 		if errors.Is(err, pay.ErrAway) {
 			away++
@@ -519,7 +526,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 				away = 0
 			}
 		}
-		if n+1 < len(queue) && (errors.Is(err, pay.ErrBusy) || away >= mostAway || time.Since(begun) >= b.comparing()) {
+		if errors.Is(err, pay.ErrBusy) || away >= mostAway || time.Since(begun) >= b.comparing() {
 			stopped, whole, paid.whole = err, false, false
 			for _, left := range queue[n+1:] {
 				found.unsettled[left.organization] = true
@@ -538,7 +545,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	}
 	found.listed = true
 	said(b.tellDiffering(paid, organizations))
-	if paid.whole {
+	if paid.whole && !paid.blind {
 		said(b.o.Main.PaidNightDone(asked))
 	}
 	ours, err := b.anySold(all)
