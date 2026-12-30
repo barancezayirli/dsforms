@@ -20,38 +20,45 @@ import (
 // ofBig is what is told of one that pays for Small and was moved to Big by hand.
 const ofBig = "paid Small, has Big"
 
-// eachIsNamedOnce fails unless each of the first so many was told of, and once.
-func (s *shop) eachIsNamedOnce(what string, organizations int) {
+// eachIsNamedOnce fails unless this was told of each from one number to before another, and once.
+func (s *shop) eachIsNamedOnce(what, told string, from, to int) {
 	s.t.Helper()
-	for n := range organizations {
-		s.isNamed(what, n, ofBig)
+	for n := from; n < to; n++ {
+		s.isNamed(what, n, told)
 	}
 }
 
-// TestASlowNightGoesOnWhereItStopped: Stripe takes so long that a night comes to three of eight. The next one
-// begins with the fourth, also in a program that was started since. Three nights are enough for eight, and there
-// is one to spare.
+// TestASlowNightGoesOnWhereItStopped: Stripe takes so long that a night comes to three of eight, or to two where a
+// difference is read once more before it is told. The next one goes on after them, also in a program that was started
+// since. Five nights are enough for that, and too few for nights that each begin one further on than the last.
 func TestASlowNightGoesOnWhereItStopped(t *testing.T) { // LCH-R15, design E19
 	t.Parallel()
-	for _, starts := range []bool{false, true} {
-		t.Run(fmt.Sprintf("starts anew %v", starts), func(t *testing.T) {
+	for n := range 4 {
+		starts, inList := n%2 == 1, n < 2 // or the payments alone show it
+		t.Run(fmt.Sprintf("starts anew %v, the list shows it %v", starts, inList), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				s, r, all := manyPay(t, 8)
 				s.at(s.now().Add(time.Hour))
+				told := ofBig
 				for _, one := range all {
-					s.isMovedByHand(one, "big")
+					if inList {
+						s.isMovedByHand(one, "big")
+					} else {
+						told = ofSmall
+						s.isUndone(one, func() { s.changesTo(one, "big") })
+					}
 				}
 				s.unheard()
 				anew := func() { r.stops(); r = s.starts(setup{till: slowToSay{s.client}}) }
 				anew()
-				for range 4 {
+				for range 5 {
 					s.sleeps(r)
 					if starts {
 						anew()
 					}
 				}
-				s.eachIsNamedOnce("LCH-R15 after four nights", len(all))
+				s.eachIsNamedOnce("LCH-R15 after five nights", told, 0, len(all))
 				r.stops()
 			})
 		})
@@ -73,9 +80,7 @@ func TestANightThatIsStoppedGoesOnInTheNext(t *testing.T) { // LCH-R15, design E
 			s.unheard()
 			r.stops()
 			way := &between{to: s.stripe.Transport()}
-			client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: way, Now: s.now})
-			s.must(err)
-			r = s.starts(setup{till: client})
+			r = s.starts(setup{till: s.clientBy(way)})
 			way.from(func(n int) (cut, lost bool) {
 				if n == stops {
 					r.work.Stop()
@@ -91,7 +96,7 @@ func TestANightThatIsStoppedGoesOnInTheNext(t *testing.T) { // LCH-R15, design E
 			for range 2 {
 				s.sleeps(r)
 			}
-			s.eachIsNamedOnce("LCH-R15 two nights after the stop", organizations)
+			s.eachIsNamedOnce("LCH-R15 two nights after the stop", ofBig, 0, organizations)
 		})
 	}
 }
@@ -139,13 +144,14 @@ func (s *shop) isLikeTheFirst(id string, n int, customer, subscription string) [
 	}
 }
 
-// TestSlow_FiveThousandThatPay: five of them differ, far from each other. Each is told of once within four nights,
-// and in no second Stripe is asked for more than it allows.
-func TestSlow_FiveThousandThatPay(t *testing.T) { // LCH-R15
+// TestSlow_FiveThousandThatPaidOnThe1st: five of them differ by Stripe's list, and of five more the payment alone tells
+// it, which are the first ones of that day. Each is told of once within four nights, and in no second Stripe is asked
+// for more than it allows.
+func TestSlow_FiveThousandThatPaidOnThe1st(t *testing.T) { // LCH-R15, LCH-AC14
 	t.Parallel()
-	const many = 5000
+	const many, inList, differ = 5000, 5, 10
 	synctest.Test(t, func(t *testing.T) {
-		s, r := opensAt(t, 5, march)
+		s, r := opensAt(t, differ, aprilThe(1, 12, 0))
 		one := func(n int) string { return fmt.Sprintf("%08x-0000-4000-8000-000000000000", n*(1<<32/many)) }
 		var subscriptions []string
 		for n := range s.ids {
@@ -155,6 +161,10 @@ func TestSlow_FiveThousandThatPay(t *testing.T) { // LCH-R15
 		s.hears(r)
 		r.minute()
 		r.stops()
+		s.at(s.now().Add(time.Hour))
+		for _, one := range subscriptions[inList:] {
+			s.isUndone(one, func() { s.changesTo(one, "big") })
+		}
 		// The others are as the first one is, as if each had been looked at.
 		var rows []string
 		for n := range many - len(s.ids) {
@@ -162,20 +172,20 @@ func TestSlow_FiveThousandThatPay(t *testing.T) { // LCH-R15
 			rows = append(rows, s.isLikeTheFirst(one(n), n, customer, subscription)...)
 		}
 		s.sql(-1, "BEGIN;"+strings.Join(rows, ";")+";COMMIT")
-		s.at(s.now().Add(time.Hour))
-		for _, one := range subscriptions {
+		for _, one := range subscriptions[:inList] {
 			s.isMovedByHand(one, "big")
 		}
 		s.unheard()
 		way := &aRealOne{to: s.stripe.Transport()}
 		client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: way, Now: s.now})
 		s.must(err)
-		for range 4 { // each in a program of its own
-			r = s.starts(setup{till: client})
+		for range 4 { // each in a program of its own, with the time that the service gives it
+			r = s.starts(setup{till: client, compare: time.Hour})
 			s.sleeps(r)
 			r.stops()
 		}
-		s.eachIsNamedOnce("LCH-R15 of five thousand, after four nights", len(s.ids))
+		s.eachIsNamedOnce("LCH-R15 of five thousand, after four nights", ofBig, 0, inList)
+		s.eachIsNamedOnce("LCH-AC14 of five thousand, after four nights", ofSmall, inList, differ)
 		if most := way.inASecond(); most > allowed {
 			t.Errorf("LCH-R15 in one second Stripe was asked %d times, want at most %d", most, allowed)
 		}

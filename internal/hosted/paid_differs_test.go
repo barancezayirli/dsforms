@@ -149,13 +149,15 @@ func (b *buyer) sellsHuge() {
 	b.hearsAll()
 }
 
-// crossed has each of them happen at each moment, and then goes on with it. bought has what is bought be paid in
+// crossed has each of them happen at each moment, with the news of it and without, and then goes on with it. bought has what is bought be paid in
 // the instant that it says.
 func crossed(t *testing.T, bought func(b *buyer, from string, all []string) (inTheInstant func()), do func(t *testing.T, b *buyer, told string)) {
 	t.Helper()
 	for what, one := range crossings {
-		for when, at := range crossingsAt {
-			t.Run(what+", "+when, func(t *testing.T) {
+		for n := range 2 * len(crossingsAt) {
+			when := []string{"in the month", "on the last evening"}[n%2]
+			at, news := crossingsAt[when], n < 2
+			t.Run(fmt.Sprintf("%s, %s, with news %v", what, when, news), func(t *testing.T) {
 				t.Parallel()
 				whoPays(t, one.has, func(t *testing.T, b *buyer) {
 					b.stripe.Takes(1) // or what is left of a last evening is asked for with the next month
@@ -177,6 +179,9 @@ func crossed(t *testing.T, bought func(b *buyer, from string, all []string) (inT
 						t.Fatal("nothing was paid in the instant before the note, so this tests nothing")
 					}
 					b.asksThrough(&between{to: b.stripe.Transport()})
+					if !news {
+						b.unheard()
+					}
 					b.hearsAll()
 					b.isNamed("before the night", 0)
 					do(t, b, one.told)

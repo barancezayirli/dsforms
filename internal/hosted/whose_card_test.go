@@ -257,8 +257,8 @@ func TestTheNightFindsAnotherCard(t *testing.T) { // PAY-AC24, PAY-AC30, PAY-R16
 	s.unheard()
 	before := len(s.stripe.Asked())
 	s.sleeps(r)
-	if of, requests := s.askedOf(before); requests > 5+3*len(of) { // as in TestAQuietNightAsksLittle
-		t.Errorf("PAY-R16 the night asks about %d of them, with %d requests, want %d at most", len(of), requests, 5+3*len(of))
+	if of, requests := s.askedOf(before); requests > mostRequests(of) { // as in TestAQuietNightAsksLittle
+		t.Errorf("PAY-R16 the night asks about %d of them, with %d requests, want %d at most", len(of), requests, mostRequests(of))
 	}
 	for n, one := range cards {
 		if got := s.standing(n).Card; got != one.want {
