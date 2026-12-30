@@ -67,9 +67,11 @@ func written(subject, title, says, button, url, after string) email {
 }
 
 func (a *Accounts) verifyEmail(link string) email {
-	return written("Verify your email", "Verify your email",
+	e := written("Verify your email", "Verify your email",
 		"Open this link to start with Formward. It works for 24 hours.", "Verify my email", a.at("/verify/"+link),
 		"You did not sign up? Then do nothing, and the account goes away.")
+	e.FootLink = &letter.Link{Text: "Terms", URL: a.at("/terms")}
+	return e
 }
 
 func (a *Accounts) accountAlready(to string) email {

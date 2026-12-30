@@ -7,6 +7,7 @@ package hosted
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -14,6 +15,10 @@ import (
 
 const (
 	questionCookie = "formward_question"
+	// QuestionHours is how long a browser keeps where it was when an app asked, and questionFor
+	// the same as a time.
+	QuestionHours = 24
+	questionFor   = QuestionHours * time.Hour
 	// questionKept is the longest address of a question that is kept: a cookie holds little.
 	questionKept = 2500
 )
@@ -22,7 +27,7 @@ const (
 // or too long for a cookie, is left out.
 func (a *Accounts) KeepQuestion(w http.ResponseWriter, at string) {
 	if len(at) <= questionKept && strings.HasPrefix(at, oauth.PathAuthorize+"?") && urlsafe.RelativePath(at) {
-		a.cookie(w, questionCookie, verifyFor, at)
+		a.cookie(w, questionCookie, questionFor, at)
 	}
 }
 

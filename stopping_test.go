@@ -141,7 +141,9 @@ func (p *program) stops(t *testing.T, site string, how os.Signal) {
 			return errors.Is(err, syscall.ECONNREFUSED), err.Error()
 		}
 		conn.Close()
-		return false, "one was taken"
+		// The port of one that has ended may be another program's by now, and that one takes visitors.
+		_, runs := p.ended(0)
+		return runs == nil, "one was taken"
 	})
 }
 

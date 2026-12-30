@@ -28,6 +28,12 @@ jq -rs --arg module "$module" --argjson most 400 '
   # A package that failed with no test to blame (a TestMain, a panic at start): its own output says why.
   ($all | map(select(.Action == "output" and (.Package as $p | any($whole[]; . == $p)) and (broken | not)) | .Output) | add // ""),
   ($all | map(select(.Action == "output" and .Test != null) | select($ended[name] == "fail" and (broken | not)) | .Output) | add // ""),
+  # What the race detector says, whichever test it is booked under: every test that ran at that moment fails for it, and
+  # the words may stand under one that passed.
+  (reduce ($all[] | select(.Action == "output")) as $line ({in: {}, said: ""};
+     ($line.Package // "") as $p | ($line.Output | test("^WARNING: DATA RACE")) as $begins
+     | if $begins or .in[$p] then .said += $line.Output else . end
+     | if $begins then .in[$p] = true elif ($line.Output | test("^={18}$")) then .in[$p] = false else . end) | .said),
   # What broke it off: the panic, then the stacks that go through our own code, then the others.
   ($all | map(select(.Action == "output" and broken)) | group_by(.Package)[]
    | (map(.Output | select(test("^(FAIL|exit status [0-9]+)\\b") | not)) | add | rtrimstr("\n")) as $said

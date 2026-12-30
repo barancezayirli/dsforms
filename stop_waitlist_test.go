@@ -32,18 +32,18 @@ import (
 // silentFrom is a mail server that takes the first email it gets, and from this step
 // of the second on says nothing: "" is before its first word, "RCPT" when it is told
 // the address, "." when it has the email, "QUIT" when it has said that it took it.
-func silentFrom(t *testing.T, at string) (box *postbox.Box, reached *atomic.Bool) {
+func silentFrom(t *testing.T, at string) (box *postbox.Box, reached func() bool) {
 	t.Helper()
 	var emails atomic.Int32
-	reached = new(atomic.Bool)
+	var said atomic.Bool
 	says := func(step string) string {
 		if emails.Load() != 2 || step != at {
 			return ""
 		}
-		reached.Store(true)
+		said.Store(true)
 		return "hold"
 	}
-	return postbox.Start(t, &postbox.Box{
+	box = postbox.Start(t, &postbox.Box{
 		Step: func(step string) string {
 			if step == "" {
 				emails.Add(1) // each comes on a connection of its own
@@ -51,7 +51,9 @@ func silentFrom(t *testing.T, at string) (box *postbox.Box, reached *atomic.Bool
 			return says(step)
 		},
 		Answer: func(postbox.Mail) string { return says(".") },
-	}), reached
+	})
+	// An email that it holds is counted only after it was asked what to answer.
+	return box, func() bool { return said.Load() && (at != "." || len(box.Held()) > 0) }
 }
 
 // aboutTheEmail starts the program once more and reads the page about the email to all.
@@ -106,7 +108,7 @@ func TestNobodyGetsAnEmailTwiceHoweverTheProgramEnds(t *testing.T) { // F7, S1
 				box, reached := silentFrom(t, point.at)
 				p.last = append(mailingBy(box), "BROADCAST_THROTTLE_MS=1")
 				site := p.start(t)
-				p.until(t, "the second email to be that far", func() (bool, string) { return reached.Load(), "not yet" })
+				p.until(t, "the second email to be that far", func() (bool, string) { return reached(), "not yet" })
 				end(t, p, site)
 
 				had := map[string]int{}

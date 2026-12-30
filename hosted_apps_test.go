@@ -304,7 +304,7 @@ func TestAnAppFindsItsWayByTheAddressesItIsGiven(t *testing.T) { // ORG-AC15, OR
 		t.Helper()
 		path := strings.TrimPrefix(address, site)
 		a := must(t, h.browser().get(path), http.StatusOK)
-		if is := sameAnswer(a, newVisitor(t, install).get(path)); is != "" {
+		if is := sameAnswer(a, asTheServiceGives(newVisitor(t, install).get(path))); is != "" {
 			t.Errorf("ORG-AC29 %s on the service and on an install: %s", path, is)
 		}
 		if err := json.Unmarshal([]byte(a.body), into); err != nil {

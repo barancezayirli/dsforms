@@ -262,7 +262,7 @@ func TestSomebodyNewChoosesAPasswordAndJoins(t *testing.T) { // ORG-AC11, ORG-AC
 	if n := len(lettersTo(box, ivy)); n != 1 {
 		t.Errorf("ORG-AC11 she got %d emails, want the invite alone: it shows whose mailbox it is", n)
 	}
-	if version := value(t, h.main.DB(), "SELECT version FROM terms_accepted WHERE user_id = ?", h.account(ivy)); version != "2027-04" {
+	if version := value(t, h.main.DB(), "SELECT version FROM terms_accepted WHERE user_id = ?", h.account(ivy)); version != theTermsOfNow(t) {
 		t.Errorf("ORG-AC5 she accepted the terms %q", version)
 	}
 	// The button of the page that was open is pressed again.

@@ -1,0 +1,88 @@
+title: Terms
+version: 2027-01-15
+from: 2027-01-15
+changed: The first version.
+
+These are the terms for using Formward at {{.Site}}. They are between you and {{.Name}}, {{.Kind}} ("we"). You can reach us at {{.Contact}} or by post at {{.Address}}.
+
+If you use Formward for a company or somebody else, you say with your yes that you may agree for them, and "you" means them too.
+
+Running the open source program on your own server is another thing: its licence covers that, and these terms don't.
+
+## What you get
+Formward takes in what people send through the forms on your website, keeps it, holds back what looks like spam, and passes the rest on to the places you choose.
+
+What your plan has, and how much of it, stands on the page "Prices" and, once you have an account, on the page "Plan". The free plan costs nothing and has no end date.
+
+We look after Formward with care. We can't promise that it never stops or never makes a mistake, and it can hold back a real message as spam. Look through what was held from time to time. A message that fills in the hidden trap field of a form, which people don't see, is dropped and not kept.
+
+## Your account
+You need to be old enough to make a contract where you live. If you aren't, a parent or guardian has to agree for you.
+
+Use an email address that is yours, and keep your password and access tokens to yourself. You answer for what is done with them until you tell us that somebody else has them. An app or agent that you connect acts for you, with the permissions you gave it.
+
+An organization belongs to its owners. Owners and admins decide who is in it and what each person may do. Only an owner can end it.
+
+## What you pay
+- A paid plan runs by the month and **goes on every month until you cancel it.** The months go from the 1st to the 1st. In the first month you pay only for the days that are left of it.
+- The price, the currency and what the plan has are shown to you before you pay.
+- A bigger plan or an extra starts at once, and you pay the difference for the days that are left. A smaller plan, or an extra that you stop, changes on the next 1st.
+- Stripe sells the plan to you through its company Link and takes the payment, with the tax that applies. You will see its name on your receipt, and [its own terms](https://link.com/terms) apply to the payment.
+- If a payment fails, we email the owners and try again after {{.TriesAgainDays}} days. If it isn't paid after {{.UnpaidEndsDays}} days, the paid plan ends and you go on with the free one.
+- If the price of your plan goes up, you keep the price you started with for as long as you stay on that plan.
+
+## Cancelling, and money back
+**You can cancel at any time, before or after a month has begun, free of charge and without giving a reason.** An owner does it on the page "Payment and invoices", or writes to us. You keep the paid plan until the end of the month you paid for, and pay nothing after that.
+
+We don't pay back the rest of a month by ourselves. If something went wrong, write to us and we will look at it fairly. Stripe can also decide within 60 days of a payment to pay it back. A payment that is paid back in full ends what it paid for.
+
+If the law where you live gives you a right to withdraw from a purchase, for example within 14 days, you have it here too. Tell us or Link that you withdraw.
+
+## When you reach a limit
+For messages and for emails, we email the owners when most of a month's number is used. We email them again when a first message has to wait, or when all emails are used.
+
+- **Messages and sign-ups:** what comes in over the limit is still taken in and kept, unread, for one month. You see it as soon as there is room: in the next month, or on a bigger plan. What has waited for a month is deleted.
+- **Held as spam:** over your plan's number we keep them, but show how many there are and not what they say.
+- **Forms and people:** all that are there stay. You can't add more.
+- **Emails:** messages go on arriving, but no email goes out about them.
+
+## Your messages stay yours
+What comes in through your forms belongs to you, not to us. We use it only to do what Formward does for you, never for advertising, and we don't sell it or train anything on it.
+
+An owner can export what the organization has in Formward, as files that a spreadsheet opens, also after cancelling and also when we have suspended the organization. What waits over a limit, and what was held as spam over your plan's number, is in it only as a number, and secrets such as access tokens and webhook addresses are left out.
+
+For the people who write to you, you are the one who decides about their data. What that means for both of us stands on the page [Who is responsible for the data](/data), which is part of these terms.
+
+## What you may not do
+The rules are on the page [Acceptable use](/acceptable-use), which is part of these terms.
+
+## When we may stop the service for you
+We may suspend an organization when it breaks the rules of acceptable use, when it puts others or the service in danger, or when the law tells us to. We choose the mildest step that helps. If it can wait, we write first and give you time to put it right.
+
+While an organization is suspended, its forms are closed, nothing is sent, **and you are not charged.** What was already paid isn't paid back by that. The owners are told by email what happened and why. An owner can still export the organization, or delete it.
+
+**If you think we are wrong, answer that email.** We will look at it again and tell you what we decided and why. You can also go to a court or an authority.
+
+We may delete an organization for good only when it broke the rules badly or again and again, or when the law asks for it. Unless the law forbids it or others would be harmed, we tell the owners at least 14 days before, so that they can export first. If we ever stop Formward as a whole, we tell you by email at least 90 days before and pay back what you paid for the time after the end.
+
+## Ending
+You can delete your organization and your account in Formward at any time. If you are the only owner of an organization, first make somebody else an owner or delete it. A paid plan has to be cancelled first, so that nothing is charged by mistake. If we have suspended the organization, deleting it ends the plan too. Deleted is deleted: take what you need along before. How long copies still have it stands on the page [Privacy](/privacy).
+
+## What we answer for
+We answer for what we do on purpose or through gross carelessness, and for everything the law doesn't let us limit. That includes harm to people, and the rights you have as a consumer. Nothing in these terms takes them away.
+
+For everything else, we answer for damage that could be expected when these terms were agreed, up to what you paid for Formward in the 12 months before it happened, or 100 {{.Currency}} if that is more. We don't answer for what a place does that you send your messages to.
+
+## Changes to these terms
+Formward changes, so these terms sometimes have to. We may change the parts "What you get", "Your account", "What you pay", "When you reach a limit", "What you may not do", "When we may stop the service for you" and the two pages that belong to them: when the law, the product, its cost or the companies that help us change, or to make something clearer. "Cancelling, and money back" we change only in your favour.
+
+We email you the new text and what changes, **at least {{.NoticeDays}} days and at most 60 days before.** If you don't agree, you can leave before that day or after it, free of charge, and we pay back what you paid for the time after you left. The new terms hold for you once you agreed to them in Formward.
+
+If a limit of your plan goes down, we tell you in the same way and as long before.
+
+## Which law applies
+The law of {{.Law}} applies, and its courts can decide. **If you are a consumer, you keep every right that the law of the place where you live gives you,** and you can go to a court there.
+
+You never have to go to arbitration, you may join others in a claim, and you may write honestly about us wherever you like. Before any of that, do write to us: most things are settled faster that way.
+
+If one part of these terms doesn't hold, the others still do.

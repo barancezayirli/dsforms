@@ -465,6 +465,8 @@ export const ofTheService: ServiceState[] = [
   { name: 'the website, the prices of many plans with long names', template: 'web_pricing.html', path: '/pricing', sells: longNames, drawn: like('web.pricing.month'), frame: true, largest: desk },
   { name: 'the website, the price of one plan alone', template: 'web_pricing.html', path: '/pricing', sells: { Start: sold.Start }, drawn: like('web.pricing.month'), frame: true, largest: desk },
   { name: 'the website, before there are plans', template: 'web_pricing.html', path: '/pricing', drawn: words('web.pricing.month'), frame: true, largest: desk },
+  ...([['terms', '/terms'], ['privacy', '/privacy'], ['use', '/acceptable-use'], ['data', '/data']] as const).map(([name, path]) => (
+    { name: `the website, a legal page: ${name}`, template: 'web_legal.html', path, drawn: `web.legal.${name}`, frame: true, largest: desk })),
   { name: 'the website, its header and its footer', template: 'parts.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
 
   // Signing up, and the link of its email.

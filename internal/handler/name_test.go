@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -27,6 +28,8 @@ func standalonePageData() map[string][]any { return standalonePageDataAt("") }
 func standalonePageDataAt(root string) map[string][]any {
 	wrong := map[string]any{"AssetVer": "a", "Root": root}
 	ofTheWebsite := map[string]any{"AssetVer": "a", "Site": "https://forms.example.com"}
+	aText := map[string]any{"Path": "/terms", "Title": "Terms", "Changed": "The first version.", "From": time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC), "HTML": template.HTML("<p>These are the terms.</p>")}
+	aLegalPage := map[string]any{"AssetVer": "a", "Site": "https://forms.example.com", "Page": aText, "Pages": []any{aText}}
 	return map[string][]any{
 		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
 			Host: "forms.example.com", Next: root + "/admin/tokens", Root: root}},
@@ -66,7 +69,7 @@ func standalonePageDataAt(root string) map[string][]any {
 		"leave.html": {LeavePage{AssetVer: "a", Named: true, State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", Named: true, State: LeaveDone, List: "Launch", Email: "a@x.example"},
 			LeavePage{AssetVer: "a", Named: true, State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", Named: true, State: LeaveNoOne}},
 		// What internal/website gives each of its pages, by the names it has there.
-		"web_home.html": {ofTheWebsite}, "web_selfhost.html": {ofTheWebsite},
+		"web_home.html": {ofTheWebsite}, "web_selfhost.html": {ofTheWebsite}, "web_legal.html": {aLegalPage},
 		"web_pricing.html": {map[string]any{"AssetVer": "a", "Site": "https://x.example", "ForSale": ForSale{}},
 			map[string]any{"AssetVer": "a", "Site": "https://x.example", "Own": []PlanLine{{Text: "No limits", In: true}}, "ForSale": ForSale{OwnPrice: "$0",
 				Plans:  []PlanCard{{ID: "p0", Name: "Small", Price: "$0", Free: true, Choose: "/signup", Lines: []PlanLine{{Text: "Agents"}}}},

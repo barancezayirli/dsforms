@@ -202,6 +202,10 @@ var callsOf = map[string][]call{
 	"POST /admin/settings/branding":          {{fields: fieldsWith("show", "off"), no: noID}},
 	"GET /organization/deleted":              {{no: ofTheDoor}},
 	"GET " + selfHosting:                     {{no: ofTheDoor}},
+	"GET /terms":                             {{no: ofTheDoor}},
+	"GET /privacy":                           {{no: ofTheDoor}},
+	"GET /acceptable-use":                    {{no: ofTheDoor}},
+	"GET /data":                              {{no: ofTheDoor}},
 	"GET /robots.txt":                        {{no: ofTheDoor}},
 	"GET /sitemap.xml":                       {{no: ofTheDoor}},
 
