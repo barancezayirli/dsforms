@@ -19,6 +19,7 @@ import (
 // and what it does there, each with why no agent needs the rule.
 var ofThePagesAlone = map[string]string{
 	"freebiePost.wrong: mistake at file":                       "a file, which a person alone gives",
+	"OAuthHandler.granted: mistake at scopes":                  "what an agent that runs the service may do, which a person alone ticks",
 	"AdminHandler.SaveFreebie: mistake at file":                "a file that is gone meanwhile",
 	"addressIs: mistake at email_to":                           "of a page that was open while the address changed; an agent has no page",
 	"addressType: asks sender.OneAddress":                      "refuses nothing: which kind of field the page shows",

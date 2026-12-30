@@ -48,6 +48,8 @@ type Connector struct {
 	address string
 	turns   turns
 	limit   atomic.Int64 // how long a write of this pool waits, as its connections say
+	// names puts a statement by other names before SQLite reads it (see OpenFileRenamed), nil for none.
+	names atomic.Pointer[strings.Replacer]
 }
 
 func (c *Connector) Driver() driver.Driver { return driverOf{registered, c} }

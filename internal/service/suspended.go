@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
-	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // An organization that is suspended, and the log of what is done to the service by whoever runs it. The
@@ -74,10 +73,10 @@ const pausedOf = "COALESCE((SELECT l.did = '" + DidStopCharges + "' FROM service
 // nobody is told again. One that isn't here, or is being deleted, is ErrNotFound. The deed and its line in the
 // log are one write, and the line is what has the owners told.
 func (m *Main) Suspend(organization, why string, by By) (changed bool, err error) {
-	why = sender.TrimBlank(why)
-	return m.deed("suspend", DidSuspend, organization, by, func(tx *sql.Tx, suspended bool) (string, error) {
+	why, told := ReasonToTell(why)
+	changed, err = m.deed("suspend", DidSuspend, organization, by, func(tx *sql.Tx, suspended bool) (string, error) {
 		switch {
-		case sender.Blank(seen(why)):
+		case told != nil:
 			return EndRefused, nil
 		case suspended:
 			return EndAlready, nil
@@ -86,6 +85,11 @@ func (m *Main) Suspend(organization, why string, by By) (changed bool, err error
 			dbconn.Timestamp(m.now()), why, organization)
 		return EndDone, err
 	})
+	// Which of the refusals it was, for whoever wrote the reason.
+	if errors.Is(err, ErrNoReason) {
+		err = told
+	}
+	return changed, err
 }
 
 // Restore opens it again, in the same way.

@@ -117,6 +117,7 @@ func (d WaitlistDoer) handOver(ctx context.Context, list store.Waitlist, entry s
 		return out
 	}
 	out := runs.Result(err)
+	out.To = entry.Email
 	if out.Is == runs.Done {
 		out.Said = said
 	}

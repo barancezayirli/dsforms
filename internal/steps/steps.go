@@ -43,8 +43,10 @@ type Outcome struct {
 	PutOff bool
 	// Nothing is of Done: the step did its work and sent no email or notice.
 	Nothing bool
-	Err     error  // why it did not work, for the log alone: it has no secret
-	After   func() // called once what came of it is written down
+	Err     error // why it did not work, for the log alone: it has no secret
+	// To is the address that the email of this step went to, where that isn't the run's target.
+	To    string
+	After func() // called once what came of it is written down
 }
 
 // The sentences that a try is noted with and that Reason says in other words, or not at all.
@@ -205,6 +207,9 @@ type Runner struct {
 	Takes func(store.StepKind) bool
 	// Trouble is told what fails in the data, and nil has the log say it.
 	Trouble func(err error)
+	// Failed is told of a step that is given up: refused is the address that a mail server would not take
+	// the email for, "" where it is none of that. nil is nobody.
+	Failed func(refused string)
 
 	mu       sync.Mutex
 	busy     map[string]bool // by message: true is that it was asked for again
@@ -808,6 +813,13 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 		later = again
 	}
 	r.keep(run, out.Is == Done, said)
+	if gaveUp && r.Failed != nil {
+		refused := ""
+		if out.Said == SaidMailRefused {
+			refused = cmp.Or(out.To, run.Target)
+		}
+		r.Failed(refused)
+	}
 	if (out.Is == Failed || out.Is == Refused || out.Unsure) && out.Err != nil && !r.Quiet {
 		of := "steps"
 		switch by {

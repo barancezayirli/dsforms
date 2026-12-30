@@ -43,6 +43,8 @@ export interface ServiceState extends Pick<State, 'widths' | 'frame' | 'again'> 
   who?: string;
   /** What is in the folder, where that is not `world`. */
   holds?: Holds;
+  /** Settings of the service beside those of every state, where the state is of others. */
+  env?: Record<string, string>;
   /** What is sold in Stripe, where the state is one of paying. */
   sells?: Sold;
   path?: string | ((h: Hosted) => string);
@@ -662,6 +664,11 @@ export const ofTheService: ServiceState[] = [
 
   // Making an organization.
   { name: 'the first organization', template: 'organization_name.html', who: alone, path: '/admin', drawn: 'org.create.first' },
+  { name: 'the first organization, of whoever runs the service, with an agent', template: 'organization_name.html', who: alone, path: '/admin', env: { SERVICE_OWNER: alone }, drawn: { not: '"org.create.first" with the card of the agents below it' }, act: async (here) => {
+    await letsRunIt(here, 'Claude');
+    await here.page.goto(here.hosted.url + '/admin');
+    await expect(button(here.page, 'Disconnect Claude')).toHaveCount(1);
+  } },
   { name: 'the first organization, with a mistake', template: 'organization_name.html', who: alone, path: '/admin', drawn: 'org.create.first-error', act: async ({ page }) => {
     await sends(page, { Name: '' }, 'Create organization');
     await isWrong(page, 1);

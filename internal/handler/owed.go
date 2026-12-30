@@ -188,12 +188,18 @@ func NewStepRunner(n Notifier, wh WebhookSender, with Doing, data runs.Data, lim
 	if ends, is := limits.(Halts); is {
 		r.Halted = ends.Halted
 	}
+	if counts, is := limits.(CountsFailures); is {
+		r.Failed = counts.StepFailed
+	}
 	return r
 }
 
 // Halts is a Limits of a data file that can be on its way out: once Halted says so, no further
 // step is begun.
 type Halts interface{ Halted() bool }
+
+// CountsFailures is a Limits that counts the steps that are given up (runs.Runner.Failed).
+type CountsFailures interface{ StepFailed(refused string) }
 
 // NotesTries is a Limits that keeps note that a step of a message is due (runs.NotesTries).
 type NotesTries = runs.NotesTries
@@ -456,5 +462,7 @@ func (d freebieDoer) Do(ctx context.Context, _ store.Run, m runs.Message) runs.O
 	if errors.Is(err, ErrHeldBack) {
 		return heldBack(err, m)
 	}
-	return sent(err)
+	out := sent(err)
+	out.To = to
+	return out
 }

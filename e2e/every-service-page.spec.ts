@@ -217,7 +217,7 @@ async function notWhereItIs(page: Page) {
 async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
   const mail = await keptMail();
   const stripe = state.sells && (await startStripe(state.sells));
-  const hosted = await startHosted(state.holds ?? world, { mail, stripe, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true', SERVICE_OWNER: people.owner } });
+  const hosted = await startHosted(state.holds ?? world, { mail, stripe, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true', SERVICE_OWNER: people.owner, ...state.env } });
   const open: BrowserContext[] = [];
   const as = async (email?: string) => {
     const context = await browser.newContext({ baseURL: hosted.url });

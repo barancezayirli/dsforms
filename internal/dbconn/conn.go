@@ -158,6 +158,7 @@ func why(err error) error {
 }
 
 func (g *Guarded) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	query = g.renamed(query)
 	var result driver.Result
 	ask := func() (err error) {
 		result, err = g.driverConn.ExecContext(ctx, query, args)
@@ -182,7 +183,7 @@ func (g *Guarded) ExecContext(ctx context.Context, query string, args []driver.N
 
 // QueryContext is a read, which waits in no queue.
 func (g *Guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	rows, err := g.driverConn.QueryContext(ctx, query, args)
+	rows, err := g.driverConn.QueryContext(ctx, g.renamed(query), args)
 	return rows, why(err)
 }
 

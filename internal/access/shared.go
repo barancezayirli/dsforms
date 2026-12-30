@@ -50,14 +50,14 @@ func MigrateShared(db dbconn.ExecQuerier) error {
 // Of is the accounts of a shared database as one organization asks them. It is good for
 // as long as the one it was made of, and has its Work.
 func Of(s *Accounts, organization string) *Accounts {
-	return &Accounts{Work: s.Work, db: s.db, shared: s.shared, organization: &organization, uses: s.uses}
+	return &Accounts{Work: s.Work, Clock: s.Clock, db: s.db, shared: s.shared, organization: &organization, uses: s.uses}
 }
 
 // TokenAndOrganization is the token for a raw value, as GetAPIToken gives it, in whichever
 // organization of a shared database it is, and that one's id.
 func TokenAndOrganization(s *Accounts, raw string) (string, APIToken, error) {
 	var organization string
-	row := s.conn().QueryRow("SELECT "+apiTokenColumns+", organization_id FROM api_tokens WHERE "+liveToken, hashToken(raw))
+	row := s.conn().QueryRow("SELECT "+apiTokenColumns+", organization_id FROM api_tokens WHERE "+liveToken, hashToken(raw), s.moment())
 	token, err := scanAPIToken(andThen{row, &organization})
 	if err != nil {
 		return "", APIToken{}, fmt.Errorf("get api token: %w", err)

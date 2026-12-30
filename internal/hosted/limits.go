@@ -129,6 +129,13 @@ func held(by func() (over func())) (over func()) {
 	return by()
 }
 
+// StepFailed counts a step that is given up, for how the service is doing and who may misuse it.
+func (l *Limits) StepFailed(refused string) {
+	if err := l.main.CountFailedStep(l.id, refused); err != nil {
+		log.Printf("organization %s: %v", l.id, err)
+	}
+}
+
 // Halted says that no further step of the organization is to be begun (handler.Halts): it is being
 // deleted, or is suspended.
 func (l *Limits) Halted() bool {

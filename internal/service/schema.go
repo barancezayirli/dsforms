@@ -428,6 +428,18 @@ CREATE TABLE IF NOT EXISTS payment_emails (
     PRIMARY KEY (organization_id, since, user_id)
 );
 
+-- The numbers of a day (daily.go): no name, no address and no text. mark tells apart the addresses that
+-- refused an email, and is 0 for everything else.
+CREATE TABLE IF NOT EXISTS daily (
+    day             TEXT NOT NULL,
+    what            TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '',
+    mark            INTEGER NOT NULL DEFAULT 0,
+    n               INTEGER NOT NULL,
+    PRIMARY KEY (day, what, organization_id, mark)
+);
+CREATE INDEX IF NOT EXISTS idx_daily_organization ON daily(organization_id);
+
 -- What whoever runs the service did, and what the server did at Stripe for it (suspended.go). It
 -- is only added to, and stays when what it is about is gone.
 CREATE TABLE IF NOT EXISTS service_log (
@@ -509,6 +521,15 @@ BEGIN SELECT RAISE(ABORT, '`+saysLogStays+`'); END`,
 	noted("extras_had_ended_to_look_at", "DELETE ON subscription_extras", "id = OLD.organization_id"),
 	noted("extras_to_look_at", "UPDATE OF forms, users, messages, emails ON extras",
 		"id IN (SELECT organization_id FROM subscription_extras WHERE extra = NEW.id)")),
+	// An account that gets another email is no more the one that was named to run the service, and what
+	// its agents were given doesn't come back with the email. With the account it goes anyway.
+	`CREATE TRIGGER users_another_email_ends_agents AFTER UPDATE OF username ON users
+WHEN OLD.username <> NEW.username COLLATE NOCASE
+BEGIN
+    DELETE FROM owner_tokens WHERE user_id = NEW.id;
+    DELETE FROM owner_auth_codes WHERE user_id = NEW.id;
+    DELETE FROM owner_grants WHERE user_id = NEW.id;
+END`,
 	`CREATE TRIGGER users_accept_terms BEFORE INSERT ON users
 WHEN NOT EXISTS (SELECT 1 FROM terms_accepted WHERE user_id = NEW.id)
 BEGIN SELECT RAISE(ABORT, '`+saysNoTerms+`'); END`,

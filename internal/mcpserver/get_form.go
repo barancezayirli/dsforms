@@ -77,7 +77,7 @@ func (s *Server) registerGetForm(srv *mcp.Server) {
 		Name:        "get_form",
 		Title:       "Get a form",
 		Description: "One form as it is set up.",
-		Annotations: readOnly(),
+		Annotations: ReadOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in getFormIn) (*mcp.CallToolResult, getFormOut, error) {
 		if err := requireSetup(req, false); err != nil {
 			return nil, getFormOut{}, err

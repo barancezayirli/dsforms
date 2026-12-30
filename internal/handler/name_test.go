@@ -33,6 +33,11 @@ func standalonePageDataAt(root string) map[string][]any {
 	return map[string][]any{
 		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
 			Host: "forms.example.com", Next: root + "/admin/tokens", Root: root}},
+		"service_approve.html": {
+			consentData{AssetVer: "a", ClientName: "Claude", RedirectHost: "client.example.com", RedirectURI: oauthRedirect,
+				Rights: []rightBox{{Right{Value: "look", Label: "Look things up", Text: "t"}, true}}},
+			consentData{AssetVer: "a", ClientName: "Claude", Wrong: "bad", Rights: []rightBox{{Right{Value: "look", Label: "Look things up", Text: "t"}, false}}},
+		},
 		"oauth_consent.html": {
 			consentData{Version: "v1", AssetVer: "a", Username: "admin", ClientName: "Claude",
 				RedirectHost: "client.example.com", RedirectURI: oauthRedirect, AskedFor: "read, write",

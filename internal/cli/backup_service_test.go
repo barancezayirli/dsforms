@@ -141,8 +141,8 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports steps_due stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras service_log")
-	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts watched_purchases")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports steps_due stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras service_log daily")
+	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts watched_purchases owner_tokens owner_clients owner_auth_codes owner_grants owner_refresh_tokens owner_looks")
 )
 
 // TestNothingInACopyLetsAnybodyIn: no session, token, connected app, link of an email or invite
@@ -172,6 +172,21 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	keeps("an app", pair.Access, err)
 	keeps("an app for later", pair.Refresh, err)
 	code()
+	// The agent of whoever runs the service, with all it is kept by.
+	agent, err := o.Agents.CreateOAuthClient("zz-agent", []string{"https://agent.example/cb"}, []string{"authorization_code", "refresh_token"})
+	o.must(err)
+	agents := func() string {
+		c, err := o.Agents.CreateAuthCode(access.AuthCode{ClientID: agent.ID, UserID: o.ada.ID, RedirectURI: "https://agent.example/cb", CodeChallenge: "x"})
+		keeps("a code of an agent", c, err)
+		return c
+	}
+	let, err := o.Agents.ExchangeAuthCode(agents(), func(access.AuthCode) bool { return true })
+	keeps("an agent", let.Access, err)
+	keeps("an agent for later", let.Refresh, err)
+	agents()
+	o.must(access.LookedAt(o.Agents, agent.ID, o.ada.ID, then.Add(24*hour)))
+	// What is counted of a day, with the number that an address that refused an email is kept as.
+	o.must(o.CountFailedStep(o.box, "refuses@people.example"))
 	for purpose, email := range map[service.LinkFor]string{service.ResetPassword: o.eve.Username, service.ChangeEmail: "eve2@people.example"} {
 		link, err := o.CreateLink(service.Link{UserID: o.eve.ID, For: purpose, Email: email, Until: then.Add(hour)})
 		keeps("a link to "+string(purpose), link, err)

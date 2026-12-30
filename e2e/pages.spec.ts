@@ -32,7 +32,7 @@ const shared: Record<string, string[]> = {
   'icons_hosted.html': [],
   'base.html': ['the frame', 'home, some of it can not be read'],
   'parts.html': ['quarantine, the worst one', 'form settings, a question with a title', 'form connect, with a landing page', 'form connect, with chosen fields', 'waitlist settings', 'form, a page in the middle', 'message, over its list', 'message, hidden instructions', 'form after a submit, ten with one off and one failing', 'form after a submit, one that waits for a person', 'an action, for a tag', 'Twenty, connected', 'form freebie, a file', 'the name before visitors, shown', 'thanks of a form, with our name'],
-  'access_fields.html': ['new token', 'new token, with mistakes', 'new token, the forms can not be read'],
+  'access_fields.html': ['new token', 'new token, with mistakes', 'new token, the forms can not be read', 'tokens, an ended one and an app'],
   'waitlist_fields.html': ['new waitlist'],
   // Only the hosted service has somebody whose role is too small: roles.spec.ts.
   'role_no.html': [],

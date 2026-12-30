@@ -89,6 +89,7 @@ var judgedPlaces = map[string]string{
 	". newDoor: Use":                                      "closed: how a page of an organization is opened; the routes that go on are judged by name in hosted_suspended_test.go",
 	". routes: Whenever":                                  "goes on: an install's own work, which nobody suspends",
 	". sweepSignIns: Every":                               "goes on: it cleans sign-ins that are over",
+	". hosting.mountOwner: Every":                         "goes on: it removes what the agents of whoever runs the service can use no more",
 	"internal/broadcaster Worker.Start: Whenever":         "waits: the emails to a waitlist",
 	"internal/cli copyOrganizations: UseBehind":           "goes on: a copy for whoever runs the service",
 	"internal/cli restoring.use: Use":                     "goes on: a copy is put back, and what is suspended stays so",
