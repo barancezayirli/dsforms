@@ -96,7 +96,7 @@ func TestTheQuestionSaysWhatIsLeftInOneSentence(t *testing.T) { // PAY-AC38, ORG
 		one, err := o.main.CreateOrganization(name, jon.ID)
 		o.must(err)
 		o.must(joins(o.main.Main, one.ID, jon, o.mia))
-		_, err = o.main.DB().Exec("UPDATE members SET since = datetime('now', '+' || (SELECT count(*) FROM organizations) || ' days') WHERE organization_id = ?", one.ID)
+		_, err = o.main.DB().Exec("UPDATE members SET since = (SELECT datetime(max(since), '+1 day') FROM members) WHERE organization_id = ?", one.ID)
 		o.must(err)
 	}
 	says := func(want string) {

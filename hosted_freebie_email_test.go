@@ -332,6 +332,7 @@ var (
 func TestAFormFullOfStrangersEndsWithTheMonth(t *testing.T) { // ACT-R17
 	t.Parallel()
 	g := givesByEmail(t)
+	g.staysInMonth(2 * time.Hour)
 	has := g.emailsLeft(5)
 	asks := func(from, to int) {
 		for n := from; n < to; n++ {
@@ -373,6 +374,7 @@ func TestTheMonthEndsBetweenThePageAndTheEmail(t *testing.T) { // ACT-R18, PAY-E
 	t.Parallel()
 	const who = "elif@example.com"
 	g := givesByEmail(t)
+	g.staysInMonth(2 * time.Hour)
 	g.says("451 try again later")
 	v, at := g.asksOn("f1", "Elif", who)
 	if page := v.get(at); !strings.Contains(page.words, alsoSent+who) {
@@ -440,6 +442,7 @@ func TestSendAgainOfAnOrganizationSaysWhyNothingIsSent(t *testing.T) { // ACT-AC
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			g := givesByEmail(t)
+			g.staysInMonth(2 * time.Hour)
 			used, err := g.main.EmailsUsed(g.acme)
 			if err != nil {
 				t.Fatal(err)

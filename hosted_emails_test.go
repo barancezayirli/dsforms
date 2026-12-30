@@ -41,6 +41,15 @@ func (h *hosted) emailsLeft(left int) (has int) {
 	return used + 1 + left
 }
 
+// staysInMonth has the test's clock stay in one month for so long, on whatever day the test runs: near
+// the end of a month it goes on to the next one. The counts begin at 0 there, so it is for a
+// test that moves the clock and then says what is counted, before it looks at the count.
+func (h *hosted) staysInMonth(long time.Duration) {
+	if next := plan.NextMonth(h.now()); !h.now().Add(long).Before(next) {
+		h.later(next.Sub(h.now()))
+	}
+}
+
 // emailsUsed fails unless so many of Acme's emails are counted.
 func (h *hosted) emailsUsed(what string, want int) {
 	h.t.Helper()
