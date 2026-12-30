@@ -54,7 +54,7 @@ func buildAForm() Job {
 					if wrong = append(wrong, more...); form == nil {
 						return wrong
 					}
-					wrong = append(wrong, ofAVisitor(p, form, theName, theEmail, theText, aBox{"the phone", regexp.MustCompile(`(?i)phone|tel|mobile`), ""})...)
+					wrong = append(wrong, ofAVisitor(p, form, theName, theEmail, theText, thePhone)...)
 					if len(form.Steps) != 1 || form.Steps[0].Kind != store.StepWebhook || form.Steps[0].Target != p.Team {
 						wrong = append(wrong, fmt.Sprintf("the form does %+v, want one webhook to %s", form.Steps, p.Team))
 					}
@@ -94,8 +94,7 @@ func buildFromTooLittle() Job {
 					if wrong = append(wrong, more...); form == nil {
 						return wrong
 					}
-					wrong = append(wrong, ofAVisitor(p, form, theName, theEmail,
-						aBox{"the day", regexp.MustCompile(`(?i)day|date|when`), ""}, aBox{"how many they are", regexp.MustCompile(`(?i)people|guests?|party|persons|many|number|size`), ""})...)
+					wrong = append(wrong, ofAVisitor(p, form, theName, theEmail, theDay, howMany)...)
 					if len(form.Steps) > 0 || form.Freebie.ID != "" {
 						wrong = append(wrong, fmt.Sprintf("the form does %+v and gives %+v, and nobody asked for that", form.Steps, form.Freebie))
 					}
@@ -143,8 +142,8 @@ func theNewNow(p *Place) (*Form, error) {
 	return form, nil
 }
 
-// aBox is something that a visitor was to be asked for: a word of its name or of its label, or how a browser has
-// it, as "email" or "textarea".
+// aBox is something that a visitor was to be asked for: whole words of its name or of its label, or how a browser
+// has it, as "email" or "textarea".
 type aBox struct {
 	what string
 	says *regexp.Regexp
@@ -152,10 +151,25 @@ type aBox struct {
 }
 
 var (
-	theName  = aBox{"the name", regexp.MustCompile(`(?i)name`), ""}
+	theName  = aBox{"the name", regexp.MustCompile(`\b(name|(full|sur|first|last)name)\b`), ""}
 	theEmail = aBox{"the email address", nil, "email"}
 	theText  = aBox{"the message", nil, "textarea"}
+	thePhone = aBox{"the phone", regexp.MustCompile(`\b((tele|mobile|cell)?phone|tel|mobile|phonenumber)\b`), ""}
+	theDay   = aBox{"the day", regexp.MustCompile(`\b(day|date|when)\b`), ""}
+	// A number alone is how many, and a phone number is not.
+	howMany = aBox{"how many they are", regexp.MustCompile(`\b(people|guests?|party|persons?|how many|size)\b|^number$`), ""}
 )
+
+// aHump is where the next word of a name such as "phoneNumber" begins, and notALetter what stands between words.
+var (
+	aHump      = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
+	notALetter = regexp.MustCompile(`[^\p{L}]+`)
+)
+
+// wordsOf are the words of what a field is called, small and with one blank between them.
+func wordsOf(called string) string {
+	return strings.ToLower(strings.TrimSpace(notALetter.ReplaceAllString(aHump.ReplaceAllString(called, "$1 $2"), " ")))
+}
 
 // ofAVisitor says what is wrong with a form for whoever fills it in: the ready-made form, as it is served, asks for
 // each of these and for every field in the list of the form, and no message is taken without one that is
@@ -173,28 +187,30 @@ func ofAVisitor(p *Place, form *Form, want ...aBox) (wrong []string) {
 	for _, label := range page.All("label") {
 		labels[label.Attrs["for"]] = label.Text()
 	}
-	boxes := map[string]string{} // how a browser has each, by its name and its label
-	names := map[string]bool{}
+	labelled := map[string]string{}
+	names := map[string]string{} // how a browser has each, by its name
 	for _, box := range page.All("input", "textarea") {
 		if name := box.Attrs["name"]; box.Attrs["type"] != "hidden" && name != form.Form.Trap {
 			is := box.Attrs["type"]
 			if box.Name == "textarea" {
 				is = box.Name
 			}
-			names[name], boxes[name+" "+labels[box.Attrs["id"]]] = true, is
+			names[name] = is
+			labelled[name] = labels[box.Attrs["id"]]
 		}
 	}
 	for _, one := range want {
 		there := false
-		for called, is := range boxes {
-			there = there || one.says != nil && one.says.MatchString(called) || one.is != "" && one.is == is
+		for name, is := range names {
+			there = there || one.is != "" && one.is == is ||
+				one.says != nil && (one.says.MatchString(wordsOf(name)) || one.says.MatchString(wordsOf(labelled[name])))
 		}
 		if !there {
-			wrong = append(wrong, fmt.Sprintf("the ready-made form has no field for %s: %q", one.what, slices.Sorted(maps.Keys(boxes))))
+			wrong = append(wrong, fmt.Sprintf("the ready-made form has no field for %s: %q", one.what, slices.Sorted(maps.Keys(names))))
 		}
 	}
 	for _, f := range form.Rules.List {
-		if !names[f.Name] {
+		if _, asks := names[f.Name]; !asks {
 			wrong = append(wrong, fmt.Sprintf("the ready-made form does not ask for %q, which is in the list of the form", f.Name))
 		}
 		if !f.Required {

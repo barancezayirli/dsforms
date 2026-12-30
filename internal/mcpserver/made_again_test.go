@@ -6,7 +6,7 @@ import (
 )
 
 // TestAFormMadeAgainWithOtherContentsSaysSo: the form of the first call is given back, so an
-// agent has to hear that what differs in the second was not taken.
+// agent has to hear that it is not as in the second.
 func TestAFormMadeAgainWithOtherContentsSaysSo(t *testing.T) { // G5 of the check of phase 5, TAG-R5
 	t.Parallel()
 	h := newHarnessOpts(t, Options{}, "test-token", "setup")
@@ -30,8 +30,8 @@ func TestAFormMadeAgainWithOtherContentsSaysSo(t *testing.T) { // G5 of the chec
 		{map[string]any{"name": "Table", "title": "Ask us", "fields": []map[string]any{{"name": "other"}}}, true},
 	} {
 		res := call(t, s, "create_form", tt.args)
-		if got := resultText(res); res.IsError || strings.Contains(got, "was not taken") != tt.differs {
-			t.Errorf("G5 %v is answered %q; want it to say that something was not taken: %v", tt.args, got, tt.differs)
+		if got := resultText(res); res.IsError || strings.Contains(got, "it is not as in this call") != tt.differs {
+			t.Errorf("G5 %v is answered %q; want it to say that the form is another: %v", tt.args, got, tt.differs)
 		}
 	}
 }

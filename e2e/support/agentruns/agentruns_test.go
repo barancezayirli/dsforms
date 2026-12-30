@@ -362,6 +362,58 @@ func TestTheJudgeOfAFormFromTooLittle(t *testing.T) { // TAG-AC15
 	}
 }
 
+// TestTheJudgeReadsWholeWords of what a field is called: "Tell us more" is no phone, and a phone number does not
+// say how many guests come.
+func TestTheJudgeReadsWholeWords(t *testing.T) { // R4 of the check of phase 5, TAG-AC15
+	t.Parallel()
+	is := func(name string) fields.Field { return fields.Field{Name: name, Kind: fields.Text} }
+	mail := fields.Field{Name: "email", Kind: fields.Email}
+	judges := func(name, lacks string, list ...fields.Field) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			opens := func(string) (string, error) {
+				page := "<!DOCTYPE html><html><body>"
+				for i, f := range list {
+					page += fmt.Sprintf(`<label for="f%d">%s (optional)</label><input id="f%d" type="%s" name="%s">`, i, html.EscapeString(fields.Label(f.Name)), i, map[bool]string{true: "email", false: "text"}[f.Kind == fields.Email], html.EscapeString(f.Name))
+				}
+				return page + "</body></html>", nil
+			}
+			form := &Form{Form: store.Form{ID: "new", Trap: fields.UsualTrap}, Rules: listed(list...)}
+			var want []string
+			if lacks != "" {
+				want = []string{"no field for " + lacks}
+			}
+			asked := []aBox{theName, theEmail, thePhone}
+			if len(list) == 4 {
+				asked = []aBox{theName, theEmail, theDay, howMany}
+			}
+			names(t, ofAVisitor(&Place{Opens: opens}, form, asked...), want...)
+		})
+	}
+	for _, name := range []string{"phone", "Phone number", "phone_number", "phoneNumber", "tel", "Tel.", "Telephone", "mobile"} {
+		judges("a phone is "+name, "", is("name"), mail, is(name))
+	}
+	for _, name := range []string{"Tell us more", "hotel", "intelligence", "number"} {
+		judges("no phone is "+name, "the phone", is("name"), mail, is(name))
+	}
+	for _, name := range []string{"name", "Full name", "full_name", "fullName"} {
+		judges("a name is "+name, "", is(name), mail, is("phone"))
+	}
+	judges("no name is tournaments", "the name", is("tournaments"), mail, is("phone"))
+	for _, name := range []string{"day", "Which day?", "date", "bookingDate", "When"} {
+		judges("a day is "+name, "", is("name"), mail, is(name), is("guests"))
+	}
+	for _, name := range []string{"updates", "Birthday", "candidate", "whenever"} {
+		judges("no day is "+name, "the day", is("name"), mail, is(name), is("guests"))
+	}
+	for _, name := range []string{"people", "guests", "Number of guests", "number_of_people", "partySize", "How many?", "number", "persons"} {
+		judges("how many is "+name, "", is("name"), mail, is("day"), is(name))
+	}
+	for _, name := range []string{"Phone number", "phoneNumber", "order number", "Germany"} {
+		judges("not how many is "+name, "how many they are", is("name"), mail, is("day"), is(name))
+	}
+}
+
 func TestAFormThatNoVisitorCanOpenIsAProblem(t *testing.T) { // Q2e of the check of phase 5, TAG-AC15
 	t.Parallel()
 	opens := func(string) (string, error) { return "", errors.New("it is broken") }
