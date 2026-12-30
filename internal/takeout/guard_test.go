@@ -82,7 +82,9 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"freebies.since":   {"freebies.csv", "since", "2031-01-02 03:04:06", "2031-01-02T03:04:06Z"},
 
 	"freebies.link_waits": {"freebies.csv", "link_waits", "https://zz-waits.example/a", "https://zz-waits.example/a"},
+	"freebies.link_name":  {"freebies.csv", "link_name", "zz name of it", "zz name of it"},
 	"freebies.link_by":    {"freebies.csv", "link_by", "zz agent of ada", "zz agent of ada"},
+	"freebies.link_at":    {"freebies.csv", "link_at", "2031-01-15 03:04:05", "2031-01-15T03:04:05Z"},
 
 	"gifts.submission_id": {"gifts.csv", "message_id", "", "zz-message"},
 	"gifts.form_id":       {"gifts.csv", "form_id", "", "zz-form"},
@@ -169,7 +171,7 @@ var notInTheFile = map[string]string{
 	"connections.key_until": ofTheKey, "connections.lost_at": ofTheKey, "connections.lost_why": ofTheKey,
 	"forms.steps_made": "whether the program made steps of the settings",
 	"steps.id":         itsStep, "runs.step_id": itsStep, "runs.id": "nobody ever sees it",
-	"runs.not_before": onItsWay, "runs.claimed_until": onItsWay,
+	"runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.for_tag": "whether a tag had it done, which says when it is tried again",
 	"freebies.id": "nobody ever sees it", "freebies.file": itsBytes, "freebie_files.freebie_id": itsBytes, "freebie_files.file": itsBytes, "freebie_files.piece": itsBytes, "freebie_files.bytes": itsBytes,
 	"gifts.key": "it opens the page with the freebie", "gifts.person": "the email address in one spelling, to compare by",
 	"gift_keys.key": "it opens the page with the freebie", "gift_keys.submission_id": "whose key it is, and a key is in no file", "gift_keys.until": "until when that opens it",

@@ -50,8 +50,9 @@ func TestALinkThatOnlyWaitsGivesNothing(t *testing.T) { // TAG-R6, E12
 func TestNotSpamDoesNotSendWhatWasTooOldToAnotherTag(t *testing.T) { // TAG-R3, E9
 	t.Parallel()
 	b := inMemoryBox(t)
-	id := b.hasFor("", "f1", mailTo)[0]
+	id := b.hasFor("big order", "f1", mailTo)[0]
 	b.comes("m1", 9)
+	b.tags("m1", "big order")
 	b.must(second(b.DB().Exec("UPDATE runs SET state = 'failed', why = ?", WhyOld)))
 	b.must(b.SaveStep(Step{ID: id, Kind: StepEmail, On: true, Target: "new@example.com", OnlyTag: forLead}))
 	b.tags("m1", forLead)

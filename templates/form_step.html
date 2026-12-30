@@ -37,6 +37,7 @@
   <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
 </div>{{end}}
       {{- end}}
+      {{if and .Asks (or (not .Choosing) .Choices)}}<hr class="hr">{{template "run-for" .Run}}{{end}}
     </div>
     {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}
     <div class="cluster">

@@ -307,6 +307,9 @@ CREATE TABLE runs (
     claimed_until DATETIME NOT NULL DEFAULT '',
     said          TEXT NOT NULL DEFAULT '',
     ended_at      DATETIME NOT NULL DEFAULT '',
+    -- 1 of a run that a tag made (tags.go). Every other is owed for its message: its step ran for
+    -- every message, and no tag given, taken off or asked for since changes that.
+    for_tag       INTEGER NOT NULL DEFAULT 0,
     UNIQUE(submission_id, step_id)
 )
 
@@ -496,9 +499,12 @@ CREATE TABLE freebies (
     subject TEXT NOT NULL DEFAULT '',
     body    TEXT NOT NULL DEFAULT '',
     since   DATETIME NOT NULL DEFAULT '',
-    -- A link that an agent, link_by, set, and that nobody is given until a person has turned it on.
+    -- A link that an agent, link_by, set at link_at, and that nobody is given until a person has
+    -- turned it on. link_name is what visitors read for it then.
     link_waits TEXT NOT NULL DEFAULT '',
-    link_by    TEXT NOT NULL DEFAULT ''
+    link_name  TEXT NOT NULL DEFAULT '',
+    link_by    TEXT NOT NULL DEFAULT '',
+    link_at    DATETIME NOT NULL DEFAULT ''
 )
 
 table gift_keys ON gift_keys

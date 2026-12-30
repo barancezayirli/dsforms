@@ -110,7 +110,11 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/export":                              {{path: "/admin/forms/<form>/export"}},
 	"POST /admin/forms/{id}/delete":                             {{path: "/admin/forms/<form>/delete"}},
 	"POST /admin/forms/{id}/read-all":                           {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms/{id}/after/{step}/turn-on":                {{path: "/admin/forms/<form2>/after/<step>/turn-on"}},
+	"POST /admin/forms/{id}/after/{step}/turn-on":               {{path: "/admin/forms/<form2>/after/<step>/turn-on", idle: "it waits for nobody; one that does is in hosted_steps_waiting_test.go"}},
 	"GET /admin/forms/{id}/freebie":                             {{path: "/admin/forms/<form2>/freebie"}},
+	"POST /admin/forms/{id}/freebie/turn-on":                    {{path: "/admin/forms/<form2>/freebie/turn-on", idle: "it does not say what was shown"}},
+	"POST /admin/forms/{id}/freebie/turn-down":                  {{path: "/admin/forms/<form2>/freebie/turn-down"}},
 	"POST /admin/forms/{id}/freebie":                            {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example", "subject", "Yours", "text", "Here")}},
 	"POST /admin/forms/{id}/freebie/remove":                     {{path: "/admin/forms/<form2>/freebie/remove"}},
 	"GET /admin/forms/{id}/freebie/email":                       {{path: "/admin/forms/<form2>/freebie/email"}},
@@ -275,7 +279,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/email|/recipients(/.*)?)?|/ready|/delete|/export|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/turn-on|/turn-down|/email|/recipients(/.*)?)?|/ready|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -919,6 +923,7 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 						w.in(id, func(s *store.Store) {
 							alreadyGives(t, s, w.ids[whose]["form2"])
 							lostItsEmail(t, s, w.ids[whose]["form2"], w.ids[whose]["gift"])
+							linkWaits(t, s, w.ids[whose]["form2"], newGuide)
 						})
 					}
 				})

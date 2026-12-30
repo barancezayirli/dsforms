@@ -67,7 +67,8 @@ type AdminStore interface {
 	Steps(formID string) ([]store.Step, error)
 	Failing(formID string) (map[string]int, error)
 	AddStep(one store.Step) (store.Step, error)
-	RetargetStep(id, target string) error
+	ChangeStep(one store.Step) error
+	TurnOn(shown store.Step) (bool, error)
 	SwitchOnStep(id string) error
 	SwitchOffStep(id string) error
 	ShiftStep(id string, by int) error
@@ -77,6 +78,8 @@ type AdminStore interface {
 	Freebie(form string) (store.Freebie, error)
 	SaveFreebie(f store.Freebie, file io.Reader) error
 	RemoveFreebie(form string) error
+	TurnOnLink(shown store.Freebie) (bool, error)
+	DropLink(form string) error
 	GiftLines(form string, offset, limit int, now time.Time) ([]store.GiftLine, bool, error)
 	SendFreebieAgain(form, submission string, now time.Time) (run string, sends bool, err error)
 	FreebieFile(f store.Freebie, into io.Writer) error
@@ -92,7 +95,6 @@ type AdminStore interface {
 	Missed(kind store.StepKind) (int, error)
 	TryMissed(kind store.StepKind) (int, error)
 	FormsWithStep(kind store.StepKind) ([]string, error)
-	RemapStep(id string, fields store.Mapping) error
 }
 
 // AdminHandler handles admin dashboard and forms management pages.

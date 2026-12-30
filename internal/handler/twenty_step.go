@@ -72,6 +72,7 @@ type twentyStepData struct {
 	Gone         []string
 	NotYet       string
 	Differs      bool
+	Run          runFor
 }
 
 // ListAddress is the list.
@@ -451,6 +452,7 @@ func (h *AdminHandler) twentyStepShown(w http.ResponseWriter, r *http.Request, f
 	rows, froms := rowsOf(rules, offered, stored, step.ID == "")
 	data.Gone = goneOf(stored, offered, !rules.Any, a)
 	data.shows(rows, froms, places(a, stored), a, "")
+	data.Run = h.runsFor(&data.PageData, form.ID, step.OnlyTag)
 	h.Render(w, "form_step_twenty.html", data)
 }
 
@@ -522,15 +524,24 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 	}
 	data.Gone = goneOf(before, offered, !rules.Any, a)
 	data.shows(rows, froms, to, a, twice)
-	data.Differs = says != "" || store.MapTo(all) != stored.Fields
+	data.Run = h.runsFor(&data.PageData, form.ID, stored.OnlyTag)
+	tag, noTag, otherTag := data.Run.sent(r, stored)
+	data.Differs = says != "" || store.MapTo(all) != stored.Fields || otherTag
 	show := func() { h.Render(w, "form_step_twenty.html", data) }
 	warn := func(text string) { data.Notice = map[string]any{"Kind": "warning", "Icon": "warning", "Text": text} }
+	if !testing {
+		data.Run.refused(noTag, says == "")
+	}
 	if says != "" {
 		if twice != "" {
 			data.Twice = says
 		} else {
 			warn(says)
 		}
+		show()
+		return
+	}
+	if data.Run.Error != "" {
 		show()
 		return
 	}
@@ -552,9 +563,9 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 	}
 	var err error
 	if stored.ID == "" {
-		_, err = h.Store.AddStep(store.Step{FormID: form.ID, Kind: store.StepTwenty, On: true, Fields: store.MapTo(all)})
+		_, err = h.Store.AddStep(store.Step{FormID: form.ID, Kind: store.StepTwenty, On: true, Fields: store.MapTo(all), OnlyTag: tag})
 	} else {
-		err = h.Store.RemapStep(stored.ID, store.MapTo(all))
+		err = h.Store.ChangeStep(store.Step{ID: stored.ID, Fields: store.MapTo(all), OnlyTag: tag})
 	}
 	switch {
 	case setup.StepRefused(store.StepTwenty, err) != "":
@@ -564,6 +575,9 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 		return
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
+		return
+	case errors.Is(err, store.ErrStepWaits):
+		http.Redirect(w, r, h.waitsAt(stored), http.StatusFound)
 		return
 	case err != nil:
 		log.Printf("steps: save step %s of form %s: %v", logline.ID(stored.ID), logline.ID(form.ID), err)

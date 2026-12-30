@@ -310,6 +310,8 @@ func TestEveryAddressOnEveryPageKeepsTheOrganization(t *testing.T) { // ORG-AC10
 			front, plain, s := organizations(t, nil)
 			fillWell(t, plain, s)
 			missedTwenty(t, s, "f1")
+			agentAdds(t, s, "f1", "sales lead", "webhook "+ordersHook)
+			linkWaits(t, s, "f1", newGuide)
 			var w walk
 			v := adminAt(t, front, acme)
 			mine := func(path string) bool {
@@ -370,8 +372,11 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/after/{step}", "/admin/forms/f1/after/" + steps[0], url.Values{"target": {"https://hooks.example/b"}}, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/after/{step}/move", "/admin/forms/f1/after/" + steps[0] + "/move", url.Values{"do": {"down"}}, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/after/{step}/on", "/admin/forms/f1/after/" + steps[0] + "/on", url.Values{"on": {"false"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}/turn-on", "/admin/forms/f1/after/" + steps[0] + "/turn-on", nil, "/admin/forms/f1/after"}, // it is on already
 		{"/admin/forms/{id}/after/{step}/remove", "/admin/forms/f1/after/" + steps[0] + "/remove", nil, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/freebie", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://boxworks.example/guide"}, "subject": {"Yours"}, "text": {"Here"}}, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/freebie/turn-on", "/admin/forms/f1/freebie/turn-on", nil, "/admin/forms/f1/freebie"}, // none waits
+		{"/admin/forms/{id}/freebie/turn-down", "/admin/forms/f1/freebie/turn-down", nil, "/admin/forms/f1/freebie"},
 		{"/admin/forms/{id}/freebie/remove", "/admin/forms/f1/freebie/remove", nil, "/admin/forms/f1/freebie"},
 		{"/admin/forms/{id}/ready", "/admin/forms/f1/ready", readyWords("Ask us", "Ask", "Thank you", asVisitor), "/admin/forms/f1/ready"},
 		{"/admin/forms/{id}/freebie/recipients/{message}/again", "/admin/forms/f3/freebie/recipients/f3-gift/again", nil, "/admin/forms/f3/freebie/recipients"},

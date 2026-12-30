@@ -31,11 +31,12 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/connect":                     8, // T38: what an edit asked, the fields, and the last message
 	"/admin/forms/{id}/fields":                      8, // the same
 	"/admin/forms/{id}/spam":                        6,
-	"/admin/forms/{id}/after":                       8, // T34: the form, its steps, and how their runs ended
-	"/admin/forms/{id}/after/new":                   7, // the steps, to know what can be added
-	"/admin/forms/{id}/after/new/{kind}":            7,
-	"/admin/forms/{id}/after/{step}":                9, // two more since for Twenty: the connection, and what the form's messages have (T36)
-	"/admin/forms/{id}/freebie":                     7, // T41: what an edit asks, and the freebie
+	"/admin/forms/{id}/after":                       8,  // T34: the form, its steps, and how their runs ended
+	"/admin/forms/{id}/after/new":                   7,  // the steps, to know what can be added
+	"/admin/forms/{id}/after/new/{kind}":            8,  // one more since: the tags that the form has (T52)
+	"/admin/forms/{id}/after/{step}":                10, // two more since for Twenty: the connection, and what the form's messages have (T36); and the tags that the form has (T52)
+	"/admin/forms/{id}/after/{step}/turn-on":        8,  // T52: the form, its step, and the name of the waitlist it puts people on
+	"/admin/forms/{id}/freebie":                     7,  // T41: what an edit asks, and the freebie
 	"/admin/forms/{id}/freebie?add":                 7,
 	"/admin/forms/{id}/ready":                       6,  // T39: as the others
 	"/admin/forms/{id}/freebie/email":               7,  // T42: the form and what it gives
@@ -138,6 +139,8 @@ func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 	r, s := testRouterWith(t, func(d *serverDeps) { d.cfg.MCPEnabled, d.cfg.MCPOAuth = true, true })
 	fillWell(t, r, s)
 	missedTwenty(t, s, "f1")
+	agentAdds(t, s, "f1", "sales lead", "webhook "+ordersHook)
+	linkWaits(t, s, "f1", newGuide)
 	v := admin(t, r)
 	one := map[string]string{} // an address of each kind
 	eachPageOf(t, v, func(path string) bool {

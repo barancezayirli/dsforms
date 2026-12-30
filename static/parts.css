@@ -186,7 +186,7 @@
 .field:last-child { margin-bottom: 0; }
 .field > label, .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field [aria-invalid="true"] { border: 2px solid var(--ink); }
-.field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; }
+.field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; overflow-wrap: anywhere; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
 .field-error[hidden], .field-hint[hidden] { display: none; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }
@@ -253,8 +253,8 @@
 }
 
 /* A choice with what it means under it, and the choices under one of them. */
-.field-picks { margin: 12px 0 16px; }
-.field-picks > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
+.field-picks, .field-pick-group { margin: 12px 0 16px; }
+.field-picks > span:first-child, .field-pick-group > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field-pick { display: flex; gap: 11px; align-items: flex-start; padding: 8px 0; min-height: 44px; font-size: 14.5px; cursor: pointer; }
 .field-pick input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--blue); }
 .field-pick > span { min-width: 0; overflow-wrap: anywhere; }
@@ -297,6 +297,12 @@
 
 /* — notice: the icon and the words say which kind, not a colour — */
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; border-radius: 18px; background: var(--notice); color: var(--notice-ink); font-size: 14px; }
+/* The facts under a notice in a card stand apart from it, as drawn (form.action.waiting). */
+.card > .notice + .field-grid { margin-top: 14px; }
+/* On a phone a long name of a fact goes over two lines, so that an address beside it stays whole. */
+@media (max-width: 640px) {
+  .card > .notice + .field-grid.field-beside { grid-template-columns: fit-content(90px) minmax(0, 1fr); }
+}
 .notice span { flex: 1 1 min(200px, 100% - 40px); min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .notice-info .i { align-self: center; }
 .notice-warning, .notice-error { font-weight: 550; }

@@ -388,7 +388,7 @@ func (h *SubmitHandler) gives(formID string) bool {
 		return false
 	}
 	// A copy that was put back can have a program, which nobody is given.
-	return (f.Link != "" || !freebie.Program(f.Name, nil)) && h.Limits.Allowance().Freebie()
+	return !f.Empty() && (f.Link != "" || !freebie.Program(f.Name, nil)) && h.Limits.Allowance().Freebie()
 }
 
 // keyOfSent is the key of what the first try of a filled-in form got, "" for nothing.

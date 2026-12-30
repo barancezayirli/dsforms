@@ -37,7 +37,7 @@ var boxHas = []struct {
 	{"freebies", []record{
 		{"form_id": "f-stays", "id": "g-file", "name": "zz-list.pdf", "size": "8", "file": "g-file-2", "subject": "zz-yours", "body": "zz-here", "since": "2027-02-02 03:04:05"},
 		{"form_id": "f-back", "id": "g-link", "link": "https://zz.example/guide", "name": "zz-guide", "since": "2027-02-03 03:04:05",
-			"link_waits": "https://zz.example/new-guide", "link_by": "zz-agent"},
+			"link_waits": "https://zz.example/new-guide", "link_name": "zz-new-guide", "link_by": "zz-agent", "link_at": "2027-02-04 03:04:05"},
 	}},
 	{"freebie_files", []record{
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "1", "bytes": "%PDF\x00\xff"},
@@ -87,7 +87,7 @@ var boxHas = []struct {
 		{"id": "n-done", "submission_id": "m-back", "step_id": "st-one", "kind": "email", "place": "1", "state": "done", "tries": "1",
 			"said": "zz-sent", "ended_at": "2027-03-03 03:05:05"},
 		{"id": "n-failed", "submission_id": "m-in", "step_id": "st-two", "kind": "slack", "place": "2", "state": "failed", "why": "tries",
-			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05"},
+			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05", "for_tag": "1"},
 		{"id": "n-held", "submission_id": "m-held", "step_id": "st-one", "kind": "email", "place": "1"},
 		{"id": "n-gift", "submission_id": "m-in", "step_id": "freebie", "kind": "freebie", "place": "10", "tries": "1", "claimed_until": "2027-03-15 03:35:00"},
 	}},
@@ -198,7 +198,7 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 var comesBack = map[string]string{
 	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap ready_title ready_button ready_thanks ready_colours",
 	"form_fields":      "form_id place name kind required",
-	"freebies":         "form_id id link name size file subject body since link_waits link_by",
+	"freebies":         "form_id id link name size file subject body since link_waits link_name link_by link_at",
 	"freebie_files":    "freebie_id file piece bytes",
 	"gifts":            "submission_id form_id freebie_id name email person key on_page until",                  // keys from before still work (ACT-AC39)
 	"gift_keys":        "key submission_id until",                                                               // as those do
@@ -206,7 +206,7 @@ var comesBack = map[string]string{
 	"tags":             "submission_id form_id key name by_agent tagged_at",
 	"settings":         "name value", // the switch of the name before visitors is as in the copy (ACT-R19)
 	"connections":      "kind address api_key key_until since lost_at lost_why",
-	"runs":             "id submission_id step_id kind place tries",
+	"runs":             "id submission_id step_id kind place tries for_tag",
 	"runs_taken_off":   "run_id waitlist_id",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text sent_key",
 	"spam_signals":     "id submission_id rule field match_text weight",

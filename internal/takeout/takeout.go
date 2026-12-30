@@ -341,9 +341,9 @@ func (f *file) freebies() error {
 		}
 		all = append(all, given{form.Name, one, at})
 	}
-	if err := f.sheet("freebies.csv", []string{"form_id", "form", "name", "link", "file", "size", "subject", "body", "since", "link_waits", "link_by"},
+	if err := f.sheet("freebies.csv", []string{"form_id", "form", "name", "link", "file", "size", "subject", "body", "since", "link_waits", "link_name", "link_by", "link_at"},
 		rowsOf(all, func(g given) []string {
-			return []string{g.FormID, g.form, g.Name, g.Link, g.file, strconv.FormatInt(g.Size, 10), g.Subject, g.Text, sheet.Stamp(g.Since), g.LinkWaits, g.LinkBy}
+			return []string{g.FormID, g.form, g.Name, g.Link, g.file, strconv.FormatInt(g.Size, 10), g.Subject, g.Text, sheet.Stamp(g.Since), g.LinkWaits, g.LinkName, g.LinkBy, sheet.Stamp(g.LinkAt)}
 		})); err != nil {
 		return err
 	}

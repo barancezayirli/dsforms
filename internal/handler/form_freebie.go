@@ -76,6 +76,7 @@ type freebieData struct {
 	Max  int64
 	// Ask is what a browser asks before the freebie is removed.
 	AskTitle, AskText string
+	Waits             *waitingLink // a link that an agent set, and that nobody is given yet
 }
 
 // keptFile is the file as the page lists it.
@@ -105,6 +106,8 @@ func (h *AdminHandler) seeFreebie(w http.ResponseWriter, r *http.Request, id str
 		h.NotFound(w, r)
 	case err != nil:
 		h.Broke(w, err)
+	case given.Empty():
+		h.NotFound(w, r)
 	case file && given.Link == "":
 		if err := sendFile(w, given, h.Store.FreebieFile, nil); err != nil {
 			h.Broke(w, err)
@@ -127,6 +130,14 @@ func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form
 		Page: at + "?see=1", Email: at + "/email", People: at + "/recipients", Hint: emailHint, Max: freebie.Most}
 	data.Freebie = d
 	given, err := h.Store.Freebie(form.ID)
+	if err == nil {
+		d.Waits = linkWaiting(given)
+		// With nothing but a link that waits, the form gives nothing yet; its words are there.
+		if given.Empty() {
+			d.Subject, d.Text = given.Subject, given.Text
+			err = store.ErrNotFound
+		}
+	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		d.None = !add && typed == nil
@@ -151,8 +162,14 @@ func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form
 		}
 		d.AskTitle = "Remove the freebie?"
 		d.AskText = "Whoever has it can no longer get it. This cannot be undone."
+		if d.Waits != nil { // it goes with the rest
+			d.AskText += " " + goesToo
+		}
 	}
 	if typed != nil {
+		if given.Empty() {
+			given = store.Freebie{}
+		}
 		typed.fill(given)
 		d.Link, d.LinkName, d.Subject, d.Text = typed.link, typed.linkName, typed.subject, typed.text
 		if typed.give != "" {
@@ -518,6 +535,9 @@ func (h *AdminHandler) SaveFreebie(w http.ResponseWriter, r *http.Request) {
 		log.Printf("freebie: %s: %v", logline.ID(form.ID), err)
 		refuse(nil, freebieNotKept)
 		return
+	}
+	if given.Empty() {
+		given = store.Freebie{}
 	}
 	post.fill(given)
 	if post.putOff != "" {

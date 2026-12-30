@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty"
 )
@@ -65,18 +66,19 @@ func saysOf(one store.Step) string {
 		}
 		return "1 field"
 	case store.StepEmail:
-		return one.Target
+		return readableAddress(one.Target)
 	case store.StepPage:
 		if one.Target == "" {
 			return oursPage
 		}
-		return one.Target
+		return readableAddress(one.Target)
 	}
-	end := one.Target
-	if n := utf8.RuneCountInString(end); n > endOfAddress {
-		end = string([]rune(end)[n-endOfAddress:])
+	address := readableAddress(one.Target)
+	end := address
+	if r := []rune(end); len(r) > endOfAddress {
+		end = string(r[sender.WholeSigns(r, len(r)-endOfAddress):])
 	}
-	u, err := url.Parse(one.Target)
+	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || strings.Contains(u.Hostname(), end) {
 		return "Ends in " + end
 	}
@@ -90,6 +92,8 @@ type stepRow struct {
 	Title, Says, Icon string
 	Failing           bool
 	Up, Down, Switch  string // the names of its buttons
+	LookAt, Look      string // of one that waits: its page, and the name of the link to it
+	Letters           string // what an email address has that looks like a to z and is not
 }
 
 // stepsData is the list of a form's steps.
@@ -118,6 +122,9 @@ func (h *AdminHandler) stepList(data *formEditData) {
 	names := h.chosenNames(all, data)
 	twentySays := h.twentyRows(data, all)
 	ended := h.endedAmong(data, all)
+	if slices.ContainsFunc(all, func(o store.Step) bool { return o.Waits }) {
+		list.Notices = append(list.Notices, map[string]any{"Kind": "info", "Icon": "robot", "Text": agentAdded})
+	}
 	for i, one := range all {
 		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: saysOf(one), Icon: stepLooks[one.Kind].icon}
 		if kind := stepLooks[one.Kind].choices; kind != nil {
@@ -131,7 +138,18 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		if one.Kind == store.StepTwenty && twentySays != "" {
 			row.Says = twentySays
 		}
-		if c, no := ended[one.Target]; no && one.Kind == store.StepEmail {
+		if one.Kind == store.StepEmail {
+			row.Letters = otherLetters(one.Target)
+		}
+		if one.Waits {
+			// Whoever reads this list may change the form, and has to know the whole address.
+			switch one.Kind {
+			case store.StepEmail, store.StepSlack, store.StepDiscord, store.StepWebhook, store.StepPage:
+				row.Says = cmp.Or(readableAddress(one.Target), oursPage)
+			}
+			row.LookAt, row.Look = h.waitsAt(one), fmt.Sprintf("%s: %s, action %d", lookAtIt, row.Title, row.Index)
+		}
+		if c, no := ended[one.Target]; no && one.Kind == store.StepEmail && !one.Waits {
 			row.Says, row.Failing = c.Address+saidNo, true
 		}
 		row.Up, row.Down, row.Switch = moveName("up", row.Title, row.Index), moveName("down", row.Title, row.Index), switchName(row.Title, row.Index)

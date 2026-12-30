@@ -900,9 +900,9 @@ func TestALinkIsAskedForOnlyWhereTheAddressWasSaved(t *testing.T) { // ORG-AC36,
 	}{
 		"the name alone, and it was removed":      {(*store.Store).RemoveStep, named},
 		"the name alone, and it was switched off": {(*store.Store).SwitchOffStep, named},
-		"the name alone, and it was changed":      {func(s *store.Store, id string) error { return s.RetargetStep(id, theirs) }, named},
+		"the name alone, and it was changed":      {func(s *store.Store, id string) error { return goesTo(s, id, theirs) }, named},
 		"another, and it was removed":             {(*store.Store).RemoveStep, another},
-		"another, and it was changed":             {func(s *store.Store, id string) error { return s.RetargetStep(id, theirs) }, another},
+		"another, and it was changed":             {func(s *store.Store, id string) error { return goesTo(s, id, theirs) }, another},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
