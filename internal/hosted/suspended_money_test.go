@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -261,6 +262,26 @@ func TestEverySubscriptionOfItIsPaused(t *testing.T) { // LCH-R14, design E8
 	if got := strings.Count(s.cards(customer), "4242") - strings.Count(taken, "4242"); got != 1 {
 		t.Errorf("LCH-R14 on the 1st %d payments of this customer were taken, want the one for the other organization", got)
 	}
+}
+
+// TestASecondOneThatCanNotBeEndedIsPaused: another day it is ended and paid back, and until then it charges nothing
+// either.
+func TestASecondOneThatCanNotBeEndedIsPaused(t *testing.T) { // LCH-R14, design E8
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	customer, first := s.buys(0, "small", "mail")
+	s.hears(r)
+	r.turn()
+	s.stripe.Breaks(noEnd, stripetest.Refuses)
+	second := s.buysAgain(0, customer, "small")
+	s.at(march.Add(time.Hour))
+	s.suspends(0)
+	r.turn()
+	s.goesOnTo(r, march.Add(2*day))
+	s.pausedIs("LCH-R14 suspended", true, first, second)
+	taken := s.cards(customer)
+	s.goesOnTo(r, aprilFirst)
+	s.is("LCH-R14 on the 1st the cards that were asked are", s.cards(customer), taken)
 }
 
 // TestAnOpenPaymentPageIsEnded, where somebody stands on it as their organization is suspended.
@@ -541,6 +562,9 @@ func TestWhatWasChosenForThe1stHappensWhileItIsSuspended(t *testing.T) { // LCH-
 	}
 }
 
+// aPointer stands in a letter as it is printed, and is of its button, whose words are printed after it.
+var aPointer = regexp.MustCompile(`0x[0-9a-f]+`)
+
 // TestADisputeWhileItIsSuspended stands as it does for one that is open, and charges nothing.
 func TestADisputeWhileItIsSuspended(t *testing.T) { // LCH-R14, design E8b
 	t.Parallel()
@@ -557,6 +581,18 @@ func TestADisputeWhileItIsSuspended(t *testing.T) { // LCH-R14, design E8b
 	}
 	s.is("design E8b it has", s.gets(0), s.gets(1))
 	s.pausedIs("design E8b", true, subscriptions[0])
+	// It has a day by which the bank wants an answer.
+	told := func(n int) (all []string) {
+		for _, one := range s.lettersTo("zz-ada@people.example") {
+			if name := fmt.Sprint("zz-name ", n); strings.Contains(one, "disputed") && strings.Contains(one, name) {
+				all = append(all, aPointer.ReplaceAllString(strings.NewReplacer(name, "NAME", s.ids[n], "ID").Replace(one), ""))
+			}
+		}
+		return all
+	}
+	if a, b := told(0), told(1); len(b) == 0 || !slices.Equal(a, b) {
+		t.Errorf("design E8b suspended, its owner is told of the dispute %q, want what one of an open one is: %q", a, b)
+	}
 	taken := strings.Split(s.money(customers[0]), ",")[0]
 	s.goesOnTo(r, aprilFirst)
 	s.is("LCH-R14 on the 1st there are", strings.Split(s.money(customers[0]), ",")[0], taken)
@@ -782,11 +818,11 @@ func TestRestoredAndSuspendedAgainWithStripeAway(t *testing.T) { // LCH-R14, des
 	s.is("LCH-R14 there are", s.money(customers[0]), "1 taken, 0 back")
 }
 
-// TestKilledAtEachStepOfStoppingTheCharges: the next start goes on where it was. One owner gets one email, and a
-// second one only where the program was killed right after it went out.
-func TestKilledAtEachStepOfStoppingTheCharges(t *testing.T) { // LCH-R14, design E8, E9
-	t.Parallel()
-	customerOf := map[*shop][2]string{}
+// killedAsItStops has the program be killed at each step of stopping the charges of an organization that pays, in
+// a shop of its own. after has what it is at Stripe.
+func killedAsItStops(t *testing.T, after func(t *testing.T, s *shop, customer, subscription string)) {
+	t.Helper()
+	atStripe := map[*shop][2]string{}
 	killedAnywhere(t, func(t *testing.T) *shop {
 		s, r := opensAt(t, 1, march)
 		customer, subscription := s.buys(0, "small")
@@ -796,17 +832,26 @@ func TestKilledAtEachStepOfStoppingTheCharges(t *testing.T) { // LCH-R14, design
 		s.at(march.Add(time.Hour))
 		s.suspends(0)
 		made.Lock()
-		customerOf[s] = [2]string{customer, subscription}
+		atStripe[s] = [2]string{customer, subscription}
 		made.Unlock()
 		return s
 	}, func(r *running) { r.minute(); r.LookAtChanges(context.Background()) }, func(t *testing.T, s *shop) {
 		made.Lock()
-		is := customerOf[s]
+		is := atStripe[s]
 		made.Unlock()
+		after(t, s, is[0], is[1])
+	})
+}
+
+// TestKilledAtEachStepOfStoppingTheCharges: the next start goes on where it was. One owner gets one email, and a
+// second one only where the program was killed right after it went out.
+func TestKilledAtEachStepOfStoppingTheCharges(t *testing.T) { // LCH-R14, design E8, E9
+	t.Parallel()
+	killedAsItStops(t, func(t *testing.T, s *shop, customer, subscription string) {
 		r := s.opens()
 		r.turn()
 		s.goesOnTo(r, march.Add(2*day))
-		s.pausedIs("design E8 after the next start", true, is[1])
+		s.pausedIs("design E8 after the next start", true, subscription)
 		if got := len(s.ofDeeds()); got != 1 && got != 2 {
 			t.Errorf("design E9 %d emails went out, want one: %q", got, s.ofDeeds())
 		}
@@ -814,7 +859,7 @@ func TestKilledAtEachStepOfStoppingTheCharges(t *testing.T) { // LCH-R14, design
 			t.Errorf("design E8 the log says %q, want that it is done, once and last", got)
 		}
 		s.goesOnTo(r, aprilFirst)
-		s.is("LCH-R14 on the 1st there are", s.money(is[0]), "1 taken, 0 back")
+		s.is("LCH-R14 on the 1st there are", s.money(customer), "1 taken, 0 back")
 	})
 }
 

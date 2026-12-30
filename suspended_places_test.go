@@ -109,6 +109,7 @@ var judgedPlaces = map[string]string{
 	"internal/hosted Background.Start: Go":                "goes on: the round of all, and deletions that were cut off",
 	"internal/hosted Background.Start: Whenever":          "goes on: the looks of all, each judged by itself here",
 	"internal/hosted Background.beginSteps: Go":           "waits: the steps of messages",
+	"internal/hosted Background.chargeAgain: GoOn":        "goes on: only of one that is open again, to be charged from the next 1st",
 	"internal/hosted Background.dropWaiting: UseBehind":   "goes on: what waited too long is deleted as always",
 	"internal/hosted Background.endPage: Checkout":        "goes on: it asks with the key of a page that is there, to end it",
 	"internal/hosted Background.endedByStop: Go":          "goes on: a stop of the program",

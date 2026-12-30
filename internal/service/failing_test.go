@@ -279,6 +279,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"DeleteOrganization": func(f *filled) error { return f.DeleteOrganization(f.id, "Boxworks", f.ada.ID) },
 		"Suspend":            func(f *filled) error { return second(f.Suspend(f.id, "Made up.", service.By{Person: f.ada.ID})) },
 		"Restore":            func(f *filled) error { return second(f.Restore(f.stopped, service.By{})) },
+		"LogCharges":         func(f *filled) error { return f.LogCharges(f.stopped, service.DidStopCharges, service.EndDone) },
 		"OrganizationGone":   func(f *filled) error { return f.OrganizationGone(f.going) },
 		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member, f.ada.ID) },
 		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID, f.ada.ID) },

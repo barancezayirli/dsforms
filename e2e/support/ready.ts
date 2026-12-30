@@ -17,8 +17,8 @@ export interface Words {
 }
 
 /** Saves the words and the colours of a ready-made form. */
-export async function setUp(page: Asking, id: string, { title = '', button = '', thanks = '', colours = 'light' }: Words): Promise<void> {
-  const saved = await page.request.post(`/admin/forms/${id}/ready`, { form: { title, button, thanks, colours }, maxRedirects: 0 });
+export async function setUp(page: Asking, id: string, { title = '', button = '', thanks = '', colours = 'light' }: Words, section = `/admin/forms/${id}/ready`): Promise<void> {
+  const saved = await page.request.post(section, { form: { title, button, thanks, colours }, maxRedirects: 0 });
   if (saved.status() !== 302) throw new Error(`the ready-made form was not saved: ${saved.status()}`);
 }
 

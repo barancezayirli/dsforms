@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -469,5 +472,102 @@ func TestNoRoleOpensAPageOfASuspendedOrganization(t *testing.T) { // LCH-R14, LC
 	}
 	if got := h.nameOf(h.acme); strings.Contains(got, "zz-changed") {
 		t.Errorf("LCH-R14 its name is %q now", got)
+	}
+}
+
+// hasNoMenu fails unless a page of a suspended organization stands by itself: no menu, no search, no tabs, and no link
+// to what is closed but the one that says so.
+func (v *visitor) hasNoMenu(what string, a answer, name string) {
+	v.t.Helper()
+	back, menu := false, []string{}
+	for _, el := range a.elements {
+		class, to := " "+el.attr("class")+" ", el.attr("href")
+		if el.name == "nav" || el.name == "aside" || el.attr("role") == "search" {
+			menu = append(menu, "<"+el.name+class+">")
+		}
+		if el.name == "a" && strings.HasPrefix(to, v.root+"/admin") && isSuspendedPage(v.get(to), name) {
+			if to == v.root+"/admin" {
+				back = true
+			} else {
+				menu = append(menu, strings.TrimPrefix(to, v.root))
+			}
+		}
+	}
+	if len(menu) > 0 {
+		v.t.Errorf("design E6 %s has these of the menu, or that are closed: %q", what, menu)
+	}
+	if strings.HasPrefix(what, "organization/") && (!back || !strings.Contains(saidBy(a), name+" is suspended")) {
+		v.t.Errorf("design E6 %s should say that %s is suspended, and lead back to that page (%v): %.300q", what, name, back, saidBy(a))
+	}
+}
+
+// TestWhatGoesOnOfASuspendedOrganizationStandsByItself: everything that the menu leads to is closed.
+func TestWhatGoesOnOfASuspendedOrganizationStandsByItself(t *testing.T) { // LCH-R14, design E6
+	t.Parallel()
+	h := theService(t, withContact)
+	h.suspends(h.acme)
+	name := h.nameOf(h.acme)
+	ada := h.as(h.ada, h.acme)
+	pages := map[string]answer{
+		"organization/data":                    must(t, ada.get(ada.root+"/admin/organization/data"), http.StatusOK),
+		"organization/data, with the file":     ada.makesFile(nil),
+		"organization/delete":                  must(t, ada.get(ada.root+removePage), http.StatusOK),
+		"organization/delete, a name mistyped": must(t, ada.lands(ada.post(ada.typesName(plainly(ada.get(ada.root+removePage)), "zz"))), http.StatusOK),
+	}
+	first := ada.get(ada.root + "/admin")
+	pages["Change organization, with no other"] = must(t, ada.get(first.link(t, "Change organization")), http.StatusOK)
+	for what, a := range pages {
+		ada.hasNoMenu(what, a, name)
+	}
+	if to := first.link(t, "Change organization"); !strings.HasSuffix(to, "/admin/organizations/new") {
+		t.Errorf("design E6 with no other organization \"Change organization\" leads to %q", to)
+	}
+	h.restores(h.acme)
+	if a := must(t, ada.get(ada.root+removePage), http.StatusOK); !slices.ContainsFunc(a.elements, func(el element) bool { return el.name == "nav" }) {
+		t.Error("design E6 restored, the page has no menu")
+	}
+}
+
+// TestAnAnswerToAnEmailOfOursReachesUs, of every email that the service itself sends: some ask for one, and SMTP_FROM
+// may be read by nobody. What an organization sends to its list isn't ours to answer.
+func TestAnAnswerToAnEmailOfOursReachesUs(t *testing.T) { // LCH-R11, email.service, design E9
+	t.Parallel()
+	box := postbox.Open(t)
+	sending, stop := context.WithCancel(context.Background())
+	h := theService(t, func(d *hostedDeps) {
+		withContact(d)
+		d.sendsTo(box)
+		d.sending = sending
+	})
+	t.Cleanup(stop)
+	looks := func() { h.behind.LookAtChanges(context.Background()); h.settled() }
+	v := h.browser()
+	v.lands(v.press(must(t, v.get("/forgot"), http.StatusOK), "Send the link", typing{"Email": h.ada.Username}))
+	h.as(h.ada, h.acme).makesFile(nil)
+	looks()
+	h.suspends(h.acme)
+	looks()
+	h.restores(h.acme)
+	looks()
+	ours := map[string]int{"Choose a new password": 0, "Your export is ready": 0, h.nameOf(h.acme) + " is suspended": 0, h.nameOf(h.acme) + " is open again": 0}
+	others := 0
+	for _, one := range box.Got() {
+		e := one.Open(t)
+		_, is := ours[e.Subject]
+		if ours[e.Subject]++; !is { // of Acme to somebody on its list
+			delete(ours, e.Subject)
+			others++
+		}
+		if to := e.Header.Get("Reply-To"); strings.Contains(to, contact) != is {
+			t.Errorf("email.service an answer to %q goes to %q; that it goes to %s should be %v", e.Subject, cmp.Or(to, "whom SMTP_FROM names"), contact, is)
+		}
+	}
+	for subject, many := range ours {
+		if many != 1 {
+			t.Errorf("email.service %d emails %q went out, want one", many, subject)
+		}
+	}
+	if others == 0 {
+		t.Error("no email of an organization went out, so this doesn't tell the two apart")
 	}
 }

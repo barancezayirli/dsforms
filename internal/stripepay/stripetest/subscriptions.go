@@ -270,7 +270,9 @@ func (r request) pauses(sub obj) {
 	s, on := r.s, r.form.Has("pause_collection[behavior]")
 	switch {
 	case slices.ContainsFunc(slices.Collect(maps.Keys(r.form)), func(name string) bool {
-		return !strings.HasPrefix(name, "pause_collection") && !strings.HasPrefix(name, "expand[")
+		// Settings of one's own beside it are by Stripe's documentation, https://docs.stripe.com/api/subscriptions/update,
+		// and are still to be tried at the real one.
+		return !strings.HasPrefix(name, "pause_collection") && !strings.HasPrefix(name, "expand[") && !strings.HasPrefix(name, "metadata[")
 	}):
 		s.t.Errorf("stripetest: a pause was only tried by itself, and not with %v", r.form)
 	case on && r.get("pause_collection[behavior]") != "void", !on && r.get("pause_collection") != "":

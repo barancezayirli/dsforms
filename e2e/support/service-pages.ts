@@ -57,8 +57,8 @@ const { owner, admin, member, alone, newcomer } = people;
 export const first = 'Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamte'.slice(0, 60);
 export const second = 'Rindfleischetikettierungsueberwachungsaufgabenuebertragungsgesetz'.slice(0, 60);
 
-const form = { id: 'long-form', name: 'Quotes', messages: ['The first one', 'The second one'], held: ['An offer', 'Another offer'] };
-const list = { id: 'long-list', name: 'Launch', people: ['one@list.example', 'two@list.example'] };
+export const form = { id: 'long-form', name: 'Quotes', messages: ['The first one', 'The second one'], held: ['An offer', 'Another offer'] };
+export const list = { id: 'long-list', name: 'Launch', people: ['one@list.example', 'two@list.example'] };
 const team = [{ email: owner, role: 'owner' as const }, { email: admin, role: 'admin' as const }, { email: member, role: 'member' as const }];
 export const world: Holds = {
   organizations: [

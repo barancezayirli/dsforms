@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -256,6 +257,64 @@ func TestTheStepsOfAMessageWait(t *testing.T) { // LCH-R14, design E7
 	}
 }
 
+// TestOnlyAStepThatWaitedAsItWasSuspendedIsGivenUp: what counts is since when the step waits, and not when its message
+// came. One that somebody has done after the opening has all its tries. The last try is about seven hours after the first.
+func TestOnlyAStepThatWaitedAsItWasSuspendedIsGivenUp(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	notSpam := func(r *running) {
+		r.meetsWith(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}}, r.asServed)
+	}
+	for name, tc := range map[string]struct {
+		came          time.Duration // before the suspension
+		before, after func(r *running)
+		goes          bool
+	}{
+		"Not spam after the opening":                                         {time.Hour, nil, notSpam, true},
+		"Not spam just before the suspension, of a message that is days old": {5 * day, notSpam, nil, false},
+		"Try again after the opening": {time.Hour, notSpam, func(r *running) {
+			run := r.list(0, "SELECT id FROM runs WHERE kind = 'email'")
+			r.meetsWith(0, "/admin/forms/f0/submissions/h1/runs/"+run+"/again", nil, r.asServed)
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			byTheClock(t, 1, func(t *testing.T, f *folder) {
+				f.usualRoom()
+				f.holds(0, f.now().Add(-tc.came), store.Allow(f.now(), 9, 9, theirDays), "h1")
+				r := f.starts(setup{clock: time.Now})
+				r.Start()
+				support.Passes(5 * time.Minute)
+				var fails atomic.Int64 // so many emails of the message from now on
+				fails.Store(1)
+				f.answers(func(line string) error {
+					if strings.HasPrefix(line, "email ") && fails.Add(-1) >= 0 {
+						return errors.New("the mail server is away")
+					}
+					return nil
+				})
+				if tc.before != nil {
+					tc.before(r)
+				}
+				support.Passes(30 * time.Second)
+				f.suspends(0)
+				support.Passes(2 * day)
+				f.restores(0)
+				support.Passes(time.Hour)
+				if tc.after != nil {
+					fails.Store(2) // the first two tries of it, whatever was before
+					tc.after(r)
+				}
+				support.Passes(12 * time.Hour)
+				emails := slices.DeleteFunc(f.toPeople(), func(line string) bool { return !strings.HasPrefix(line, "email ") })
+				if want := map[bool]int{true: 1, false: 0}[tc.goes]; len(emails) != want {
+					t.Errorf("design E7 %d emails of the message went out, want %d; its steps stand as %q", len(emails), want, f.ran(0))
+				}
+				r.stops()
+			})
+		})
+	}
+}
+
 // TestNoKindOfStepIsDone while it is suspended: a kind that is added is in this by itself.
 func TestNoKindOfStepIsDone(t *testing.T) { // LCH-R14, design E7
 	t.Parallel()
@@ -444,6 +503,49 @@ func TestTheOwnersAreToldOfEachDeedOnce(t *testing.T) { // LCH-R11, email.servic
 	r.stops()
 }
 
+// TestWhoIsToldOfADeedIsSettledAtTheDeed: nobody who becomes an owner later is told what happened before.
+func TestWhoIsToldOfADeedIsSettledAtTheDeed(t *testing.T) { // LCH-R11, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	r := f.starts(setup{})
+	f.suspends(0)
+	f.joins(0, "zz-eve", service.Owner) // before the service has come to the deed
+	r.turn()
+	f.joins(0, "zz-fay", service.Owner) // and after
+	r.turn()
+	r.nights(2)
+	f.is("LCH-R11 of the suspension these are told", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended")
+	f.restores(0)
+	f.joins(0, "zz-gus", service.Owner)
+	r.turn()
+	r.nights(2)
+	got := f.ofDeeds()
+	slices.Sort(got)
+	f.is("LCH-R11 with the opening these are told", strings.Join(got, ", "), "zz-ada: open again, zz-ada: suspended, zz-eve: open again, zz-fay: open again")
+	r.stops()
+}
+
+// TestADeedIsToldOnceWhereverItStandsInTheLog: an email that went has its name by its deed, and not by how many lines
+// are before it.
+func TestADeedIsToldOnceWhereverItStandsInTheLog(t *testing.T) { // LCH-R11, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	r := f.starts(setup{})
+	f.suspends(0)
+	r.turn()
+	f.restores(0)
+	r.turn()
+	const once = "zz-ada: suspended, zz-ada: open again"
+	f.is("LCH-R11 these are told", strings.Join(f.ofDeeds(), ", "), once)
+	f.sql(-1, "INSERT INTO service_log (rowid, at, did, about, ended) VALUES (-1, '2026-12-01 00:00:00', 'suspend', 'zz-gone', 'done')")
+	r.turn()
+	r.nights(1)
+	f.is("LCH-R11 with one more line before them these are told", strings.Join(f.ofDeeds(), ", "), once)
+	r.stops()
+}
+
 // TestTheEmailOfADeedWaitsForTheMailServer, or for the program, and then goes once.
 func TestTheEmailOfADeedWaitsForTheMailServer(t *testing.T) { // LCH-R11, design E9
 	t.Parallel()
@@ -473,6 +575,63 @@ func TestTheEmailOfADeedWaitsForTheMailServer(t *testing.T) { // LCH-R11, design
 	r.turn()
 	f.is("LCH-R11 of two deeds within a minute", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended, zz-ada: open again, zz-ada: suspended")
 	r.stops()
+}
+
+// TestNobodyReadsThatItIsOpenBeforeThatItWasSuspended: the mail server takes the second email of a round, and not the first.
+func TestNobodyReadsThatItIsOpenBeforeThatItWasSuspended(t *testing.T) { // LCH-R11, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	f.suspends(0)
+	f.restores(0)
+	var asked atomic.Int32
+	f.answers(func(string) error {
+		if asked.Add(1) == 1 {
+			return errors.New("451 later")
+		}
+		return nil
+	})
+	r := f.starts(setup{})
+	for range 6 {
+		r.turn()
+		f.later(f.now().Add(30 * time.Minute))
+	}
+	f.is("design E9 with the first one refused once these are told", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended, zz-ada: open again")
+	r.stops()
+}
+
+// TestAStartBesideAProgramThatStillSendsSendsNoSecondOne: a new version starts while the mail server has the old one wait.
+func TestAStartBesideAProgramThatStillSendsSendsNoSecondOne(t *testing.T) { // LCH-R11, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	f.suspends(0)
+	hangs, has := make(chan struct{}), make(chan struct{})
+	let := sync.OnceFunc(func() { close(hangs) })
+	t.Cleanup(let)
+	var asked atomic.Int32
+	f.answers(func(string) error {
+		if asked.Add(1) == 1 {
+			close(has)
+			<-hangs
+		}
+		return nil
+	})
+	old := f.starts(setup{})
+	old.LookAtChanges(context.Background())
+	select {
+	case <-has:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the first program wrote to nobody in 20 seconds")
+	}
+	next := f.starts(setup{})
+	next.turn()
+	let()
+	old.settled()
+	next.turn()
+	f.is("design E9 of two programs", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended")
+	old.stops()
+	next.stops()
 }
 
 // TestTwoAtTheSameMomentSendOneEmail: two programs do the deed, and the service looks at it twice at once.

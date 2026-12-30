@@ -377,6 +377,37 @@ func TestANoteWrittenAfterItsMessageIsDoneIsTakenAway(t *testing.T) { // ORG-AC3
 	f.is("ORG-AC30 notes once the note is written", f.notes(), "0")
 }
 
+// TestANoteWrittenWhileTheLastLookReadsIsTakenAway: the write of the note ends after the message is
+// over and before the look that follows it has read. That look is worth nothing then, and there is
+// no other: the note would stay, and a round would open the organization for nothing.
+func TestANoteWrittenWhileTheLastLookReadsIsTakenAway(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	f := newFolder(t, 1)
+	r := f.starts(setup{})
+	r.must(r.orgs.Use(t.Context(), r.ids[0], func(o *orgs.Org) error {
+		own, err := store.OpenWorkThere(f.file(0)) // whose one connection holds the look up
+		f.must(err)
+		own.DB().SetMaxOpenConns(1)
+		letGo := dbfail.HoldTurn(t, f.file(-1))
+		defer letGo()
+		over := r.Limits(&orgs.Org{ID: o.ID, Store: own, Work: o.Work}).Coming(night.Add(time.Minute))
+		conn, err := own.DB().Conn(t.Context())
+		f.must(err)
+		ended := begins(over)
+		support.Comes(t, "the look to be about to read", func() (any, bool) { n := own.DB().Stats().WaitCount; return n, n == 1 })
+		letGo()
+		support.Comes(t, "the note to be written", func() (any, bool) { is := f.notes(); return is, is == "1" })
+		alone, cancel := context.WithCancel(t.Context())
+		cancel()
+		support.Comes(t, "the write of the note to be over", func() (any, bool) { left := r.work.Wait(alone); return left, len(left) == 0 })
+		f.must(conn.Close())
+		support.Within(t, support.Hangs, ended, "the end of the look")
+		r.settled()
+		f.is("ORG-AC30 notes once nothing waits and nothing comes", f.notes(), "0")
+		return own.Close()
+	}))
+}
+
 // TestALookThatReadBeforeAMessageTakesNoNoteOfIt: while one message is noted, stored or refused,
 // and over, a step of another ends and looks whether anything waits. What it read can be older
 // than what it finds when it comes to the note. Every order there is of the three and of the

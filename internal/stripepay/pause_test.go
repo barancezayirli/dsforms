@@ -3,6 +3,8 @@ package stripepay_test
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -190,5 +192,80 @@ func TestTheBillOfAPausedMonthWasNeverAsked(t *testing.T) { // LCH-R14, design E
 	// It is no payment, and none that is missing.
 	if is := s.stands(t); is.Open != nil || len(is.Payments) != 1 {
 		t.Errorf("design E8d a void month leaves %+v open and %d payments, want none and the one", is.Open, len(is.Payments))
+	}
+}
+
+// TestEveryWordForABillIsReadForWhatItIs: each that Stripe has for one, no word, and one that it may have one day.
+// Only "paid" is paid, and only a month that no card was asked for was not charged.
+func TestEveryWordForABillIsReadForWhatItIs(t *testing.T) { // LCH-R14, PAY-AC23, design E8d
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	for _, one := range []struct {
+		word, why string
+		tries     int
+		want      pay.InvoiceState
+	}{
+		{"draft", "subscription_cycle", 0, pay.InvoiceUnsure},
+		{"open", "subscription_cycle", 0, pay.InvoiceOpen},
+		{"open", "subscription_cycle", 1, pay.InvoiceOpen},
+		{"paid", "subscription_cycle", 1, pay.InvoicePaid},
+		{"paid", "subscription_cycle", 0, pay.InvoicePaid}, // by a balance
+		{"void", "subscription_cycle", 0, pay.InvoiceNotCharged},
+		{"void", "subscription_cycle", 1, pay.InvoiceClosed},
+		{"void", "subscription_update", 0, pay.InvoiceClosed},
+		{"uncollectible", "subscription_cycle", 0, pay.InvoiceClosed},
+		{"uncollectible", "subscription_cycle", 4, pay.InvoiceClosed},
+		{"", "subscription_cycle", 1, pay.InvoiceUnsure},
+		{"zz_new", "subscription_cycle", 1, pay.InvoiceUnsure},
+	} {
+		s.between.from(func(_ int, r *http.Request) (*http.Response, error, bool) {
+			if r.Method != http.MethodGet || r.URL.Path != "/v1/invoices" {
+				return nil, nil, false
+			}
+			return answers(http.StatusOK, "application/json", fmt.Sprintf(`{"object":"list","has_more":false,"url":"/v1/invoices","data":[`+
+				`{"id":"in_madeup1","object":"invoice","currency":"usd","amount_due":1000,"created":1800000000,"status":%q,"billing_reason":%q,"attempt_count":%d}]}`,
+				one.word, one.why, one.tries)), nil, true
+		})
+		got, err := s.client.Invoices(t.Context(), s.customer)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("PAY-AC23 with a bill that is %q there are %d, %v, want the one", one.word, len(got), err)
+		}
+		if got[0].State != one.want {
+			t.Errorf("design E8d a bill that is %q, for %s and tried %d times, has the state %d, want %d", one.word, one.why, one.tries, got[0].State, one.want)
+		}
+	}
+}
+
+// TestOurPauseIsMarkedInTheSameRequest: between two requests a program can be killed, and a pause without the mark is
+// taken for somebody else's.
+func TestOurPauseIsMarkedInTheSameRequest(t *testing.T) { // LCH-R14, design E8
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	had := fmt.Sprint(s.Does("GET", "subscriptions/"+s.subscription)["metadata"])
+	pauses := func() (all []string) {
+		for _, one := range s.Asked() {
+			if one.Method != http.MethodPost || !strings.HasPrefix(one.Path, "/v1/subscriptions/") {
+				continue
+			}
+			names := slices.Sorted(maps.Keys(one.Form))
+			all = append(all, fmt.Sprint(slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "pause_collection") }), " ",
+				slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "metadata[") })))
+		}
+		return all
+	}
+	s.pausesIt(t)
+	if got := pauses(); !slices.Equal(got, []string{"true true"}) {
+		t.Errorf("design E8 the requests of a pause say (paused, marked) %q, want both in one", got)
+	}
+	if err := s.goesOnWith(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := pauses(); !slices.Equal(got, []string{"true true", "true true"}) {
+		t.Errorf("design E8 with those of going on they say %q, want the mark taken away with the pause", got)
+	}
+	if got := fmt.Sprint(s.Does("GET", "subscriptions/"+s.subscription)["metadata"]); got != had {
+		t.Errorf("design E8 it goes on with the settings %s, want those of before: %s", got, had)
 	}
 }
