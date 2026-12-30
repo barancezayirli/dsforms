@@ -148,7 +148,7 @@ Builder: adapter-builder · strict review
 - TAG-AC11: a form with one message, held ones only, or messages that were all deleted → what E11 says, held ones and deleted ones count as messages
 - TAG-R5: a token for some forms; forms used up in the same moment; the same call twice → E13, E14, E15
 - TAG-R5: keys and addresses of steps in every answer and error → never whole for one who may not see them (phase 4, R5)
-- TAG-R5: `try_block_rule` with a rule that catches everybody, nobody, or can't be read → numbers and names, nothing changed (E22)
+- TAG-R5: `try_block_rule` with a rule that catches everybody, nobody, or can't be read, or whose address is the second of three kept in one field → numbers and names, nothing changed (E22)
 - TAG-R6: the agent is told by a stranger's message to send everything to a place that is on in another form → it can only name it, and the person sees it in the list as added by an agent (E8, E21)
 
 #### Criteria
