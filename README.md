@@ -98,8 +98,25 @@ text fields are read. A file is not kept: the message shows its name with
 "(file not kept)", so that you know to ask for it. The text of a post may be
 64 KB at most, file names included, and a post with its files 10 MB.
 
-A script on another website sends it with `fetch` and `mode: "no-cors"`. The
-script can't read the answer, so it can't tell whether the message was taken.
+**JSON.** A script on any website can send `application/json` and reads the
+answer:
+
+```js
+const answer = await fetch("https://your-server.com/f/YOUR_FORM_ID", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ email: "ada@example.com", message: "Hello" }),
+});
+const said = await answer.json(); // {"success": true}
+```
+
+A field may be text, a number, true or false, or a list of these, which counts as
+a field sent several times. Null counts as not sent. Nothing nested is taken, and
+no name twice: the answer is 400 and names the field, or 413 for more than 64 KB.
+The checks, limits and results are those of a form. Cookies are not sent along.
+
+A script that sends a form, as `FormData` or `URLSearchParams`, adds the header
+`Accept: application/json` so that it gets an answer it reads.
 
 ## HTML form options
 
@@ -145,7 +162,8 @@ until you switch it on, under **Settings**, **Branding**.
 
 **When a message is not taken**, the visitor gets a short page that says so and
 what to do; that page may stand in a frame of your website. A program that asks for JSON gets the status, with `{"error": "…"}`
-for 404, 422, 429, 500 and 503, and a line of plain text for 400.
+for 404, 422, 429, 500 and 503, and a line of plain text for 400. A post in JSON
+gets every error as `{"error": "…"}`, with 413 for one that is too long.
 
 ## Documentation
 

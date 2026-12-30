@@ -123,7 +123,7 @@ var internalFields = fields.Own
 // Handle processes a form submission.
 // Flow:
 //  1. Look up form by ID → 404 if missing
-//  2. Read the fields, sent either way (see readPost)
+//  2. Read the fields, however they were sent (see readPost)
 //  3. Resolve the redirect once, before anything else can exit (see
 //     redirectTarget)
 //  4. Filter internal fields and the trap, and keep what the form accepts → else 422 where a

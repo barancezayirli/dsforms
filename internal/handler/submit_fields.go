@@ -8,7 +8,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -48,13 +47,16 @@ func ReadAhead(w http.ResponseWriter, r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), readAhead{}, posted{files, err}))
 }
 
-// readPost reads the fields of a visitor's post, sent as always or as
-// multipart/form-data, into r.PostForm and r.Form as r.ParseForm does. files
+// readPost reads the fields of a visitor's post, sent as always, as
+// multipart/form-data or as JSON, into r.PostForm and r.Form as r.ParseForm does. files
 // holds the fields whose value stands for a chosen file, each with the file's
 // name alone. Nothing of what is in a file is kept.
 func readPost(w http.ResponseWriter, r *http.Request) (files map[string]string, err error) {
 	if read, ok := r.Context().Value(readAhead{}).(posted); ok {
 		return read.files, read.err
+	}
+	if saysJSON(r) {
+		return nil, readJSON(w, r)
 	}
 	kind, params, kindErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kindErr != nil || kind != "multipart/form-data" {
@@ -77,9 +79,7 @@ func readPost(w http.ResponseWriter, r *http.Request) (files map[string]string, 
 		}
 		return nil, errNotInParts
 	}
-	for name, values := range r.PostForm {
-		r.Form[name] = append(slices.Clone(values), r.Form[name]...)
-	}
+	putFirst(r)
 	return files, nil
 }
 
