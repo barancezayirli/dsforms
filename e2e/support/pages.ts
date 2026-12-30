@@ -12,7 +12,6 @@ import { menuButton, openMenu, place } from './menu.ts';
 import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { signsIn } from './signin.ts';
-import { skill, textOf } from './skills.ts';
 import { expect, type Allows } from './test.ts';
 import { connects, savesPeople, startTwenty, type AtTwenty } from './twenty.ts';
 import { agentAdds, agentChanges, linkWaits } from './waits.ts';
@@ -1036,10 +1035,6 @@ export const states: State[] = [
     await main(at.page).getByRole('checkbox', { name: /^Read / }).uncheck();
     await main(at.page).getByText('Only the ones I choose').click();
     await send({ Name: '   ' }, 'Make the token', /Type a name|name/i)(at);
-  } },
-  { name: 'skills, one opened to read', template: 'skills.html', path: '/admin/skills', data: 'empty', act: async ({ page }) => {
-    await skill(page, 'Build a form').getByText('Read it', { exact: true }).click();
-    await expect(textOf(skill(page, 'Build a form'))).toBeVisible();
   } },
   { name: 'skills, agents switched off', template: 'skills.html', path: '/admin/skills', data: 'new', env: { MCP_ENABLED: 'false', MCP_OAUTH: 'false' } },
   { name: 'skills, where no app can ask to be let in', template: 'skills.html', path: '/admin/skills', data: 'new', env: { MCP_OAUTH: 'false' } },

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { phone, wide } from './support/expect.ts';
+import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { main } from './support/parts.ts';
-import { focused, tabTo } from './support/read.ts';
+import { tabTo } from './support/read.ts';
 import { signIn } from './support/signin.ts';
-import { downloaded, skill, skills, textOf } from './support/skills.ts';
+import { downloaded, skill, skills } from './support/skills.ts';
 import { expect, test } from './support/test.ts';
 
 // The skills for an agent (T55 of phase 5; settings.skills): what only a browser shows. What the page says to whom is in
@@ -33,38 +33,56 @@ test('TAG-AC12: what is copied, what is downloaded and what is written are one t
     await card.getByRole('button', { name: 'Copy for Claude', exact: true }).click();
     await expect(card.getByRole('button', { name: 'Copied', exact: true }), title).toBeVisible();
     await expect.poll(() => copied(page), `${title}: what was copied`).not.toBe('');
-    // The end of the last line is all that a copy may leave out.
-    expect((await copied(page)).trimEnd(), title).toBe(written(title).trimEnd());
+    expect(await copied(page), title).toBe(written(title)); // to the last byte
     expect(await downloaded(card, skills[title]), title).toBe(written(title));
   }
 });
 
-test('TAG-AC12: on plain http, where a browser lets no page copy, the text is opened and selected, and the button says what to press', async ({ page }) => {
+const cantCopy = "Can't copy here. Use Download.";
+
+test('TAG-AC12: on plain http, where a browser lets no page copy, the button says to use Download, and that gives the skill', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'clipboard', { value: undefined })); // as it is there
+  await page.setViewportSize(phone);
   await opens(page);
   const card = skill(page, 'Sort by intent');
-  await expect(textOf(card), 'closed until somebody wants it').toBeHidden();
   await card.getByRole('button', { name: 'Copy for Claude', exact: true }).click();
-  await expect(card.getByRole('button', { name: /^Press (Ctrl\+C|⌘C)$/ })).toBeVisible();
-  await expect(textOf(card), 'what is selected can be seen').toBeVisible();
-  expect((await page.evaluate(() => String(getSelection()))).trimEnd()).toBe(written('Sort by intent').trimEnd());
-  await expect(textOf(skill(page, 'Build a form')), 'the others stay closed').toBeHidden();
+  await expect(card.getByRole('button', { name: cantCopy, exact: true })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  expect(await downloaded(card, 'sort-by-intent.md')).toBe(written('Sort by intent'));
+  await expect(card.getByRole('button', { name: 'Copy for Claude', exact: true }), 'and then what it said before').toBeVisible();
 });
 
-test('TAG-AC12: by keyboard alone a skill is copied, taken as a file and read', async ({ page, context, app }) => {
+test('TAG-AC12: whoever was signed out meanwhile copies no other page in place of the skill', async ({ page, context, app, allowTrouble }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url });
+  await opens(page);
+  await page.evaluate(() => navigator.clipboard.writeText('as before'));
+  await context.clearCookies();
+  allowTrouble(/build-a-form\.md failed to load/); // where the script lets nothing lead it on
+  const card = skill(page, 'Build a form');
+  await card.getByRole('button', { name: 'Copy for Claude', exact: true }).click();
+  await expect(card.getByRole('button', { name: cantCopy, exact: true })).toBeVisible();
+  expect(await copied(page)).toBe('as before');
+});
+
+test.describe('without a script', () => {
+  test.use({ javaScriptEnabled: false });
+  test('TAG-AC12: no button is shown that would do nothing, and Download gives each skill', async ({ page }) => {
+    await opens(page);
+    await expect(main(page).getByRole('button')).toHaveCount(0);
+    for (const title of titles) expect(await downloaded(skill(page, title), skills[title]), title).toBe(written(title));
+  });
+});
+
+test('TAG-AC12: by keyboard alone a skill is copied, and taken as a file', async ({ page, context, app }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url });
   await opens(page);
   await page.evaluate(() => navigator.clipboard.writeText(''));
   await tabTo(page, /^Copy for Claude$/);
   await page.keyboard.press('Enter');
-  await expect.poll(async () => (await copied(page)).trimEnd()).toBe(written('Spam that learns').trimEnd());
+  await expect.poll(() => copied(page)).toBe(written('Spam that learns'));
   await tabTo(page, /^Download$/);
   const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
   expect(file.suggestedFilename()).toBe('spam-that-learns.md');
-  await tabTo(page, /^Read it$/);
-  await page.keyboard.press('Enter');
-  await expect(textOf(skill(page, 'Spam that learns'))).toBeVisible();
-  expect((await focused(page)).name, 'the focus stays where it was').toMatch(/^Read it$/);
 });
 
 test('settings.skills.on: the three stand beside each other with their buttons in one line, and on a phone under each other', async ({ page }) => {

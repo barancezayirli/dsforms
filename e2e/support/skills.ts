@@ -9,9 +9,6 @@ export const skills = { 'Spam that learns': 'spam-that-learns.md', 'Sort by inte
 /** The card of one. */
 export const skill = (page: Page, title: keyof typeof skills): Locator => main(page).locator('.card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
 
-/** Its whole text, which a fold in the card keeps closed until it is read. */
-export const textOf = (card: Locator): Locator => card.locator('pre');
-
 /** Downloads its file, which has this name, and gives what is in it. */
 export async function downloaded(card: Locator, called: string): Promise<string> {
   const { name, content } = await fileOf(card.getByRole('link', { name: 'Download', exact: true }));

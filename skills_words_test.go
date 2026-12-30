@@ -42,6 +42,7 @@ var theSkills = map[string]struct {
 	needs []need
 }{
 	"spam-that-learns.md": {"Spam that learns", []string{"list_quarantine", "try_block_rule", "add_block_rule"}, []need{
+		{"it says what to do when nothing is held", saysTogether(whereNone, `(?i)\b(held|holds?|quarantine)\b`)},
 		{"it tries a rule before it adds one", namesFirst("try_block_rule", "add_block_rule")},
 		{"it adds only a rule that somebody said yes to", asksWith("add_block_rule")},
 		{"it says why it proposes a rule", saysTogether(`(?i)\b(why|reasons?)\b`)},
@@ -50,6 +51,8 @@ var theSkills = map[string]struct {
 		{"it says that a person lets in what was held wrongly, and on which page", saysTogether(`\*\*Quarantine\*\*`)},
 	}},
 	"sort-by-intent.md": {"Sort by intent", []string{"list_submissions", "list_tags", "tag_submissions"}, []need{
+		{"it says what to do when no message is new", saysTogether(whereNone, `(?i)\bmessages?\b`)},
+		{"it says what to do when no tag is in use yet", saysTogether(whereNone, `(?i)\btags?\b[^.]*\bin use\b|\b(uses?|has|have|with) no tags?\b`)},
 		{"it looks at the tags in use before it tags", namesFirst("list_tags", "tag_submissions")},
 		{"it asks before a new tag, and before it tags", func(steps string) bool {
 			at := slices.IndexFunc(piecesOf(steps), func(one string) bool { return newTag.MatchString(one) && asksSomebody.MatchString(one) })
@@ -65,6 +68,9 @@ var theSkills = map[string]struct {
 		{"it says what waits for a person, and that `open` is the page to turn it on", saysTogether(`(?i)\bwaits?\b`, "`open`", `(?i)\bturns?\b`)},
 	}},
 }
+
+// whereNone is how a skill speaks of what isn't there.
+const whereNone = `(?i)\b(if|when|where)\b[^.]*\b(nothing|no|none|empty)\b`
 
 // need is something that has to be in the steps of a skill.
 type need struct {
@@ -531,8 +537,8 @@ func TestTheCheckOfASkillFindsWhatIsWrong(t *testing.T) { // TAG-AC12
 	}
 	// What each of the three needs is looked for in made-up steps, so that no pattern has died.
 	for file, steps := range map[string]string{
-		"spam-that-learns.md": "1. Say why, and what it would have caught with `try_block_rule`, `accepted` ones too.\n2. Call `add_block_rule` for those they agree to.\n3. A person removes one on **Filter rules**.\n4. They let one in on **Quarantine**.\n",
-		"sort-by-intent.md":   "1. See `list_tags`.\n2. Ask before a new tag.\n3. Read what is `untagged`, and go on with `next`.\n4. `tag_submissions`. A tag can start an action.\n",
+		"spam-that-learns.md": "If nothing is held, say so.\n\n1. Say why, and what it would have caught with `try_block_rule`, `accepted` ones too.\n2. Call `add_block_rule` for those they agree to.\n3. A person removes one on **Filter rules**.\n4. They let one in on **Quarantine**.\n",
+		"sort-by-intent.md":   "When there is no new message, say so.\n\n1. See `list_tags`. If no tag is in use yet, offer some.\n2. Ask before a new tag.\n3. Read what is `untagged`, and go on with `next`.\n4. `tag_submissions`. A tag can start an action.\n",
 		"build-a-form.md":     "1. `create_form`.\n2. `add_action`. When it waits, a person turns it on at `open`.\n",
 	} {
 		for _, one := range theSkills[file].needs {

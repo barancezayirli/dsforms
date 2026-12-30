@@ -11,7 +11,7 @@ import { hasLeft } from './pages.ts';
 import { bar, button, field, fieldNames, fileOf, heldPanel, main, rowOf, rows, says, senders, standInOrder, steps } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
-import { downloaded, skill, textOf } from './skills.ts';
+import { downloaded, skill } from './skills.ts';
 import { expect } from './test.ts';
 import { aTwenty, connects, savesPeople } from './twenty.ts';
 import { agentAdds, linkWaits } from './waits.ts';
@@ -592,12 +592,9 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Token revoked.');
       await expect(rowOf(page, d.token.name)).toHaveCount(0);
     } },
-    { name: 'read a skill for an agent, and take its file', run: async ({ page }) => {
+    { name: 'take a skill for an agent as a file', run: async ({ page }) => {
       await page.goto('/admin/skills');
-      const one = skill(page, 'Sort by intent');
-      await one.getByText('Read it', { exact: true }).click();
-      await expect(textOf(one)).toBeVisible();
-      expect(await textOf(one).textContent()).toBe(await downloaded(one, 'sort-by-intent.md'));
+      expect(await downloaded(skill(page, 'Sort by intent'), 'sort-by-intent.md')).toMatch(/^---\nname: sort-by-intent\n/);
     } },
     { name: 'let an app in', post: '/oauth/authorize', run: async ({ page, app }) => {
       // One that is there when the person comes back to it: the address of `seed` leads nowhere.
@@ -687,7 +684,7 @@ export const hooks: Record<string, string> = {
   ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
   'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
   'question-more': 'what stops, in the question about a plan; the page that asks without a script says it too (billing.spec.ts)', 'question-rows': 'as the one before',
-  copy: 'copy the address of a form; read a skill for an agent, and take its file', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
+  copy: 'copy the address of a form', 'copy-file': 'take a skill for an agent as a file: "Download" gives the same one', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
   'stays-in-panel': 'put a tag on a message, and take it off: the form is sent, and leads to the page of the message',
   drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',

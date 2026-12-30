@@ -1,7 +1,6 @@
 package main
 
 import (
-	"html"
 	"mime"
 	"net/http"
 	"regexp"
@@ -16,8 +15,8 @@ import (
 // The page of the three skills (T55 of phase 5; tags-and-agents.md R8 and AC12; planning/design/batch-4, settings.skills).
 // What stands in a skill is in skills_words_test.go, and what only a browser shows in e2e/skills.spec.ts.
 //
-// The drawing shows no text of a skill. It stands in its card in a fold that is closed, "Read it", as the copy needs
-// something to select where a browser lets no page copy, and whoever has no script something to read.
+// The page has nothing that is not drawn, so no text of a skill stands on it: the button copies the file that "Download"
+// gives, from the same address, which it names in data-copy-file.
 
 const (
 	theSkillsAt = "/admin/skills"
@@ -34,10 +33,7 @@ var drawnSkills = []struct{ title, file, says string }{
 	{"Build a form", "build-a-form.md", "Say what you need, and get the form with its actions and freebie."},
 }
 
-var (
-	cardBegins = regexp.MustCompile(`<(?:div|li|section|article)[^>]*\bclass="card[ "][^>]*>`)
-	wholeText  = regexp.MustCompile(`(?s)<pre\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</pre>`)
-)
+var cardBegins = regexp.MustCompile(`<(?:div|li|section|article)[^>]*\bclass="card[ "][^>]*>`)
 
 // skillCard is the card with this title.
 func skillCard(t *testing.T, a answer, title string) answer {
@@ -51,26 +47,28 @@ func skillCard(t *testing.T, a answer, title string) answer {
 	return answer{}
 }
 
-// givesIt fails unless a card has the whole text of its skill, a button that copies that and a link to the same as a file.
+// givesIt fails unless a card has what is drawn and no more: what its skill does, a button that copies the file and a link
+// that gives it, both from one address.
 func givesIt(t *testing.T, v *visitor, a answer, title, file string) {
 	t.Helper()
 	want, card := contentOf(t, "skills/"+file), skillCard(t, a, title)
-	text := wholeText.FindStringSubmatch(card.body)
-	if text == nil || html.UnescapeString(text[2]) != want {
-		t.Errorf("TAG-AC12 the card %q does not have the text of skills/%s as it is: %.300q", title, file, text)
-	} else if !slices.ContainsFunc(card.elements, func(el element) bool { return el.name == "button" && el.attr("data-copy") == "#"+text[1] }) {
-		t.Errorf("TAG-AC12 no button of the card %q copies its text, #%s", title, text[1])
+	at := slices.IndexFunc(drawnSkills, func(one struct{ title, file, says string }) bool { return one.title == title })
+	if says := strings.Join([]string{title, drawnSkills[at].says, copySkill, takeSkill}, " "); card.reads() != says {
+		t.Errorf("settings.skills.on the card %q says %q, want what is drawn alone, %q", title, card.reads(), says)
 	}
-	if got := buttonsOf(card); !slices.Equal(got, []string{copySkill}) {
-		t.Errorf("settings.skills.on the card %q has the buttons %q, want %q", title, got, copySkill)
+	if strings.Contains(a.body, "license: AGPL") {
+		t.Errorf("settings.skills.on %s carries the text of a skill", a.path)
 	}
 	to := hrefs(card, takeSkill)
 	if len(to) != 1 {
 		t.Fatalf("settings.skills.on the card %q leads %d times to its file, want once", title, len(to))
 	}
+	if !slices.ContainsFunc(card.elements, func(el element) bool { return el.name == "button" && el.attr("data-copy-file") == to[0] }) {
+		t.Errorf("TAG-AC12 no button of the card %q copies what %s gives", title, to[0])
+	}
 	got := must(t, v.get(to[0]), http.StatusOK)
 	if got.body != want {
-		t.Errorf("TAG-AC12 the file of %q is not what the page shows and copies: %.200q", title, got.body)
+		t.Errorf("TAG-AC12 the file of %q is not that of the repository: %.200q", title, got.body)
 	}
 	if kind := got.header.Get("Content-Type"); kind != "text/markdown; charset=utf-8" {
 		t.Errorf("TAG-AC12 the file of %q is sent as %q", title, kind)
@@ -83,7 +81,7 @@ func givesIt(t *testing.T, v *visitor, a answer, title, file string) {
 // givesNone fails when there is a way to a skill in a part of the page.
 func givesNone(t *testing.T, item string, a answer) {
 	t.Helper()
-	if buttons, links := buttonsOf(a), hrefs(a, takeSkill); slices.Contains(buttons, copySkill) || len(links) > 0 || strings.Contains(a.body, "<pre") {
+	if buttons, links := buttonsOf(a), hrefs(a, takeSkill); slices.Contains(buttons, copySkill) || len(links) > 0 || strings.Contains(a.body, "data-copy-file") {
 		t.Errorf("%s %s gives a skill: the buttons %q, the files %q", item, a.path, buttons, links)
 	}
 }
