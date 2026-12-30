@@ -110,3 +110,21 @@ wait +6%, the whole test the same). Linux is a container on the same Mac.
 
 The test's own bar of 800 MB after the mail server comes back is passed by a few MB now and then on this
 Mac, on both lines (801, 805 on the new, 803 on the old).
+
+## The base image: alpine 3.19 to 3.24
+
+3.19 gets no fixes since 2025-11-01; 3.24 does until 2028-06-01 (https://alpinelinux.org/releases/).
+The crowd's slower wait above is the Mac's alone, and its cause is not found; on Linux, which the image
+runs on, it is within the bar.
+
+Compared and tried (image of 1.3.0 built from its tag, beside the image of this branch):
+
+- As before: the user (root), `/bin/sh` (busybox's, 1.36 to 1.37), no bash, the same list of busybox
+  commands, `wget` for the health check, `/etc/ssl/certs/ca-certificates.crt`, `tzdata` (newer).
+- New: `apk` is version 3. It only matters to somebody who builds on top of this image.
+- Healthy on a new folder's settings; `TZ` moves the clock of `date` and of the log; an https request
+  gets out; `./formward` and `./dsforms` both run.
+- An install made by the 1.3.0 image from `testdata/upgrade` (its database and settings), then started
+  with the new image on the same folder: healthy, each account signs in, each form's page opens, an old
+  form address takes a post, a scheduled `docker exec ... sh -c 'umask 077 && ./dsforms backup create'`
+  writes its copy, and every row of every old table is there unchanged.
