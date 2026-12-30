@@ -61,10 +61,6 @@ func TemplateFuncs() template.FuncMap {
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,
 		// Who sent a message, and how to answer them: one rule for every page.
-		"sender":      sender.Label,
-		"emailUnder":  sender.EmailUnder,
-		"replyTo":     sender.ReplyTo,
-		"preview":     sender.Preview,
 		"count":       sender.Count,
 		"minPassword": func() int { return access.MinPasswordLength },
 		"passwordHint": func() string {

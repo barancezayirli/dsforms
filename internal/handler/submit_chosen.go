@@ -18,6 +18,7 @@ type accepted struct {
 	// are chosen there is none: the first value of a name counts, and was judged.
 	posted map[string][]string
 	trap   string // the name of the form's trap
+	at     string // the field of data that has the sender's address, "" for nobody
 }
 
 // accept takes from a post that was read what its form accepts, before anything judges it. ok is
@@ -55,6 +56,7 @@ func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form stor
 		return accepted{}, false
 	}
 	out = accepted{data: data, files: rules.Files(posted), trap: trap}
+	out.at, _ = rules.Address(data)
 	if rules.Any {
 		out.posted = r.PostForm
 	}

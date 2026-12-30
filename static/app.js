@@ -214,9 +214,10 @@
   }
 
   /* — an address that is not named as the address ————————————————————————
-     Each row of the fields has the words, hidden. They show where its kind is Email and no row
-     has the name that data-not-theirs gives, as the server draws them. A screen reader is told
-     when they come at a field, and not again while they stay. */
+     Each row of the fields has the words, hidden. They show where its kind is Email, another row
+     of that kind stands before it and no row has the name that data-not-theirs gives, as the
+     server draws them. A screen reader is told when they come at a field, and not again while
+     they stay. */
 
   // Where it is told. It is on the page from the start, since a status that is new says
   // nothing, and outside what the page is of, so that the words stand there once.
@@ -228,22 +229,27 @@
     document.body.appendChild(hintStatus);
   }
 
-  document.addEventListener('input', function (e) {
-    var form = closest(e.target, 'form');
+  // judgeAddresses shows and takes away the words of a form's rows, as they now stand.
+  function judgeAddresses(form) {
     var notes = form ? $$('[data-not-theirs]', form) : [];
     if (!notes.length) return;
     var named = $$('.line-name input', form).some(function (box) {
       return withoutBlankEnds(box.value).toLowerCase() === notes[0].getAttribute('data-not-theirs');
     });
     var come = null;
+    var first = true; // of the kind Email, which is whoever wrote where no row has the name
     notes.forEach(function (note) {
       var kind = $('select', note.parentNode);
+      var another = kind.value === 'email' && !first;
+      if (kind.value === 'email') first = false;
       var was = note.hidden;
-      note.hidden = named || kind.value !== 'email';
+      note.hidden = named || !another;
       if (was && !note.hidden) come = note;
       if (note.hidden) kind.removeAttribute('aria-describedby');
       else kind.setAttribute('aria-describedby', note.id);
     });
     if (come) hintStatus.textContent = come.textContent;
     else if (notes.every(function (note) { return note.hidden; })) hintStatus.textContent = '';
-  });
+  }
+
+  document.addEventListener('input', function (e) { judgeAddresses(closest(e.target, 'form')); });

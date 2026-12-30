@@ -76,9 +76,8 @@
            "line" with a data-sorted-handle, a hidden "row" that is its key, and buttons named "do"
            (forms_sorted.go). The buttons stand in the page, beside their form (question_test.go). -->
       <div class="lines lines-sorted" data-sorted-rows>
-        {{$unnamed := .Unnamed}}
         {{range .Rows}}
-        {{$note := and .Address $unnamed}}
+        {{$note := $.Fields.Noted .}}
         <div class="line">
           <div class="line-handle" data-sorted-handle data-js hidden aria-hidden="true"><svg class="i"><use href="#ph-dots-six-vertical"/></svg></div>
           <input type="hidden" name="row" value="{{.Key}}">
@@ -100,7 +99,7 @@
             <button class="btn btn-quiet btn-icon" type="submit" name="do" value="down-{{.Key}}" aria-label="Move down {{.Of}}" title="Move down" {{if eq .Focus "down"}}autofocus{{end}}><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></button>
             <button class="btn btn-quiet btn-icon" type="submit" name="do" value="remove-{{.Key}}" aria-label="Remove {{.Of}}" title="Remove"><svg class="i" aria-hidden="true"><use href="#ph-x"/></svg></button>
           </span>
-          <p class="field-hint" id="note-{{.Key}}" data-not-theirs="{{$.Fields.AddressName}}" {{if not $note}}hidden{{end}}>Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.</p>
+          <p class="field-hint" id="note-{{.Key}}" data-not-theirs="{{$.Fields.AddressName}}" {{if not $note}}hidden{{end}}>Name it "email" if it is the address to reply to. Otherwise that is the first field of the kind Email.</p>
         </div>
         {{end}}
       </div>

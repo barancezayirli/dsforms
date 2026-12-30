@@ -240,6 +240,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		FormID:    formID,
 		Fields:    data,
 		Files:     files,
+		Sender:    got.at,
 		IP:        ip,
 		Rules:     rules,
 		Threshold: h.effectiveThreshold(form),

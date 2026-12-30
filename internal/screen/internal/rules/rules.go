@@ -136,9 +136,14 @@ func isHostname(s string) bool {
 // keyword weight instead, preserving the rule that a single keyword hit never
 // holds a submission on its own.
 func Match(rules []Rule, data map[string]string, ip string) (Rule, bool) {
+	return MatchFrom(rules, data, "", ip)
+}
+
+// MatchFrom is Match, where at is the field that addr.SenderAt takes for the sender's.
+func MatchFrom(rules []Rule, data map[string]string, at, ip string) (Rule, bool) {
 	// Which addresses a rule may consider depends on its kind: an allow rule sees
 	// only the sender field, a block rule sees every field. See senderAddresses.
-	senderOnly := senderValues(data)
+	senderOnly := senderValues(data, at)
 	anyField := allValues(data)
 
 	for _, kind := range []string{KindAllow, KindBlock} {
@@ -226,15 +231,16 @@ func allValues(data map[string]string) []string {
 }
 
 // senderValues is the sender's field for *allow* rule matching, or nothing when
-// the sender is absent or ambiguous.
+// the sender is absent or ambiguous. It is the field "email", or where there is
+// none the field at, which fields.Rules.Address found.
 //
 // The asymmetry with allValues is the whole point. Submitters choose their own
 // field names, so scanning every field for an allow rule turns any mention of an
 // allowlisted address into a skeleton key: appending one junk field bypasses the
 // block list and all content scoring at once. The allowlisted address is usually
 // the operator's own or a known customer's — guessable, not secret.
-func senderValues(data map[string]string) []string {
-	raw, state := addr.SenderAddress(data)
+func senderValues(data map[string]string, at string) []string {
+	raw, state := addr.SenderAt(data, at)
 	if state != addr.SenderOne {
 		return nil
 	}

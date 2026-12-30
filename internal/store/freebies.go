@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -441,7 +442,8 @@ func (a Allowance) WithoutFreebie() Allowance {
 // and it gets nothing later either.
 func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage bool) error {
 	var freebieID string
-	err := tx.QueryRow("SELECT id FROM freebies WHERE form_id = ?", formID).Scan(&freebieID)
+	var chosen bool
+	err := tx.QueryRow("SELECT g.id, f.chosen_fields FROM freebies g JOIN forms f ON f.id = g.form_id WHERE g.form_id = ?", formID).Scan(&freebieID, &chosen)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
@@ -456,18 +458,26 @@ func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage boo
 	if a.noFreebie {
 		return noteFreebieRun(tx, formID, submissionID, RunIsOut, WhyPlan, "", dbconn.Timestamp(orNow(a.now)))
 	}
-	var fields map[string]string
-	if err := json.Unmarshal([]byte(data), &fields); err != nil {
+	var typed map[string]string
+	if err := json.Unmarshal([]byte(data), &typed); err != nil {
 		// It is let in all the same, as one with nothing to read.
-		fields = nil
+		typed = nil
+	}
+	// Only a form that takes chosen fields has a list to read, on this connection, and what
+	// can't be read is never "no address".
+	rules := fields.Rules{Any: true}
+	if chosen {
+		if rules, _, err = accepting(tx, formID); err != nil {
+			return fmt.Errorf("whose address it has: %w", err)
+		}
 	}
 	key, err := randomKey()
 	if err != nil {
 		return err
 	}
-	email := sender.Email(fields)
+	email := rules.Writer(typed).Email()
 	n, err := dbconn.Changed(tx.Exec("INSERT INTO gifts ("+giftColumns+", person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING",
-		submissionID, formID, freebieID, sender.NameTyped(fields), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
+		submissionID, formID, freebieID, sender.NameTyped(typed), email, key, onPage, dbconn.Timestamp(orNow(a.now).Add(GiftFor)), sender.Mailbox(email)))
 	if err != nil {
 		return fmt.Errorf("write its gift: %w", err)
 	}

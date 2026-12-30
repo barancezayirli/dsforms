@@ -6,13 +6,14 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
 // SearchStore is what search needs from storage: the search query, and nothing
 // else.
 type SearchStore interface {
+	AddressRules(forms []string) (map[string]fields.Rules, error)
 	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)
 }
 
@@ -75,13 +76,20 @@ func (h *SearchHandler) Page(w http.ResponseWriter, r *http.Request) {
 		if len(results) > shownResults {
 			results, data.More = results[:shownResults], true
 		}
+		forms := make([]string, len(results))
+		for i, res := range results {
+			forms[i] = res.FormID
+		}
+		rules, err := h.Store.AddressRules(forms)
+		data.Degraded = logged("search: the fields of the forms", err) || data.Degraded
 		for _, res := range results {
-			name := sender.Label(res.Data)
+			who := rules[res.FormID].Writer(res.Data)
+			name := who.Label()
 			data.Rows = append(data.Rows, searchRow{
 				SearchResult: res,
 				Name:         name,
 				Initial:      Initial(name),
-				Preview:      sender.Preview(res.Data),
+				Preview:      who.Preview(),
 				Age:          Age(res.CreatedAt),
 			})
 		}

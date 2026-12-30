@@ -48,13 +48,13 @@
       </button>
     </form>
     {{- end}}
-    {{with replyTo .Submission.Data}}
+    {{with .Writer.ReplyTo}}
     <a class="btn btn-primary" href="{{.}}">
       <svg class="i" aria-hidden="true"><use href="#ph-arrow-bend-up-left"/></svg>Reply
     </a>
-    {{else}}
+    {{else}}{{if not .AddressUnread}}
     <span class="muted">no email address</span>
-    {{end}}
+    {{end}}{{end}}
   </div>
 </div>
 {{end}}

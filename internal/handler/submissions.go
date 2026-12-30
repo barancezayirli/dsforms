@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -29,6 +30,7 @@ type formDetailData struct {
 	Addresses     Addresses
 	Form          store.Form
 	Submissions   []store.Submission
+	Rules         fields.Rules    // the form's, for whose address a message has
 	Links         map[string]bool // of those listed, whose link to a freebie still works
 	TotalCount    int
 	TotalUnknown  bool
@@ -42,6 +44,9 @@ type formDetailData struct {
 	Box         map[string]any
 	WaitingDays []WaitingRow
 }
+
+// Writer is who wrote a message of the list.
+func (d formDetailData) Writer(sub store.Submission) sender.Writer { return d.Rules.Writer(sub.Data) }
 
 // Total is what stands as the number of messages.
 func (d formDetailData) Total() string { return numberOr(d.TotalCount, d.TotalUnknown) }
@@ -239,6 +244,9 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	for i, sub := range subs {
 		ids[i] = sub.ID
 	}
+	rules, rulesErr := h.addressRules(form)
+	data.Rules = rules
+	data.Degraded = logged("admin: the fields of "+formID, rulesErr) || data.Degraded
 	links, err := h.Store.LinksAtWork(ids, h.Limits.Now())
 	data.Links, data.Degraded = links, logged("admin: the links of "+formID, err) || data.Degraded
 	// Both ask the address only where there is something to say of the emails.
@@ -321,6 +329,15 @@ func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Requ
 	h.deleted(w, r, formID, n)
 }
 
+// addressRules are those of a form that was read: one that accepts any field asks nothing
+// more of the database.
+func (h *AdminHandler) addressRules(form store.Form) (fields.Rules, error) {
+	if !form.OnlyChosen {
+		return fields.Rules{Any: true}, nil
+	}
+	return h.Store.FieldRules(form.ID)
+}
+
 // deleted says how many were deleted, on the page of the list it leads back to.
 func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID string, n int) {
 	if n > 0 {
@@ -348,7 +365,13 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, func(s store.Submission) ([]string, map[string]string) {
+	rules, err := h.addressRules(f)
+	if err != nil {
+		h.Broke(w, fmt.Errorf("export csv: the fields of %s: %w", id, err))
+		return
+	}
+
+	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, rules.Theirs, func(s store.Submission) ([]string, map[string]string) {
 		return []string{s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read)}, s.Data
 	})
 	if err != nil {

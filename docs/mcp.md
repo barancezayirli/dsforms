@@ -256,7 +256,11 @@ quarantined submissions — `list_quarantine` is for those, and it carries the
 recorded reasons each was held and when. It can be narrowed to one form or to
 spam that has been in quarantine more than a number of days. `get_stats` answers the "what is in the
 database" question: unread, quarantined, waitlist entries, totals, per-form and
-per-day breakdowns, and which spam checks are firing most.
+per-day breakdowns, and which spam checks are firing most. A message has
+`address_field`, the name of the field in `fields` with the address of whoever
+wrote: `email`, or where a form that takes only chosen fields has none, its
+first field of the kind Email. It is absent where there is none, or where that
+name is not shown.
 
 **`mark_spam` does not delete.** It moves an accepted submission into the same
 quarantine the spam filter uses, where the admin can restore it. The submission

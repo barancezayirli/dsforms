@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -18,7 +19,7 @@ import (
 // sign-in among them, as it was before the pages of the hosted service said what is full and
 // what waits (af2c9a68). An address stands here by its route and the names of what it is asked with.
 var beforeLimits = map[string]int{
-	"/admin":                9,
+	"/admin":                10, // one more since: the fields of the forms of the latest messages, for whose address each has (T50), in one question for all of them
 	"/admin/account":        3,
 	"/admin/backups":        4,
 	"/admin/backups/export": 4, // one more since: how large the data is, before room for a copy is taken (ACT-AC39)
@@ -41,9 +42,9 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/freebie/recipients":      7, // T42: the form, what it gives, and who got it
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    10, // the same
-	"/admin/quarantine":                         36, // two more since: the same of the listed ones, and whether there is one among all that are held, for "Empty quarantine"
-	"/admin/quarantine?page":                    36,
-	"/admin/quarantine?sel":                     36,
+	"/admin/quarantine":                         37, // three more since: the same of the listed ones, whether there is one among all that are held, for "Empty quarantine", and the fields of the forms of the listed ones, for whose address each has (T50), in one question for all of them
+	"/admin/quarantine?page":                    37,
+	"/admin/quarantine?sel":                     37,
 	"/admin/rules":                              4,
 	"/admin/search":                             3,
 	"/admin/settings/branding":                  4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
@@ -58,7 +59,7 @@ var beforeLimits = map[string]int{
 	"/admin/waitlists/{id}/broadcast":           7, // one more since: how many left the list (ACT-AC42)
 	"/admin/waitlists/{id}/edit":                7, // T37: the forms that put people on it
 	"/admin/waitlists/{id}/export":              4,
-	"/admin?range":                              9,
+	"/admin?range":                              10, // the same as without it
 }
 
 // kindOf is an address without what differs between two of one page: the route that answers it,
@@ -170,5 +171,38 @@ func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestTheFieldsOfAllFormsAreOneQuestion: the overview, and the quarantine, ask the same where their
+// messages are of five forms that accept only chosen fields as where they are all of one.
+func TestTheFieldsOfAllFormsAreOneQuestion(t *testing.T) { // ORG-AC29, TAG-R11, E20
+	t.Parallel()
+	r, s := testRouter(t)
+	for n := range 5 {
+		form := fmt.Sprint("f", n)
+		aForm(t, s, form, "Form "+form)
+		accepts(t, s, form, oneOf(aField(atWork, fields.Email)))
+		who := map[string]string{atWork: form + "@work.example"}
+		accepted(t, s, form, "in-"+form, time.Hour, who)
+		held(t, s, form, "held-"+form, time.Hour, who)
+	}
+	v := admin(t, r)
+	q := watchQueries(t, s)
+	asks := map[string]int{}
+	pages := []string{"/admin", "/admin/quarantine"}
+	for _, page := range pages {
+		if a := must(t, v.get(page), http.StatusOK); strings.Count(a.words, "@work.example") < 5 {
+			t.Fatalf("%s names not all five: %q", page, a.words)
+		}
+		asks[page] = q.During(nil, func() { must(t, v.get(page), http.StatusOK) })
+	}
+	if _, err := s.DB().Exec("UPDATE submissions SET form_id = 'f0'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range pages {
+		if of := q.During(nil, func() { must(t, v.get(page), http.StatusOK) }); of != asks[page] || of == 0 {
+			t.Errorf("ORG-AC29 %s asks %d times for messages of one form and %d for as many of five, want the same", page, of, asks[page])
+		}
 	}
 }
