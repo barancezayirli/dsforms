@@ -741,6 +741,9 @@ func TestAVisitorsWayAsksTheMainDatabaseOnce(t *testing.T) { // LCH-R14, ORG-AC1
 			t.Errorf("ORG-AC19 %s is answered %d: %.200q", what, a.status, a.body)
 		}
 		h.settled()
+		if way.asks < 2 {
+			continue // there is no question after the first
+		}
 		// Whatever is asked after the first question loses nobody anything.
 		q.During(func(at int) bool { return at > 1 }, func() { a = way.does() })
 		if a.status >= 400 {
