@@ -126,14 +126,8 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			if err := give(tx, a, sub.FormID, sub.ID, sub.RawData, !sub.LandsElsewhere); err != nil {
 				return err
 			}
-			// Where there are limits, as on the hosted service, a run that was begun as its message came and
-			// goes to the visitor is marked: one that a person begins later is not (steps.Stale). A run that waits
-			// has not ended, so ended_at is free to hold it until it is first tried.
-			if !a.unlimited {
-				if _, err := tx.Exec("UPDATE runs SET ended_at = ? WHERE submission_id = ? AND state = 'waits' AND kind IN (?, ?)",
-					dbconn.Timestamp(createdAt), sub.ID, StepFreebie, StepWaitlist); err != nil {
-					return err
-				}
+			if err := begunByItself(tx, a, sub.ID, createdAt); err != nil {
+				return err
 			}
 		}
 		return countRuleHit(tx, ruleID)
@@ -656,6 +650,18 @@ func (s *Store) DropHeld(now time.Time) (int, error) {
 	return n, nil
 }
 
+// begunByItself marks the runs of a message that came at came and that go to the visitor, where there
+// are limits, as on the hosted service: they were begun by no person (steps.Stale). A run that waits has
+// not ended, so ended_at is free to hold it until it is first tried.
+func begunByItself(tx *sql.Tx, a Allowance, id string, came time.Time) error {
+	if a.unlimited {
+		return nil
+	}
+	_, err := tx.Exec("UPDATE runs SET ended_at = ? WHERE submission_id = ? AND state = 'waits' AND kind IN (?, ?)",
+		dbconn.Timestamp(came), id, StepFreebie, StepWaitlist)
+	return err
+}
+
 // toInbox puts a message of the state from in the inbox, and reads it. One that was never
 // in the inbox gets the runs of the steps that are on now, in this write. One that somebody
 // marked as spam was there before: only what waited then takes up again.
@@ -683,6 +689,10 @@ func toInbox(tx *sql.Tx, a Allowance, id string, from int) (Submission, error) {
 	}
 	if err == nil && !before {
 		err = give(tx, a, was.FormID, id, was.RawData, false)
+	}
+	// It comes in by itself, once there is room: nobody asked for its emails now.
+	if err == nil && from == stateWaits {
+		err = begunByItself(tx, a, id, was.CreatedAt)
 	}
 	if err != nil {
 		return Submission{}, err
