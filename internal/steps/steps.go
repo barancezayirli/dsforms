@@ -140,6 +140,14 @@ var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, tim
 // one at least and fewer than store.RunTries.
 func After(failed int) time.Duration { return after[failed-1] }
 
+// LastAfter is how long after the first try of a step the last one is.
+func LastAfter() (sum time.Duration) {
+	for _, one := range after {
+		sum += one
+	}
+	return sum
+}
+
 // Slow says whether a step of a kind asks another program over many calls, which can take
 // long. On the service such runs have places of their own, so that no email and no notice waits
 // for one.
@@ -155,6 +163,9 @@ type Runner struct {
 	Data Data
 	Work *underway.Work
 	Now  func() time.Time // nil is time.Now
+	// Stale says of a message that came then that its steps are not done any more: its own last
+	// try fell into a time in which none was begun. nil says it of none.
+	Stale func(came time.Time) bool
 	// Until ends every try that is under way, and none begins after: the program has to end.
 	// What it cut off was no try. nil ends none.
 	Until context.Context
@@ -680,6 +691,9 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 
 // do has the doer of a run do it.
 func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
+	if r.Stale != nil && r.Stale(sub.CreatedAt) {
+		return Outcome{Is: LeftOut, Why: store.WhyTries, Said: "It waited too long to be done"}
+	}
 	doer := r.Do[string(run.Kind)]
 	if doer == nil {
 		if needsMailServer(run.Kind) {

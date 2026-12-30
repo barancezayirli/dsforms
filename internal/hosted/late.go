@@ -137,7 +137,8 @@ const lateKey = undone + "late/"
 // can't be put back (putBack), and what the late one left as a credit is taken all the same.
 // Where it refuses the money, whoever runs the service is told once.
 func (b *Background) backToNewer(ctx context.Context, organization string, sub pay.Subscription) (pay.Subscription, error) {
-	if sub.State != pay.Active || sub.Waiting != nil { // while the bank waits, a later look does it
+	// While the bank waits, a later look does it, and of a suspended one nothing is changed.
+	if sub.State != pay.Active || sub.Waiting != nil || b.suspendedNow(organization) {
 		return sub, nil
 	}
 	plans, err := b.o.Main.Plans()

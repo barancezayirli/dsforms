@@ -57,18 +57,18 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 		if err != nil {
 			return nil, err
 		}
-		return b.owedNotice(s, root)
+		return b.owedNotice(organization, s, root)
 	}
 }
 
 // owedNotice is that notice for how an organization stands, or nil.
-func (b *Background) owedNotice(s pay.Standing, root string) (map[string]any, error) {
+func (b *Background) owedNotice(organization string, s pay.Standing, root string) (map[string]any, error) {
 	now := b.now()
 	if !missing(s, now) {
 		return nil, nil
 	}
 	s = s.At(now)
-	since, ends := handler.Day(s.Failed), handler.Day(pay.EndsUnpaid(s.Failed))
+	since, ends := handler.Day(s.Failed), handler.Day(b.endsUnpaid(organization, s.Failed, s.Disputed))
 	says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
 	switch {
 	case s.Disputed:
@@ -88,7 +88,7 @@ func (b *Background) owedNotice(s pay.Standing, root string) (map[string]any, er
 func (o *Organization) knowing(s pay.Standing) *Organization {
 	with := *o
 	if o.Owed != nil {
-		with.Owed = func(root string) (map[string]any, error) { return o.Behind.owedNotice(s, root) }
+		with.Owed = func(root string) (map[string]any, error) { return o.Behind.owedNotice(o.ID, s, root) }
 	}
 	return &with
 }
@@ -195,7 +195,7 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 	case !holds(standing, now):
 		o.over(w, r)
 	// Also where the news of the card was first. A mark that is old says nothing.
-	case standing.At(now).State == pay.Active && now.Before(pay.EndsUnpaid(time.Unix(since, 0))):
+	case standing.At(now).State == pay.Active && now.Before(o.Behind.endsUnpaid(o.ID, time.Unix(since, 0), standing.Disputed)):
 		o.paidAgain(w, r)
 	default:
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
@@ -219,7 +219,7 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	if err != nil {
 		return d, err
 	}
-	now, since, ends := o.Behind.now(), standing.Failed, pay.EndsUnpaid(standing.Failed)
+	now, since, ends := o.Behind.now(), standing.Failed, o.Behind.endsUnpaid(o.ID, standing.Failed, standing.Disputed)
 	first := t.planOf(nil)
 	then, err := o.then(first, nil, ends)
 	if err != nil {
@@ -269,7 +269,7 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		}
 	}
 	d.Next = []handler.FixStep{{Day: handler.Day(since), Says: begins}}
-	if again := pay.TriesAgain(since); !standing.Disputed && !standing.Confirm && !noCard && !kept.Seventh && now.Before(again) {
+	if again := pay.TriesAgain(o.Behind.countsFrom(o.ID, since)); !standing.Disputed && !standing.Confirm && !noCard && !kept.Seventh && now.Before(again) {
 		d.Next = append(d.Next, handler.FixStep{Day: handler.Day(again), Says: "We try again."})
 	}
 	goes := handler.Isolate(organization.Name) + " goes to the " + handler.Unmarked(first.Name) + " plan"

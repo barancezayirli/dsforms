@@ -50,7 +50,7 @@ func (b *Background) paymentEmail(one service.PaymentEmail) (to string, e email,
 		return "", email{}, false, err
 	}
 	now := b.now()
-	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) || !now.Before(pay.EndsUnpaid(one.Since)) {
+	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) || !now.Before(b.endsUnpaid(one.Organization, one.Since, standing.Disputed)) || b.suspendedNow(one.Organization) {
 		return "", email{}, false, nil
 	}
 	members, err := b.o.Main.Members(one.Organization)
@@ -155,8 +155,8 @@ func (b *Background) failureOf(organization string) (f failure, err error) {
 		}
 	}
 	f.noCard = !f.disputed && !f.confirm && standing.Card.Kind == ""
-	f.ends = pay.EndsUnpaid(kept.Since).UTC()
-	if at := pay.TriesAgain(kept.Since); !kept.Seventh && b.now().Before(at) {
+	f.ends = b.endsUnpaid(organization, kept.Since, kept.Disputed).UTC()
+	if at := pay.TriesAgain(b.countsFrom(organization, kept.Since)); !kept.Seventh && b.now().Before(at) {
 		f.tries = at.UTC()
 	}
 	return f, nil

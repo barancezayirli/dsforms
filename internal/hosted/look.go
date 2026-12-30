@@ -136,21 +136,33 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 // askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
 // left of a change that was chosen.
 func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
+	d, err := b.deedsOf(organization)
+	if err != nil {
+		return err
+	}
 	chosen, beside, err := b.ask(ctx, organization, reason)
 	if err != nil {
+		err = errors.Join(err, b.waitsForDeed(organization, d))
 		return err
 	}
 	// Each step goes by itself: what one of them is refused, or can't do now, keeps no other
 	// from its turn.
 	owed := b.owed(ctx, organization)
+	// Before anything else at Stripe: what a suspension or its end asks for.
+	held, forDeed := b.forDeed(ctx, organization, d, chosen)
 	// Where what was found isn't believed yet (lost), nothing is done about money either.
 	acted, missing := b.whatIsMissing(ctx, organization, chosen)
 	if acted {
 		_, more, err := b.ask(ctx, organization, why{})
 		missing = errors.Join(missing, more, err)
 	}
+	missing = errors.Join(missing, forDeed)
 	var taken []string
-	wrote, finished := b.finish(ctx, organization, reason.listed != nil, &taken)
+	var wrote bool
+	var finished error
+	if !held { // nothing that was chosen is done at Stripe meanwhile
+		wrote, finished = b.finish(ctx, organization, reason.listed != nil, &taken)
+	}
 	// Whether a look after it failed, which no row keeps.
 	var unseen error
 	if wrote {

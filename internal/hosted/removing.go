@@ -321,6 +321,14 @@ func (b *Background) ofDeleted(ctx context.Context, organization, id string) (en
 		of = ended.Organization
 	}
 	at, err = b.o.Main.DeletedAt(of)
+	if err != nil || at.IsZero() {
+		return ended, of, at, err
+	}
+	// Of one that was deleted while suspended, what was taken since the suspension goes back too.
+	d, err := b.deedsOf(of)
+	if since, is := d.suspended(); is && since.Before(at) {
+		at = since
+	}
 	return ended, of, at, err
 }
 

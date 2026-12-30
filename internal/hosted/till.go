@@ -180,6 +180,7 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 func (b *Background) LookAtStripe(ctx context.Context) {
 	b.soldAtStripe(ctx, false)
 	b.newsAtStripe(ctx)
+	b.atStripe(ctx, b.lookAtDeeds)
 	b.tellByHand() // not of the round, which reads the notes once
 }
 

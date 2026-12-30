@@ -86,7 +86,12 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	if sub.State != pay.Active && sub.State != pay.Late {
 		return false, nil
 	}
-	now, ends := b.now(), pay.EndsUnpaid(kept.Since)
+	// The days of a suspension are none of the two weeks. A dispute runs as ever.
+	from := kept.Since
+	if !kept.Disputed {
+		from = b.countsFrom(organization, from)
+	}
+	now, ends := b.now(), pay.EndsUnpaid(from)
 	// Of a change alone nothing ends: the next look reads it as lost, also where the two weeks
 	// ran out between the question to Stripe and here.
 	if kept.Disputed && !pay.MonthDisputed(sub) && !now.Before(ends) {
@@ -97,6 +102,10 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	done, tried, failed := b.tryAgain(ctx, organization, kept, sub)
 	if done {
 		return true, failed
+	}
+	// Nobody is asked, told or ended while it is suspended.
+	if b.suspendedNow(organization) {
+		return false, failed
 	}
 	if now.Before(ends) {
 		// What a try did, or did before it failed, is asked first: nobody reads that the bank
@@ -130,7 +139,7 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		}
 		return true, b.giveBackLate(ctx, organization, kept)
 	}
-	next := pay.TriesAgain(kept.Since)
+	next := pay.TriesAgain(from)
 	if !now.Before(next) {
 		next = ends
 	}
@@ -153,12 +162,12 @@ func (b *Background) tryAgain(ctx context.Context, organization string, kept ser
 	}
 	// A dispute leaves an open one of a later month, which waits for its turn. With no card
 	// there is nothing to try.
-	if kept.Disputed || sub.Card.Kind == "" {
+	if kept.Disputed || sub.Card.Kind == "" || b.suspendedNow(organization) {
 		return false, false, nil
 	}
 	now := b.now()
 	other := service.WayKey(sub.Method, sub.Card) != kept.Tried
-	seventh := !now.Before(pay.TriesAgain(kept.Since))
+	seventh := !now.Before(pay.TriesAgain(b.countsFrom(organization, kept.Since)))
 	if !other && (kept.Seventh || !seventh) {
 		return false, false, nil
 	}
