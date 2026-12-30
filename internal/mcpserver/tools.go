@@ -502,11 +502,11 @@ func (s *Server) formNames(scope access.FormScope) (map[string]string, error) {
 }
 
 // formNamed is the name of a form that this token reaches. One that it does not is answered
-// as one that is not there.
-func (s *Server) formNamed(req *mcp.CallToolRequest, id string) (string, error) {
+// as one that is not there. tool is who asks, for the log.
+func (s *Server) formNamed(req *mcp.CallToolRequest, tool, id string) (string, error) {
 	names, err := s.formNames(tokenForms(req))
 	if err != nil {
-		return "", err
+		return "", broke(tool, err)
 	}
 	name, ok := names[id]
 	if !ok {
@@ -1045,7 +1045,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			// more likely a mistake than a request to clear the whole instance.
 			return nil, okOut{}, fmt.Errorf("form_id is required")
 		}
-		name, err := s.formNamed(req, in.FormID)
+		name, err := s.formNamed(req, "mark_all_read", in.FormID)
 		if err != nil {
 			return nil, okOut{}, err
 		}
@@ -1217,7 +1217,7 @@ func (s *Server) registerDeleteTools(srv *mcp.Server) {
 			return nil, deleteCountOut{}, fmt.Errorf("expected_count must be at least 1. If quarantine is empty there is " +
 				"nothing to delete; otherwise pass the total from list_quarantine called with the same filters")
 		}
-		filter, scope, err := s.heldFilter(req, in.FormID, in.OlderThanDays)
+		filter, scope, err := s.heldFilter(req, "empty_quarantine", in.FormID, in.OlderThanDays)
 		if err != nil {
 			return nil, deleteCountOut{}, err
 		}
@@ -1251,14 +1251,14 @@ func (s *Server) registerDeleteTools(srv *mcp.Server) {
 // deletes. The filter always starts from the token's own forms; form_id can
 // only narrow it, and is looked up among those forms so that one outside the
 // token's bound answers exactly as one that does not exist.
-func (s *Server) heldFilter(req *mcp.CallToolRequest, formID string, olderThanDays int) (store.HeldFilter, string, error) {
+func (s *Server) heldFilter(req *mcp.CallToolRequest, tool, formID string, olderThanDays int) (store.HeldFilter, string, error) {
 	if olderThanDays < 0 || olderThanDays > maxOlderThanDays {
 		return store.HeldFilter{}, "", fmt.Errorf("older_than_days must be between 1 and %d; omit it or pass 0 for every age", maxOlderThanDays)
 	}
 	filter := store.HeldFilter{Forms: tokenForms(req)}
 	scope := "every form this token reaches"
 	if formID != "" {
-		name, err := s.formNamed(req, formID)
+		name, err := s.formNamed(req, tool, formID)
 		if err != nil {
 			return store.HeldFilter{}, "", err
 		}
@@ -1360,7 +1360,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 		}
 		// The same filter empty_quarantine builds from the same two arguments,
 		// so this list and its total are exactly what that tool would delete.
-		filter, _, err := s.heldFilter(req, in.FormID, in.OlderThanDays)
+		filter, _, err := s.heldFilter(req, "list_quarantine", in.FormID, in.OlderThanDays)
 		if err != nil {
 			return nil, quarantineOut[T]{}, err
 		}

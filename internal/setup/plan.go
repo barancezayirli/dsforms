@@ -3,11 +3,15 @@ package setup
 import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
+	"strings"
 )
 
 // Refusal is what a plan has no room for or has not, in the words of the box on the pages, without
 // whom to ask for more: that depends on who asks.
 type Refusal struct{ Title, Text string }
+
+// Said is a refusal as one text, for who is told it without the box.
+func (r Refusal) Said() string { return strings.TrimRight(r.Title+". "+r.Text, " ") }
 
 // lacking has the words for each feature that setting up a form can need.
 var lacking = map[plan.Feature]Refusal{

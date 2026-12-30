@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -168,8 +167,7 @@ func (s *Server) formsUsedUp(req *mcp.CallToolRequest, room plan.Room) error {
 		}
 		whose = name
 	}
-	why := setup.FormsUsedUp(room, whose)
-	return fmt.Errorf("%s. %s", why.Title, why.Text)
+	return errors.New(setup.FormsUsedUp(room, whose).Said())
 }
 
 func (s *Server) registerChangeForm(srv *mcp.Server) {
@@ -189,7 +187,7 @@ func (s *Server) changeForm(req *mcp.CallToolRequest, in changeFormIn) (messageO
 	if err := requireSetup(req, false); err != nil {
 		return messageOut{}, err
 	}
-	if err := s.reach(req, "change_form", in.FormID); err != nil {
+	if _, err := s.formNamed(req, "change_form", in.FormID); err != nil {
 		return messageOut{}, err
 	}
 	asked := setup.Asked{Name: in.Name, Fields: asFields(in.Fields), OnlyChosen: in.OnlyTheseFields, Title: in.Title,

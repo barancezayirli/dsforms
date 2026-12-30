@@ -2,12 +2,11 @@ package mcpserver
 
 import (
 	"errors"
-	"fmt"
 	"log"
 
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/setup"
-	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -57,27 +56,9 @@ func refused(wrong []setup.Mistake) error {
 	return setup.Refused(wrong)
 }
 
-// reach gives an error unless the token reaches this form and it is there, one and the same for
-// both.
-func (s *Server) reach(req *mcp.CallToolRequest, tool, id string) error {
-	names, err := s.formNames(tokenForms(req))
-	if err != nil {
-		return broke(tool, err)
-	}
-	if _, ok := names[id]; !ok {
-		return fmt.Errorf("no form with id %q", id)
-	}
-	return nil
-}
-
 // page is the address of a section of a form's settings, or of what stands below it.
 func (s *Server) page(form, section string) string {
 	return s.opts.Setup.Root + "/admin/forms/" + form + "/" + section
-}
-
-// turnOnAt is the page where a person turns on an action that waits.
-func (s *Server) turnOnAt(step store.Step) string {
-	return s.page(step.FormID, setup.InList+"/"+step.ID+"/turn-on")
 }
 
 // tokenID is what the calling token is known by: an app keeps it while its tokens change.
@@ -102,9 +83,9 @@ func (s *Server) agentName(req *mcp.CallToolRequest) (string, error) {
 	}
 	name, _ := info.Extra[TokenNameKey].(string)
 	if name == "" {
-		return truncate("An agent of "+user.Username, maxAgentName), nil
+		return sender.Head("An agent of "+user.Username, maxAgentName), nil
 	}
-	return truncate(name+", an agent of "+user.Username, maxAgentName), nil
+	return sender.Head(name+", an agent of "+user.Username, maxAgentName), nil
 }
 
 // maxAgentName bounds that, as maxActorLen does what is noted of a mark.
