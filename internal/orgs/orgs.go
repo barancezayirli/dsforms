@@ -27,9 +27,13 @@ var ErrClosed = errors.New("the databases of the organizations are closed")
 // ErrBusy is the answer to whoever waited for a place while as many were open as ever may be.
 var ErrBusy = errors.New("as many databases are open as ever may be")
 
-// lookAgain is how often whoever waits for a place looks again: the end of an
-// organization's own work is not told.
+// lookAgain is how often whoever waits for a place looks again: they are not told of the end
+// of an organization's own work.
 const lookAgain = 20 * time.Millisecond
+
+// lookApart is how long there is at least between two looks that were asked for (look): short
+// works that come one after another don't have their organization closed after each.
+const lookApart = 100 * time.Millisecond
 
 // Limits is how many databases are open, and how long.
 type Limits struct {
@@ -126,8 +130,12 @@ type Orgs struct {
 	removing map[string]*removal
 	// changed is closed, and made anew, when a place may have come free.
 	changed chan struct{}
-	opened  int
-	closed  bool
+	// look has what is over the number looked for (closeOver): the work of one has ended, one
+	// was opened for nobody, a place behind became a usual one, or one is to be left. One that
+	// waits there stands for all that come.
+	look   chan struct{}
+	opened int
+	closed bool
 	// behind is how many of held are in a place of the work behind, and staying how many
 	// of those UseToStay has a part in.
 	behind, staying int
@@ -179,9 +187,17 @@ func New(o Options) *Orgs {
 	if o.Limits.Wait == 0 {
 		o.Limits.Wait = patience
 	}
-	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{}), line: line{now: o.Now}}
+	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{}), look: make(chan struct{}, 1), line: line{now: o.Now}}
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
-	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), func() { a.closeUnused() })
+	often := max(min(o.Limits.Idle, time.Minute), time.Millisecond)
+	a.own.Every("", often, func() { a.closeUnused() })
+	a.own.Whenever("", often, a.look, func() {
+		a.closeOver()
+		select {
+		case <-a.own.Stopping():
+		case <-time.After(lookApart):
+		}
+	})
 	return a
 }
 
@@ -382,6 +398,7 @@ func (a *Orgs) leavesBehind(h *held) {
 	}
 	h.behind = false
 	a.behind--
+	a.lookNow() // with it one more may be open than the number says
 	h.leaving = false
 	if h.stays {
 		a.givesBack(h)
@@ -472,8 +489,8 @@ func (a *Orgs) open(id, path string, h *held) {
 			h.org, h.used = org, now
 			a.opened++
 			// Whoever asked for it may have gone: it must not keep a place for nobody.
-			if h.users == 0 && h.behind {
-				a.closeWhenIdle(id, h)
+			if h.users == 0 {
+				a.lookNow()
 			}
 		} else {
 			h.err = err
@@ -506,6 +523,8 @@ func (a *Orgs) ready(id, path string, h *held) (_ *Org, err error) {
 	s.DB().SetMaxIdleConns(max(1, a.o.Limits.Kept))
 	org := &Org{ID: id, Store: s, Work: a.o.Work.Part(), of: a, in: h}
 	s.Work = org.Work
+	// What is over the number is closed as its work ends, with nobody there to leave it.
+	org.Work.WhenIdle(a.look)
 	ready := false
 	defer func() {
 		if !ready { // also when Ready breaks
@@ -587,6 +606,25 @@ func (a *Orgs) closeUnused() *sync.WaitGroup {
 		})
 	}
 	return all
+}
+
+// lookNow has closeOver called soon, by nobody who is here.
+func (a *Orgs) lookNow() {
+	select {
+	case a.look <- struct{}{}:
+	default:
+	}
+}
+
+// closeOver closes what nobody uses where more are open than may be, or a place of the work
+// behind is held: letGo does it for whoever leaves, and this where nobody does.
+func (a *Orgs) closeOver() {
+	a.mu.Lock()
+	over := !a.closed && (a.behind > 0 || len(a.held)-a.behind > a.o.Limits.Open)
+	a.mu.Unlock()
+	if over {
+		a.closeUnused()
+	}
 }
 
 // shut closes one that is marked as being closed.
