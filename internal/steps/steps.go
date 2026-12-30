@@ -479,6 +479,7 @@ func (r *Runner) mine(id string, by from) bool {
 	delete(r.arriving, id)
 	if _, busy := r.busy[id]; busy {
 		r.busy[id] = true
+		r.hold(id) // at once: whoever does it may have no step left that counts
 		return false
 	}
 	if r.busy == nil {
