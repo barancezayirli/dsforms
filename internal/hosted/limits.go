@@ -131,7 +131,16 @@ func held(by func() (over func())) (over func()) {
 
 // Halted says that no further step of the organization is to be begun (handler.Halts): it is being
 // deleted, or is suspended.
-func (l *Limits) Halted() bool { return l.deleted != nil && l.deleted() || suspended(l.main, l.id) }
+func (l *Limits) Halted() bool {
+	if l.deleted != nil && l.deleted() {
+		return true
+	}
+	is, err := IsSuspended(l.main, l.id)
+	if err != nil {
+		log.Printf("organization %s: whether it is suspended: %v", l.id, err)
+	}
+	return is || err != nil
+}
 
 // noteWithin is how long whoever has a note made waits for it.
 const noteWithin = time.Second

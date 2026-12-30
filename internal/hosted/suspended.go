@@ -3,7 +3,7 @@ package hosted
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -23,22 +23,25 @@ import (
 // errSuspended is why an email to a waitlist may not go now.
 var errSuspended = errors.New("the organization is suspended")
 
-// suspendedNow says that an organization is suspended. Where that can't be read it counts as suspended:
-// what is held back goes later, and nothing that went can be taken back. One that isn't here is not.
-func (b *Background) suspendedNow(organization string) bool {
-	return suspended(b.o.Main, organization)
-}
-
-func suspended(main *service.Main, organization string) bool {
+// IsSuspended is the one question of whether an organization is suspended. One that isn't here is not.
+// Where it can't be read, whoever asked keeps closed what they ask for.
+func IsSuspended(main *service.Main, organization string) (bool, error) {
 	is, err := main.Suspended(organization)
 	if errors.Is(err, service.ErrNotFound) {
-		return false
+		return false, nil
 	}
 	if err != nil {
-		log.Printf("organization %s: %v", organization, err)
-		return true
+		return false, err
 	}
-	return !is.At.IsZero()
+	return !is.At.IsZero(), nil
+}
+
+// suspendedNow is IsSuspended for what runs behind. Where it can't be read it counts as suspended: what is
+// held back goes later, and nothing that went can be taken back.
+func (b *Background) suspendedNow(organization string) bool {
+	is, err := IsSuspended(b.o.Main, organization)
+	b.say("whether it is suspended", organization, err)
+	return is || err != nil
 }
 
 // span is a time for which an organization was suspended; to is zero while it still is.
@@ -70,7 +73,6 @@ func (d deeds) takenMeanwhile(p pay.Payment) bool {
 // readDeeds reads the lines of the log that are about each organization.
 func readDeeds(lines []service.LogLine) map[string]deeds {
 	all := map[string]deeds{}
-	stopped := map[string]bool{} // charges were to be stopped, and not yet let go on again
 	for _, l := range lines {
 		if l.About == "" {
 			continue
@@ -80,17 +82,12 @@ func readDeeds(lines []service.LogLine) map[string]deeds {
 		case l.Did == service.DidSuspend && l.End == service.EndDone:
 			d.spans, d.owes = append(d.spans, span{from: l.At}), service.DidStopCharges
 		case l.Did == service.DidRestore && l.End == service.EndDone && len(d.spans) > 0:
-			d.spans[len(d.spans)-1].to, d.owes = l.At, ""
-			if stopped[l.About] {
-				d.owes = service.DidCharge
-			}
-		case l.Did == service.DidStopCharges:
-			stopped[l.About] = true
-			if l.End == service.EndDone && d.owes == service.DidStopCharges {
-				d.owes = ""
-			}
+			// A restore always owes it: a stop in the middle of pausing leaves no line that says so.
+			d.spans[len(d.spans)-1].to, d.owes = l.At, service.DidCharge
+		case l.Did == service.DidStopCharges && l.End == service.EndDone && d.owes == service.DidStopCharges:
+			d.owes = ""
 		case l.Did == service.DidCharge && l.End == service.EndDone && d.owes == service.DidCharge:
-			stopped[l.About], d.owes = false, ""
+			d.owes = ""
 		}
 		all[l.About] = d
 	}
@@ -106,23 +103,26 @@ func (b *Background) deedsOf(organization string) (deeds, error) {
 }
 
 // countsFrom is from when the days of a payment that is missing since then count: the days of a
-// suspension are none of them.
-func (b *Background) countsFrom(organization string, since time.Time) time.Time {
+// suspension are none of them. Where they can't be read nothing is decided by those days.
+func (b *Background) countsFrom(organization string, since time.Time) (time.Time, error) {
 	d, err := b.deedsOf(organization)
 	if err != nil {
-		b.say("the days that a suspension lasted", organization, err)
-		return since
+		return time.Time{}, fmt.Errorf("the days that a suspension lasted: %w", err)
 	}
-	return d.countsFrom(since, b.now())
+	return d.countsFrom(since, b.now()), nil
 }
 
 // endsUnpaid is when the two weeks of a payment that is missing are over, or of a dispute, which a
 // suspension doesn't stop.
-func (b *Background) endsUnpaid(organization string, since time.Time, disputed bool) time.Time {
+func (b *Background) endsUnpaid(organization string, since time.Time, disputed bool) (time.Time, error) {
 	if !disputed {
-		since = b.countsFrom(organization, since)
+		from, err := b.countsFrom(organization, since)
+		if err != nil {
+			return time.Time{}, err
+		}
+		since = from
 	}
-	return pay.EndsUnpaid(since)
+	return pay.EndsUnpaid(since), nil
 }
 
 func (d deeds) countsFrom(since, now time.Time) time.Time {
@@ -188,14 +188,14 @@ func (b *Background) forDeed(ctx context.Context, organization string, d deeds, 
 	if kept.Customer == "" && page.Key == "" && chosen.ID == "" {
 		return is, nil
 	}
+	did := service.DidStopCharges
+	if !is {
+		did = service.DidCharge
+	}
 	if is {
 		err = b.stopCharges(ctx, organization, since, d, kept, page, chosen)
 	} else {
 		err = b.chargeAgain(ctx, organization, d, kept, chosen)
-	}
-	did := service.DidStopCharges
-	if !is {
-		did = service.DidCharge
 	}
 	if err == nil {
 		// Read anew before it is said to be done, so that what stands is so.

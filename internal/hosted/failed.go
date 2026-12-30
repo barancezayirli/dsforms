@@ -89,7 +89,9 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	// The days of a suspension are none of the two weeks. A dispute runs as ever.
 	from := kept.Since
 	if !kept.Disputed {
-		from = b.countsFrom(organization, from)
+		if from, err = b.countsFrom(organization, from); err != nil {
+			return false, err
+		}
 	}
 	now, ends := b.now(), pay.EndsUnpaid(from)
 	// Of a change alone nothing ends: the next look reads it as lost, also where the two weeks
@@ -167,7 +169,11 @@ func (b *Background) tryAgain(ctx context.Context, organization string, kept ser
 	}
 	now := b.now()
 	other := service.WayKey(sub.Method, sub.Card) != kept.Tried
-	seventh := !now.Before(pay.TriesAgain(b.countsFrom(organization, kept.Since)))
+	from, err := b.countsFrom(organization, kept.Since)
+	if err != nil {
+		return false, false, err
+	}
+	seventh := !now.Before(pay.TriesAgain(from))
 	if !other && (kept.Seventh || !seventh) {
 		return false, false, nil
 	}

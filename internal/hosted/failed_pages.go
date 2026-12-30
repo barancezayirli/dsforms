@@ -68,7 +68,11 @@ func (b *Background) owedNotice(organization string, s pay.Standing, root string
 		return nil, nil
 	}
 	s = s.At(now)
-	since, ends := handler.Day(s.Failed), handler.Day(b.endsUnpaid(organization, s.Failed, s.Disputed))
+	until, err := b.endsUnpaid(organization, s.Failed, s.Disputed)
+	if err != nil {
+		return nil, err
+	}
+	since, ends := handler.Day(s.Failed), handler.Day(until)
 	says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
 	switch {
 	case s.Disputed:
@@ -195,8 +199,16 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 	case !holds(standing, now):
 		o.over(w, r)
 	// Also where the news of the card was first. A mark that is old says nothing.
-	case standing.At(now).State == pay.Active && now.Before(o.Behind.endsUnpaid(o.ID, time.Unix(since, 0), standing.Disputed)):
-		o.paidAgain(w, r)
+	case standing.At(now).State == pay.Active:
+		ends, err := o.Behind.endsUnpaid(o.ID, time.Unix(since, 0), standing.Disputed)
+		switch {
+		case err != nil:
+			o.Broke(w, err)
+		case now.Before(ends):
+			o.paidAgain(w, r)
+		default:
+			http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+		}
 	default:
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 	}
@@ -219,7 +231,11 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	if err != nil {
 		return d, err
 	}
-	now, since, ends := o.Behind.now(), standing.Failed, o.Behind.endsUnpaid(o.ID, standing.Failed, standing.Disputed)
+	now, since := o.Behind.now(), standing.Failed
+	ends, err := o.Behind.endsUnpaid(o.ID, standing.Failed, standing.Disputed)
+	if err != nil {
+		return d, err
+	}
 	first := t.planOf(nil)
 	then, err := o.then(first, nil, ends)
 	if err != nil {
@@ -269,7 +285,11 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		}
 	}
 	d.Next = []handler.FixStep{{Day: handler.Day(since), Says: begins}}
-	if again := pay.TriesAgain(o.Behind.countsFrom(o.ID, since)); !standing.Disputed && !standing.Confirm && !noCard && !kept.Seventh && now.Before(again) {
+	from, err := o.Behind.countsFrom(o.ID, since)
+	if err != nil {
+		return d, err
+	}
+	if again := pay.TriesAgain(from); !standing.Disputed && !standing.Confirm && !noCard && !kept.Seventh && now.Before(again) {
 		d.Next = append(d.Next, handler.FixStep{Day: handler.Day(again), Says: "We try again."})
 	}
 	goes := handler.Isolate(organization.Name) + " goes to the " + handler.Unmarked(first.Name) + " plan"
