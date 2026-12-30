@@ -159,6 +159,32 @@ var suspending = map[string]struct {
 		x.restores(0)
 		x.r.turn()
 	}, nil, nil},
+	"open again on the 1st, before its bill is charged": {func(x *aShape) {
+		x.goesTo(marchThe(28, 12, 0))
+		x.suspends(0)
+		x.r.turn()
+		x.goesTo(aprilThe(1, 5, 0))
+		x.restores(0)
+		x.r.turn()
+		for _, hour := range []int{6, 9, 11, 12, 13} {
+			x.at(aprilThe(1, hour, 30))
+			x.r.turn()
+		}
+		x.isSo("April isn't charged", x.money(x.customer) == "1 taken, 0 back")
+	}, nil, nil},
+	"open again on the evening before the 1st, and Stripe is away until noon": {func(x *aShape) {
+		x.goesTo(marchThe(28, 12, 0))
+		x.suspends(0)
+		x.r.turn()
+		x.goesTo(marchThe(31, 20, 0))
+		mended := x.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Away)
+		x.restores(0)
+		x.r.turn()
+		x.at(aprilThe(1, 12, 0))
+		mended()
+		x.r.turn()
+		x.isSo("April isn't charged", x.money(x.customer) == "1 taken, 0 back")
+	}, nil, nil},
 	"on the 1st, after it was paid": {func(x *aShape) {
 		x.goesTo(aprilThe(1, 12, 0))
 		x.isSo("April is paid", x.money(x.customer) == "2 taken, 0 back")

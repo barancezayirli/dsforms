@@ -260,6 +260,12 @@ var agreeing = map[string]func(x *aShape){
 		x.stripe.Discounts(x.subscription, 300)
 		x.goesTo(afterApril.Add(day))
 	},
+	"discount of all of it": func(x *aShape) {
+		x.has("small")
+		x.stripe.Discounts(x.subscription, 1100)
+		x.goesTo(afterApril.Add(day))
+		x.isSo("no card is charged for April", x.money(x.customer) == "1 taken, 0 back")
+	},
 	"month paid from the balance": func(x *aShape) {
 		x.has("small", "mail")
 		x.stripe.Does("POST", "customers/"+x.customer, "balance", "-5000")

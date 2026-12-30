@@ -3,9 +3,6 @@ package hosted_test
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -44,40 +42,50 @@ func (x *aShape) undoes() {
 	x.isUndone(x.subscription, func() { x.changesTo(x.subscription, "big") })
 }
 
-// lostOverTheTurn is what became of one that pays for Small, in the last hours of March and after it, and whether whoever
-// runs the service has to hear of it.
+// endsByHand is somebody at Stripe who ends it at once, and the news of it.
+func (x *aShape) endsByHand() {
+	x.t.Helper()
+	x.stripe.Does("DELETE", "subscriptions/"+x.subscription)
+	x.heard()
+	x.isSo("it has ended", x.standing(0).State == pay.Ended)
+}
+
+// lostOverTheTurn is what became of one that pays for Small, in the last hours of March and after it, and what whoever
+// runs the service has to hear of it. A month that is over is held beside what they had here at its end. Only a copy
+// that was put back has nothing of that.
 var lostOverTheTurn = map[string]struct {
-	does func(x *aShape)
-	told bool
+	does   func(x *aShape)
+	oneOf  []string // one of these is told, once
+	silent bool     // is right, too
 }{
 	"Stripe is away for the last night": {func(x *aShape) {
 		x.undoes()
 		x.failsTheNight()
-	}, true},
+	}, []string{ofSmall}, false},
 	"the last night fails for that one alone": {func(x *aShape) {
 		x.undoes()
 		mended := x.stripe.Breaks("GET /v1/subscriptions/"+x.subscription, stripetest.Fails)
 		x.sleeps(x.r)
 		mended()
-	}, true},
+	}, []string{ofSmall}, false},
 	"the program is off for three nights": {func(x *aShape) {
 		x.undoes()
 		x.r.stops()
 		x.at(x.now().Add(3 * day))
 		x.r = x.opens()
-	}, true},
+	}, []string{ofSmall}, false},
 	"the last night fails, and the new month is heard of by day": {func(x *aShape) {
 		x.undoes()
 		x.failsTheNight()
 		x.at(aprilThe(1, 12, 0))
 		x.heard()
-	}, true},
+	}, []string{ofSmall}, false},
 	"the last night fails, and the next look is before the new month is paid": {func(x *aShape) {
 		x.undoes()
 		x.failsTheNight()
 		x.at(aprilThe(1, 10, 30))
 		x.r.round()
-	}, true},
+	}, []string{ofSmall}, false},
 	"it is suspended until the new month": {func(x *aShape) {
 		x.undoes()
 		x.suspends(0)
@@ -87,33 +95,154 @@ var lostOverTheTurn = map[string]struct {
 		x.at(aprilThe(3, 12, 0))
 		x.restores(0)
 		x.r.turn()
-	}, true},
+	}, []string{ofSmall}, false},
 	"the last night fails, and it has ended with the month": {func(x *aShape) {
 		x.undoes()
 		x.must(x.client.CancelAtEnd(x.t.Context(), "zz-ends", x.subscription))
 		x.unheard()
 		x.failsTheNight()
-	}, true},
+	}, []string{ofSmall}, false},
 
+	"a copy from before it is put back, and it is gone": {func(x *aShape) {
+		putBack := x.copies()
+		x.undoes()
+		x.at(aprilThe(2, 12, 0))
+		x.r = putBack(x.r)
+	}, []string{ofSmall, unjudged}, false},
+	"it was asked about in the last night, and is gone before the turn": {func(x *aShape) {
+		x.at(aprilThe(1, 3, 30))
+		x.r.round()
+		x.at(aprilThe(1, 9, 0))
+		x.undoes()
+	}, []string{ofSmall}, false},
+
+	"it is bought again in the new month": {func(x *aShape) {
+		x.undoes()
+		x.failsTheNight()
+		x.at(aprilThe(1, 12, 0))
+		x.changesTo(x.subscription, "big")
+		x.heard()
+	}, []string{ofSmall}, false},
+	"it ends with the month, and the end is heard of by day": {func(x *aShape) {
+		x.undoes()
+		x.must(x.client.CancelAtEnd(x.t.Context(), "zz-ends", x.subscription))
+		x.unheard()
+		x.failsTheNight()
+		x.at(aprilThe(1, 12, 0))
+		x.heard()
+	}, []string{ofSmall}, false},
+	"it is ended by hand on the same evening": {func(x *aShape) {
+		x.undoes()
+		x.endsByHand()
+	}, []string{ofSmall}, false},
+	"it is ended by hand in the middle of a month": {func(x *aShape) {
+		x.goesTo(aprilThe(8, 12, 0))
+		x.undoes()
+		x.endsByHand()
+	}, []string{ofSmall}, false},
+
+	// ---- and the month was right ----
+	"it is ended by hand": {func(x *aShape) { x.endsByHand() }, nil, true},
+	"what was bought is there, and it is ended by hand": {func(x *aShape) {
+		x.changesTo(x.subscription, "big")
+		x.heard()
+		x.passes()
+		x.endsByHand()
+	}, nil, true},
+	"an extra of long ago stops with the 1st, and a plan of the last evening stays": {func(x *aShape) {
+		x.changesTo(x.subscription, "small", "mail")
+		x.heard()
+		x.goesTo(aprilThe(30, 6, 0))
+		x.changesTo(x.subscription, "big", "mail")
+		x.heard()
+		x.passes()
+		x.later("big")
+		x.failsTheNight()
+		x.at(mayFirst.Add(12 * time.Hour))
+		x.heard()
+	}, nil, true},
+	"what was bought is there, and nobody told us": {func(x *aShape) {
+		x.changesTo(x.subscription, "big")
+		x.unheard()
+		x.failsTheNight()
+	}, []string{ofSmall, unjudged}, true},
+	"what was bought right before the turn is there, and nobody told us": {func(x *aShape) {
+		x.at(aprilThe(1, 3, 30))
+		x.r.round()
+		x.at(aprilThe(1, 9, 0))
+		x.changesTo(x.subscription, "big")
+		x.unheard()
+	}, []string{ofSmall, unjudged}, true},
+	"what was bought right before the turn is there": {func(x *aShape) {
+		x.at(aprilThe(1, 9, 0))
+		x.changesTo(x.subscription, "big")
+		x.heard()
+	}, nil, true},
+	"what was bought is there, and it is suspended until the new month": {func(x *aShape) {
+		x.changesTo(x.subscription, "big")
+		x.heard()
+		x.passes()
+		x.suspends(0)
+		x.r.turn()
+		x.goesTo(aprilThe(3, 12, 0))
+		x.restores(0)
+		x.r.turn()
+	}, nil, true},
+	"what was bought is there until the 1st, and it is suspended until the new month": {func(x *aShape) {
+		x.changesTo(x.subscription, "big")
+		x.heard()
+		x.passes()
+		x.later("small")
+		x.suspends(0)
+		x.r.turn()
+		x.goesTo(aprilThe(3, 12, 0))
+		x.restores(0)
+		x.r.turn()
+	}, nil, true},
+	"a copy from before it is put back, and it is there": {func(x *aShape) {
+		putBack := x.copies()
+		x.changesTo(x.subscription, "big")
+		x.heard()
+		x.at(aprilThe(2, 12, 0))
+		x.r = putBack(x.r)
+	}, []string{unjudged}, true},
+	"what was bought is there until the 1st, and the new month is heard of by day": {func(x *aShape) {
+		x.changesTo(x.subscription, "big")
+		x.heard()
+		x.passes()
+		x.later("small")
+		x.failsTheNight()
+		x.at(aprilThe(1, 12, 0))
+		x.heard()
+	}, nil, true},
+	"what was bought is there until the 1st, and the program is off for three nights": {func(x *aShape) {
+		x.changesTo(x.subscription, "big")
+		x.heard()
+		x.passes()
+		x.later("small")
+		x.r.stops()
+		x.at(x.now().Add(3 * day))
+		x.r = x.opens()
+	}, nil, true},
 	"what was bought is there, and the last night fails": {func(x *aShape) {
 		x.changesTo(x.subscription, "big")
 		x.heard()
 		x.failsTheNight()
-	}, false},
+	}, nil, true},
 	"what was bought is there until the 1st, and the last night fails": {func(x *aShape) {
 		x.changesTo(x.subscription, "big")
 		x.heard()
 		x.passes()
 		x.later("small")
 		x.failsTheNight()
-	}, false},
+	}, nil, true},
 	"what was bought is there, ends with the month, and the last night fails": {func(x *aShape) {
 		x.changesTo(x.subscription, "big")
 		x.heard()
 		x.passes()
 		x.ends()
 		x.failsTheNight()
-	}, false},
+	}, nil, true},
 }
 
 // TestWhatWasPaidInAMonthThatIsOverIsNotLost: no night could look at it before the month was over.
@@ -128,10 +257,13 @@ func TestWhatWasPaidInAMonthThatIsOverIsNotLost(t *testing.T) { // LCH-R15, LCH-
 			one.does(x)
 			ends := func(what string) {
 				t.Helper()
-				if one.told {
-					s.isToldOnce(what, 0, ofSmall, unjudged)
-				} else {
+				if one.silent && len(s.named(0)) == 0 {
+					return
+				}
+				if one.oneOf == nil {
 					s.isNamed(what, 0)
+				} else {
+					s.isToldOnce(what, 0, one.oneOf...)
 				}
 			}
 			s.sleeps(x.r)
@@ -141,6 +273,34 @@ func TestWhatWasPaidInAMonthThatIsOverIsNotLost(t *testing.T) { // LCH-R15, LCH-
 				s.sleeps(x.r)
 			}
 			ends("LCH-R15 two weeks later")
+		})
+	}
+}
+
+// TestAFirstPurchaseThatIsUndoneIsNotLost: they paid for the first time on the last evening of the month.
+func TestAFirstPurchaseThatIsUndoneIsNotLost(t *testing.T) { // LCH-R15, LCH-AC14, design E19
+	t.Parallel()
+	for undone, want := range map[bool][]string{true: {ofSmall}, false: nil} {
+		t.Run(fmt.Sprintf("undone %v", undone), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 2, march)
+			s.buys(1, "small")
+			s.hears(r)
+			r.minute()
+			s.goesOnTo(r, marchThe(31, 12, 0))
+			x := &aShape{shop: s, r: r}
+			x.customer, x.subscription = s.buys(0, "big")
+			if undone {
+				s.isMovedByHand(x.subscription, "small")
+			}
+			x.heard()
+			x.failsTheNight()
+			s.at(aprilThe(1, 12, 0))
+			x.heard()
+			for range 9 {
+				s.sleeps(r)
+			}
+			s.isNamed("LCH-R15 nine nights later", 0, want...)
 		})
 	}
 }
@@ -291,6 +451,49 @@ func TestAMonthThatHasJustBegunIsNotCalledUnpaid(t *testing.T) { // LCH-R15
 	s.isNamed("LCH-R15 once it is paid", 1)
 }
 
+// TestAMonthCountsAsUnpaidADayAfterItBegan at Stripe, on the 1st at 10:00, and not before.
+func TestAMonthCountsAsUnpaidADayAfterItBegan(t *testing.T) { // LCH-R15
+	t.Parallel()
+	s, r, all := manyPay(t, 1)
+	s.goesOnTo(r, marchThe(28, 12, 0))
+	s.paysWith(s.standing(0).Customer, stripetest.Refused)
+	s.goesOnTo(r, aprilThe(1, 12, 0))
+	s.hears(r)
+	r.minute()
+	s.stripe.Does("POST", "invoices/"+s.stripe.Does("GET", "subscriptions/"+all[0])["latest_invoice"].(string)+"/void")
+	s.hears(r)
+	r.minute()
+	s.is("given up, Stripe says", s.status(all[0]), "active")
+	s.sleeps(r)
+	s.isNamed("LCH-R15 in the night after the 1st", 0)
+	s.at(aprilThe(2, 9, 50))
+	r.round()
+	s.isNamed("LCH-R15 ten minutes before the day is over", 0)
+	s.at(aprilThe(2, 10, 10))
+	r.round()
+	s.isNamed("LCH-R15 ten minutes after the day is over", 0, "paid nothing, has Small")
+}
+
+// TestTwoDifferencesAtOnceAreEachToldOnce: something is gone that was paid in the month that is over, and this month
+// there is something that nobody paid. Once the first is judged, the second is no news.
+func TestTwoDifferencesAtOnceAreEachToldOnce(t *testing.T) { // LCH-R15, design E19
+	t.Parallel()
+	s, r, all := manyPay(t, 1)
+	s.goesOnTo(r, marchThe(31, 6, 0))
+	x := &aShape{shop: s, r: r, customer: s.standing(0).Customer, subscription: all[0]}
+	x.undoes()
+	x.failsTheNight()
+	s.at(aprilThe(1, 12, 0))
+	s.isMovedByHand(all[0], "big")
+	s.unheard()
+	s.sleeps(r)
+	s.isToldEachOnce("LCH-R15 the next night", 0, ofBig, ofSmall)
+	for range 9 {
+		s.sleeps(r)
+	}
+	s.isToldEachOnce("LCH-R15 ten nights later", 0, ofBig, ofSmall)
+}
+
 // ---- a pause that is lifted by day ----
 
 // TestAPauseThatADayLiftsIsToldAtNight: the copy that was put back knows nothing of it, and somebody is looked at
@@ -301,19 +504,11 @@ func TestAPauseThatADayLiftsIsToldAtNight(t *testing.T) { // LCH-R15, design E8c
 		t.Run(fmt.Sprintf("starts anew %v", anew), func(t *testing.T) {
 			t.Parallel()
 			s, r, _, subscriptions := bothPay(t)
-			before := filepath.Join(t.TempDir(), "before.db")
-			s.sql(-1, "VACUUM INTO '"+before+"'")
+			putBack := s.copies()
 			s.suspends(0)
 			r.turn()
 			s.pausedIs("suspended", true, subscriptions[0]) // or this tests nothing
-			r.stops()
-			for _, one := range []string{"-wal", "-shm"} {
-				if err := os.Remove(s.file(-1) + one); err != nil && !errors.Is(err, fs.ErrNotExist) {
-					t.Fatal(err)
-				}
-			}
-			s.must(os.Rename(before, s.file(-1)))
-			r = s.opens()
+			r = putBack(r)
 			s.unheard()
 			s.at(s.now().Add(time.Hour))
 			s.must(s.lookedAt(r, 0))
@@ -359,6 +554,313 @@ func TestALatePauseOfALoggedSuspensionIsNotTold(t *testing.T) { // LCH-R15, desi
 			}
 			s.pausedIs("design E8c nine nights later", false, subscriptions[0])
 			s.isNamed("LCH-R15 nine nights later", 0)
+		})
+	}
+}
+
+// TestALatePauseLongAfterItsRestoreIsNotTold: it is one of a suspension that the log has, however late it lands.
+func TestALatePauseLongAfterItsRestoreIsNotTold(t *testing.T) { // LCH-R15, design E8c, E19
+	t.Parallel()
+	s, r, _, subscriptions := bothPay(t)
+	lands := s.stripe.Late("POST /v1/subscriptions/*", "pause_collection[behavior]")
+	s.suspends(0)
+	r.turn()
+	s.restores(0)
+	r.turn()
+	s.goesOnTo(r, s.now().AddDate(0, 0, 9))
+	lands()
+	s.pausedIs("once it landed", true, subscriptions[0]) // or this tests nothing
+	s.unheard()
+	for range 9 {
+		s.sleeps(r)
+	}
+	s.pausedIs("design E8c nine nights later", false, subscriptions[0])
+	s.isNamed("LCH-R15 nine nights later", 0)
+}
+
+const aPauseOfOurs = "paid Small and Email, has Small and Email, paused at Stripe"
+
+// TestAPauseOfASecondSuspensionThatACopyDoesNotKnowIsTold, though the copy knows of a first one and of its restore.
+func TestAPauseOfASecondSuspensionThatACopyDoesNotKnowIsTold(t *testing.T) { // LCH-R15, design E8c, E19
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		later time.Duration // the copy, after the restore
+		waits bool          // Stripe hasn't taken the restore when the copy is made
+	}{
+		"of the same hour":                       {0, false},
+		"a day later":                            {day, false},
+		"of while the charge still had to go on": {0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, r, _, subscriptions := bothPay(t)
+			s.suspends(0)
+			r.turn()
+			s.at(s.now().Add(time.Hour))
+			mended := func() {}
+			if tc.waits {
+				mended = s.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Away)
+			}
+			s.restores(0)
+			r.turn()
+			s.pausedIs("restored", tc.waits, subscriptions[0])
+			s.at(s.now().Add(tc.later))
+			putBack := s.copies()
+			mended()
+			s.at(s.now().Add(time.Hour))
+			r.turn()
+			s.pausedIs("restored in the end", false, subscriptions[0])
+			s.suspends(0)
+			r.turn()
+			s.pausedIs("suspended again", true, subscriptions[0]) // or this tests nothing
+			r = putBack(r)
+			s.unheard()
+			for range 9 {
+				s.sleeps(r)
+			}
+			s.pausedIs("design E8c open, as the copy says", false, subscriptions[0])
+			s.isNamed("LCH-R15 nine nights later", 0, aPauseOfOurs)
+		})
+	}
+}
+
+// TestAPauseWithoutItsMomentIsTold: the mark of an earlier program says "yes", and not of which suspension it is.
+func TestAPauseWithoutItsMomentIsTold(t *testing.T) { // LCH-R15, design E8c, E19
+	t.Parallel()
+	s, r, _, subscriptions := bothPay(t)
+	s.suspends(0)
+	r.turn()
+	s.at(s.now().Add(time.Hour))
+	s.restores(0)
+	r.turn()
+	s.at(s.now().Add(time.Hour))
+	if got := s.stripe.Does("POST", "subscriptions/"+subscriptions[0], "pause_collection[behavior]", "void", "metadata[formward_pause]", "yes"); got["error"] != nil {
+		t.Fatalf("Stripe refuses it: %v", got["error"])
+	}
+	s.unheard()
+	for range 9 {
+		s.sleeps(r)
+	}
+	s.pausedIs("design E8c it is ours, and", false, subscriptions[0])
+	s.isNamed("LCH-R15 nine nights later", 0, aPauseOfOurs)
+}
+
+// ---- found, and not told yet ----
+
+// refusesTheNight has the mail server take no email about what differs for a night.
+func (x *aShape) refusesTheNight() {
+	x.t.Helper()
+	x.answersInTurn(func(line string) error {
+		if strings.Contains(line, theyDiffer) {
+			return errors.New("zz the mail server is away")
+		}
+		return nil
+	})
+	x.sleeps(x.r)
+	x.answers(nil)
+}
+
+// isToldEachOnce fails unless each of these was told of organization n in one line of its own or beside another.
+func (s *shop) isToldEachOnce(what string, n int, want ...string) {
+	s.t.Helper()
+	var told []string
+	for _, line := range s.named(n) {
+		told = append(told, strings.Split(line, "; ")...)
+	}
+	if slices.Sort(told); !slices.Equal(told, slices.Sorted(slices.Values(want))) {
+		s.t.Errorf("%s whoever runs the service was told %q of number %d, want each of %q once", what, told, n, want)
+	}
+}
+
+// foundNotTold is what comes after a night that has found something, whose email the mail server refused.
+var foundNotTold = map[string]struct {
+	inMarch bool // it is found in the month that it is of, else after that
+	then    func(x *aShape)
+	told    []string
+}{
+	"it differs in the new month too": {false, func(x *aShape) {
+		x.isMovedByHand(x.subscription, "big")
+		x.unheard()
+	}, []string{ofSmall, ofBig}},
+	"it is suspended and restored":              {false, suspendedForANight, []string{ofSmall}},
+	"it is suspended and restored in the month": {true, suspendedForANight, []string{ofSmall}},
+	"a pause of ours is lifted by day": {false, func(x *aShape) {
+		putBack := x.copies()
+		x.suspends(0)
+		x.r.turn()
+		x.isSo("it is paused", x.isPausedThere(x.subscription))
+		x.r = putBack(x.r)
+		x.unheard()
+		x.passes()
+		x.must(x.lookedAt(x.r, 0))
+		x.isSo("the pause is lifted by day", !x.isPausedThere(x.subscription))
+	}, []string{ofSmall, "paid Small, has Small, paused at Stripe"}},
+}
+
+func suspendedForANight(x *aShape) {
+	x.suspends(0)
+	x.r.turn()
+	x.sleeps(x.r)
+	x.passes()
+	x.restores(0)
+	x.r.turn()
+}
+
+// TestWhatWasFoundIsToldWhateverComesAfterIt.
+func TestWhatWasFoundIsToldWhateverComesAfterIt(t *testing.T) { // LCH-R15, design E19
+	t.Parallel()
+	for name, one := range foundNotTold {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, r, all := manyPay(t, 1)
+			at := marchThe(31, 6, 0)
+			if one.inMarch {
+				at = marchThe(26, 6, 0)
+			}
+			s.goesOnTo(r, at)
+			x := &aShape{shop: s, r: r, customer: s.standing(0).Customer, subscription: all[0]}
+			x.undoes()
+			if !one.inMarch {
+				x.failsTheNight()
+			}
+			x.refusesTheNight()
+			s.isNamed("LCH-R15 in the night whose email is refused", 0)
+			x.passes()
+			one.then(x)
+			for range 9 {
+				s.sleeps(x.r)
+			}
+			s.isToldEachOnce("LCH-R15 nine nights later", 0, one.told...)
+		})
+	}
+}
+
+// TestWhatOneEmailHasNoRoomForIsToldWhateverComesAfterIt, to those that wait for the next night.
+func TestWhatOneEmailHasNoRoomForIsToldWhateverComesAfterIt(t *testing.T) { // LCH-R15, design E19
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) { // or what many are asked takes its time
+		s, r, all := manyPay(t, 53)
+		s.goesOnTo(r, marchThe(31, 6, 0))
+		for n := range all {
+			s.isUndone(all[n], func() { s.changesTo(all[n], "big") })
+		}
+		x := &aShape{shop: s, r: r}
+		x.failsTheNight()
+		s.sleeps(r)
+		var waits []int
+		for n := range all {
+			if len(s.named(n)) == 0 {
+				waits = append(waits, n)
+			}
+		}
+		if len(waits) != 3 {
+			t.Fatalf("%d wait for another night, want 3, or this tests nothing", len(waits))
+		}
+		s.at(s.now().Add(time.Hour))
+		s.suspends(waits[0])
+		r.turn()
+		s.isMovedByHand(all[waits[1]], "big")
+		s.unheard()
+		s.sleeps(r)
+		s.at(s.now().Add(time.Hour))
+		s.restores(waits[0])
+		r.turn()
+		for range 8 {
+			s.sleeps(r)
+		}
+		s.isToldEachOnce("LCH-R15 of one that was suspended", waits[0], ofSmall)
+		s.isToldEachOnce("LCH-R15 of one that differs anew", waits[1], ofSmall, ofBig)
+		s.isToldEachOnce("LCH-R15 of one that only waited", waits[2], ofSmall)
+		r.stops()
+	})
+}
+
+// ---- what comes while a look runs ----
+
+// TestSuspendedWhileTheNightLooks: the command says so after the look has begun, so it is not named.
+func TestSuspendedWhileTheNightLooks(t *testing.T) { // LCH-R15, design E8, E19
+	t.Parallel()
+	s, r, all := manyPay(t, 2)
+	s.at(s.now().Add(time.Hour))
+	s.isMovedByHand(all[0], "big")
+	s.isMovedByHand(all[1], "big")
+	s.unheard()
+	r.stops()
+	way := &between{to: s.stripe.Transport()}
+	r = s.starts(setup{till: s.clientBy(way)})
+	is := false
+	way.from(func(n int) (cut, lost bool) {
+		if !is && way.requests()[n-1] == "GET /v1/subscriptions/"+all[0] {
+			is = true
+			s.suspends(0)
+		}
+		return false, false
+	})
+	s.sleeps(r)
+	if !is {
+		t.Fatal("nobody asked about it, so this tests nothing")
+	}
+	s.isNamed("LCH-R15 suspended as the night looks,", 0)
+	s.isNamed("LCH-AC14 of the other one", 1, ofBig)
+}
+
+// TestARestoreThatTheNightFinishesIsNotNamed: Stripe didn't take it by day, and the look of the night lifts the pause.
+func TestARestoreThatTheNightFinishesIsNotNamed(t *testing.T) { // LCH-R15, design E8c, E19
+	t.Parallel()
+	s, r, _, subscriptions := bothPay(t)
+	s.suspends(0)
+	r.turn()
+	mended := s.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Away)
+	s.restores(0)
+	r.turn()
+	s.pausedIs("while Stripe doesn't take the restore", true, subscriptions[0])
+	mended()
+	s.unheard()
+	for range 3 {
+		s.sleeps(r)
+		s.pausedIs("LCH-R14 after the night", false, subscriptions[0])
+		s.isNamed("LCH-R15 after the night", 0)
+	}
+}
+
+// TestAWishThatStripeDoesNotTakeOverTheTurn: a bigger plan was bought, that Email stops was noted for April, and then the
+// money of the bigger one went back. Stripe takes that by half or not at all. What April was charged beyond Small goes
+// back, so Small is paid and there, and Stripe alone still has something else.
+func TestAWishThatStripeDoesNotTakeOverTheTurn(t *testing.T) { // LCH-R15, LCH-AC14, design E19, E28
+	t.Parallel()
+	for name, tc := range map[string]struct{ cuts, stripeHas, still string }{
+		"none of it":             {"POST /v1/subscription", "big", "Big"},
+		"the note is taken away": {"POST /v1/subscriptions", "big mail", "Big and Email"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "small mail", func(t *testing.T, b *buyer) {
+				b.startHasRoom()
+				b.itIs(marchThe(24, 16, 0))
+				b.changesTo(b.standing(0).Subscription, "big", "mail")
+				b.hearsAll()
+				b.hasNoted("big")
+				way := &between{to: b.stripe.Transport()}
+				way.from(func(n int) (cut, lost bool) { return strings.HasPrefix(way.requests()[n-1], tc.cuts), false })
+				b.asksThrough(way)
+				b.paysBack(b.standing(0).Customer, 0, 0)
+				b.hearsAll()
+				inMarch := "paid Small and Email, has Small and Email, Stripe goes on with " + tc.still
+				b.itIs(b.nextNight())
+				b.r.round()
+				b.isNamed("LCH-R15 in March", 0, inMarch)
+				before := b.paid()
+				for b.now().Before(aprilThe(5, 0, 0)) {
+					b.itIs(b.nextNight())
+					b.r.round()
+				}
+				b.is("in April it has", b.gets(0), onSmall)
+				b.is("in April Stripe has", b.stripeHas(), tc.stripeHas)
+				if got := b.paid() - before; got != 1100 {
+					t.Fatalf("for April %d is kept, want 1100 for Small, or this tests something else", got)
+				}
+				b.isNamed("LCH-R15 in April", 0, inMarch, "paid Small, has Small, Stripe goes on with "+tc.still)
+			})
 		})
 	}
 }
