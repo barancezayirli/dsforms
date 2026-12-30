@@ -136,7 +136,7 @@ Builder: adapter-builder · strict review
 - [x] TAG-AC7
 
 ### T54 · Tools to set up a form
-Status: todo
+Status: done
 Covers: TAG-R5, TAG-R6, TAG-R7, TAG-AC8, TAG-AC10, TAG-AC11
 Depends on: T48, T52, T53
 Touches: internal/mcpserver, internal/hosted, docs
@@ -152,9 +152,9 @@ Builder: adapter-builder · strict review
 - TAG-R6: the agent is told by a stranger's message to send everything to a place that is on in another form → it can only name it, and the person sees it in the list as added by an agent (E8, E21)
 
 #### Criteria
-- [ ] TAG-AC8
-- [ ] TAG-AC10
-- [ ] TAG-AC11
+- [x] TAG-AC8
+- [x] TAG-AC10
+- [x] TAG-AC11
 
 ### T55 · Three skills, and their page
 Status: todo
