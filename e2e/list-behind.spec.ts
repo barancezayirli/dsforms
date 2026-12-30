@@ -259,6 +259,116 @@ test.describe('S1: the panel is closed', () => {
   }
 });
 
+test.describe('the list changes while a question is open', () => {
+  const gone = 'What you picked is no longer in the list, so nothing was deleted.';
+  const question = (page: Page) => page.getByRole('dialog');
+  const yes = (page: Page) => question(page).getByRole('button', { name: /^Delete/ });
+
+  /** An inbox filtered by the tag, whose next answer behind the page is late: it comes, as the list then is, once it is let. */
+  async function isLate(page: Page, app: App) {
+    const { path, data } = await inbox(page, app, 5);
+    const filter = `${path}?tag=${tagged}`;
+    await page.goto(filter);
+    let release = () => {};
+    const late = new Promise<void>((go) => { release = go; });
+    let held = false;
+    await page.route((url) => url.pathname === path, async (route) => {
+      if (route.request().resourceType() !== 'fetch') return route.fallback();
+      held = true;
+      await late;
+      await route.continue().catch(() => undefined);
+    });
+    await opens(page, 'P05');
+    await expect.poll(() => held, 'the list is asked for').toBe(true);
+    await closes(page);
+    return { data, comes: async (rowsLeft: number) => { release(); await expect(page.locator('main tbody tr')).toHaveCount(rowsLeft); } };
+  }
+
+  test('T58, GRD-AC34: one of two that are ticked leaves: the question names the one, and that alone is deleted', async ({ page, ownApp }) => {
+    const { data, comes } = await isLate(page, ownApp);
+    await tick(page, 'P02');
+    await tick(page, 'P03');
+    await bar(page).getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(question(page)).toContainText('Delete 2 submissions?');
+    data.untags('m-P03');
+    await comes(4);
+    await expect(question(page)).toContainText('Delete 1 submission?');
+    await expect(question(page)).not.toContainText('2');
+    await expect(question(page).getByRole('button', { name: 'Cancel' }), 'Enter alone deletes nothing').toBeFocused();
+    await yes(page).click();
+    await expect.poll(() => data.ids()).toEqual(['m-P01', 'm-P03', 'm-P04', 'm-P05']);
+  });
+
+  test('T58, GRD-AC34: all that are ticked leave: the question says so, and leads to a row', async ({ page, ownApp }) => {
+    const { data, comes } = await isLate(page, ownApp);
+    await tick(page, 'P02');
+    await tick(page, 'P03');
+    await bar(page).getByRole('button', { name: 'Delete', exact: true }).click();
+    await yes(page).focus();
+    data.untags('m-P02');
+    data.untags('m-P03');
+    await comes(3);
+    await expect(question(page).getByText(gone)).toBeVisible();
+    await expect(question(page).getByRole('button')).toHaveText(['Close']);
+    await expect(question(page).getByRole('button', { name: 'Close' }), 'the focus is not lost').toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(question(page)).toHaveCount(0);
+    await expect.poll(async () => (await focused(page)).row, 'the one after them').toBe('P04');
+    expect(data.ids()).toHaveLength(5);
+  });
+
+  test('T58, GRD-AC34: the row whose own "Delete" was pressed leaves: the question says so, and leads to the next one', async ({ page, ownApp }) => {
+    const { data, comes } = await isLate(page, ownApp);
+    await rowOf(page, 'P03').getByRole('button', { name: /^Delete/ }).click();
+    await expect(question(page)).toContainText('Delete this submission?');
+    data.untags('m-P03');
+    await comes(4);
+    await expect(question(page).getByText(gone)).toBeVisible();
+    await expect(question(page).getByRole('button')).toHaveText(['Close']);
+    await page.keyboard.press('Escape');
+    await expect(question(page)).toHaveCount(0);
+    await expect.poll(async () => (await focused(page)).row).toBe('P04');
+    expect(data.ids(), 'it is only out of this list').toHaveLength(5);
+
+    await rowOf(page, 'P04').getByRole('button', { name: /^Delete/ }).click();
+    await expect(question(page), 'the next question is whole again').toContainText('Delete this submission?');
+    await yes(page).click();
+    await expect.poll(() => data.ids()).toEqual(['m-P01', 'm-P02', 'm-P03', 'm-P05']);
+  });
+
+  test('T58: another row leaves: the question stays as it is, and a yes deletes what it is about', async ({ page, ownApp }) => {
+    const { data, comes } = await isLate(page, ownApp);
+    await rowOf(page, 'P03').getByRole('button', { name: /^Delete/ }).click();
+    const says = await question(page).innerText();
+    data.untags('m-P02');
+    await comes(4);
+    expect(await question(page).innerText()).toBe(says);
+    await yes(page).click();
+    await expect.poll(() => data.ids()).toEqual(['m-P01', 'm-P02', 'm-P04', 'm-P05']);
+  });
+
+  test('T58: the panel is drawn anew behind its question: a yes deletes its message all the same', async ({ page, ownApp }) => {
+    const { path, data } = await inbox(page, ownApp, 5);
+    await page.goto(path);
+    let release = () => {};
+    const late = new Promise<void>((go) => { release = go; });
+    await page.route((url) => url.pathname === '/admin/submissions/m-P03/tag', async (route) => {
+      await late;
+      await route.continue().catch(() => undefined);
+    });
+    await opens(page, 'P03');
+    await removes(page).click();
+    await drawer(page).getByRole('button', { name: 'Delete submission' }).click();
+    const asks = page.getByRole('dialog').filter({ hasText: 'Delete this submission?' });
+    await expect(asks).toBeVisible();
+    release();
+    await expect(page.locator('#drawer-root button[name="remove"]')).toHaveCount(0);
+    await expect(asks, 'it asks still').toBeVisible();
+    await asks.getByRole('button', { name: /^Delete/ }).click();
+    await expect.poll(() => data.ids()).toEqual(['m-P01', 'm-P02', 'm-P04', 'm-P05']);
+  });
+});
+
 /** Numbers from 0 up to 1 that are the same for the same seed (mulberry32). */
 function chance(seed: number): () => number {
   let state = seed;

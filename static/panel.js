@@ -128,7 +128,8 @@
       // sent. Only what was added is done with.
       if (half && field && (half.value !== sent || $('.notice-error', panel))) field.value = half.value;
       var next = left[Math.min(at, left.length - 1)] || field;
-      if (next) focusOn(next, 'nearest');
+      askAgain();
+      if (next && !asking()) focusOn(next, 'nearest');
     }, function () {
       form.removeAttribute('data-stays-in-panel');
       form.requestSubmit(button || undefined);
@@ -213,6 +214,7 @@
         forScript();
         $$('[data-bulk]').forEach(refreshBulk);
         showChosen();
+        askAgain();
         // A row that was moved lost the focus, and one that is gone took it along.
         if (row && document.activeElement !== had) {
           if (document.contains(had)) had.focus({ preventScroll: true });

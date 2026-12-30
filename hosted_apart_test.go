@@ -804,10 +804,10 @@ var keyOfAForm = regexp.MustCompile(`value="[\w-]{16,}"`)
 var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 
 // aRowsTime is a time as dbfail writes one, and madeInARow that, an id, the hash of a secret, a
-// number by which a write is known, and the address of a computer that sends asks from.
+// number by which a write is known (of 64 bits by chance, so it can be a short one), and the address of a computer that sends asks from.
 const aRowsTime = "2006-01-02 15:04:05 -0700 MST"
 
-var madeInARow = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000 UTC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|-?\d{15,}|198\.18\.1\d\d\.1\d\d`)
+var madeInARow = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000 UTC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|-?\d{11,}|198\.18\.1\d\d\.1\d\d`)
 
 // aGiftKey is the key of a freebie in a row about who got one, before the next id or the time until which it works.
 var aGiftKey = regexp.MustCompile(`(?m)^([+-] gift.*?)[A-Za-z0-9_-]{22,43}?(zz-|[01]?20\d\d-)`)

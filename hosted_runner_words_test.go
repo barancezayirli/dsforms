@@ -31,8 +31,10 @@ var mayBeSaid = map[string]string{
 	"The mail server said: ": "why somebody's address was refused, in the words of the server it is at: whoever wrote to them can correct it",
 }
 
-// speaksOfTheRunner names what a text says that only whoever runs the service could use.
+// speaksOfTheRunner names what a text says that only whoever runs the service could use. Its links
+// are left out: what stands in one is made by chance, and can look like a setting.
 func speaksOfTheRunner(text string) (found []string) {
+	text = someLink.ReplaceAllString(text, "")
 	for said, why := range mayBeSaid {
 		if why == "" {
 			found = append(found, fmt.Sprintf("%q is let through, and nobody said why", said))
@@ -64,7 +66,8 @@ func shown(a answer) string {
 func TestTheRunnersWordsAreKnown(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	for _, said := range []string{"The instance default is 6, set with SPAM_THRESHOLD.", "Check the server log.", "Set MCP_ENABLED=true to turn it on.", "It goes on, also after a restart.",
-		"Email sending isn't set up on this server.", "a self-hosted Formward instance"} {
+		"Email sending isn't set up on this server.", "a self-hosted Formward instance",
+		"Open https://forms.example/leave/x-A_MEIZPA-9, or set MCP_ENABLED."} {
 		if len(speaksOfTheRunner(said)) == 0 {
 			t.Errorf("%q is taken for words that somebody of the service can use", said)
 		}
@@ -90,7 +93,8 @@ func TestTheRunnersWordsAreKnown(t *testing.T) { // ORG-AC29
 			t.Errorf("the setting %s is taken for a word that somebody of the service can use", name)
 		}
 	}
-	for _, said := range []string{"The default is 6. Each form can have its own.", "Some data could not be loaded, so counts here may be wrong or missing.", "Default · 6", "Email sending is off just now."} {
+	for _, said := range []string{"The default is 6. Each form can have its own.", "Some data could not be loaded, so counts here may be wrong or missing.", "Default · 6", "Email sending is off just now.",
+		"To leave: https://forms.example/leave/x-A_MEIZPA-9 at any time."} { // T58: what stands in a link is made by chance
 		if found := speaksOfTheRunner(said); len(found) > 0 {
 			t.Errorf("%q is taken for the runner's: %v", said, found)
 		}

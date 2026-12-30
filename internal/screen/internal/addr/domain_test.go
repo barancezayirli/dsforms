@@ -1,6 +1,9 @@
 package addr
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // A rule for a domain takes the addresses of it and of those below it, however
 // they are written, and no text that only has the domain in it.
@@ -37,6 +40,25 @@ func TestAnAddressIsInItsDomainAndInNoOther(t *testing.T) { // T15-AC2
 	} {
 		if got := InDomain(tt.value, tt.domain); got != tt.in {
 			t.Errorf("T15-AC2 %q is in %s: %v, want %v", tt.value, tt.domain, got, tt.in)
+		}
+	}
+}
+
+// TestADomainIsReadWithoutTheDotAtItsEnd: it is read once. No rule has such a dot, so the domain
+// with it would be compared with every rule and match none.
+func TestADomainIsReadWithoutTheDotAtItsEnd(t *testing.T) { // T58
+	t.Parallel()
+	for value, want := range map[string][]string{
+		"ada@example.ru":            {"example.ru"},
+		"ada@example.ru.":           {"example.ru"},
+		"Ada <ada@example.ru.>":     {"example.ru"},
+		`"ada b"@example.ru.`:       {"example.ru"},
+		"ada@example.ru. (at work)": {"example.ru"},
+		"ada@ru.":                   {"ru."}, // 1.3.0 took it for an address
+		"example.ru.":               nil,
+	} {
+		if got := Hosts(value); !slices.Equal(got, want) {
+			t.Errorf("T58 the domains of %q are %q, want %q", value, got, want)
 		}
 	}
 }
