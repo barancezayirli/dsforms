@@ -99,6 +99,7 @@ test('TAG-AC2: the last message of a tag is untagged in its filter, and the list
   await untags('Ada');
   await page.keyboard.press('Escape');
   await expect(drawer(page).getByRole('dialog')).toHaveCount(0);
+  await expect(main(page).getByRole('link', { name: 'See all messages' }), 'T58: no row is left to have the focus').toBeFocused();
   await expect(main(page).getByRole('heading', { name: /^Nothing has the tag/ })).toContainText('big order');
   await expect(rows(page)).toHaveCount(0);
   await expect(line(page)).toHaveText([/^\s*All\s*3\s*$/, /^\s*urgent\s*1\s*$/]);
