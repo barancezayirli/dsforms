@@ -1091,7 +1091,7 @@ func wholeRest(over bool) []aWholeCell {
 func TestEachShareOfATableHasItsTest(t *testing.T) { // PAY-R14, PAY-AC14
 	t.Parallel()
 	code := ""
-	for _, file := range []string{"hosted_all_grid_test.go", "hosted_failed_grid_test.go", "hosted_note_kept_test.go"} {
+	for _, file := range []string{"hosted_all_grid_test.go", "hosted_failed_grid_test.go", "hosted_note_kept_test.go", "hosted_change_grid_test.go"} {
 		is, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -1112,9 +1112,9 @@ func TestEachShareOfATableHasItsTest(t *testing.T) { // PAY-R14, PAY-AC14
 		all := wholeRest(over)
 		return named(func(n int) string { return all[n].called() }, len(all))
 	}
-	kept, noted := keptCells(false), notedCells(false)
-	if len(kept) != 686 || len(noted) != 300 {
-		t.Errorf("%d and %d cells of what is noted before and after a purchase, want 686 and 300", len(kept), len(noted))
+	kept, noted, side := keptCells(false), notedCells(false), sideCells(false)
+	if len(kept) != 686 || len(noted) != 300 || len(side) != 275 {
+		t.Errorf("%d, %d and %d cells of what is noted before and after a purchase, and chosen beside the plan, want 686, 300 and 275", len(kept), len(noted), len(side))
 	}
 	for _, one := range []struct {
 		test, runs string
@@ -1123,6 +1123,7 @@ func TestEachShareOfATableHasItsTest(t *testing.T) { // PAY-R14, PAY-AC14
 	}{
 		{"WhatStripeTookIsKeptHoweverItEnded", "keptTable(t, support.Share(keptCells(false), %d, %d))", named(func(n int) string { return kept[n].called() }, len(kept)), 3},
 		{"WhatIsNotedAfterAPurchaseStays", "notedTable(t, support.Share(notedCells(false), %d, %d))", named(func(n int) string { return noted[n].called() }, len(noted)), 2},
+		{"WhatIsChosenBesideThePlanHoldsAroundTheTurn", "sideTable(t, support.Share(sideCells(false), %d, %d))", named(func(n int) string { return side[n].called(side[n].wish, side[n].noted) }, len(side)), 2},
 		{"WhileAPaymentIsMissing", "missingTable(t, support.Share(missingRest(t, false), %d, %d))", missing(false), 3},
 		{"WithStripeAwayWhileAPaymentIsMissing", "missingTable(t, support.Share(missingRest(t, true), %d, %d))", missing(true), 3},
 		{"WhateverIsChosenAroundTheFirst", "wholeTable(t, support.Share(wholeRest(true), %d, %d))", whole(true), 2},

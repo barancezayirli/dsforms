@@ -268,7 +268,8 @@ func places(a asked, stored []store.Mapped) []Option {
 			}
 			n, size = n+1, size+took
 		} else if !short(label) {
-			label = string([]rune(label)[:fields.MostOfAName])
+			r := []rune(label)
+			label = string(r[:sender.WholeSigns(r, fields.MostOfAName)])
 		}
 		add(ownPlace+f.Name, label)
 	}

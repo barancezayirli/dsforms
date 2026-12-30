@@ -128,7 +128,7 @@ the builder.
 
 `AGENTS.md` §7 holds this repository's own testing rules; where it says more than this guide, it wins.
 
-Coverage minimums (`make cover`: 90% for a sensitive package, 80% elsewhere) are checked before the release, not per task. Coverage shows a line ran, never that a test would notice it break: a package under its minimum gets tests for behaviour nobody checked, never tests that only run lines.
+Coverage minimums (`make cover`: 90% for a sensitive package, 80% elsewhere) are checked before the release, not per task, by the tests of all packages together. Coverage shows a line ran, never that a test would notice it break: a package under its minimum gets tests for behaviour nobody checked, never tests that only run lines.
 
 ## 10. Tooling
 

@@ -7,8 +7,13 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // The limits of a visitor's post.
@@ -35,10 +40,18 @@ var errNotInParts = errors.New("not a form in parts")
 type (
 	readAhead struct{} // the key of posted
 	posted    struct {
-		files map[string]string
+		files sentFiles
 		err   error
 	}
 )
+
+// sentFiles are the fields of a post that stand for chosen files.
+type sentFiles struct {
+	// named has each whose first filled value is a file, with the names of all its files.
+	named map[string]string
+	// typedToo are those of them that have a typed value as well.
+	typedToo map[string]bool
+}
 
 // ReadAhead reads a visitor's post before whoever answers it is asked, who then finds it
 // read, or why it can't be.
@@ -47,46 +60,74 @@ func ReadAhead(w http.ResponseWriter, r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), readAhead{}, posted{files, err}))
 }
 
+// tooLongToKeep says that values that are joined made a field longer than a field may be. A
+// value that is kept as it was sent is judged by the limit of the post alone.
+func tooLongToKeep(data map[string]string, sent url.Values) bool {
+	for _, value := range data {
+		if len(value) <= maxText {
+			continue
+		}
+		asSent := false
+		for _, values := range sent {
+			asSent = asSent || slices.Contains(values, value)
+		}
+		if !asSent {
+			return true
+		}
+	}
+	return false
+}
+
+// sentAs are the values of a name: those of the body where it has the name, else those of the
+// page's address.
+func sentAs(r *http.Request, name string) []string {
+	if values, inBody := r.PostForm[name]; inBody {
+		return values
+	}
+	return r.Form[name]
+}
+
 // readPost reads the fields of a visitor's post, sent as always, as
 // multipart/form-data or as JSON, into r.PostForm and r.Form as r.ParseForm does. files
-// holds the fields whose value stands for a chosen file, each with the file's
-// name alone. Nothing of what is in a file is kept.
-func readPost(w http.ResponseWriter, r *http.Request) (files map[string]string, err error) {
+// are the fields that stand for chosen files, with the files' names alone. Nothing of what
+// is in a file is kept.
+func readPost(w http.ResponseWriter, r *http.Request) (files sentFiles, err error) {
 	if read, ok := r.Context().Value(readAhead{}).(posted); ok {
 		return read.files, read.err
 	}
 	if saysJSON(r) {
-		return nil, readJSON(w, r)
+		return files, readJSON(w, r)
 	}
 	kind, params, kindErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kindErr != nil || kind != "multipart/form-data" {
 		r.Body = http.MaxBytesReader(w, r.Body, maxText)
-		return nil, r.ParseForm()
+		return files, r.ParseForm()
 	}
 	// For this kind ParseForm reads the address only.
 	if err := r.ParseForm(); err != nil {
-		return nil, err
+		return files, err
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPost)
 	if params["boundary"] == "" {
-		return nil, errNotInParts
+		return files, errNotInParts
 	}
 	files, err = readParts(r, params["boundary"])
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
-			return nil, large
+			return sentFiles{}, large
 		}
-		return nil, errNotInParts
+		return sentFiles{}, errNotInParts
 	}
 	putFirst(r)
 	return files, nil
 }
 
-func readParts(r *http.Request, boundary string) (map[string]string, error) {
+func readParts(r *http.Request, boundary string) (sentFiles, error) {
 	source := &partsSource{r: r.Body, end: "--" + boundary + "--"}
 	parts := multipart.NewReader(source, boundary)
-	files := map[string]string{}
+	files := sentFiles{named: map[string]string{}, typedToo: map[string]bool{}}
+	typed, bares := map[string]bool{}, map[string][]string{}
 	text := maxText
 	for n := 0; ; n++ {
 		source.room = roomForHead
@@ -97,24 +138,24 @@ func readParts(r *http.Request, boundary string) (map[string]string, error) {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return sentFiles{}, err
 		}
 		source.room = -1
 		if n == maxParts || headerSize(part) > maxHeaders {
-			return nil, errNotInParts
+			return sentFiles{}, errNotInParts
 		}
 		name, filename, isFile, chosen, err := disposition(part.Header.Get("Content-Disposition"))
 		if err != nil {
-			return nil, err
+			return sentFiles{}, err
 		}
 		if text -= len(name) + len(filename); text < 0 {
-			return nil, &http.MaxBytesError{Limit: maxText}
+			return sentFiles{}, &http.MaxBytesError{Limit: maxText}
 		}
 
 		var value, bare string
 		if isFile {
 			if _, err := io.Copy(io.Discard, part); err != nil {
-				return nil, err
+				return sentFiles{}, err
 			}
 			// An address to go to is never the name of a file.
 			if !chosen || name == "_redirect" {
@@ -123,22 +164,33 @@ func readParts(r *http.Request, boundary string) (map[string]string, error) {
 			bare = filename[strings.LastIndexAny(filename, `/\`)+1:]
 			value = strings.TrimPrefix(bare+" "+notKept, " ")
 		} else {
-			typed, err := io.ReadAll(io.LimitReader(part, int64(text)+1))
+			read, err := io.ReadAll(io.LimitReader(part, int64(text)+1))
 			if err != nil {
-				return nil, err
+				return sentFiles{}, err
 			}
-			if text -= len(typed); text < 0 {
-				return nil, &http.MaxBytesError{Limit: maxText}
+			if text -= len(read); text < 0 {
+				return sentFiles{}, &http.MaxBytesError{Limit: maxText}
 			}
-			value = string(typed)
+			value = string(read)
 		}
-		if _, seen := r.PostForm[name]; !seen && isFile {
-			files[name] = bare
+		switch {
+		case isFile:
+			// A file behind a typed value is not marked: of an address the typed one counts.
+			if !typed[name] {
+				files.named[name] = ""
+			}
+			bares[name] = append(bares[name], bare)
+		case !sender.Blank(value):
+			typed[name] = true
 		}
 		r.PostForm.Add(name, value)
 	}
 	// What stands after the last part counts to the whole.
 	_, err := io.Copy(io.Discard, r.Body)
+	for name := range files.named {
+		files.named[name] = fields.Joined(bares[name])
+		files.typedToo[name] = typed[name]
+	}
 	return files, err
 }
 

@@ -115,12 +115,20 @@ const said = await answer.json(); // {"success": true}
 ```
 
 A field may be text, a number, true or false, or a list of these, which counts as
-a field sent several times. Null counts as not sent. Nothing nested is taken, and
+a field sent [several times](#several-values-of-one-field). Null counts as not sent. Nothing nested is taken, and
 no name twice: the answer is 400 and names the field, or 413 for more than 64 KB.
 The checks, limits and results are those of a form. Cookies are not sent along.
 
 A script that sends a form, as `FormData` or `URLSearchParams`, adds the header
 `Accept: application/json` so that it gets an answer it reads.
+
+## Several values of one field
+
+Ticked boxes of one name, or a list in JSON, are kept together in the order sent,
+joined by ", ": "Design, Hosting, Support". Empty ones are left out and one that
+is there twice is kept once. An address (the field `email`, or one of the kind
+Email) is different: the first that is filled in is kept, and the others do
+nothing. What is joined may be 64 KB at most.
 
 ## HTML form options
 

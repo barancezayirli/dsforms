@@ -511,12 +511,23 @@ func TestAWriteThatIsCancelledGivesItsPlaceOn(t *testing.T) {
 						t.Errorf("F3 %s was refused: %v", want[i], err)
 					}
 				}
+				var err error
 				if place == 0 {
-					if err := q.ends("a cancelled write", leaves); err == nil {
-						want = append([]string{"cancelled"}, want...) // it was done before it was heard
+					err = q.ends("a cancelled write", leaves)
+				}
+				got := q.turns()
+				if place == 0 {
+					stored := slices.Contains(got, "cancelled") // it was done before it was heard
+					// The driver may say "cancelled" of a statement alone that has just ended, and is stored. What it says of a
+					// transaction is so. No write of the program can be cancelled: TestNoWriteOfTheProgramCanBeCancelled.
+					if stored != (err == nil) && (i > 0 || !stored) {
+						t.Errorf("F3 a cancelled write is stored: %v, and is said to have ended with: %v", stored, err)
+					}
+					if stored {
+						want = append([]string{"cancelled"}, want...)
 					}
 				}
-				if got := q.turns(); !slices.Equal(got, want) {
+				if !slices.Equal(got, want) {
 					t.Errorf("F3 the turns were %q, want %q", got, want)
 				}
 				q.waits(0)

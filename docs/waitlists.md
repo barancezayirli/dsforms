@@ -39,7 +39,8 @@ await fetch("https://your-formward-host/w/YOUR_WAITLIST_ID", {
 ```
 
 A field may be text, a number, true or false, or a list of these. Nothing nested
-is taken. A script that sends a form, as `FormData` or `URLSearchParams`, adds
+is taken. Several values of one field, from a list or from ticked boxes, are kept
+joined by ", ". Of `email` the first that is filled in is kept. A script that sends a form, as `FormData` or `URLSearchParams`, adds
 the header `Accept: application/json` so that it gets an answer it reads.
 
 ## What comes back
