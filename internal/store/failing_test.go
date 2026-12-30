@@ -194,6 +194,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"FieldRules":               func(w *world) (any, error) { return w.FieldRules("f1") },
 		"AddressRules":             func(w *world) (any, error) { return w.AddressRules([]string{"f1"}) },
+		"Postal":                   func(w *world) (any, error) { return w.Store.Postal() },
 		"NameChosen":               func(w *world) (any, error) { on, chosen, err := w.NameChosen(); return []bool{on, chosen}, err },
 		"Accepting": func(w *world) (any, error) {
 			rules, trap, err := w.Accepting("f1")

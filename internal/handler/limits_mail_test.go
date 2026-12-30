@@ -184,7 +184,7 @@ func TestAnEmailThatIsPostedWithoutEmailsInThePlan(t *testing.T) { // ORG-AC25, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	mail := url.Values{"subject": {"Doors open"}, "body": {"Come in, all of you."}, "people": {"3"}}
+	mail := url.Values{"subject": {"Doors open"}, "body": {"Come in, all of you."}, "people": {"3"}, "postal": {"1 Sample Street, 00000 Exampletown"}}
 	p.noEmails = true
 	for range 2 { // and pressed again
 		a := in.post("/admin/waitlists/w1/broadcast", mail)

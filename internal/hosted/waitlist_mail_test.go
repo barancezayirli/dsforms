@@ -290,6 +290,7 @@ func TestThePagesNoteAnEmailBeforeItIsWritten(t *testing.T) { // ORG-AC30, E4
 	const people = 3
 	noted := []string{}
 	writes := func(b store.Broadcast, shown int) (n int, err error) {
+		b.Postal = &aPostalAddress // without one they write nothing (T72 of phase 6)
 		f.fills(1, func(s *store.Store) error {
 			n, err = r.Waitlists(f.ids[1], aList{s, func() { noted = append(noted, f.noted()) }}).BroadcastToWaitlist(b, &shown)
 			return nil
