@@ -19,13 +19,12 @@ import (
 var asItIsTyped = map[string]string{
 	"handler.stepFormData.Target": "the field that it is changed in",
 	"handler.formEditData.Shown":  "what a save says again, on no page",
+	"handler.AccountState.Error":  "the new address of an account, which its owner has just typed",
+	"handler.accountData.Error":   "the same, on the page",
 	"handler.owedEmail.to":        "whom an email goes to, on no page",
-	"hosted.Background.failed":    "a count by address, on no page",
 	"hosted.asked.key":            "what an address is known by, on no page",
 	"hosted.asked.to":             "whom a link goes to, on no page",
 	"hosted.emailSent.to":         "whom an email goes to, on no page",
-	"hosted.unnamed.err":          "why an email did not go, for the log",
-	"hosted.unnamed.said":         "why an email did not go, for the log",
 }
 
 func TestNoPageShowsAnAddressAsItIsTyped(t *testing.T) { // TAG-AC9, E9, T58

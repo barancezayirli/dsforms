@@ -10,7 +10,8 @@ import (
 // Filled is what can have something of the values of from, those of but aside: the fields of our types, by
 // "store.Step.Target", and the functions that are given it, by "handler.tell". The values are fields as
 // well, or what a function gives back. What a function of but is given is not followed into it, and what it
-// gives back is another text. A name that the program has no more fails.
+// gives back is another text. An error is followed neither: it says what went wrong in the words of whoever
+// found it, a server among them. A name that the program has no more fails.
 func (p *Program) Filled(t *testing.T, from, but []string) map[string]bool {
 	t.Helper()
 	fields, functions := map[types.Object]string{}, map[int]string{}
@@ -58,7 +59,9 @@ func (p *Program) Filled(t *testing.T, from, but []string) map[string]bool {
 	for name := range maps.Keys(missing) {
 		t.Errorf("astcheck: the program has no %s", name)
 	}
-	all, got := map[string]bool{}, p.Flow(Text, stop...).from(start)
+	thrown := types.Universe.Lookup("error").Type()
+	words := func(t types.Type) bool { return Text(t) && (t == nil || !types.Identical(t, thrown)) }
+	all, got := map[string]bool{}, p.Flow(words, stop...).from(start)
 	for k, n := range p.ids {
 		if name, back := named(k); name != "" && !back {
 			if _, has := got[n]; has {
