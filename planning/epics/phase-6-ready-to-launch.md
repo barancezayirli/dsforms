@@ -72,6 +72,7 @@ Builder: adapter-builder · strict review
 - LCH-R14: suspended while a step, an email and a list of 1,000 are under way, stopped at any point → the next one is not sent; restored → each goes on once (E7)
 - LCH-R14: it pays: suspended, the 1st, restored; Stripe away at each step; a failed payment, a dispute, a smaller plan that waits → paused, not charged, charged from the next 1st; tried again until done (E8)
 - LCH-R11: twice, by two at once, one that is being deleted, one that is not there → one end, one email (E9)
+- LCH-R13: the service stops between the deed and its line → both are there or neither
 - LCH-AC13: every way in, done and refused → a line with its end; no name, address or text in any (E13)
 - LCH-AC11: owner, admin and member open any page → as drawn; export goes on for the owner alone
 - LCH-R11: `formward org suspend` and `org open` for when there is no agent → the same (default)
