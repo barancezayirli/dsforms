@@ -328,6 +328,12 @@ func (x *stopping) round(times theTimesOfStops) {
 		}
 		return byForce
 	})
+	var left []*aVisit // what the stop before had left, chosen before any of them is under way
+	for _, v := range x.visits {
+		if v.asked && !slices.Contains(visits, v) {
+			left = append(left, v)
+		}
+	}
 	var all sync.WaitGroup
 	for i, v := range visits {
 		all.Go(func() {
@@ -335,10 +341,8 @@ func (x *stopping) round(times theTimesOfStops) {
 			x.tags(site, v)
 		})
 	}
-	for _, v := range x.visits { // what the stop before had left
-		if v.asked && !slices.Contains(visits, v) {
-			all.Go(func() { x.tags(site, v) })
-		}
+	for _, v := range left {
+		all.Go(func() { x.tags(site, v) })
 	}
 	all.Wait()
 	x.goesOn(ended)

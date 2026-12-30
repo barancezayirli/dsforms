@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -26,10 +28,26 @@ func (c toolCall) changes() bool {
 	return c.scope != "read" && !slices.Contains([]string{"list_tags", "get_form", "try_block_rule"}, c.tool)
 }
 
-// oursAlone says whether a failure is one that the agent hears of in our words alone: of a tool that tags or sets
-// up, and of any while it looks whether the token reaches the form.
-func (c toolCall) oursAlone(said string) bool {
-	return c.scope == "tag" || c.scope == "setup" || strings.Contains(said, "reading forms") && slices.Contains([]string{"mark_all_read", "empty_quarantine"}, c.tool)
+// ofOurs is what the agent is told where the database fails: of one message among several beside that message.
+func (c toolCall) ofOurs(text string) string {
+	if c.tool == "tag_submissions" {
+		return "This could not be saved. Call again for this one."
+	}
+	return text
+}
+
+// everyToolIsCalled fails for a tool on the list that has no line in toolCalls.
+func (h *harness) everyToolIsCalled(t *testing.T) {
+	t.Helper()
+	tools, err := h.connect(t).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if !slices.ContainsFunc(toolCalls, func(c toolCall) bool { return c.tool == tool.Name }) {
+			t.Errorf("T15-AC2 the tool %s is not looked at: it needs a line in toolCalls", tool.Name)
+		}
+	}
 }
 
 // toolCalls is one of every tool, or some.
@@ -111,83 +129,85 @@ func (h *harness) again(t *testing.T) {
 }
 
 // An agent acts on what it is told. When the database can't be read it is told
-// that the request failed: never an empty list or a zero, and never that
-// something was done which was not.
-func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T15-AC2
-	t.Parallel()
-	all := newHarness(t, thePermissions...)
-	tools, err := all.connect(t).ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	looked := map[string]bool{}
+// that the request failed: never an empty list or a zero, never that something
+// was done which was not, and never the error itself, which is for the log. It
+// stands alone, since it reads what the whole process logs. The tools are tried beside
+// each other, and the calls of one after another: a line of the log names its tool.
+func TestAnAgentIsToldThatARequestFailedWhicheverQueryFails(t *testing.T) { // T15-AC2, TAG-R5
+	logged := ownprocess.LogOf(t)
+	newHarness(t, thePermissions...).everyToolIsCalled(t)
+	calls := map[string][]toolCall{}
 	for _, c := range toolCalls {
-		looked[c.tool] = true
+		calls[c.tool] = append(calls[c.tool], c)
 	}
-	for _, tool := range tools.Tools {
-		if !looked[tool.Name] {
-			t.Errorf("T15-AC2 the tool %s is not looked at: it needs a line in toolCalls", tool.Name)
-		}
-	}
-	for i, c := range toolCalls {
-		t.Run(fmt.Sprint(i+1, " ", c.tool), func(t *testing.T) {
+	for tool, its := range calls {
+		t.Run(tool, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, thePermissions...)
-			h.seed(t)
-			h.again(t)
-			first := dbfail.Keep(t, h.store.DB())
-			session := h.connect(t)
-			before := h.kept(t)
-			good := call(t, session, c.tool, c.args)
-			if good.IsError {
-				t.Fatalf("T15-AC2 %s fails with every query answered: %s", c.tool, resultText(good))
-			}
-			after, whole := h.kept(t), resultText(good)
-			if changes := c.changes(); (after != before) != changes {
-				t.Fatalf("T15-AC2 %s changes something: %v, want %v\nbefore:\n%s\nafter:\n%s", c.tool, after != before, changes, before, after)
-			}
-
-			q := dbfail.Watch(t, h.store.DB())
-			var failed bool
-			var said string
-			failures := 0
-			q.Each(t, func() {
-				if c.changes() {
-					q.Unwatched(first.Back)
-				}
-				res := call(t, session, c.tool, c.args)
-				failed, said = res.IsError, resultText(res)
-			}, func(refused string) {
-				now := before
-				q.Unwatched(func() {
-					if first.Changed() != "" { // or there is nothing to read
-						now = h.kept(t)
-					}
-				})
-				if failed {
-					failures++
-					if now != before {
-						t.Errorf("T15-AC2 %s, %s: the agent is told %q, but it was done:\n%s", c.tool, refused, said, now)
-					}
-					if strings.TrimSpace(said) == "" || strings.HasPrefix(said, "no ") {
-						t.Errorf("T15-AC2 %s, %s: the agent is told %q, as if what it asks for were not there", c.tool, refused, said)
-					}
-					if c.oursAlone(said) && strings.Contains(said, dbfail.Word) {
-						t.Errorf("TAG-R5 %s, %s: the agent is told %q, which is the error of the database in its own words", c.tool, refused, said)
-					}
-					return
-				}
-				if now != after {
-					t.Errorf("T15-AC2 %s, %s: the agent is told that it was done, and it was not:\n%s", c.tool, refused, now)
-				}
-				if !c.changes() && said != whole {
-					t.Errorf("T15-AC2 %s, %s: the agent is told %.300q as if that were all, want a failure", c.tool, refused, said)
-				}
-			})
-			if failures == 0 {
-				t.Errorf("T15-AC2 %s never fails, whichever query is refused", c.tool)
+			for _, c := range its {
+				c.failsAtEach(t, logged)
 			}
 		})
+	}
+}
+
+// failsAtEach makes the call with each of its queries refused in turn.
+func (c toolCall) failsAtEach(t *testing.T, logged *ownprocess.Said) {
+	t.Helper()
+	h := newHarness(t, thePermissions...)
+	h.seed(t)
+	h.again(t)
+	first := dbfail.Keep(t, h.store.DB())
+	session := h.connect(t)
+	before := h.kept(t)
+	good := call(t, session, c.tool, c.args)
+	if good.IsError {
+		t.Fatalf("T15-AC2 %s fails with every query answered: %s", c.tool, resultText(good))
+	}
+	after, whole := h.kept(t), resultText(good)
+	if changes := c.changes(); (after != before) != changes {
+		t.Fatalf("T15-AC2 %s changes something: %v, want %v\nbefore:\n%s\nafter:\n%s", c.tool, after != before, changes, before, after)
+	}
+
+	q := dbfail.Watch(t, h.store.DB())
+	var failed bool
+	var said string
+	failures, until := 0, 0 // the log until this call
+	q.Each(t, func() {
+		if c.changes() {
+			q.Unwatched(first.Back)
+		}
+		until = len(logged.String())
+		res := call(t, session, c.tool, c.args)
+		failed, said = res.IsError, resultText(res)
+	}, func(refused string) {
+		now := before
+		q.Unwatched(func() {
+			if first.Changed() != "" { // or there is nothing to read
+				now = h.kept(t)
+			}
+		})
+		if failed {
+			failures++
+			if now != before {
+				t.Errorf("T15-AC2 %s, %s: the agent is told %q, but it was done:\n%s", c.tool, refused, said, now)
+			}
+			if want := c.ofOurs(notDone); !strings.Contains(said, want) || strings.Contains(said, dbfail.Word) {
+				t.Errorf("TAG-R5 %s, %s: the agent is told %q, want %q and nothing of the error", c.tool, refused, said, want)
+			}
+			if in := logged.String()[until:]; !regexp.MustCompile(`mcp: (` + c.tool + `\b|whose agent ).*` + dbfail.Word).MatchString(in) {
+				t.Errorf("T15-AC2 %s, %s: the agent is told that it failed, and the log says %q, want the error", c.tool, refused, in)
+			}
+			return
+		}
+		if now != after {
+			t.Errorf("T15-AC2 %s, %s: the agent is told that it was done, and it was not:\n%s", c.tool, refused, now)
+		}
+		if !c.changes() && said != whole {
+			t.Errorf("T15-AC2 %s, %s: the agent is told %.300q as if that were all, want a failure", c.tool, refused, said)
+		}
+	})
+	if failures == 0 {
+		t.Errorf("T15-AC2 %s never fails, whichever query is refused", c.tool)
 	}
 }
 
