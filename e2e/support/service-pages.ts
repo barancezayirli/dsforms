@@ -1443,6 +1443,10 @@ export const ofTheService: ServiceState[] = [
   // Agents.
   { name: 'tokens, with a plan that has no agents', template: 'tokens.html', who: owner, path: at('/admin/tokens'), drawn: 'settings.tokens.plan', holds: noAgents },
   { name: 'tokens, with a plan that has no agents, for a member', template: 'tokens.html', who: member, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with whom to ask in place of the button' }, holds: noAgents },
+  { name: 'skills', template: 'skills.html', who: owner, path: at('/admin/skills'), drawn: 'settings.skills.on' },
+  { name: 'skills, for a member', template: 'skills.html', who: member, path: at('/admin/skills'), drawn: { not: '"settings.skills.on" with who can help in place of the buttons of what only owners and admins do' } },
+  { name: 'skills, with a plan that has no agents', template: 'skills.html', who: owner, path: at('/admin/skills'), drawn: { not: '"settings.skills.off" with the box of "settings.tokens.plan"' }, holds: noAgents },
+  { name: 'skills, with a plan that has no agents, for a member', template: 'skills.html', who: member, path: at('/admin/skills'), drawn: { not: '"settings.skills.off" with the box of "settings.tokens.plan", and whom to ask in place of its button' }, holds: noAgents },
   { name: 'an app asks, of somebody in two organizations', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: 'settings.approve.org', act: asked },
   { name: 'an app asks, with mistakes', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: { not: '"settings.approve.errors" with the choice of "settings.approve.org"' }, act: async (here) => {
     await asked(here);

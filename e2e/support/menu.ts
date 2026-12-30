@@ -10,6 +10,7 @@ export const places: [name: string, path: string][] = [
   ['Filter rules', '/admin/rules'],
   ['Users', '/admin/users'],
   ['API tokens', '/admin/tokens'],
+  ['Agent skills', '/admin/skills'],
   ['Settings', '/admin/settings/branding'],
   ['Backups', '/admin/backups'],
 ];

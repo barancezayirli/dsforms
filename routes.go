@@ -641,6 +641,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Send).Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
 		may(roles.Name).Get("/admin/settings/branding", brandingHandler.Page)
 		may(roles.Name).Post("/admin/settings/branding", brandingHandler.Save)
+		may(roles.OwnTokens).Get("/admin/skills", tokensHandler.SkillsPage)
+		may(roles.OwnTokens).Get("/admin/skills/{file}", tokensHandler.SkillFile)
 		may(roles.OwnTokens).Get("/admin/tokens", tokensHandler.Page)
 		may(roles.OwnTokens).Get("/admin/tokens/new", tokensHandler.NewPage)
 		may(roles.OwnTokens).Post("/admin/tokens", tokensHandler.Create)

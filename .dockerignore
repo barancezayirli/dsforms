@@ -1,4 +1,4 @@
-# What the image is not built from. The build needs the Go source, templates/ and
+# What the image is not built from. The build needs the Go source, templates/, skills/ and
 # static/; the version comes in as the VERSION build argument, not from .git.
 .git/
 .claude/

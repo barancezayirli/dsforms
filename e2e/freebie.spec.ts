@@ -1,13 +1,13 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import type { Dialog, Download, Page } from '@playwright/test';
+import type { Dialog, Page } from '@playwright/test';
 import { comes } from './support/comes.ts';
 import { expectAccessible, expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { emailsEnded } from './support/happened.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { getsOne, gives, newForm } from './support/made.ts';
-import { button, field, main, says, tabsTo } from './support/parts.ts';
+import { button, contentOf, field, fileOf, main, says, tabsTo } from './support/parts.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -20,16 +20,8 @@ const files = (page: Page) => main(page).locator('input[type=file]');
 const pdf = (name: string, buffer: Buffer) => ({ name, mimeType: 'application/pdf', buffer });
 const section = (form: string) => `/admin/forms/${form}/freebie`;
 
-async function contentOf(file: Download): Promise<Buffer> {
-  const parts: Buffer[] = [];
-  for await (const part of await file.createReadStream()) parts.push(part as Buffer);
-  return Buffer.concat(parts);
-}
 /** Presses "Download" in the page or a frame of it, and says what comes. */
-async function downloads(page: Page, within: Pick<Page, 'getByRole'> = page): Promise<{ name: string; content: Buffer }> {
-  const [file] = await Promise.all([page.waitForEvent('download'), within.getByRole('link', { name: 'Download' }).click()]);
-  return { name: file.suggestedFilename(), content: await contentOf(file) };
-}
+const downloads = (page: Page, within: Pick<Page, 'getByRole'> = page) => fileOf(within.getByRole('link', { name: 'Download' }));
 /** Opens where the first freebie is chosen, as somebody does who has none yet. */
 async function adds(page: Page, form: string): Promise<void> {
   await page.goto(section(form));

@@ -69,6 +69,7 @@ var theTable = []struct {
 	{"Delete the organization, which an owner alone does (PAY-R21, PAY-AC36)", false, []string{"GET /admin/organization/delete", "POST /admin/organization/delete"}},
 	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},
 	{"Access tokens and connected apps: own ones", true, []string{"GET /admin/tokens", "GET /admin/tokens/new", "POST /admin/tokens", "POST /admin/tokens/{id}/delete", "POST /admin/tokens/grants/{id}/delete"}},
+	{"The skills for one's own agent, which are the same for everybody (TAG-R8)", true, []string{"GET /admin/skills", "GET /admin/skills/{file}"}},
 }
 
 // ofOrganizations are the routes that only the service has.

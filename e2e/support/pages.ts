@@ -51,6 +51,7 @@ export const pages: PageEntry[] = [
   { name: 'quarantine, nothing held', route: '/admin/quarantine', path: '/admin/quarantine', ...empty },
   { name: 'rules, none', route: '/admin/rules', path: '/admin/rules', ...empty },
   { name: 'tokens, none', route: '/admin/tokens', path: '/admin/tokens', ...empty },
+  { name: 'skills', route: '/admin/skills', path: '/admin/skills', ...empty },
   { name: 'search, no words', route: '/admin/search', path: '/admin/search', ...empty },
   { name: 'new form', route: '/admin/forms/new', path: '/admin/forms/new', ...empty },
   { name: 'new waitlist', route: '/admin/waitlists/new', path: '/admin/waitlists/new', ...empty },
@@ -111,7 +112,7 @@ export const templates: Record<string, string> = {
   '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
-  '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html',
+  '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html', '/admin/skills': 'skills.html',
   '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html', '/admin/twenty': 'twenty.html',
 };
 
@@ -1035,6 +1036,8 @@ export const states: State[] = [
     await main(at.page).getByText('Only the ones I choose').click();
     await send({ Name: '   ' }, 'Make the token', /Type a name|name/i)(at);
   } },
+  { name: 'skills, agents switched off', template: 'skills.html', path: '/admin/skills', data: 'new', env: { MCP_ENABLED: 'false', MCP_OAUTH: 'false' } },
+  { name: 'skills, where no app can ask to be let in', template: 'skills.html', path: '/admin/skills', data: 'new', env: { MCP_OAUTH: 'false' } },
   { name: 'consent, an app that asks for all of it', template: 'oauth_consent.html', path: (d) => `${d.consent.path}&scope=read+write+delete+tag+setup`, data: 'full' },
   { name: 'consent, with mistakes', template: 'oauth_consent.html', path: (d) => d.consent.path, data: 'full', act: async ({ page }) => {
     await page.getByRole('checkbox', { name: /^Read / }).uncheck();
