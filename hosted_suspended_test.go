@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
@@ -683,5 +685,70 @@ func TestAPageWithoutTheMenuHasTheScriptsOfOneWithIt(t *testing.T) { // LCH-R14,
 	}
 	if compared < 5 {
 		t.Errorf("only %d pages were compared: %q", compared, slices.Sorted(maps.Keys(pages)))
+	}
+}
+
+// TestAVisitorsWayAsksTheMainDatabaseOnce for whose an address is and whether it is suspended, and then for what the plan
+// allows, as before there were suspensions. What is asked in between can lose a message that is there already: this is
+// how TestAMessageIsKeptWhenThePlanCanNotBeRead was broken. The numbers are those of the version before (b5b28f79).
+func TestAVisitorsWayAsksTheMainDatabaseOnce(t *testing.T) { // LCH-R14, ORG-AC19, E4, design E6
+	t.Parallel()
+	h := theService(t, nil)
+	q := dbfail.Watch(t, h.main.DB())
+	q.OfTheRequestAlone()
+	n := 100
+	asks := func(method, path, accept, kind, body string) func() answer {
+		return func() answer {
+			n++
+			req := httptest.NewRequest(method, site+path, strings.NewReader(body))
+			req.Header.Set("X-Forwarded-For", fmt.Sprintf("2001:db8:62::%x", n))
+			req.Header.Set("Origin", "https://shop.example")
+			req.Header.Set("Accept", accept)
+			if body != "" {
+				req.Header.Set("Content-Type", kind)
+			}
+			if method == http.MethodOptions {
+				req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+			}
+			return newVisitor(t, h).send(req)
+		}
+	}
+	const asked = "application/json"
+	for what, way := range map[string]struct {
+		does func() answer
+		asks int
+	}{
+		"a form of a page":           {asks("POST", "/f/zz-acme-f", chrome, urlencoded, "message=zz-a"), 3},
+		"a form by a script":         {asks("POST", "/f/zz-acme-f", asJSON, urlencoded, "message=zz-b"), 3},
+		"a form as JSON":             {asks("POST", "/f/zz-acme-f", asJSON, asked, `{"message":"zz-c"}`), 3},
+		"spam":                       {asks("POST", "/f/zz-acme-f", chrome, urlencoded, spam+"zz-d"), 2},
+		"a waitlist of a page":       {asks("POST", "/w/zz-acme-w", chrome, urlencoded, "email=zz-e@example.org"), 2},
+		"a waitlist by a script":     {asks("POST", "/w/zz-acme-w", asJSON, asked, `{"email":"zz-f@example.org"}`), 2},
+		"a browser that asks before": {asks("OPTIONS", "/f/zz-acme-f", "*/*", "", ""), 0},
+		"the same of a waitlist":     {asks("OPTIONS", "/w/zz-acme-w", "*/*", "", ""), 0},
+		"the page of a form":         {asks("GET", "/f/zz-acme-f/form", chrome, "", ""), 2},
+		"the page of thanks":         {asks("GET", "/f/zz-acme-f/thanks", chrome, "", ""), 2},
+	} {
+		a := way.does() // the organization is open from now on
+		if a.status >= 400 {
+			t.Fatalf("%s is answered %d, so this tests nothing: %.200q", what, a.status, a.body)
+		}
+		h.settled()
+		if got := q.During(nil, func() { a = way.does() }); got != way.asks {
+			t.Errorf("ORG-AC19 for %s the main database is asked %d times, want %d: %q", what, got, way.asks, q.Who())
+		}
+		if a.status >= 400 {
+			t.Errorf("ORG-AC19 %s is answered %d: %.200q", what, a.status, a.body)
+		}
+		h.settled()
+		if way.asks < 2 {
+			continue // there is no question after the first
+		}
+		// Whatever is asked after the first question loses nobody anything.
+		q.During(func(at int) bool { return at > 1 }, func() { a = way.does() })
+		if a.status >= 400 {
+			t.Errorf("ORG-AC19 %s, where the main database fails after the first question, is answered %d: %.200q", what, a.status, a.body)
+		}
+		h.settled()
 	}
 }

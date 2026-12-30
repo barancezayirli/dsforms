@@ -38,6 +38,9 @@ type Confirmations struct {
 	// Halted says that nothing more is to be written of this data: it is being deleted. A
 	// stop is not that. nil is never.
 	Halted func() bool
+	// Stale says of a sign-up that came then that it is not written to any more; it stays on its list. nil
+	// says it of none.
+	Stale func(came time.Time) bool
 	// Rounds says that All is what tries again, and so has to wait between two tries.
 	Rounds bool
 
@@ -64,7 +67,7 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 	if err != nil {
 		return errors.Join(err, c.Store.UnclaimEntry(entry.ID))
 	}
-	if c.Mail == nil || list.ConfirmSubject == "" {
+	if c.Mail == nil || list.ConfirmSubject == "" || c.Stale != nil && c.Stale(entry.CreatedAt) {
 		return c.Store.EntrySent(entry.ID)
 	}
 	done := c.Work.Begin("email")

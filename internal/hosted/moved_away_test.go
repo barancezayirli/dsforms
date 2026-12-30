@@ -20,7 +20,7 @@ import (
 // Something is noted here to be ended or given back, and before it is done somebody at Stripe gives that
 // subscription to another organization, or takes its organization away (T31). Whose it is by then is what
 // counts. What is expected comes from PAY-R14, PAY-R16, PAY-AC3, PAY-AC32 and PAY-AC37, the design's E6,
-// E18 and E23, and what was found of T31 (R1 to R3). The drivers are in second_refused_test.go,
+// E18 and E23, what was found of T31 (R1 to R3), and of a suspension LCH-R14 and E8. The drivers are in second_refused_test.go,
 // removing_test.go, failed_test.go and paid_back_test.go.
 
 // choseAnEnd is an end that the owner of organization 0 chose and that Stripe hasn't answered for.
@@ -160,6 +160,50 @@ var waysToEnd = map[string]aWay{
 		}
 		return moving{x, posts, false}
 	}},
+	// What a suspension ends or gives back goes by the log, which names no subscription: it is whatever
+	// Stripe says is the organization's at that moment.
+	"it was bought while its organization is suspended, and is to be ended": {note: "LogLine", by: "forDeed",
+		makes: func(t *testing.T) moving { return boughtSuspended(t, noEnd) }},
+	"it was bought while its organization is suspended and has ended, and its money is to go back": {note: "LogLine", by: "forDeed",
+		makes: func(t *testing.T) moving { return boughtSuspended(t, backTo) }},
+	"what was paid for it while its organization is suspended is to go back": {note: "LogLine", by: "forDeed",
+		makes: func(t *testing.T) moving { return paidSuspended(t) }},
+	"what was paid for it in a suspension that is over is still to go back": {note: "LogLine", by: "forDeed", makes: func(t *testing.T) moving {
+		x := paidSuspended(t)
+		x.at(x.now().Add(time.Hour))
+		x.restores(0)
+		x.r.turn()
+		return x
+	}},
+}
+
+// boughtSuspended is Small that was bought for an organization that is suspended, while Stripe doesn't take
+// such a request.
+func boughtSuspended(t *testing.T, match string) moving {
+	t.Helper()
+	s, r := opensAt(t, 2, march)
+	s.suspends(0)
+	r.turn()
+	s.at(march.Add(time.Hour))
+	mended := s.stripe.Breaks(match, stripetest.Away)
+	customer, subscription := s.buys(0, "small")
+	x := ready{nil, s, r, customer, subscription}
+	x.heard(r)
+	return moving{x, mended, false}
+}
+
+// paidSuspended is an extra that was paid for while the organization is suspended, and Stripe doesn't take
+// that it goes back.
+func paidSuspended(t *testing.T) moving {
+	t.Helper()
+	x := twoOf(t, stripetest.Good, "small")
+	x.suspends(0)
+	x.r.turn()
+	x.at(x.now().Add(time.Hour))
+	mended := x.stripe.Breaks(backTo, stripetest.Away)
+	x.changesTo(x.subscription, "small", "mail")
+	x.heard(x.r)
+	return moving{x, mended, false}
 }
 
 // twoOf is a service with two organizations, of which the first one pays for these.
@@ -330,6 +374,7 @@ func TestWhatIsOfAnotherOrganizationByNowIsLeftAlone(t *testing.T) { // PAY-R14,
 				}
 				if strings.HasPrefix(is, "active") {
 					x.is("T31 R2 the other one has", x.gets(1), has(strings.Fields(x.itemsThere(x.subscription))))
+					x.pausedIs("LCH-R14 with the other one", false, x.subscription) // as a suspension may have left it
 				}
 				for _, one := range x.written()[told:] {
 					if saysItEnded.MatchString(one) {
