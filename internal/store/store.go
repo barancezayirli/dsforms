@@ -147,6 +147,9 @@ func migrateTables(db *sql.DB) error {
 	if err := runAlterMigrations(db); err != nil {
 		return err
 	}
+	if err := offForBefore(db); err != nil {
+		return err
+	}
 	return runSearchMigrations(db)
 }
 

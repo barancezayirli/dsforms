@@ -36,7 +36,7 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	}
 	found, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (one now, err error) {
 		return one, row.Scan(&one.id, &one.there, &one.on, &one.off)
-	}, "SELECT r.id, s.id IS NOT NULL, COALESCE(s.is_on, 0), "+runIsTakenOff+
+	}, "SELECT r.id, s.id IS NOT NULL, COALESCE("+stepOn+", 0), "+runIsTakenOff+
 		" FROM runs r LEFT JOIN steps s ON s.id = r.step_id WHERE r.submission_id = ?", submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("the steps of its runs: %w", err)

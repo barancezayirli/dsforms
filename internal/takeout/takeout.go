@@ -167,6 +167,9 @@ func (f *file) all(organization string, members []service.Membership) error {
 	if err := f.happened(); err != nil {
 		return err
 	}
+	if err := f.tags(); err != nil {
+		return err
+	}
 	if err := f.waitlists(lists); err != nil {
 		return err
 	}
@@ -332,15 +335,15 @@ func (f *file) freebies() error {
 			continue
 		}
 		at := ""
-		if one.Link == "" {
+		if one.Link == "" && one.Size > 0 { // one with a link that waits and nothing else has no file
 			files++
 			at = "freebies/" + strconv.Itoa(files) + " " + kept(freebie.Name(one.Name))
 		}
 		all = append(all, given{form.Name, one, at})
 	}
-	if err := f.sheet("freebies.csv", []string{"form_id", "form", "name", "link", "file", "size", "subject", "body", "since"},
+	if err := f.sheet("freebies.csv", []string{"form_id", "form", "name", "link", "file", "size", "subject", "body", "since", "link_waits", "link_by"},
 		rowsOf(all, func(g given) []string {
-			return []string{g.FormID, g.form, g.Name, g.Link, g.file, strconv.FormatInt(g.Size, 10), g.Subject, g.Text, sheet.Stamp(g.Since)}
+			return []string{g.FormID, g.form, g.Name, g.Link, g.file, strconv.FormatInt(g.Size, 10), g.Subject, g.Text, sheet.Stamp(g.Since), g.LinkWaits, g.LinkBy}
 		})); err != nil {
 		return err
 	}

@@ -209,9 +209,9 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		if err != nil {
 			return err
 		}
-		// Its step was off while somebody was at it, and may be on again since.
-		if r.Why == WhyOff {
-			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
+		// Its step was off, or its tag gone, while somebody was at it, and may be there again since.
+		if r.Why == WhyOff || r.Why == WhyUntagged {
+			return endOut(tx, id, r.Why, now)
 		}
 		// A claim that ended is that of a worker that did not live to say what came of it.
 		if !r.ClaimedUntil.IsZero() && r.Tries >= RunTries {
@@ -223,7 +223,7 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 		kind, on, target := r.Kind, true, ""
 		// The email of a freebie is of no step.
 		if r.StepID != string(StepFreebie) {
-			err = tx.QueryRow("SELECT kind, is_on, target FROM steps WHERE id = ?", r.StepID).Scan(&kind, &on, &target)
+			err = tx.QueryRow("SELECT kind, "+stepOn+", target FROM steps WHERE id = ?", r.StepID).Scan(&kind, &on, &target)
 		}
 		switch {
 		case errors.Is(err, ErrNotFound):
@@ -282,6 +282,14 @@ func endRun(q dbconn.ExecQuerier, id string, state RunState, why Why, said strin
 	return err
 }
 
+// outSaid is what is said of a run that was marked while somebody was at it.
+var outSaid = map[Why]string{WhyOff: "The step is switched off", WhyUntagged: ""}
+
+// endOut leaves out a run for what it was marked with.
+func endOut(q dbconn.ExecQuerier, id string, why Why, now time.Time) error {
+	return endRun(q, id, RunIsOut, why, outSaid[why], now)
+}
+
 // ofSpam says whether the message of a run that waits was marked as spam.
 func ofSpam(q dbconn.ExecQuerier, id string) (waits, spam bool, err error) {
 	err = q.QueryRow("SELECT EXISTS (SELECT 1 FROM submissions WHERE id = r.submission_id AND is_held = ?) "+
@@ -298,16 +306,23 @@ func (s *Store) RunDone(id, said string, now time.Time) error {
 }
 
 // RunFailed notes that a claimed run failed. again is when it is tried once more; zero is never.
-// Of a message that was marked as spam meanwhile it is left out. With WhyPutOff it has not
+// Of a message that was marked as spam meanwhile it is left out, and so is one whose step was
+// switched off, or whose tag was taken off. With WhyPutOff it has not
 // failed: it waits until again, as the other program asked, its claim was no try, and PutOff
 // keeps the first time that this was so. A run that waits has not ended, so ended_at holds it.
 func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time) error {
 	return s.write("run failed", func(tx *sql.Tx) error {
 		waits, spam, err := ofSpam(tx, id)
-		switch {
-		case err != nil || !waits:
+		if err != nil || !waits {
 			return err
-		case spam:
+		}
+		mark, err := markedOut(tx, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		// Not as spam: "Not spam" would have it wait again, without its tag.
+		case spam && mark != WhyUntagged:
 			return endRun(tx, id, RunIsOut, WhySpam, said, now)
 		case again.IsZero():
 			if why == "" {
@@ -315,11 +330,8 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 			}
 			return endRun(tx, id, RunFails, why, said, now)
 		}
-		if off, err := markedOff(tx, id); err != nil || off {
-			if err != nil {
-				return err
-			}
-			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
+		if mark != "" {
+			return endOut(tx, id, mark, now)
 		}
 		if why == WhyPutOff {
 			// The try of its claim is given back, and the first time stays.
@@ -334,9 +346,14 @@ func (s *Store) RunFailed(id string, why Why, said string, now, again time.Time)
 	})
 }
 
-// markedOff says whether the step of a run was switched off while somebody was at it.
-func markedOff(q dbconn.ExecQuerier, id string) (off bool, err error) {
-	return off, q.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND why = ?)", id, WhyOff).Scan(&off)
+// markedOut is why a run is not tried again, where its step was switched off or its tag taken off
+// while somebody was at it, else "".
+func markedOut(q dbconn.ExecQuerier, id string) (why Why, err error) {
+	err = q.QueryRow("SELECT why FROM runs WHERE id = ? AND why IN (?, ?)", id, WhyOff, WhyUntagged).Scan((*text)(&why))
+	if errors.Is(err, ErrNotFound) {
+		return "", nil
+	}
+	return why, err
 }
 
 // RunLeftOut notes that a claimed run is not done, for good.
@@ -364,23 +381,24 @@ func (s *Store) RunPutBack(id string, notBefore time.Time) error {
 			WhyPutOff, stamp(notBefore), id); err != nil {
 			return err
 		}
-		if spam {
+		mark, err := markedOut(tx, id)
+		switch {
+		case err != nil:
+			return err
+		case spam && mark != WhyUntagged:
 			return endRun(tx, id, RunIsOut, WhySpam, "", time.Now())
-		}
-		if off, err := markedOff(tx, id); err != nil || off {
-			if err != nil {
-				return err
-			}
-			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", time.Now())
+		case mark != "":
+			return endOut(tx, id, mark, time.Now())
 		}
 		return nil
 	})
 }
 
 // canBeAgain is which runs can be tried once more: one that failed, whose step is on, of a message
-// in the inbox, which is its one argument.
+// in the inbox, which is its one argument, and that has the tag where the step is for one.
 const canBeAgain = "state = 'failed' " +
-	"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND is_on = 1) " +
+	"AND EXISTS (SELECT 1 FROM steps WHERE steps.id = runs.step_id AND " + stepOn + " = 1 AND (only_tag = '' " +
+	"OR EXISTS (SELECT 1 FROM tags WHERE tags.submission_id = runs.submission_id AND tags.key = steps.only_tag))) " +
 	"AND EXISTS (SELECT 1 FROM submissions WHERE submissions.id = runs.submission_id AND is_held = ?)"
 
 // again has the runs that which picks, and that failed, tried once more each, in one write:
@@ -423,8 +441,9 @@ func addRuns(tx *sql.Tx, formID, submissionID string, email, others bool) error 
 // are under way: they end as they end.
 func leaveOutRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 	at, far := moment(now)
-	_, err := tx.Exec("UPDATE runs SET state = 'left_out', why = ?, said = '', ended_at = ?, claimed_until = '' "+
-		"WHERE submission_id = ? AND state = 'waits' AND "+unclaimed, WhySpam, at, submissionID, at, far)
+	// One whose tag was taken off stays so: "Not spam" must not have it wait again.
+	_, err := tx.Exec("UPDATE runs SET state = 'left_out', why = CASE why WHEN ? THEN why ELSE ? END, said = '', ended_at = ?, claimed_until = '' "+
+		"WHERE submission_id = ? AND state = 'waits' AND "+unclaimed, WhyUntagged, WhySpam, at, submissionID, at, far)
 	return err
 }
 
@@ -456,6 +475,10 @@ func endWaitingRuns(path string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	if _, err := db.Exec("UPDATE runs SET state = 'left_out', said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
+		"WHERE state = 'waits' AND why = ?", WhyUntagged); err != nil {
+		return fmt.Errorf("end the steps whose tag is gone: %w", err)
+	}
 	if _, err := db.Exec("UPDATE runs SET state = 'left_out', why = ?, said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
 		"WHERE state = 'waits' AND submission_id IN (SELECT id FROM submissions WHERE is_held = ?)", WhySpam, stateHeld); err != nil {
 		return fmt.Errorf("end the steps of what is held: %w", err)

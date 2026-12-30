@@ -25,10 +25,17 @@ func (s *Store) changeStep(what, id string, change func(tx *sql.Tx, form string)
 	})
 }
 
-// SwitchOnStep switches a step on.
+// SwitchOnStep switches a step on. One that waits for a person it does not (ErrStepWaits).
 func (s *Store) SwitchOnStep(id string) error {
 	return s.changeStep("switch step on", id, func(tx *sql.Tx, _ string) error {
-		_, err := tx.Exec("UPDATE steps SET is_on = 1 WHERE id = ?", id)
+		var waits bool
+		if err := tx.QueryRow("SELECT waits FROM steps WHERE id = ?", id).Scan(&waits); err != nil {
+			return err
+		}
+		if waits {
+			return ErrStepWaits
+		}
+		_, err := tx.Exec("UPDATE steps SET is_on = (only_tag = ''), on_for_tag = (only_tag <> '') WHERE id = ?", id)
 		return err
 	})
 }
@@ -36,7 +43,7 @@ func (s *Store) SwitchOnStep(id string) error {
 // SwitchOffStep switches a step off. What waited of it is left out for good.
 func (s *Store) SwitchOffStep(id string) error {
 	return s.changeStep("switch step off", id, func(tx *sql.Tx, _ string) error {
-		if _, err := tx.Exec("UPDATE steps SET is_on = 0 WHERE id = ?", id); err != nil {
+		if _, err := tx.Exec("UPDATE steps SET is_on = 0, on_for_tag = 0 WHERE id = ?", id); err != nil {
 			return err
 		}
 		return leaveOutOfStep(tx, id, time.Now())

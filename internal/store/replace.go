@@ -18,7 +18,7 @@ import (
 
 // restored are the tables that come from the copy, each after those it points to. What was
 // counted stays counted: tally is not among them (TestEveryColumnOfACopyIsKnown).
-var restored = []string{"forms", "form_fields", "steps", "freebies", "freebie_files", "submissions", "gifts", "gift_keys", "runs", "runs_taken_off", "connections", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries", "settings"}
+var restored = []string{"forms", "form_fields", "steps", "freebies", "freebie_files", "submissions", "tags", "gifts", "gift_keys", "runs", "runs_taken_off", "connections", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries", "settings"}
 
 // ErrNewer says that a copy has something that this version does not know.
 var ErrNewer = errors.New("it is of a newer version")
@@ -74,6 +74,9 @@ var states = map[string][]int{
 	"form_fields.required":          {0, 1},
 	"forms.steps_made":              {0, 1},
 	"steps.is_on":                   {0, 1},
+	"steps.on_for_tag":              {0, 1},
+	"steps.waits":                   {0, 1},
+	"tags.by_agent":                 {0, 1},
 	"gifts.on_page":                 {0, 1},
 	"submissions.read":              {0, 1},
 	"submissions.is_held":           {stateInbox, stateHeld, stateWaits},

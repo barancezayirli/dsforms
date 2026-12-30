@@ -124,6 +124,8 @@ func leftOut(kind store.StepKind, why store.Why, hosted bool) string {
 		return SwitchedOff
 	case store.WhyRemoved:
 		return NoLongerAStep
+	case store.WhyUntagged:
+		return "The tag was removed"
 	case store.WhyNoServer:
 		if hosted {
 			return "Email is not set up"

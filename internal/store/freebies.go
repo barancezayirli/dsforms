@@ -120,10 +120,11 @@ var (
 // filePiece is how much of a file one row holds, so that no more of it is in memory.
 const filePiece = 256 << 10
 
-const freebieColumns = "form_id, id, link, name, size, file, subject, body, since"
+const freebieColumns = "form_id, id, link, name, size, file, subject, body, since, link_waits, link_by"
 
 func scanFreebie(row dbconn.RowScanner) (f Freebie, err error) {
-	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since))
+	err = row.Scan(&f.FormID, &f.ID, (*text)(&f.Link), (*text)(&f.Name), &f.Size, (*text)(&f.file), (*text)(&f.Subject), (*text)(&f.Text), (*when)(&f.Since),
+		(*text)(&f.LinkWaits), (*text)(&f.LinkBy))
 	return f, err
 }
 
@@ -409,7 +410,8 @@ func soundFreebies(ours *sql.DB) error {
 				(SELECT freebie_id, file, count(*) AS rows, count(DISTINCT piece) AS numbers, min(piece) AS first,
 					max(piece) AS last, sum(length(bytes)) AS total FROM theirs.freebie_files GROUP BY freebie_id, file) p
 				ON p.freebie_id = f.id AND p.file = f.file
-			WHERE coalesce(f.link, '') = '' AND (typeof(f.size) <> 'integer' OR f.size NOT BETWEEN 1 AND ?
+			WHERE coalesce(f.link, '') = ''
+				AND NOT (coalesce(f.link_waits, '') <> '' AND coalesce(f.file, '') = '' AND coalesce(f.size, 0) = 0) AND (typeof(f.size) <> 'integer' OR f.size NOT BETWEEN 1 AND ?
 				OR p.total IS NOT f.size OR p.first <> 1 OR p.last <> p.rows OR p.numbers <> p.rows))`,
 		filePiece, freebie.Most).Scan(&wrong)
 	if err != nil {
@@ -424,7 +426,7 @@ func soundFreebies(ours *sql.DB) error {
 				return fmt.Errorf("%w: in the link of a freebie", sqlfile.ErrWrongValue)
 			}
 			return nil
-		}, "SELECT link FROM theirs.freebies WHERE link <> ''")
+		}, "SELECT link FROM theirs.freebies WHERE link <> '' UNION ALL SELECT link_waits FROM theirs.freebies WHERE link_waits <> ''")
 	if err != nil {
 		return fmt.Errorf("the links of its freebies: %w", err)
 	}
@@ -444,7 +446,8 @@ func (a Allowance) WithoutFreebie() Allowance {
 // and it gets nothing later either.
 func give(tx *sql.Tx, a Allowance, formID, submissionID, data string, onPage bool) error {
 	var freebieID string
-	err := tx.QueryRow("SELECT id FROM freebies WHERE form_id = ?", formID).Scan(&freebieID)
+	err := tx.QueryRow( // One with a link that waits and nothing else gives nothing yet.
+		"SELECT id FROM freebies WHERE form_id = ? AND (link <> '' OR file <> '')", formID).Scan(&freebieID)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
