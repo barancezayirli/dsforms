@@ -170,6 +170,9 @@ var callsOf = map[string][]call{
 	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2")}},
 	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {{path: "/admin/waitlists/<waitlist>/broadcasts/<letter>"}},
 
+	"GET /admin/skills":        {{no: noID}},
+	"GET /admin/skills/{file}": {{path: "/admin/skills/sort-by-intent.md", no: "a file that is the same for everybody"}},
+
 	"GET /admin/tokens":     {{no: noID}},
 	"GET /admin/tokens/new": {{no: noID}},
 	"POST /admin/tokens": {{path: "/admin/tokens", fields: fieldsWith("name", "zz-new", "scopes", "read", "reach", "listed", "form_ids", "<form>")},
@@ -287,7 +290,7 @@ var theShares = []struct {
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
 	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan|settings)\b`)},
-	{"tokens", regexp.MustCompile(`^/admin/tokens\b`)},
+	{"tokens", regexp.MustCompile(`^/admin/(tokens|skills)\b`)},
 	{"apps", regexp.MustCompile(`^/(oauth|\.well-known|mcp)\b`)},
 	{"the door", regexp.MustCompile(``)},
 }
