@@ -56,12 +56,14 @@ type Store interface {
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
-	ListSubmissionsFiltered(formID string, read store.ReadFilter, tag store.TagFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	ListSubmissionsAfter(formID string, read store.ReadFilter, tag store.TagFilter, forms access.FormScope, after store.Place, limit, offset int) ([]store.Submission, error)
 	NavCounts(forms access.FormScope) (store.NavCounts, error)
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 	SubmissionsPerDay(days int, forms access.FormScope) ([]store.DayCounts, error)
+	TagCounts(formID string) ([]store.TagCount, bool, error)
+	TagsOf(ids []string) (map[string][]store.Tagged, error)
 	TopSpamSignals(days int, forms access.FormScope) ([]store.SignalTally, error)
 
 	// Writes.
@@ -70,6 +72,8 @@ type Store interface {
 	MarkRead(submissionID string) error
 	HoldByHand(id, actor string, a store.Allowance) (store.Submission, error)
 	MarkUnread(submissionID string) error
+	Tag(submissionID, name string, byAgent bool, now time.Time) (added bool, err error)
+	Untag(submissionID, name string, now time.Time) (gone bool, err error)
 
 	// Destructive.
 	DeleteHeld(ids []string, forms access.FormScope) (int, error)
@@ -118,8 +122,13 @@ type Options struct {
 	Everyone roles.Who
 
 	// Limits is what holds for a message that is marked as spam: whoever makes the server says
-	// it, on a self-hosted install too.
+	// it, on a self-hosted install too. One that keeps note of steps (steps.NotesTries) is told
+	// before a tag can have one wait.
 	Limits Limits
+
+	// Runner is told of the messages that a tool has tagged. nil leaves their steps to the next
+	// look for what is due.
+	Runner Runner
 
 	// Marks says, on the hosted service, whose each mark is to whoever is userID, and a mark
 	// made there names its person by their id. nil on an install, where each is written and
@@ -140,6 +149,11 @@ type Options struct {
 	// Answering are, on the hosted service, the ids of the forms and waitlists that answer
 	// under their public address. nil on an install, where each has its own.
 	Answering func() (map[string]bool, error)
+}
+
+// Runner does the steps that wait after a tag.
+type Runner interface {
+	Tagged(ids []string)
 }
 
 // Limits is what an organization may do now, asked at each call.

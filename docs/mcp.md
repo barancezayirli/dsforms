@@ -162,7 +162,7 @@ A few things it deliberately does not do:
 
 ## Scopes
 
-A token carries any combination of three scopes. They are enforced twice — the
+A token carries any combination of five scopes. They are enforced twice — the
 tool list a client is shown is built from its scopes, and every tool checks
 again before it touches the database.
 
@@ -171,6 +171,11 @@ again before it touches the database.
 | `read` | `list_forms`, `list_submissions`, `get_submission`, `search_submissions`, `list_quarantine`, `list_filter_rules`, `get_stats` |
 | `write` | `mark_read`, `mark_all_read`, `mark_spam`, `add_block_rule` |
 | `delete` | `delete_submission`, `delete_quarantined`, `empty_quarantine` |
+| `tag` | `list_tags`, `tag_submissions` |
+| `setup` | none yet |
+
+`tag` and `setup` are never added to a token or a connected app that exists:
+make a new token, or approve the app again, and tick them.
 
 `get_submission` also says what happened next: for each step, its kind, its result
 (`done`, `failed`, `waits` or `left_out`), when, and why it was not done. It never
@@ -262,6 +267,18 @@ wrote: `email`, or where a form that takes only chosen fields has none, its
 first field of the kind Email. It is absent where there is none, or where that
 name is not shown.
 
+**Tags.** `list_tags` gives the tags in one form's inbox with how many messages
+have each. `tag_submissions` adds one tag to up to 100 messages, or takes it off
+with `remove: true`, and says for each id what became of it: check `ok` in each
+row, also when the call is an error, since what was done stays done. A held
+message takes no tag. A step set to run for a tag runs when the tag is added.
+Every message comes with its `tags`, each saying whether an agent put it there.
+
+`list_submissions` takes `tag` or `untagged: true`, not both. Where there are
+more messages than one page holds it answers `next`: pass that as `after`, with
+the same filters, for the following page. Messages that come in or are tagged in
+between make it miss none.
+
 **`mark_spam` does not delete.** It moves an accepted submission into the same
 quarantine the spam filter uses, where the admin can restore it. The submission
 keeps the score the filter originally gave it — so a manually held one shows a
@@ -320,6 +337,7 @@ So the two risks are not the same shape:
 | Your data leaves | `read` | every form the token reaches, permanently |
 | Messages misfiled, junk rules added | `write` | noisy, and undoable |
 | Submissions destroyed | `delete` | gone |
+| A step for a tag is started | `tag` | what that step sends is sent |
 
 Note the first row. `read` is not the safe scope — it is the one that can lose
 everything, and it is the one you would hand out most freely.

@@ -2,11 +2,15 @@ package steps_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A step for a tag is done as any other once the tag is there (T47; TAG-R3, TAG-AC5, design E1, E3).
@@ -102,4 +106,25 @@ func TestWhatIsSaidOfAStepWhoseTagIsGone(t *testing.T) { // TAG-R3, E3
 			}
 		}
 	}
+}
+
+// TestAFailureOfAStepForATagIsNotCalledARestore: the log says what had the message done.
+func TestAFailureOfAStepForATagIsNotCalledARestore(t *testing.T) { // TAG-R3, TAG-AC7
+	logged := ownprocess.LogOf(t)
+	atTheBench(t, func(t *testing.T, b *bench) {
+		b.has("f1")
+		b.isFor("f1", "sales lead", store.StepSlack, "https://hooks.example/zz")
+		b.comes("f1", "m1", "m2")
+		b.answers(func(context.Context, call) steps.Outcome {
+			return steps.Outcome{Is: steps.Failed, Said: "It did not answer", Err: errors.New("zz-away")}
+		})
+		b.tag("m1", "sales lead", true)
+		b.tag("m2", "sales lead", true)
+		b.Tagged([]string{"m1", "m2"})
+		support.Passes(time.Second)
+		for _, id := range []string{"m1", "m2"} {
+			b.is("TAG-R3 "+id, b.ran(id), "slack waits 1")
+			b.is("TAG-R3 the log of "+id, strings.Contains(logged.String(), "tag: webhook failed for submission "+id), true)
+		}
+	})
 }

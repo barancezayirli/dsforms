@@ -459,7 +459,7 @@ func routes(d serverDeps) *chi.Mux {
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
 		thanksRoutes{posted{do: thanks.Page}, downloads, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)
-	mountMCP(r, d, public)
+	mountMCP(r, d, public, runner)
 
 	// The pages of the app, whose addresses start at /admin on an install and
 	// below the root of their organization on hosted. What is above stands

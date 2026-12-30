@@ -147,6 +147,9 @@ type submissionOut struct {
 	IPWithheld bool   `json:"ip_withheld,omitempty" jsonschema:"something was recorded here and is not being passed on: either addresses are not shared here, or what was recorded is not one"`
 	CreatedAt  string `json:"created_at" jsonschema:"RFC 3339"`
 
+	// Tags is absent on a message without any.
+	Tags []tagOut `json:"tags,omitempty"`
+
 	// Redacted is absent when nothing was removed, which is almost every
 	// submission. An empty array on all twenty-five rows of a listing is noise
 	// a model reads past twenty-five times, and that is how the one row that
@@ -265,18 +268,29 @@ type signalOut struct {
 	Weight        int  `json:"weight"`
 }
 
-// addressRules are those of the forms of these messages, for toSubmission. Where they can't be
-// read a read fails: a message without address_field has no address.
-func (s *Server) addressRules(subs ...store.Submission) (map[string]fields.Rules, error) {
-	forms := make([]string, len(subs))
+// around is what is read beside messages to give them: the rules of the fields of their forms,
+// and their tags.
+type around struct {
+	rules map[string]fields.Rules
+	tags  map[string][]store.Tagged
+}
+
+// around reads that of these messages, for toSubmission. Where it can't be read a read fails: a
+// message without address_field has no address, and one without tags has none.
+func (s *Server) around(subs ...store.Submission) (around, error) {
+	forms, ids := make([]string, len(subs)), make([]string, len(subs))
 	for i, sub := range subs {
-		forms[i] = sub.FormID
+		forms[i], ids[i] = sub.FormID, sub.ID
 	}
 	rules, err := s.store.AddressRules(forms)
 	if err != nil {
-		return rules, fmt.Errorf("reading the fields of the forms: %w", err)
+		return around{}, fmt.Errorf("reading the fields of the forms: %w", err)
 	}
-	return rules, nil
+	tags, err := s.store.TagsOf(ids)
+	if err != nil {
+		return around{}, fmt.Errorf("reading the tags: %w", err)
+	}
+	return around{rules, tags}, nil
 }
 
 // toSubmission is a method rather than a function so it can honour
@@ -292,9 +306,9 @@ func (s *Server) addressRules(subs ...store.Submission) (map[string]fields.Rules
 // the admin renders the original in full. This is the only place the two
 // diverge, and it diverges in one direction: a client is never shown more than
 // the operator, only less.
-func (s *Server) toSubmission(sub store.Submission, formName string, rules fields.Rules) submissionOut {
+func (s *Server) toSubmission(sub store.Submission, formName string, read around) submissionOut {
 	shown, hits := redact.Fields(sub.Data)
-	address, _ := rules.Address(sub.Data)
+	address, _ := read.rules[sub.FormID].Address(sub.Data)
 	if _, is := shown[address]; !is {
 		address = ""
 	}
@@ -331,6 +345,7 @@ func (s *Server) toSubmission(sub store.Submission, formName string, rules field
 		IP:           ip,
 		IPWithheld:   ipWithheld,
 		CreatedAt:    rfc3339(sub.CreatedAt),
+		Tags:         toTags(read.tags[sub.ID]),
 		Redacted:     toHits(hits),
 	}
 }
@@ -442,8 +457,13 @@ func (s *Server) toSignals(sigs []store.SpamSignal) []signalOut {
 // distinction the endpoint's 401s refuse to draw between an unknown, a revoked
 // and an expired token.
 func noSuchSubmission(id string) error {
-	return fmt.Errorf("no submission with id %q", id)
+	return notThere(id)
 }
+
+// notThere is the error of noSuchSubmission, for whoever tells it apart from a failure.
+type notThere string
+
+func (id notThere) Error() string { return fmt.Sprintf("no submission with id %q", string(id)) }
 
 // inScope reads a submission and refuses it unless this token's forms cover it.
 //
@@ -480,6 +500,20 @@ func (s *Server) formNames(scope access.FormScope) (map[string]string, error) {
 	return store.FormNames(forms), nil
 }
 
+// formNamed is the name of a form that this token reaches. One that it does not is answered
+// as one that is not there.
+func (s *Server) formNamed(req *mcp.CallToolRequest, id string) (string, error) {
+	names, err := s.formNames(tokenForms(req))
+	if err != nil {
+		return "", err
+	}
+	name, ok := names[id]
+	if !ok {
+		return "", fmt.Errorf("no form with id %q", id)
+	}
+	return name, nil
+}
+
 // ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
@@ -501,6 +535,9 @@ func (s *Server) registerTools(srv *mcp.Server, scopes Scopes, formBound bool) {
 	}
 	if scopes.Has(ScopeDelete) {
 		s.registerDeleteTools(srv)
+	}
+	if scopes.Has(ScopeTag) {
+		s.registerTagTools(srv)
 	}
 }
 
@@ -536,12 +573,17 @@ type listSubmissionsIn struct {
 	Status string `json:"status,omitempty" jsonschema:"unread (the default), read, or all"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"1-100, default 25"`
 	Offset int    `json:"offset,omitempty"`
+
+	Tag      string `json:"tag,omitempty" jsonschema:"only messages with this tag; not together with untagged"`
+	Untagged bool   `json:"untagged,omitempty" jsonschema:"true: only messages without any tag"`
+	After    string `json:"after,omitempty" jsonschema:"the next of the page before, to go on behind it with the same filters"`
 }
 
 type listSubmissionsOut struct {
 	Submissions []submissionOut `json:"submissions"`
 	Count       int             `json:"count" jsonschema:"how many rows this page holds"`
 	Status      string          `json:"status" jsonschema:"the filter actually applied"`
+	Next        string          `json:"next,omitempty" jsonschema:"pass as after to get the page behind this one; absent on the last page"`
 }
 
 type getSubmissionIn struct {
@@ -688,7 +730,8 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "list_submissions",
 		Title: "List submissions",
-		Description: "List submissions from a form's inbox, newest first. " +
+		Description: "List submissions from a form's inbox, newest first, a page at a time: " +
+			"pass next as after for the following page. " +
 			"Defaults to unread only. Quarantined submissions are never included — " +
 			"use list_quarantine for those." + untrustedNote,
 		Annotations: readOnly(),
@@ -718,8 +761,18 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 			return nil, listSubmissionsOut{}, fmt.Errorf("unknown status %q: use \"unread\", \"read\" or \"all\"", in.Status)
 		}
 
-		limit, offset := clampLimit(in.Limit), clampOffset(in.Offset)
-		subs, err := s.store.ListSubmissionsFiltered(in.FormID, filter, store.AnyTag(), tokenForms(req), limit, offset)
+		tagged, err := tagFilter(in.Tag, in.Untagged)
+		if err != nil {
+			return nil, listSubmissionsOut{}, err
+		}
+		after, err := placeOf(in.After)
+		if err != nil {
+			return nil, listSubmissionsOut{}, err
+		}
+
+		// One more than the page, to know whether there is another.
+		limit := clampLimit(in.Limit)
+		subs, err := s.store.ListSubmissionsAfter(in.FormID, filter, tagged, tokenForms(req), after, limit+1, clampOffset(in.Offset))
 		if err != nil {
 			return nil, listSubmissionsOut{}, fmt.Errorf("listing submissions: %w", err)
 		}
@@ -728,14 +781,19 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 			return nil, listSubmissionsOut{}, err
 		}
 
-		rules, err := s.addressRules(subs...)
+		next := ""
+		if len(subs) > limit {
+			subs = subs[:limit]
+			next = nextPlace(subs[limit-1])
+		}
+		read, err := s.around(subs...)
 		if err != nil {
 			return nil, listSubmissionsOut{}, err
 		}
 
-		out := listSubmissionsOut{Status: status, Submissions: make([]submissionOut, 0, len(subs))}
+		out := listSubmissionsOut{Status: status, Next: next, Submissions: make([]submissionOut, 0, len(subs))}
 		for _, sub := range subs {
-			out.Submissions = append(out.Submissions, s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]))
+			out.Submissions = append(out.Submissions, s.toSubmission(sub, names[sub.FormID], read))
 		}
 		out.Count = len(out.Submissions)
 		return guarded(out)
@@ -767,12 +825,12 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, getSubmissionOut{}, fmt.Errorf("reading what happened next: %w", err)
 		}
-		rules, err := s.addressRules(sub)
+		read, err := s.around(sub)
 		if err != nil {
 			return nil, getSubmissionOut{}, err
 		}
 		return guarded(getSubmissionOut{
-			Submission: s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]),
+			Submission: s.toSubmission(sub, names[sub.FormID], read),
 			Signals:    s.toSignals(signals),
 			Steps:      steps,
 		})
@@ -799,13 +857,13 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		for i, r := range results {
 			found[i] = r.Submission
 		}
-		rules, err := s.addressRules(found...)
+		read, err := s.around(found...)
 		if err != nil {
 			return nil, listSubmissionsOut{}, err
 		}
 		out := listSubmissionsOut{Status: "all", Submissions: make([]submissionOut, 0, len(results))}
 		for _, r := range results {
-			out.Submissions = append(out.Submissions, s.toSubmission(r.Submission, r.FormName, rules[r.FormID]))
+			out.Submissions = append(out.Submissions, s.toSubmission(r.Submission, r.FormName, read))
 		}
 		out.Count = len(out.Submissions)
 		return guarded(out)
@@ -983,13 +1041,9 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			// more likely a mistake than a request to clear the whole instance.
 			return nil, okOut{}, fmt.Errorf("form_id is required")
 		}
-		names, err := s.formNames(tokenForms(req))
+		name, err := s.formNamed(req, in.FormID)
 		if err != nil {
 			return nil, okOut{}, err
-		}
-		name, ok := names[in.FormID]
-		if !ok {
-			return nil, okOut{}, fmt.Errorf("no form with id %q", in.FormID)
 		}
 		if err := s.store.MarkAllRead(in.FormID); err != nil {
 			return nil, okOut{}, fmt.Errorf("marking all read: %w", err)
@@ -1017,7 +1071,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 			return nil, markSpamOut{}, err
 		}
 		// Also read first: the answer says where its address is.
-		rules, err := s.addressRules(was)
+		read, err := s.around(was)
 		if err != nil {
 			return nil, markSpamOut{}, err
 		}
@@ -1042,7 +1096,7 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 		return guarded(markSpamOut{
 			OK:         true,
 			Message:    "Moved to quarantine. Restore it from the Formward admin if this was wrong.",
-			Submission: s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]),
+			Submission: s.toSubmission(sub, names[sub.FormID], read),
 		})
 	})
 
@@ -1200,13 +1254,9 @@ func (s *Server) heldFilter(req *mcp.CallToolRequest, formID string, olderThanDa
 	filter := store.HeldFilter{Forms: tokenForms(req)}
 	scope := "every form this token reaches"
 	if formID != "" {
-		names, err := s.formNames(tokenForms(req))
+		name, err := s.formNamed(req, formID)
 		if err != nil {
 			return store.HeldFilter{}, "", err
-		}
-		name, ok := names[formID]
-		if !ok {
-			return store.HeldFilter{}, "", fmt.Errorf("no form with id %q", formID)
 		}
 		filter.Forms = access.OnlyForms([]string{formID})
 		scope = name
@@ -1323,7 +1373,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 			return nil, quarantineOut[T]{}, err
 		}
 
-		rules, err := s.addressRules(subs...)
+		read, err := s.around(subs...)
 		if err != nil {
 			return nil, quarantineOut[T]{}, err
 		}
@@ -1339,7 +1389,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallT
 				return nil, quarantineOut[T]{}, fmt.Errorf("reading the breakdown for %s: %w", sub.ID, err)
 			}
 			out.Submissions = append(out.Submissions, said(sub, heldOut{
-				submissionOut: s.toSubmission(sub, names[sub.FormID], rules[sub.FormID]),
+				submissionOut: s.toSubmission(sub, names[sub.FormID], read),
 				HeldAt:        rfc3339(sub.QuarantinedSince()),
 				Signals:       s.toSignals(signals),
 			}))

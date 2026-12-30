@@ -34,7 +34,7 @@ import (
 // request redirecting to an HTML login page. The route table test in
 // routes_test.go only walks /admin*, so /mcp has its own refusal tests —
 // TestMCPRefusesEveryUnauthenticatedShape.
-func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
+func mountMCP(r *chi.Mux, d serverDeps, base handler.Base, runner mcpserver.Runner) {
 	if !d.cfg.MCPEnabled {
 		return
 	}
@@ -60,7 +60,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// Building the tools costs time and memory. The hosted service has a table for each
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
-		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits,
+		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits, Runner: runner, Now: d.limits.Now,
 			SaysHidden: d.people != nil, Hosted: d.people != nil, HiddenMore: hiddenMoreOf(d.member), Marks: marksOf(d.member), Answering: answeringOf(d.member)}).Handler()
 	})
 	if d.people == nil {
