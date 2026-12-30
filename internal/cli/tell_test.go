@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -64,6 +65,33 @@ func TestATextIsToldByCommand(t *testing.T) { // LCH-R3
 		if _, already, err := h.Tell(one); err != nil || !already {
 			t.Errorf("LCH-R3 the command noted something else than %+v: %v, %v", one, already, err)
 		}
+	}
+}
+
+// TestTheCommandSaysHowManyCouldNotBeTold: the same text again, once the service gave up an address of the two.
+func TestTheCommandSaysHowManyCouldNotBeTold(t *testing.T) { // LCH-R5, LCH-R3
+	h := twoPlans(t)
+	file := aText(t, "Fewer forms from May 1\n\nFrom May 1 the plan has fewer forms.\n")
+	works(t, "tell", file)
+	const unreached = "1 could not be told"
+	if out := works(t, "tell", file); strings.Contains(out, "could not be told") {
+		t.Errorf("LCH-R5 before anything was sent it says %q", out)
+	}
+	due, err := h.AnnouncementsDue(0, service.Announcement{})
+	h.must(err)
+	if len(due) != 2 {
+		t.Fatalf("%d are to be told, want 2", len(due))
+	}
+	h.must(h.AnnouncementSent(due[0]))
+	for n := range sender.SendTries {
+		givenUp, err := h.AnnouncementFailed(due[1])
+		h.must(err)
+		if last := n == sender.SendTries-1; (givenUp > 0) != last {
+			t.Fatalf("after try %d it is given up: %d", n+1, givenUp)
+		}
+	}
+	if out := works(t, "tell", file); !strings.Contains(out, unreached) || !strings.Contains(out, "already") || strings.Contains(out, "@") {
+		t.Errorf("LCH-R5 it says %q, want %q and nobody's address", out, unreached)
 	}
 }
 

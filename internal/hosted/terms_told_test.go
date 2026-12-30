@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -299,16 +301,68 @@ func TestWhoIsToldOfNewTerms(t *testing.T) { // LCH-R5, E5
 // TestNobodyIsToldOfNewTermsMoreThan60DaysAhead: the terms promise so much and no more. On that day they are.
 func TestNobodyIsToldOfNewTermsMoreThan60DaysAhead(t *testing.T) { // LCH-R3, E5
 	t.Parallel()
+	far := night.AddDate(0, 0, 70).Truncate(day)
+	for what, texts := range map[string][]legal.Page{"new terms": theTexts(far, before), "another text on privacy": theTexts(before, far)} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			f := ofTexts(t, 1)
+			f.texts = texts
+			r := f.starts(setup{})
+			r.looks()
+			r.nights(8)
+			r.looks()
+			f.toldThese("62 days ahead")
+			r.nights(4)
+			r.looks()
+			f.toldThese("58 days ahead", "zz-ada", "zz-ben", "zz-cleo", "zz-dan")
+		})
+	}
+}
+
+// TestANewCompanyBeginsNoSoonerThan30DaysAfterTheEmail, also for an owner whose email went out some nights later, because
+// the mail server refused it first.
+func TestANewCompanyBeginsNoSoonerThan30DaysAfterTheEmail(t *testing.T) { // LCH-R3, E22
+	t.Parallel()
 	f := ofTexts(t, 1)
-	f.texts = theTexts(night.AddDate(0, 0, 70).Truncate(day), before)
+	f.helpers = append(slices.Clip(usual), added)
+	f.refuses("zz-ada")
 	r := f.starts(setup{})
 	r.looks()
-	r.nights(8)
-	r.looks()
-	f.toldThese("62 days ahead")
-	r.nights(4)
-	r.looks()
-	f.toldThese("58 days ahead", "zz-ada", "zz-ben", "zz-cleo", "zz-dan")
+	r.nights(1)
+	f.answers(nil)
+	sent := map[string]time.Time{"zz-ben": night}
+	r.nights(1)
+	sent["zz-ada"] = f.now()
+	f.toldThese("of the new company", "zz-ada", "zz-ben")
+	for _, one := range f.letters {
+		name, _, _ := strings.Cut(one.to, "@")
+		words := regexp.MustCompile(`[A-Z][a-z]+ \d{1,2}, \d{4}`).FindString(fmt.Sprintf("%+v", one.Letter))
+		says, err := time.Parse("January 2, 2006", words)
+		if soonest := sent[name].Add(legal.NoticeDays * day); err != nil || says.Before(soonest) {
+			t.Errorf("LCH-R3 %s, told on %s, reads that it begins on %q, want %s or later", name, date.WithYear(sent[name]), words, date.WithYear(soonest))
+		}
+	}
+}
+
+// TestTheLogSaysHowManyCouldNotBeTold, once they are given up, and by no address.
+func TestTheLogSaysHowManyCouldNotBeTold(t *testing.T) { // LCH-R5
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	f := ofTexts(t, 1)
+	f.texts = theTexts(soon, before)
+	f.refuses("zz-ben", "zz-dan")
+	r := f.starts(setup{})
+	many := regexp.MustCompile(`(?m)^.*\b2\b.*could not be told.*$`)
+	said := ownprocess.Logged(func() { r.looks(); r.nights(mailedAtMost - 2) })
+	if strings.Contains(said, "could not be told") {
+		t.Errorf("LCH-R5 before the last try the log says that they could not be told: %q", said)
+	}
+	said = ownprocess.Logged(func() { r.nights(1) })
+	if !many.MatchString(said) || strings.Contains(said, "@") {
+		t.Errorf("LCH-R5 two of four were refused %d times, and the log says %q; want a line with 2 who could not be told, and no address", mailedAtMost, said)
+	}
 }
 
 // TestOfTwoNewVersionsTheNewestIsTold: what is left of the first is not sent any more.
@@ -393,6 +447,43 @@ func TestATextIsForThoseOfAPlan(t *testing.T) { // LCH-R3
 	f.toldThese("by another text", "zz-ada", "zz-ada", "zz-ben", "zz-ben", "zz-eve", "zz-eve")
 }
 
+// TestTheMinuteAndTheNightTellNobodyTwice, though both are at it at the same moment: whom one is writing to, the other
+// leaves out.
+func TestTheMinuteAndTheNightTellNobodyTwice(t *testing.T) { // LCH-R5, LCH-R3
+	t.Parallel()
+	for what, one := range theMany {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			f := ofTexts(t, 1)
+			one.happens(f)
+			// The first email is under way until the other of the two sends one.
+			var emails atomic.Int32
+			other := make(chan struct{})
+			f.answers(func(line string) error {
+				if !strings.HasPrefix(line, "owner ") {
+					return nil
+				}
+				switch emails.Add(1) {
+				case 1:
+					select {
+					case <-other:
+					case <-time.After(support.Hangs):
+						t.Error("LCH-R5 the minute and the night were not at it at once, so this tests nothing")
+					}
+				case 2:
+					close(other)
+				}
+				return nil
+			})
+			r := f.starts(setup{})
+			r.LookAtChanges(context.Background())
+			r.Round(context.Background())
+			r.settled()
+			f.toldThese("by the minute and the night at once", one.to...)
+		})
+	}
+}
+
 // TestWhatWaitsIsLetInWhileManyAreTold: thousands of emails take hours, and a mail server may say nothing at all. What the
 // service does each minute and each night goes on beside them.
 func TestWhatWaitsIsLetInWhileManyAreTold(t *testing.T) { // LCH-R5, ORG-AC30
@@ -406,10 +497,13 @@ func TestWhatWaitsIsLetInWhileManyAreTold(t *testing.T) { // LCH-R5, ORG-AC30
 			f := ofTexts(t, 1)
 			f.comes(0, 9, night.Add(-day), some(1, 10)...) // the last one waits
 			f.texts = theTexts(soon, before)
-			hangs := make(chan struct{})
-			let := sync.OnceFunc(func() { close(hangs) })
+			// Only the emails to many hang. A night waits for the others at its end, such as the one of the limit that this
+			// organization is at (TestAMailServerThatHangsHoldsUpNobody).
+			hangs, told := make(chan struct{}), make(chan struct{})
+			let, begins := sync.OnceFunc(func() { close(hangs) }), sync.OnceFunc(func() { close(told) })
 			f.answers(func(line string) error {
-				if strings.HasPrefix(line, "owner ") {
+				if strings.HasPrefix(line, "owner ") && strings.Contains(line, "terms") {
+					begins()
 					<-hangs
 				}
 				return nil
@@ -418,11 +512,11 @@ func TestWhatWaitsIsLetInWhileManyAreTold(t *testing.T) { // LCH-R5, ORG-AC30
 			var all sync.WaitGroup
 			defer func() { let(); all.Wait(); r.settled() }()
 			all.Go(func() { does(r) })
-			r.must(support.Until("somebody to be told of the new terms", func() (bool, string, error) {
-				f.outside.mu.Lock()
-				defer f.outside.mu.Unlock()
-				return f.busy["owner"] > 0, fmt.Sprint(f.busy), nil
-			}))
+			select {
+			case <-told:
+			case <-time.After(support.Hangs):
+				t.Fatalf("LCH-R5 %s: after %v nobody is told of the new terms", when, support.Hangs)
+			}
 			f.allows(0, 100)
 			ended := make(chan struct{})
 			go func() { all.Wait(); does(r); close(ended) }()

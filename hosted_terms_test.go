@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/legal"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -567,6 +568,103 @@ func TestNobodyIsAskedWhoWasNotTold(t *testing.T) { // LCH-R5, LCH-R3, E5
 	}
 }
 
+// TestWhoCouldNotBeToldIsAskedAllTheSame: the mail server refuses her address each time, until it is given up. Everybody
+// with an account has accepted the terms in force, so she is asked in the app from the same day as everybody else, who
+// were told in the minute in which her address was tried first.
+func TestWhoCouldNotBeToldIsAskedAllTheSame(t *testing.T) { // LCH-R5, LCH-AC5
+	t.Parallel()
+	for what, one := range map[string]struct{ ahead, asked int }{ // both in days from the start
+		"40 days ahead": {40, 40},
+		"a year late":   {-365, 30},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			const ada = "ada@people.example"
+			h, box := withMail(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+				if slices.Contains(m.To, ada) {
+					return "550 5.1.1 unknown"
+				}
+				return ""
+			}})
+			if h.ada.Username != ada {
+				t.Fatalf("Ada is %s, so nobody is refused", h.ada.Username)
+			}
+			for _, who := range []access.User{h.ada, h.mia} {
+				h.hasOnly(who, "2019-01-01")
+			}
+			start := h.now()
+			h.getsTerms(box, h.termsIn(one.ahead, "Less is said."))
+			mailTo(t, box, h.mia.Username, 1)
+			for range store.SendTries {
+				h.later(24 * time.Hour)
+				h.behind.Round(t.Context())
+				h.settled()
+			}
+			if n := len(lettersTo(box, ada)); n != 0 {
+				t.Fatalf("she got %d emails, so this tests nothing", n)
+			}
+			from := start.AddDate(0, 0, one.asked)
+			for at, asks := range map[time.Time]bool{from.Add(-25 * time.Hour): false, from.Add(25 * time.Hour): true} {
+				h.clock.Store(at.UnixNano())
+				for name, who := range map[string]access.User{"who could not be told": h.ada, "who was told": h.mia} {
+					if a := h.as(who, h.acme).get(rootOf(h.acme) + "/admin/forms"); asksTerms(a) != asks || !asks && a.status != http.StatusOK {
+						t.Errorf("LCH-R5 %.0f days after the start %s is asked: %v, want %v (%d)", at.Sub(start).Hours()/24, name, !asks, asks, a.status)
+					}
+				}
+			}
+			// The page is hers as it is anybody's.
+			v := h.as(h.ada, h.acme)
+			h.clock.Store(from.Add(26 * time.Hour).UnixNano())
+			if page := v.get(v.root + "/admin/forms"); asksTerms(page) {
+				must(t, v.lands(v.acceptsTerms(page)), http.StatusOK)
+			}
+		})
+	}
+}
+
+// TestAnInviteIsReadBeforeTheNewTermsAreAccepted: its page is not of the app, and leads into it, where they are asked.
+func TestAnInviteIsReadBeforeTheNewTermsAreAccepted(t *testing.T) { // LCH-AC5
+	t.Parallel()
+	h, _, _ := haveChanged(t)
+	v := h.as(h.jon, h.acme)
+	page := v.opens(h.linkInto(h.acme, h.jon.Username))
+	if must(t, page, http.StatusOK); page.buttonOf("Join") == nil {
+		t.Fatalf("LCH-AC5 the invite is no page to join by: %.300s", page.reads())
+	}
+	if a := v.lands(v.joinsBy(page)); !asksTerms(a) {
+		t.Errorf("LCH-AC5 once he joined he is at %s (%d), and not asked", a.path, a.status)
+	}
+}
+
+// TestWhoPaysEndsThePlanBeforeTheNewTermsAreAccepted: where plans are sold, the page of the plan and that of its bills stay
+// open, which lead to its end; whatever buys or changes something asks.
+func TestWhoPaysEndsThePlanBeforeTheNewTermsAreAccepted(t *testing.T) { // LCH-R5, LCH-R3, E5
+	t.Parallel()
+	box := postbox.Open(t)
+	o := otherTerms{at(2027, 3, 25, 0, 0), "What you pay is said in fewer words."}
+	c := aCounter(t, at(2027, 2, 20, 12, 0), func(d *hostedDeps) { d.sendsTo(box); o.gives(d) })
+	c.aMinute()
+	c.paysFor(stripetest.Good, "small")
+	c.itIs(at(2027, 3, 28, 12, 0))
+	c.takesOver()
+	v := c.owner()
+	for _, path := range []string{"/admin/plan", "/admin/plan/payment"} {
+		must(t, v.get(v.root+path), http.StatusOK)
+	}
+	for _, path := range []string{"/admin/plan/choose", "/admin/plan/choose/" + c.product["big"], "/admin/plan/fix"} {
+		if a := v.get(v.root + path); !asksTerms(a) {
+			t.Errorf("LCH-AC5 %s is answered %d, to %q; want to be asked", path, a.status, a.to)
+		}
+	}
+	if a := v.post(v.root+"/admin/plan/choose/"+c.product["big"], url.Values{}); !asksTerms(a) {
+		t.Errorf("LCH-AC5 choosing a plan is answered %d, to %q; want to be asked", a.status, a.to)
+	}
+	_ = c.cancels(v)
+	if there, end := c.unended(); there && end.IsZero() {
+		t.Error("LCH-R5 the plan goes on after it was cancelled by one who didn't accept the new terms")
+	}
+}
+
 var aFullDay = regexp.MustCompile(`(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}`)
 
 // dayIn is the first day that a text names with its year.
@@ -828,25 +926,6 @@ func TestSomebodyLeavesWithoutAcceptingTheNewTerms(t *testing.T) { // LCH-R5, LC
 			}
 		}
 		gone(t, h, v, h.mia)
-	})
-	t.Run("one who pays", func(t *testing.T) {
-		t.Parallel()
-		box := postbox.Open(t)
-		start := at(2027, 2, 20, 12, 0)
-		o := otherTerms{at(2027, 3, 25, 0, 0), "What you pay is said in fewer words."}
-		c := aCounter(t, start, func(d *hostedDeps) { d.sendsTo(box); o.gives(d) })
-		c.aMinute()
-		c.paysFor(stripetest.Good, "small")
-		c.itIs(at(2027, 3, 28, 12, 0))
-		c.takesOver()
-		v := c.owner()
-		if a := v.get(v.root + "/admin"); !asksTerms(a) {
-			t.Fatalf("LCH-AC5 she is not asked: %d", a.status)
-		}
-		_ = c.cancels(v)
-		if there, end := c.unended(); there && end.IsZero() {
-			t.Error("LCH-R5 the plan goes on after it was cancelled by one who didn't accept the new terms")
-		}
 	})
 }
 
