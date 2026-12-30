@@ -749,6 +749,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
 		"web_home.html":          {page(service + "/")},
 		"web_selfhost.html":      {page(service + selfHosting)},
+		"web_pricing.html":       {page(service + thePrices)},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 		"branding.html":          {page("/admin/settings/branding")},

@@ -35,7 +35,7 @@ const selfHosting = "/self-hosting"
 
 // notThereYet are the addresses that the website links to and nobody serves yet, each with the task that does. It only
 // gets shorter: a page that is there and still stands here fails.
-var notThereYet = map[string]string{"/pricing": "T64", "/terms": "T63", "/privacy": "T63", "/acceptable-use": "T63", "/data": "T63"}
+var notThereYet = map[string]string{"/terms": "T63", "/privacy": "T63", "/acceptable-use": "T63", "/data": "T63"}
 
 // ourSource is where the source code is.
 const ourSource = "https://github.com/barancezayirli/formward"
@@ -344,7 +344,7 @@ func TestEveryLinkOfTheWebsiteLeadsSomewhere(t *testing.T) { // LCH-R1
 	}
 }
 
-// TestTheWebsiteNamesNoPrice: what a plan costs and allows is a setting, which T64 shows and nobody writes down.
+// TestTheWebsiteNamesNoPrice: what a plan costs and allows is a setting, which the page of the prices shows and nobody writes down: hosted_prices_test.go.
 func TestTheWebsiteNamesNoPrice(t *testing.T) { // LCH-R1, LCH-R2
 	t.Parallel()
 	h := theService(t, nil)

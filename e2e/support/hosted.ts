@@ -329,7 +329,7 @@ export const ofRemoving = {
  * "/", which an install answers too, so that address is not on the list.
  */
 export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
-  pages: ['/self-hosting', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html'],
+  pages: ['/self-hosting', '/pricing', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html', 'web_pricing.html'],
   // The header and the footer of each of its pages.
   partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Start free', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
 };
