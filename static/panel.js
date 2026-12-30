@@ -168,13 +168,18 @@
   }
 
   // focusRow puts the focus on the row of a message, and where that is gone on the next one that
-  // the list had, or the one before. It says whether there was one.
+  // the list had, or the one before. With no row left it goes to what the list says in their place.
+  // It says whether it found somewhere.
   function focusRow(id) {
     if (!id) return false;
     var at = order.indexOf(id);
     var near = at < 0 ? [] : order.slice(at + 1).concat(order.slice(0, at).reverse());
     var row = [id].concat(near).map(rowOf).filter(Boolean)[0];
     var link = row && (row.matches('a') ? row : $('[data-drawer]', row));
+    if (!link && !rowIds().length) {
+      link = $('[data-live="list"] .empty a') || $('[data-live="list"] .empty h2');
+      if (link && !link.matches('a')) link.setAttribute('tabindex', '-1');
+    }
     if (link) focusOn(link, 'nearest');
     return !!link;
   }

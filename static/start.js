@@ -16,6 +16,14 @@
     $$('[data-no-js]').forEach(function (el) { el.hidden = true; });
   }
 
+  // A tag that the keyboard reaches is brought into its line whole, with its ring: the browser
+  // leaves one that is partly in sight where it is. A click is left alone, as it would move from
+  // under the pointer.
+  document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (el.matches('.tabs-counted a:focus-visible')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+
   document.addEventListener('submit', function (e) {
     var form = e.target;
     if (!e.defaultPrevented && form.hasAttribute('data-stays-in-panel') && closest(form, '#drawer-root') &&
