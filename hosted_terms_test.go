@@ -838,7 +838,16 @@ func beginsWith(text string) string {
 func TestWhatChangedWithTheTermsIsToldAndAskedForToo(t *testing.T) { // LCH-R5, LCH-R3
 	t.Parallel()
 	const use, data, privacy = "/acceptable-use", "/data", "/privacy"
-	for what, with := range map[string][]string{"the terms alone": nil, "what is not acceptable": {use}, "who is responsible for the data": {data}, "all three": {use, data}} {
+	for what, one := range map[string]struct {
+		with []string
+		says string // of the pages that are part of the terms
+	}{
+		"the terms alone":                 {},
+		"what is not acceptable":          {[]string{use}, "Part of the terms, and new as well: Acceptable use."},
+		"who is responsible for the data": {[]string{data}, "Part of the terms, and new as well: Who is responsible for the data."},
+		"all three":                       {[]string{use, data}, "Part of the terms, and new as well: Acceptable use, Who is responsible for the data."},
+	} {
+		with := one.with
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			h, box := withMail(t)
@@ -851,6 +860,9 @@ func TestWhatChangedWithTheTermsIsToldAndAskedForToo(t *testing.T) { // LCH-R5, 
 			page := h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin")
 			if !asksTerms(page) {
 				t.Fatalf("LCH-AC5 she is not asked: %d", page.status)
+			}
+			if words := mainOrAll(page).reads(); strings.Contains(words, "new as well") != (one.says != "") || !strings.Contains(words, one.says) {
+				t.Errorf("LCH-R5 the page that asks says %q, want %q in it, or nothing of other pages", words, one.says)
 			}
 			links := hrefs(mainOrAll(page), "")
 			for _, path := range []string{use, data, privacy} {
