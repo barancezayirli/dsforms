@@ -119,7 +119,7 @@ Builder: screen-builder · strict review
 - [ ] TAG-AC9
 
 ### T53 · Permissions to tag and to set up, and the tools for tags
-Status: todo
+Status: done
 Covers: TAG-R4, TAG-R5, TAG-AC6, TAG-AC7
 Depends on: T47
 Touches: internal/mcpserver, internal/handler (tokens, oauth), internal/cli, templates, docs
@@ -132,8 +132,8 @@ Builder: adapter-builder · strict review
 - TAG-R5: a tag that carries an order, or a text in another's message → E6, E21
 
 #### Criteria
-- [ ] TAG-AC6
-- [ ] TAG-AC7
+- [x] TAG-AC6
+- [x] TAG-AC7
 
 ### T54 · Tools to set up a form
 Status: todo
