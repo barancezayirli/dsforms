@@ -147,3 +147,46 @@ func TestTheNameOfAnAgentIsCutBetweenSigns(t *testing.T) { // D4 of the end of p
 		}
 	}
 }
+
+// TestAnActionToAWaitlistThatIsGoneSaysSo, as the list of the page does. A token for some forms is told of no
+// waitlist, and so not that one is gone.
+func TestAnActionToAWaitlistThatIsGoneSaysSo(t *testing.T) { // TAG-R5, ACT-R11, E13
+	t.Parallel()
+	for whose, tc := range map[string]struct {
+		forms       FormAccess
+		there, gone string
+	}{
+		"a token for every form": {FormAccess{All: true}, "Spring places", "This waitlist is gone"},
+		"a token for this form":  {FormAccess{IDs: []string{"contact"}}, "A waitlist", "A waitlist"},
+	} {
+		t.Run(whose, func(t *testing.T) {
+			t.Parallel()
+			h := newHarnessFull(t, Options{}, "test-token", tc.forms, "setup")
+			h.seed(t)
+			if err := h.store.CreateWaitlist(store.Waitlist{ID: "w1", Name: "Spring places"}); err != nil {
+				t.Fatal(err)
+			}
+			id := h.has(t, "contact", store.StepWaitlist, "w1")
+			session := h.connect(t)
+			goesTo := func() string {
+				t.Helper()
+				for _, one := range decode[getFormOut](t, call(t, session, "get_form", map[string]any{"form_id": "contact"})).Actions {
+					if one.ActionID == id {
+						return one.GoesTo
+					}
+				}
+				t.Fatal("the action is not on the form")
+				return ""
+			}
+			if got := goesTo(); got != tc.there {
+				t.Errorf("TAG-R5 while the waitlist is there the action goes to %q, want %q", got, tc.there)
+			}
+			if err := h.store.DeleteWaitlist("w1"); err != nil {
+				t.Fatal(err)
+			}
+			if got := goesTo(); got != tc.gone {
+				t.Errorf("ACT-R11 once the waitlist is deleted the action goes to %q, want %q", got, tc.gone)
+			}
+		})
+	}
+}

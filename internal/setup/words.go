@@ -17,7 +17,8 @@ const (
 	NotAPage      = "Type a full address that starts with https://, or a path that starts with /." // not drawn
 
 	ChooseWaitlist = "Choose a waitlist."
-	WaitlistGone   = "This waitlist is gone. Choose another"
+	WaitlistIsGone = "This waitlist is gone" // of an action to one that was deleted
+	WaitlistGone   = WaitlistIsGone + ". Choose another"
 
 	chosenTwice   = "%s is chosen twice. Only Name and Note can take two fields." // not drawn
 	noNameOrEmail = "Choose a field for Name or Email."                           // not drawn

@@ -134,7 +134,11 @@ func (s *Server) formAsSetUp(id string, everyForm bool) (out getFormOut, err err
 		case one.Kind != store.StepWaitlist:
 			action.GoesTo = setup.Says(one)
 		case everyForm:
-			action.GoesTo = named[one.Target]
+			name, there := named[one.Target]
+			if !there {
+				name = setup.WaitlistIsGone
+			}
+			action.GoesTo = name
 		default:
 			action.GoesTo = "A waitlist"
 		}
