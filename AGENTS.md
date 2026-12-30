@@ -226,7 +226,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, tags, twenty, underway, urlsafe
+- `handler` → access, auth, backup, date, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, tags, twenty, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
@@ -238,6 +238,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
 - `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
   Stripe) → handler, legal. `hosted.go` wires it
+- `legal` (the four legal texts of the hosted service, filled in) → date
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
   built in; a new one is a file there and a card in `internal/handler/tokens_skills.go`) imports nothing.
@@ -261,7 +262,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
-- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
+- `date` (how a day is written in a sentence), `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
 - `pay` → plan (for the number of days a held message may be kept, which both judge)
 
 `backup` used to import `store`, for the one parameter of a restore, which called

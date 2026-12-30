@@ -53,7 +53,8 @@ func BackupDays() (int, error) {
 
 // The fewest and the most days that something is kept. The pages say "days", so one is not enough.
 // A copy stays a week at least: whoever finds that something is wrong needs one from before it.
-const fewestDays, fewestBackupDays, mostDays = 2, 7, 3650
+// The most is ten years.
+const fewestDays, fewestBackupDays, mostDays = 2, 7, 10 * 365
 
 // daysSetting reads a number of days. A refusal names the setting and never says its value.
 func daysSetting(name string, fewest int, refuse func(format string, args ...any)) int {

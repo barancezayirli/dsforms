@@ -20,6 +20,8 @@ import (
 	"strings"
 	texttemplate "text/template"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/date"
 )
 
 //go:embed texts/*.txt
@@ -59,6 +61,7 @@ type Page struct {
 	Title   string
 	Version string        // a day, as 2027-01-15
 	From    time.Time     // the day it holds from
+	Day     string        // From as a sentence has it
 	Changed string        // what is new in this version
 	HTML    template.HTML // without the title
 	Text    string        // the whole of it for an email, with its title
@@ -183,7 +186,7 @@ func Read(text string, v Values) (Page, error) {
 	}
 	page.HTML = template.HTML(strings.Join(r.html, "\n")) // every word of it was escaped by inline
 	page.Summary = r.summary
-	page.Text = strings.Join(append([]string{page.Title, "From " + page.From.Format("January 2, 2006")}, r.text...), "\n\n") + "\n"
+	page.Text = strings.Join(append([]string{page.Title, "From " + page.Day}, r.text...), "\n\n") + "\n"
 	return page, nil
 }
 
@@ -211,7 +214,7 @@ func readHead(head string) (Page, error) {
 	if err != nil {
 		return Page{}, fmt.Errorf("from is no day: %w", err)
 	}
-	return Page{Title: said["title"], Version: said["version"], From: from, Changed: said["changed"]}, nil
+	return Page{Title: said["title"], Version: said["version"], From: from, Day: date.Full(from), Changed: said["changed"]}, nil
 }
 
 // reading is one body while it is read: each block once as a page has it and once as plain text.

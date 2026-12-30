@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/date"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -294,11 +295,8 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	h.tell(w, kind, strings.Join(said, " "))
 }
 
-// Day is a day as a sentence has it, "January 2", in UTC.
-func Day(t time.Time) string { return t.UTC().Format(day) }
-
-// FullDay is Day with its year.
-func FullDay(t time.Time) string { return t.UTC().Format(day + ", 2006") }
+// Day and FullDay are date.Day and date.Full, by the names the pages know them by.
+var Day, FullDay = date.Day, date.Full
 
 // DaySince is Day with its year, where that is not the year it is now.
 func DaySince(t, now time.Time) string {
@@ -307,8 +305,6 @@ func DaySince(t, now time.Time) string {
 	}
 	return FullDay(t)
 }
-
-const day = "January 2"
 
 // noneHeld says that none of the messages asked about is held any more.
 func noneHeld(asked int) string {
