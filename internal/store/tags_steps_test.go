@@ -316,6 +316,37 @@ func TestAStepThatWaitsDoesNothingUntilAPersonTurnsItOn(t *testing.T) { // TAG-R
 	b.want("TAG-R13 one that the version before takes", len(strings.Split(b.ran("there"), ", ")), 1)
 }
 
+// TestAStepOfAnAgentThatGoesOnAtOnceIsOnAsAnyOther: to a place that is known it waits for nobody. For a tag it is on
+// for that tag alone, also for the version before, and "Not spam" has it run for no message that is older.
+func TestAStepOfAnAgentThatGoesOnAtOnceIsOnAsAnyOther(t *testing.T) { // D1 of the end of phase 5, TAG-R5, TAG-R6, TAG-R13, E4
+	t.Parallel()
+	for tag, want := range map[string]struct{ held, there, new, tagged string }{
+		"":      {held: "", there: "email waits 0", new: "email waits 0", tagged: "email waits 0"},
+		forLead: {held: "", there: "", new: "", tagged: "email waits 0"},
+	} {
+		b, path := inFile(t)
+		b.aWhileAgo()
+		b.spam("held", 9)
+		b.later()
+		id := b.waitsFor(tag, "f1", mailTo)[0]
+		on, err := b.SwitchOnAgentStep("f1", id, func([]Step, bool) bool { return true })
+		if err != nil || !on {
+			t.Fatalf("TAG-R5 a step for %q goes on: %v, %v", tag, on, err)
+		}
+		if now := b.changeOf(id); !now.On || now.Waits || now.AddedBy != anAgent {
+			t.Errorf("TAG-R6 it is %+v, want it on, and still by the agent", now)
+		}
+		theVersionBefore{t, path}.takes("there", b.later())
+		b.want("TAG-R13 for "+tag+", of one that the version before takes", b.ran("there"), want.there)
+		b.must(second(b.TakeSubmission(b.typed("new", "f1"), NoLimit())))
+		b.want("TAG-R5 for "+tag+", of a new message", b.ran("new"), want.new)
+		b.tags("new", forLead)
+		b.want("TAG-R5 for "+tag+", with the tag", b.ran("new"), want.tagged)
+		b.release(9, "held")
+		b.want("E4 for "+tag+", of one that was held before", b.ran("held"), want.held)
+	}
+}
+
 // TestOnlyWhatWasShownIsTurnedOn: it can be changed between the page and the press, or be turned
 // on or removed by somebody else.
 func TestOnlyWhatWasShownIsTurnedOn(t *testing.T) { // TAG-R6, E9

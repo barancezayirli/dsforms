@@ -351,9 +351,10 @@ func TestAnAgentGetsAPageHoweverManyRowsItAsksFor(t *testing.T) { // T15-AC2
 func TestALongTokenNameIsCutAtAWholeLetter(t *testing.T) { // T15-AC2
 	t.Parallel()
 	for name, want := range map[string]string{
-		strings.Repeat("é", 88): "admin (" + strings.Repeat("é", 88) + ")", // 96 letters in all
-		strings.Repeat("é", 89): "admin (" + strings.Repeat("é", 89),
-		strings.Repeat("é", 90): "admin (" + strings.Repeat("é", 89),
+		strings.Repeat("é", 88):                      "admin (" + strings.Repeat("é", 88) + ")", // 96 letters in all
+		strings.Repeat("é", 89):                      "admin (" + strings.Repeat("é", 89),
+		strings.Repeat("é", 90):                      "admin (" + strings.Repeat("é", 89),
+		strings.Repeat("é", 88) + "e\u0301 and more": "admin (" + strings.Repeat("é", 88), // the letter goes with its mark (T58)
 	} {
 		h := newHarnessNamed(t, name, "read", "write")
 		h.seed(t)

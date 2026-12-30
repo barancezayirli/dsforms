@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,6 +119,31 @@ func TestARefusalWithoutATextEndsWithItsTitle(t *testing.T) { // D5 of the end o
 		res := call(t, h.connect(t), "create_form", map[string]any{"name": "Orders"})
 		if got := resultText(res); !res.IsError || got != tt.want {
 			t.Errorf("D5 with %d of %d forms the agent is told %q, want %q", tt.used, tt.of, got, tt.want)
+		}
+	}
+}
+
+// TestTheNameOfAnAgentIsCutBetweenSigns beside what it set up, and is not said to go on.
+func TestTheNameOfAnAgentIsCutBetweenSigns(t *testing.T) { // D4 of the end of phase 5, TAG-R6, T58
+	t.Parallel()
+	const of = ", an agent of admin"
+	fits := strings.Repeat("a", maxAgentName-len(of))
+	for name, want := range map[string]string{
+		fits:       fits + of,
+		fits + "a": (fits + "a" + of)[:maxAgentName],
+		strings.Repeat("a", maxAgentName-1) + "e\u0301 and more": strings.Repeat("a", maxAgentName-1),
+	} {
+		h := newHarnessNamed(t, name, "setup")
+		h.sql(t, "INSERT INTO forms (id, name) VALUES ('own', 'Mine')")
+		if res := call(t, h.connect(t), "add_action", map[string]any{"form_id": "own", "kind": "webhook", "to": "https://hooks.example.com/orders"}); res.IsError {
+			t.Fatal(resultText(res))
+		}
+		all, err := h.store.Steps("own")
+		if err != nil || len(all) != 1 {
+			t.Fatalf("the actions are %+v, %v", all, err)
+		}
+		if got := all[0].AddedBy; got != want {
+			t.Errorf("T58 of an agent with a name of %d letters is kept %+q, want %+q", len([]rune(name)), got, want)
 		}
 	}
 }
