@@ -162,6 +162,29 @@ address" was Block this IP. "Always allow this sender" was Allowlist sender.
 everything that was typed. The file itself is not kept: the message shows its
 name and "(file not kept)".
 
+**Several values of one field.** Ticked boxes of one name are now all kept,
+joined by ", ", in the message, its email, a webhook and Twenty. Before, the first
+alone was kept. So a hidden "no" before a checkbox now gives "no, yes" when the
+box is ticked. Change your form, or whatever reads the value, if it expects one
+word. An address field keeps the first one that is filled in.
+
+**Which field is the person's address.** It is `email`. If a form takes only the
+fields you chose and none is called `email`, it is now the first field of the
+kind Email: for replying, a freebie, a waitlist and Twenty. If a form that keeps
+every field sends both `Email` and `email` filled in, `Email` counts.
+
+**Sending from another website.** A script on another site can now send JSON, and
+can read the answer of a form or a waitlist. If your proxy adds the header
+`Access-Control-Allow-Origin` itself to these addresses, take that out: with the
+header there twice, a browser refuses the answer.
+
+**Tags and actions.** You can put [tags](tags.md) on messages, and have an action
+run only for [a tag](after-a-submit.md#run-it-for-a-tag). A CSV export has a new
+column, `tags`, right after `read`.
+
+**Form names.** A form's name can be 200 letters long. A longer one that you
+have stays.
+
 **An email field left empty.** The message is now taken. Before, it was refused.
 A wrong address is still refused.
 
@@ -187,7 +210,11 @@ backup or a form with files over 1 MB.
 **Access tokens.** New tokens start with `fwd_`. Your old tokens keep working.
 
 **Agents.** An agent sees that a form has a webhook, not its address.
-Its search now lists the newest messages first.
+Its search now lists the newest messages first. There are two new permissions,
+**Tag** and **Set up forms**. No token or connected app that you have gets them:
+make a new token, or approve the app again, and tick them. For a change by an
+agent, a form whose messages you deleted before the upgrade counts as one that
+never had any, see [MCP](mcp.md#setting-up-a-form).
 
 **Backups.** A backup that you download from the page is named
 `formward-backup-`, then the day. A backup made by command is still named
@@ -202,6 +229,13 @@ Its search now lists the newest messages first.
 The older version opens the same data. Messages received since the upgrade are
 there too. Do not restore your copy for this: a restore would remove what came
 in after you made it. Everyone signs in again.
+
+The older version knows one email address, one webhook (or Slack or Discord) and
+one page after a message for each form. It takes each from the first action of
+that kind that is on and runs for every message. Your other actions do nothing
+there: one for a tag, one that waits for you, a second email, Twenty, a waitlist.
+It has no tags and no freebies, so it gives no link, also not one that waits.
+Your tags are kept and are there when you come back.
 
 While you are on the older version, better leave a form's email address, webhook
 and page after a message as they are: when you change to the newer version again,

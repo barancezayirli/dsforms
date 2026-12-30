@@ -38,6 +38,8 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
 - **After a submit** — for each form, choose what happens: an email, Slack,
   Discord, a webhook, a contact in [Twenty](docs/twenty.md), a place on a
   waitlist, or a page of your own. A failed one is tried again.
+- **Tags** — label your messages, filter by label, and run an action only for
+  messages with a tag ([the guide](docs/tags.md)).
 - **Freebies** — give a file or a link back, on the thank-you page and by email.
 - **A ready-made form** — paste one line on your site, or build your own form.
 - **Waitlists** — unique signups by email, positions, confirmation emails, and
@@ -189,6 +191,7 @@ gets every error as `{"error": "…"}`, with 413 for one that is too long.
 | **[Upgrading](docs/upgrading.md)** | From DSForms to Formward, and the way back |
 | **[Operations](docs/operations.md)** | Users, backups, and what happens when a restore fails |
 | **[After a submit](docs/after-a-submit.md)** | What a form does with a message, and what happens when it fails |
+| **[Tags](docs/tags.md)** | Labels on messages, filtering, and actions for a tag |
 | **[Waitlists](docs/waitlists.md)** | Signups, positions, confirmations, broadcasts |
 | **[Freebies](docs/freebies.md)** | Giving a file or a link back |
 | **[Twenty](docs/twenty.md)** | Saving who writes as contacts |
