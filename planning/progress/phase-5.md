@@ -10,3 +10,4 @@
 - 2026-12-29 18:47 the owner: every value of a field that is sent several times is kept (T57), and every test counts for coverage wherever it stands (T58); phase 4 merged
 - 2026-12-29 19:23 T50 done, merged. TAG-AC17: person_address_test.go, e2e/fields.spec.ts; pictures in planning/qa/phase-5/t50/. A hint at an Email field after the first is new and was not drawn
 - 2026-12-29 19:30 T47 done, merged. TAG-AC3, TAG-AC5: internal/tags/tags_test.go, internal/store/tags_*_test.go, internal/steps/tags_test.go. "Run it for every message" for a step that has a tag is left to T52
+- 2026-12-29 19:43 T58 done, merged: every test counts for coverage, minimums unchanged; 57 ordinary and 34 long parts. The job "cover" itself is seen green in the long run at the end of the phase

@@ -210,7 +210,7 @@ Builder: logic-builder · strict review
 - [ ] TAG-AC19
 
 ### T58 · Every test counts for coverage, wherever it stands
-Status: todo
+Status: done
 Covers: none (owner, 2026-12-29)
 Depends on: none
 Touches: scripts (go-part.sh, go-test.sh, cover.sh), .github/workflows/test.yml, .claude/workflow.conf (tooling), AGENTS.md §2
