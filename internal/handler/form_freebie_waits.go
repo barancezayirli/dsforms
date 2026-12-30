@@ -14,14 +14,18 @@ import (
 // person turns it on, or takes it away.
 
 // waitingLink is that link as the section shows it.
-type waitingLink struct{ Link, Shown, Name, By, When, Says, DropTitle, DropText string }
+// ShownAs is what "Turn it on" sends back.
+type waitingLink struct{ Shown, ShownAs, Name, By, When, Says, DropTitle, DropText string }
+
+// linkShownAs tells the link that waits from another, by it and by its name.
+func linkShownAs(f store.Freebie) string { return hashed(f.LinkWaits, f.LinkName) }
 
 // linkWaiting is the link that waits of what a form gives, nil for none.
 func linkWaiting(f store.Freebie) *waitingLink {
 	if f.LinkWaits == "" {
 		return nil
 	}
-	w := &waitingLink{Link: f.LinkWaits, Shown: readableAddress(f.LinkWaits), Name: f.LinkName, By: f.LinkBy,
+	w := &waitingLink{Shown: readableAddress(f.LinkWaits), ShownAs: linkShownAs(f), Name: f.LinkName, By: f.LinkBy,
 		Says: linkWaitsSays, DropTitle: dropTitle, DropText: dropText(f)}
 	if !f.LinkAt.IsZero() {
 		w.When = f.LinkAt.UTC().Format(lineTime)
@@ -43,7 +47,15 @@ func (h *AdminHandler) TurnOnLink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	turned, err := h.Store.TurnOnLink(store.Freebie{FormID: form.ID, LinkWaits: r.PostFormValue("shown"), LinkName: r.PostFormValue("name")})
+	turned := false
+	given, err := h.Store.Freebie(form.ID)
+	switch {
+	case err != nil || given.LinkWaits == "": // it is on already, or gone
+	case r.PostFormValue("shown") != linkShownAs(given):
+		err = store.ErrLinkChanged
+	default:
+		turned, err = h.Store.TurnOnLink(given)
+	}
 	switch {
 	case errors.Is(err, store.ErrLinkChanged):
 		h.tell(w, refusedNotice, linkChanged)

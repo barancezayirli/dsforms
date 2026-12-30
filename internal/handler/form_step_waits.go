@@ -49,7 +49,12 @@ func (d stepWaitsData) ListAddress() string {
 
 // shownAs tells one step from another by all that it would do once it is on.
 func shownAs(step store.Step) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q", step.Kind, step.Target, step.OnlyTag, fmt.Sprint(step.Fields)))
+	return hashed(string(step.Kind), step.Target, step.OnlyTag, fmt.Sprint(step.Fields))
+}
+
+// hashed is another text for every other one of these, in signs that a browser sends as they are.
+func hashed(texts ...string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", texts))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -146,9 +151,8 @@ func (h *AdminHandler) leadsTo(data *stepWaitsData, step store.Step) string {
 		data.CanTurnOn = false
 		return waitlistChoices.GoneRow
 	}
-	step.Target = readableAddress(step.Target)
 	if data.May {
-		return step.Target
+		return readableTarget(step)
 	}
 	if step.Kind == store.StepEmail || step.Kind == store.StepPage {
 		return ""
@@ -251,7 +255,7 @@ func (h *AdminHandler) TurnOnStep(w http.ResponseWriter, r *http.Request) {
 // isOn is what is said of a step that was just turned on. Of an address that still has to say yes
 // nothing is promised.
 func (h *AdminHandler) isOn(step store.Step) string {
-	to := readableAddress(step.Target)
+	to := readableTarget(step)
 	switch step.Kind {
 	case store.StepSlack, store.StepDiscord, store.StepWebhook:
 		u, err := url.Parse(to)

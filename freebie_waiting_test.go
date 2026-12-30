@@ -301,6 +301,29 @@ func TestOnlyTheLinkThatWasShownIsGiven(t *testing.T) { // TAG-R6, E9, E12
 	}
 }
 
+// TestALinkIsTurnedOnWhateverItsNameHas: a browser sends every line break as two signs, which is no change of
+// it. Such a name can come with a file from elsewhere.
+func TestALinkIsTurnedOnWhateverItsNameHas(t *testing.T) { // TAG-R6, E9, T58
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	aForm(t, s, "f1", "Quote request")
+	for _, name := range []string{"Box\nprices", "Box\r\nprices", "Box\rprices", "Box\tprices\u2028", `"Box" 'prices' <b>&amp;`} {
+		linkWaitsAs(t, s, "f1", newGuide, name)
+		path, sent := v.fills(v.get(itsFreebie), turnItOn, nil)
+		for field, all := range sent {
+			for i, one := range all {
+				one = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(one)
+				sent[field][i] = strings.ReplaceAll(one, "\n", "\r\n")
+			}
+		}
+		a := v.lands(v.post(path, sent))
+		if f, err := s.Freebie("f1"); err != nil || f.Link != newGuide || f.Name != name || f.LinkWaits != "" || !strings.Contains(notices(a), itIsOn) {
+			t.Errorf("TAG-R6 with the name %+q the page says %q, and the form gives %+v, %v", name, notices(a), f, err)
+		}
+	}
+}
+
 // TestALinkWithAnotherNameIsShownFirst: the name is what visitors are to believe of it.
 func TestALinkWithAnotherNameIsShownFirst(t *testing.T) { // TAG-R6, E9
 	t.Parallel()

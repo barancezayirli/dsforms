@@ -654,9 +654,10 @@ var fromTheData = map[string][]string{
 // askedOfAScope is what a page may ask of one of those: their methods, by name.
 var askedOfAScope = []string{"All", "Allows", "IDs", "Initials", "Scope", "String"}
 
-// methodsOfValues are the methods of the types of a folder that another package can name, but for
-// those of its one that holds the database: a page has that by the store. A type of the folder's own
-// is no value of a page, and its method can have the name of another package's, as Scan has.
+// methodsOfValues are the methods of the types of a folder, but for those of its one that holds the
+// database, which a page has by the store, and of andThen, which reads a row inside internal/access and
+// whose Scan is called as that of bufio. Of any other type a page can be given a value, also where it
+// can't name it.
 func methodsOfValues(t *testing.T, dir, holds string) (names []string) {
 	t.Helper()
 	_, files := astcheck.Package(t, dir)
@@ -670,7 +671,7 @@ func methodsOfValues(t *testing.T, dir, holds string) (names []string) {
 			if star, ok := of.(*ast.StarExpr); ok {
 				of = star.X
 			}
-			if id, ok := of.(*ast.Ident); ok && id.IsExported() && id.Name != holds {
+			if id, ok := of.(*ast.Ident); ok && id.Name != holds && id.Name != "andThen" {
 				names = append(names, fn.Name.Name)
 			}
 		}
