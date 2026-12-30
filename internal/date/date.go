@@ -8,5 +8,5 @@ const layout = "January 2"
 // Day is a day as a sentence has it, "January 2", in UTC.
 func Day(t time.Time) string { return t.UTC().Format(layout) }
 
-// Full is Day with its year.
-func Full(t time.Time) string { return t.UTC().Format(layout + ", 2006") }
+// WithYear is Day with its year, "January 2, 2006".
+func WithYear(t time.Time) string { return t.UTC().Format(layout + ", 2006") }
