@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"modernc.org/sqlite"
 
@@ -42,7 +43,7 @@ type Queries struct {
 	away bool // the test's own queries are neither counted nor refused
 	// Nor is what a request leaves to the background, see OfTheRequestAlone.
 	alone bool
-	left  bool // a sweep counts it all the same, see WithWhatIsLeft
+	left  bool // a sweep counts it all the same, and everything a round, see WithWhatIsLeft
 
 	who, last []string // who asked those that n counts, and those of the last During
 
@@ -52,6 +53,9 @@ type Queries struct {
 
 	wait   int   // if set, how many milliseconds a new connection waits for a lock
 	waited []int // how many each connection was opened with
+
+	takes             time.Duration // how long each reading takes, see Slowly
+	reading, together int           // now, and the most at one moment
 }
 
 var watched sync.Map // the path of a data file → its *Queries
@@ -80,13 +84,14 @@ func init() {
 
 // comes counts a query as it is given its connection, or refuses it.
 func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
+	q.reads()
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.away {
 		return nil
 	}
-	who, beside := whoAsks()
-	if q.alone && beside {
+	who, beside, round := whoAsks()
+	if q.alone && beside || round && !q.left {
 		return nil
 	}
 	q.n++
@@ -103,6 +108,52 @@ func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
 		_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
 	}
 	return err
+}
+
+// Slowly has each reading of the database take this long from now on, by the clock of whoever reads,
+// so that those that are asked for at one moment are seen to be: most is how many there were. A
+// write is none, for one waits for the other anyway, and so is what is read within a transaction.
+func (q *Queries) Slowly(by time.Duration) (most func() int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.takes, q.together = by, 0
+	return func() int {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return q.together
+	}
+}
+
+// reads lets the time of a reading go by, for Slowly.
+func (q *Queries) reads() {
+	q.mu.Lock()
+	by := q.takes
+	if by == 0 || q.away || !isReading() {
+		q.mu.Unlock()
+		return
+	}
+	q.reading++
+	q.together = max(q.together, q.reading)
+	q.mu.Unlock()
+	time.Sleep(by)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.reading--
+}
+
+// isReading says whether the connection is opened for a question.
+func isReading() bool {
+	calls := make([]uintptr, 100)
+	frames := runtime.CallersFrames(calls[:runtime.Callers(2, calls)])
+	for {
+		frame, more := frames.Next()
+		if frame.Function == "database/sql.(*DB).QueryContext" {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
 }
 
 // waitOf is how many milliseconds a connection waits for a lock before it gives up.
@@ -230,7 +281,9 @@ func (q *Queries) Waits() []int {
 }
 
 // During does one thing while the queries that fail says are refused, counted
-// from 1, and returns how many were asked. A nil fail refuses none. Where another refused none
+// from 1, and returns how many were asked. What the program looks for by the clock meanwhile
+// (a round of underway.Work) is not of that one thing, and comes when it comes: it is neither
+// counted nor refused, but see WithWhatIsLeft. A nil fail refuses none. Where another refused none
 // either, the test fails, unless it looks at how many were asked: it tests less than it says.
 func (q *Queries) During(fail func(n int) bool, do func()) int {
 	refused := 0
@@ -363,11 +416,13 @@ func (q *Queries) OfTheRequestAlone() {
 // WithWhatIsLeft has a sweep (Each) refuse also what a request begins in the background, for a
 // test of what becomes of that, or of a request that waits for some of it, such as for its
 // organization's database to be opened. Which query is the n-th is a matter of chance then, so
-// what the test asks has to hold for any, and it can't ask for a certain one to be refused.
+// what the test asks has to hold for any, and it can't ask for a certain one to be refused. The
+// rounds that go by the clock are counted and refused then too, also by During. It takes back
+// an OfTheRequestAlone.
 func (q *Queries) WithWhatIsLeft() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.left = true
+	q.left, q.alone = true, false
 }
 
 // sweeps leaves out what goes on beside the request until done is called, unless a test
@@ -384,10 +439,11 @@ func (q *Queries) sweeps() (done func()) {
 	}
 }
 
-// whoAsks is who has this connection opened, and whether that is something that underway.Work
-// does beside whoever began it. database/sql opens one where it is asked for, as long as a
-// database has no limit of connections, and Watch takes that away.
-func whoAsks() (who string, beside bool) {
+// whoAsks is who has this connection opened, whether that is something that underway.Work
+// does beside whoever began it, and whether it is a round, which no request began. database/sql
+// opens one where it is asked for, as long as a database has no limit of connections, and Watch
+// takes that away.
+func whoAsks() (who string, beside, round bool) {
 	const program = "github.com/barancezayirli/formward/"
 	steps := 0
 	calls := make([]uintptr, 100)
@@ -398,8 +454,16 @@ func whoAsks() (who string, beside bool) {
 		file := filepath.Base(frame.File)
 		// Neither this file nor what each query goes through says anything.
 		silent := !ours || file == "dbfail.go" || strings.HasPrefix(name, "internal/dbconn.")
-		if strings.HasPrefix(name, "internal/underway.(*Work).") {
-			return who + ", beside the request", true
+		// The steps of a message go on in goroutines of their own, which a Work only counts.
+		if strings.HasPrefix(name, "internal/underway.(*Work).") || strings.HasPrefix(name, "internal/steps.(*Runner).chain") {
+			beside = true
+			round = round || name == "internal/underway.(*Work).round"
+		}
+		if beside { // who asks is known, and only whether it is a round is not
+			if !more {
+				return who + ", beside the request", true, round
+			}
+			continue
 		}
 		switch {
 		case silent || steps == 2:
@@ -411,14 +475,15 @@ func whoAsks() (who string, beside bool) {
 			steps++
 		}
 		if !more {
-			return who, false
+			return who, false, false
 		}
 	}
 }
 
 // most is more than anything in the program asks for, so that what never ends is found. It judges no
-// page: a choice of a plan asks 61.
-const most = 80
+// page: a choice of a plan asks 61, and a round that sends eleven owed confirmations at once 85, eight
+// for each of them (one is whether our name stands in it).
+const most = 100
 
 // Each does one thing again and again, each time with another of its queries
 // refused: with all after it, and then alone. It ends when none is left to

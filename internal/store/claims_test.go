@@ -6,9 +6,8 @@ import (
 	"time"
 )
 
-// Whoever sends what is still to be told of claims it first, so that no two send it, and what
-// failed is given up in the end. An email, a chat and the confirmation of a sign-up are each
-// claimed by themselves (ORG-AC20, ORG-R13, E4).
+// Whoever sends the confirmation of a sign-up claims it first, so that no two send it, and one
+// that failed is given up in the end (ORG-AC20, ORG-R13, E4).
 
 // claimed is one thing that is still to be sent.
 type claimed struct {
@@ -18,43 +17,31 @@ type claimed struct {
 	sent    func() error
 }
 
-// owing is a database in which a message was let in and a sign-up, and what they are owed.
+// owing is a database in which a sign-up was let in, and the confirmations that are owed.
 func owing(t *testing.T) (b *box, all map[string]claimed) {
 	t.Helper()
 	b = inMemoryBox(t)
-	b.want("m1 comes with no room", b.comes("m1", 0), Waits)
 	b.joins("s1", 0)
+	b.joins("s2", 0)
 	b.letIn(9)
-	message := func(way Way, sent func(string) error) claimed {
+	confirmation := func(id string) claimed {
 		return claimed{
 			claim: func(at time.Time, tried int) (string, bool, error) {
-				sub, mine, err := b.ClaimMessage("m1", way, at, tried)
-				return sub.ID, mine, err
-			},
-			unclaim: func() error { return b.Unclaim("m1", way) },
-			fails:   func() (int, error) { return b.SendFailed("m1", way) },
-			sent:    func() error { return sent("m1") },
-		}
-	}
-	return b, map[string]claimed{
-		"m1 by email": message(ByEmail, b.MarkNotified),
-		"m1 by chat":  message(ByChat, b.MarkChatTold),
-		"s1": {
-			claim: func(at time.Time, tried int) (string, bool, error) {
-				e, mine, err := b.ClaimEntry("s1", at, tried)
+				e, mine, err := b.ClaimEntry(id, at, tried)
 				return e.ID, mine, err
 			},
-			unclaim: func() error { return b.UnclaimEntry("s1") },
-			fails:   func() (int, error) { return b.EntryFailed("s1") },
-			sent:    func() error { return b.EntrySent("s1") },
-		},
+			unclaim: func() error { return b.UnclaimEntry(id) },
+			fails:   func() (int, error) { return b.EntryFailed(id) },
+			sent:    func() error { return b.EntrySent(id) },
+		}
 	}
+	return b, map[string]claimed{"s1": confirmation("s1"), "s2": confirmation("s2")}
 }
 
 // eachOwed runs a test for each of them, and says after it that the others are as they were:
 // nobody has claimed them, and they were never tried.
 func eachOwed(t *testing.T, do func(t *testing.T, b *box, at time.Time, one claimed, is func(when string, at time.Time, tried int, want bool))) {
-	for _, what := range []string{"m1 by email", "m1 by chat", "s1"} {
+	for _, what := range []string{"s1", "s2"} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			b, all := owing(t)
@@ -63,7 +50,7 @@ func eachOwed(t *testing.T, do func(t *testing.T, b *box, at time.Time, one clai
 					t.Helper()
 					id, mine, err := all[of].claim(at, tried)
 					b.must(err)
-					if mine != want || mine && id != of[:2] || !mine && id != "" {
+					if mine != want || mine && id != of || !mine && id != "" {
 						t.Errorf("ORG-AC20 %s, %s: it is claimed: %v, as %q; want %v", of, when, mine, id, want)
 					}
 				}
@@ -126,90 +113,77 @@ func TestWhatFailsIsTriedThreeTimes(t *testing.T) { // ORG-AC20
 	})
 }
 
-// TestNobodyClaimsWhatIsNotToBeTold: one that waits, one that is held, one that nobody waited
-// to be told of, and one that is not there.
+// TestNobodyClaimsWhatIsNotToBeTold: one that waits, one that nobody waited to be told of, and
+// one that is not there.
 func TestNobodyClaimsWhatIsNotToBeTold(t *testing.T) { // ORG-AC20, ORG-AC19
 	t.Parallel()
 	b, _ := owing(t)
-	b.comes("m-waits", 0)
 	b.joins("s-waits", 0)
-	b.comes("m-in", 9)
 	b.joins("s-in", 9)
-	b.spam("m-held", 9)
-	for _, id := range []string{"m-waits", "m-in", "m-held", "zz"} {
-		for _, way := range []Way{ByEmail, ByChat} {
-			sub, mine, err := b.ClaimMessage(id, way, b.now, 9)
-			if err != nil || mine || sub.ID != "" {
-				t.Errorf("ORG-AC20 %s is claimed, way %d: %v, %v", id, way, mine, err)
-			}
-		}
-	}
 	for _, id := range []string{"s-waits", "s-in", "zz"} {
 		if e, mine, err := b.ClaimEntry(id, b.now, 9); err != nil || mine || e.ID != "" {
 			t.Errorf("ORG-AC20 %s is claimed: %v, %v", id, mine, err)
 		}
 	}
-	messages, _, err := b.OwedMessages(0)
-	b.must(err)
 	entries, _, err := b.OwedEntries(0)
 	b.must(err)
-	if !slices.Equal(messages, []string{"m1"}) || !slices.Equal(entries, []string{"s1"}) {
-		t.Errorf("ORG-AC20 still to be told of are %q and %q, want m1 and s1", messages, entries)
+	if !slices.Equal(entries, []string{"s1", "s2"}) {
+		t.Errorf("ORG-AC20 still to be told of are %q, want s1 and s2", entries)
 	}
 }
 
 // TestWhatIsOwedAfterAll: of one that was stored as told of nothing went out, as nobody could say
-// whether it may. Its email, or its confirmation, is owed from then on, untried, and nothing else.
+// whether it may. Its confirmation is owed from then on, untried.
 func TestWhatIsOwedAfterAll(t *testing.T) { // ORG-AC25, ORG-R16, E15
 	t.Parallel()
 	b := inMemoryBox(t)
-	for _, id := range []string{"m1", "m2"} {
-		b.comes(id, 9)
-	}
 	for _, id := range []string{"s1", "s2"} {
 		b.joins(id, 9)
 	}
-	b.comes("m-waits", 0)
 	b.joins("s-waits", 0)
-	owed := func(when string, messages, entries []string) {
+	owed := func(when string, entries []string) {
 		t.Helper()
-		m, _, err := b.OwedMessages(0)
-		b.must(err)
 		s, _, err := b.OwedEntries(0)
 		b.must(err)
-		if !slices.Equal(m, messages) || !slices.Equal(s, entries) {
-			t.Errorf("ORG-AC25 %s there are still to be told of %q and %q, want %q and %q", when, m, s, messages, entries)
+		if !slices.Equal(s, entries) {
+			t.Errorf("ORG-AC25 %s there are still to be told of %q, want %q", when, s, entries)
 		}
 	}
 	claims := func(when string, at time.Time, want bool) {
 		t.Helper()
-		_, message, err := b.ClaimMessage("m1", ByEmail, at, 0)
-		b.must(err)
 		_, entry, err := b.ClaimEntry("s1", at, 0)
 		b.must(err)
-		_, chat, err := b.ClaimMessage("m1", ByChat, at, 9)
-		b.must(err)
-		if message != want || entry != want || chat {
-			t.Errorf("ORG-AC25 %s the email is claimed: %v, the confirmation: %v, the chat: %v; want %v, %v and no chat", when, message, entry, chat, want, want)
+		if entry != want {
+			t.Errorf("ORG-AC25 %s the confirmation is claimed: %v, want %v", when, entry, want)
 		}
 	}
-	owe := func(message, entry string) {
-		t.Helper()
-		b.must(b.OweEmail(message))
-		b.must(b.OweConfirmation(entry))
+	owed("before", nil)
+	for _, none := range []string{"s-waits", "s-zz"} {
+		b.must(b.OweConfirmation(none))
+		owed("after "+none, nil)
 	}
-	owed("before", nil, nil)
-	for _, none := range []string{"-waits", "-zz"} {
-		owe("m"+none, "s"+none)
-		owed("after m"+none+" and s"+none, nil, nil)
-	}
-	owe("m1", "s1")
-	owed("after m1 and s1", []string{"m1"}, []string{"s1"})
+	b.must(b.OweConfirmation("s1"))
+	owed("after s1", []string{"s1"})
 	claims("the first time", b.now, true)
-	owe("m1", "s1") // which takes it from nobody who sends it now
+	b.must(b.OweConfirmation("s1")) // which takes it from nobody who sends it now
 	claims("while somebody sends it", b.now, false)
-	b.must(b.MarkNotified("m1"))
 	b.must(b.EntrySent("s1"))
-	owed("once they are sent", nil, nil)
-	claims("once they are sent", b.now.Add(time.Hour), false)
+	owed("once it is sent", nil)
+	claims("once it is sent", b.now.Add(time.Hour), false)
+}
+
+// TestAClaimOfAClockThatWasWrongHoldsNoConfirmation: the clock was ahead as somebody claimed it, and ended
+// before anything was written. No claim lasts longer than some minutes, so one that ends hours from now is
+// of a clock that was wrong. By up to an hour it is waited for. As with the steps (turn_test.go).
+func TestAClaimOfAClockThatWasWrongHoldsNoConfirmation(t *testing.T) { // ACT-AC12, E4, E30
+	t.Parallel()
+	for ahead, mine := range map[time.Duration]bool{0: false, time.Minute: false, time.Hour: false, 8 * time.Hour: true, 400 * 24 * time.Hour: true} {
+		t.Run(ahead.String(), func(t *testing.T) {
+			t.Parallel()
+			eachOwed(t, func(t *testing.T, _ *box, at time.Time, _ claimed, is func(string, time.Time, int, bool)) {
+				is("by the clock that was wrong", at.Add(ahead), 0, true)
+				is("once it is right again", at, 9, mine)
+			})
+		})
+	}
 }

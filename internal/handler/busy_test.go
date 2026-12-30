@@ -21,7 +21,6 @@ func TestAMemberIsToldThatTheDatabaseIsBusy(t *testing.T) { // ORG-AC31
 	}{
 		{"the first page", func() answered { return in.get("/admin/forms") }},
 		{"the quarantine", func() answered { return in.get("/admin/quarantine") }},
-		{"a chat tried from a page", func() answered { return in.post("/admin/forms/f1/test-webhook", nil) }},
 	} {
 		var a answered
 		q.Each(t, func() { a = tt.do() }, func(refused string) {

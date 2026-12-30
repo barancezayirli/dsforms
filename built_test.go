@@ -36,7 +36,10 @@ type build struct {
 	// clocked has it live by a clock that the test moves on (program_clock_test.go). It isn't watched
 	// for races either.
 	clocked bool
-	once    sync.Once
+	// callsHere has the hosted service call this computer, where the world of a test stands
+	// (program_guard_test.go). It isn't watched for races either.
+	callsHere bool
+	once      sync.Once
 }
 
 func (b *build) path(t *testing.T) string {

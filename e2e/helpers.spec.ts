@@ -1,10 +1,12 @@
 import { contrast, tooPale } from './support/drawn.ts';
-import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
+import { aLetter, brokenWords, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
-import { ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf } from './support/program.ts';
+import { ofExtras, ofPaying, ofThePlan } from './support/hosted.ts';
+import { addressesIn, ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf, wordsOf, wordsOfTheService } from './support/program.ts';
 import { notSaid, unknownFields } from './support/said.ts';
 import { seed } from './support/seed.ts';
+import { notComeTo, notSeen } from './support/seen.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -231,7 +233,9 @@ test.describe('what every page of the service is held to', () => {
   test.use({ baseURL: noApp, viewport: { width: 800, height: 400 } });
   const doc = (body: string) => `<!doctype html><title>t</title><style>body { margin: 0; font: 16px/20px sans-serif } input, button { display: block; margin: 20px }</style><main>${body}</main>`;
   const [sign, error] = ['<svg width="10" height="10"></svg>', (id: string) => `<span class="field-error" ${id}><svg width="10" height="10"></svg>Too short.</span>`];
-  const checks = { notSaid, unknownFields, notInOrderOfThePage };
+  const checks = { notSaid, unknownFields, notInOrderOfThePage, cutInside };
+  const frame = (height: number, page: string) => `<iframe title="Preview" style="height:${height}px;border:0" srcdoc="<!doctype html><body style='margin:0'>${page}"></iframe>`;
+  const [box, inFrame] = ['width:700px;font:16px/20px sans-serif;padding:0', '<div id=in style=height:200px></div>'];
   const cases: [keyof typeof checks, string, string, RegExp | null][] = [
     ['notSaid', 'an error that its field names', `<input name="a" aria-invalid="true" aria-describedby="e">${error('id="e"')}`, null],
     ['notSaid', 'an error of a group that names it', `<div role="group" aria-describedby="e"><input type="checkbox"></div>${error('id="e"')}`, null],
@@ -255,6 +259,14 @@ test.describe('what every page of the service is held to', () => {
     ['notInOrderOfThePage', 'two columns, each to its end', '<div style="display:flex"><div><button>A</button><button>B</button></div><div><button>C</button><button>D</button></div></div>', null],
     ['notInOrderOfThePage', 'the second drawn over the first', '<div style="display:flex;flex-direction:column-reverse"><button>One</button><button>Two</button></div>', /from "One" up to "Two"/],
     ['notInOrderOfThePage', 'the second drawn before the first', '<div style="display:flex;flex-direction:row-reverse;justify-content:flex-end"><button>One</button><button>Two</button></div>', /from "One" (back )?to "Two"/],
+    ['cutInside', 'a box that shows a letter, whatever is typed there', `<label>Text<textarea rows="5" style="${box}">${'one line\n'.repeat(40)}</textarea></label>`, null],
+    ['cutInside', 'a box of three lines', `<label>Text<textarea rows="3" style="${box}"></textarea></label>`, /^the box "Text" is 2 lines too low for a letter, 100 px in 60$/],
+    ['cutInside', 'a box that is as high as what is in it', `<label>Text<textarea rows="1" style="${box};field-sizing:content"></textarea></label>`, null],
+    ['cutInside', 'a box that nobody sees', `<label hidden>Text<textarea rows="1" style="${box}"></textarea></label>`, null],
+    ['cutInside', 'a frame as high as its page', frame(200, inFrame), null],
+    ['cutInside', 'a frame that is lower than its page', frame(150, inFrame), /^the frame "Preview" is \d+ by 150, and its page \d+ by 200$/],
+    ['cutInside', 'a frame that is narrower than its page', frame(200, '<div style=height:100px;width:900px></div>'), /^the frame "Preview" is \d+ by 200, and its page 900 by \d+$/],
+    ['cutInside', 'a frame whose page becomes lower a moment later', frame(150, `${inFrame}<script>setTimeout(() => (document.getElementById('in').style.height = '100px'), 300)</script>`), null],
     ['notInOrderOfThePage', 'one that says itself when it comes', '<button>One</button><button tabindex="2">Two</button>', /Two/],
   ];
   for (const [check, what, body, wrong] of cases) {
@@ -266,12 +278,43 @@ test.describe('what every page of the service is held to', () => {
     });
   }
 
+  test('ORG-AC33: cutInside: what is typed in a box is there again, and nobody is told of a change', async ({ page }) => {
+    await page.setContent(doc('<textarea name="a">Mine</textarea><textarea name="b"></textarea>'));
+    await page.evaluate(() => document.addEventListener('input', () => (document.title = 'typed')));
+    expect(await cutInside(page.locator('main'), `${aLetter}\n`.repeat(9))).toHaveLength(2);
+    expect(await page.locator('textarea').evaluateAll((all) => all.map((box) => (box as HTMLTextAreaElement).value))).toEqual(['Mine', '']);
+    await expect(page).toHaveTitle('t');
+  });
+
   test('ORG-AC29: the words of the service and of whoever runs it are found, and what only looks like them is not', () => {
     for (const said of ['Your organization', 'a member', 'Not in your plan', 'Upgrade', 'Invited by Ada', 'The price', 'Paid with Stripe', 'a payment', '$12']) expect(speaksOf(ofTheServiceAlone, said), said).toHaveLength(1);
-    for (const said of ['Remember me', 'As planned', 'An explanation', 'Priceless']) expect(speaksOf(ofTheServiceAlone, said), said).toEqual([]);
+    for (const said of ['Remember me', 'As planned', 'An explanation', 'Priceless', 'A price list, a guide or a discount page']) expect(speaksOf(ofTheServiceAlone, said), said).toEqual([]);
     for (const said of ['on this instance', 'a self-hosted Formward', 'the data file', 'the server log', 'Set SPAM_THRESHOLD.', 'Check SMTP_HOST.']) expect(speaksOf(ofWhoeverRunsIt, said), said).not.toEqual([]);
     for (const said of ['spam_threshold', 'The default is 6.', 'Email sending is off just now.']) expect(speaksOf(ofWhoeverRunsIt, said), said).toEqual([]);
   });
+});
+
+test.describe('addressesIn', () => {
+  const [paths, twoLines] = ['const (\n\tpathOne = "/one" // the first\n\tpathTwo   = "/two/"\n\thalf = "/half" + pathOne\n)\n', 'open.Get(\n\t"/one",\n\th.page)'];
+  for (const [what, go, seen] of [
+    ['written there', 'may(roles.Read).Get("/one", h.page)', ['/one']],
+    ['on a line of its own', twoLines, ['/one']],
+    ['a constant', 'open.Get(pathOne, h.page)', ['/one']],
+    ['a constant of another package', 'open.Get(other.Path, h.page)', ['/other']],
+    ['a constant with more behind it', 'open.Get(pathTwo+"{key}", h.page)', ['/two/{key}']],
+    ['a constant behind another one', 'open.Get(pathOne + other.Path, h.page)', ['/one/other']],
+    ['a text before a constant', 'open.Get("/a"+pathOne, h.page)', ['/a/one']],
+    ['for every method', 'handler.Open(r, "why, (so)").Handle(pathOne, h)', ['/one']],
+    ['one after another', '\tfor _, at := range []string{"/a", pathOne} {\n\t\topen.Get(at, h.page)\n\t\topen.Handle(at+"/b", h)\n\t}', ['/a', '/one', '/a/b', '/one/b']],
+    ['made by a function', 'open.Get(under("/one", 2), h.page)', ['the unknown address under("/one", 2)']],
+    ['a constant that is put together', 'open.Get(half, h.page)', ['the unknown address half']],
+    ['a name that is no constant', 'open.Get("/a"+at, h.page)', ['the unknown address "/a"+at']],
+    ['a value that is asked for', 'q.Get("one"), q.Get(pathOne), flash.Get(r, w, key)', []],
+    ['only told of', '\t// open.Get("/one", h.page)', []],
+    ['for another method', 'open.Post("/one", h.do)\nopen.Options("/one", h.do)', []],
+  ] as const) {
+    test(`T2-AC3: an address that is ${what}`, () => expect(addressesIn([{ of: 'here', t: `${paths}${go}\n` }, { of: 'other', t: 'const Path = "/other"\n' }], 'Get')).toEqual(seen));
+  }
 });
 
 test.describe('quotedOn', () => {
@@ -288,4 +331,65 @@ test.describe('quotedOn', () => {
   ] as const) {
     test(`GRD-R11: ${what}: only the word of a lookup and the layout of a date are left out`, () => expect(quotedOn(line)).toEqual(words));
   }
+});
+
+test.describe('notSeen', () => {
+  const page = { of: 'a page', words: ['Your plan', 'It has ended.'], seen: 'Your plan goes on.' };
+  for (const [what, unseen, found] of [
+    ['a word that was not seen, and is not on the list', {}, ['a page: "It has ended." was not seen']],
+    ['one that is on the list', { 'It has ended.': 'why' }, []],
+    ['one on the list that was seen', { 'It has ended.': 'why', 'Your plan': 'why' }, ['on the list of what is not seen: "Your plan" was seen']],
+    ['one on the list that nobody has any more', { 'It has ended.': 'why', 'It is over.': 'why' }, ['on the list of what is not seen: "It is over." is said nowhere']],
+    ['one on the list that was seen and that nobody has', { 'It has ended.': 'why', 'goes on': 'why' }, ['on the list of what is not seen: "goes on" is said nowhere']],
+  ] as const) {
+    test(`GRD-R11: ${what}: ${found.length ? 'named' : 'nothing is wrong'}`, () => expect(notSeen([page], unseen)).toEqual(found));
+  }
+
+  test('GRD-R11: what one page has and another was read on is not seen, and can be on the list', () => {
+    const both = [page, { of: 'another page', words: ['It has ended.'], seen: 'It has ended.' }];
+    expect(notSeen(both, {})).toEqual(['a page: "It has ended." was not seen']);
+    expect(notSeen(both, { 'It has ended.': 'why' })).toEqual([]);
+  });
+});
+
+test.describe('notComeTo', () => {
+  // All that this part has, as a spec would have come to it.
+  const asked = [...ofPaying.pages.map((path) => ({ method: 'GET', path })), ...ofPaying.posts.map((path) => ({ method: 'POST', path }))];
+  const says = [...ofPaying.templates.flatMap(wordsOf), ...Object.values(ofPaying.partsOf).flatMap((part) => part.says), ...wordsOfTheService(ofPaying.sentences)];
+  const all = { asked, seen: says.join(' ') };
+
+  test('GRD-R11: a spec that came to all of its part has nothing left', () => expect(notComeTo(ofPaying, all)).toEqual([]));
+
+  test('GRD-R11: a page that nobody opened, a form that nobody sent and a word that nobody read are named', () => {
+    const [page, form] = [ofPaying.pages[0]!, ofPaying.posts[0]!];
+    expect(notComeTo(ofPaying, { ...all, asked: asked.filter((one) => one.path !== page) })).toEqual([`${page}: nobody opened it`]);
+    expect(notComeTo(ofPaying, { ...all, asked: asked.filter((one) => one.method !== 'POST') })).toEqual([`${form}: nobody sent a form there`]);
+    expect(notComeTo(ofPaying, { ...all, seen: all.seen.replaceAll('See plans', '') })).toEqual(['templates/plan.html: "See plans" was not seen']);
+  });
+
+  test('GRD-R11: a field that can be wrong and never was is named', () => {
+    const part = { ...ofPaying, partsOf: { 'plan.html': { says: ['See plans'], wrong: ['name'] } } };
+    expect(notComeTo(part, all)).toEqual(['templates/plan.html: the field "name" was never wrong']);
+    expect(notComeTo(part, { ...all, seen: `${all.seen} name-error` })).toEqual([]);
+  });
+
+  test('GRD-R11: what is read by its template counts for that one, and a sentence of the code wherever it was read', () => {
+    const [chosen, paid] = ofPaying.templates as [string, string];
+    const apart = { [chosen]: wordsOf(chosen).join(' '), [paid]: wordsOf(paid).join(' '), ...Object.fromEntries(Object.entries(ofPaying.partsOf).map(([file, { says }]) => [file, says.join(' ')])), other: wordsOfTheService(ofPaying.sentences).join(' ') };
+    expect(notComeTo(ofPaying, { asked, seen: apart })).toEqual([]);
+    const elsewhere = { ...apart, 'plan.html': '', other: all.seen };
+    expect(notComeTo(ofPaying, { asked, seen: elsewhere })).toEqual(ofPaying.partsOf['plan.html']!.says.map((one) => `templates/plan.html: "${one}" was not seen`));
+  });
+
+  test('GRD-R11: what a part with a spec of its own says in a template of this one is left to that spec', () => {
+    const [extras] = ofExtras.partsOf['plan.html']!.says;
+    const besides = (parts: (typeof ofExtras)[]) => notComeTo(ofThePlan, { asked: [], seen: '', besides: parts }).filter((one) => one === `templates/plan.html: "${extras}" was not seen`);
+    expect(besides([])).toHaveLength(1);
+    expect(besides([ofExtras])).toEqual([]);
+  });
+
+  test('GRD-R11: a template in which the search finds no word is named', () => {
+    expect(notComeTo({ ...ofPaying, templates: [...ofPaying.templates, 'icons.html'] }, all)).toEqual(['templates/icons.html: 0 words were found in it']);
+    expect(notComeTo({ ...ofPaying, templates: [...ofPaying.templates, 'icons_hosted.html'] }, all)).toEqual([]);
+  });
 });

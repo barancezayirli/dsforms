@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -40,11 +41,9 @@ func busyWith(t *testing.T, by string, busy int, s setup) (f *folder, r *running
 	r.Start()
 	if by == round { // with its room there for hours and no change noted, only the night finds it
 		time.Sleep(5 * time.Minute)
-	}
-	for n := range busy {
-		f.allows(n, 2*each)
-	}
-	if by == round {
+		for n := range busy {
+			f.allows(n, 2*each)
+		}
 		time.Sleep(2 * time.Minute) // the look has seen the change by then
 	}
 	for n := range busy {
@@ -53,7 +52,7 @@ func busyWith(t *testing.T, by string, busy int, s setup) (f *folder, r *running
 	}
 	if by == round {
 		time.Sleep(time.Until(night))
-	} else {
+	} else { // all are there before there is room: a look in between would let the one in that is copied
 		for n := range busy {
 			f.allows(n, 2*each+1)
 		}
@@ -168,32 +167,54 @@ func leavesRoom(t *testing.T, by string) {
 
 // TestWhoeverWaitsForATurnOpensNothing: the places of the work behind are as many as its turns,
 // the round and the look (design E12), so what waits for a turn may take none. The one turn is
-// held by an email that is not answered; the round goes through all the others meanwhile, and
-// each of them is opened by it and by nobody else.
+// held by an email that is not answered; the round goes through all the others meanwhile. It
+// looks at each, and comes back to those with somebody to let in once their notes are written:
+// each of them is opened by it alone, twice, and once where nobody waits.
 func TestWhoeverWaitsForATurnOpensNothing(t *testing.T) { // ORG-AC30, ORG-AC20, E12
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		const many = 12
-		f := newFolder(t, many)
+		const many, quiet = 12, 2
+		f := newFolder(t, many+quiet)
 		f.from(night)
-		for n := range many {
+		for n := range many + quiet {
 			f.allows(n, 5)
-			f.comes(n, 0, f.now().Add(-day), "m1")
+			if n < many {
+				f.comes(n, 0, f.now().Add(-day), "m1")
+			}
 		}
 		hangs := make(chan struct{})
 		let := sync.OnceFunc(func() { close(hangs) })
 		defer let()
 		f.answers(func(string) error { <-hangs; return nil })
-		r := f.starts(setup{open: 2, atOnce: 1, polls: day}) // one for the turn and one for the round
-		_, before := r.orgs.Count()
+		// Later at each look, so that the one closed for the next is the one that is idle longest: the clock of this
+		// test stands still for a whole round, and one of the first time might be open still at the second.
+		var looks atomic.Int64
+		later := func() time.Time { return f.now().Add(time.Duration(looks.Add(1))) }
+		r := f.starts(setup{open: 2, atOnce: 1, polls: day, clock: later}) // one for the turn and one for the round
+		f.is("before the round these were opened", r.opened(), "")
 		go r.Round(context.Background())
 		support.Passes(time.Minute)
 		for n := range many {
 			f.is("ORG-AC30 while an email is not answered the round has been at each", f.where(n), "m1 in")
 		}
-		_, after := r.orgs.Count()
-		if n := after - before; n > many+1 {
-			t.Errorf("E12 %d organizations were opened %d times (%s), want once by the round and once more for the one turn", many, n, r.opened())
+		var twice, once []string
+		for n := range many + quiet {
+			if n < many {
+				twice = append(twice, fmt.Sprint(n, "x2"))
+			} else {
+				once = append(once, fmt.Sprint(n, "x1"))
+			}
+		}
+		// The one with the turn is opened for it once more, where the round has closed it by then.
+		got, turns := strings.Fields(r.opened()), 0
+		for i, one := range got {
+			if n, is := strings.CutSuffix(one, "x3"); is && turns == 0 {
+				got[i] = n + "x2"
+				turns++
+			}
+		}
+		if want := slices.Concat(twice, once); !slices.Equal(got, want) {
+			t.Errorf("E12 while an email is not answered these were opened: %s; want each with somebody to let in twice, one of them once more for the one turn, and each other once: %s", r.opened(), strings.Join(want, " "))
 		}
 		let()
 		support.Passes(time.Minute)
@@ -279,7 +300,7 @@ func TestAllOfALongListIsTold(t *testing.T) { // ORG-AC20
 			f.many(0, many-1, "s1")
 			free, until := strings.Trim(fmt.Sprint(ends), "[]"), dbconn.Timestamp(f.now().Add(store.SendingFor))
 			free = strings.ReplaceAll(free, " ", ", ")
-			f.sql(0, "UPDATE submissions SET sending_until = '"+until+"', chat_until = '"+until+"' WHERE rowid NOT IN ("+free+")",
+			f.sql(0, "CREATE TRIGGER zz_claimed AFTER INSERT ON runs WHEN (SELECT rowid FROM submissions WHERE id = NEW.submission_id) NOT IN ("+free+") BEGIN UPDATE runs SET claimed_until = '"+until+"' WHERE id = NEW.id; END",
 				"UPDATE waitlist_entries SET sending_until = '"+until+"' WHERE rowid NOT IN ("+free+")")
 			f.allows(0, 2*many)
 			r := f.starts(setup{still: true})

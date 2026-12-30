@@ -400,7 +400,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		return back(is)
 	}
 	// It is put back once Stripe has it as before, and no line of putting it back is left.
-	if sub.State != pay.Active || samePrices(want, sub.Prices) && !sub.Loose {
+	if sub.State != pay.Active || pay.SamePrices(want, sub.Prices) && !sub.Loose {
 		return nil
 	}
 	// Where the money of what this row bought is back before anything was done for it, it was
@@ -431,7 +431,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	case since.IsZero() && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep):
 	case change.Kind == service.ChangeOwed:
 	case change.Kind == service.ChangeRefused || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied:
-	case change.Kind == service.ChangeHeld && !samePrices(then(change.After, change.Prices), then(after, want)):
+	case change.Kind == service.ChangeHeld && !pay.SamePrices(then(change.After, change.Prices), then(after, want)):
 	default:
 		return nil
 	}

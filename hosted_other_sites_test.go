@@ -46,6 +46,7 @@ const behind = "10.0.0.5:8080"
 var fromAnywhere = map[string]string{
 	"/f/{formID}":     "the forms of other websites",
 	"/w/{waitlistID}": "the waitlists of other websites",
+	leaveAddress:      "the button of a mail program, which has the key of its person and no cookie",
 	"/mcp":            "agents, which have a token and no cookie",
 	"/oauth/register": "apps, before anybody has let them in",
 	"/oauth/token":    "apps, which show a code or a token and no cookie",
@@ -86,6 +87,10 @@ var ownPosts = map[string]func(h *hosted, box *postbox.Box) (v *visitor, page an
 	"/verify/{secret}": func(h *hosted, box *postbox.Box) (*visitor, answer, string, typing) {
 		v, link := h.aLink(box, service.VerifyEmail)
 		return v, v.get(link), "Confirm", nil
+	},
+	"/notify/end/{key}": func(h *hosted, _ *postbox.Box) (*visitor, answer, string, typing) {
+		v := h.browser()
+		return v, v.get(h.hasEndLink(h.acme, stranger)), endThem, nil
 	},
 	"/reset/{secret}": func(h *hosted, box *postbox.Box) (*visitor, answer, string, typing) {
 		v, link := h.aLink(box, service.ResetPassword)

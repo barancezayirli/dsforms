@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -32,15 +33,16 @@ type QuarantineStore interface {
 	ClearShownHeld(m store.HeldMark) (deleted, left int, err error)
 	DeleteFilterRule(id string) (bool, error)
 	DeleteHeld(ids []string, forms access.FormScope) (int, error)
-	GetForm(id string) (store.Form, error)
 	GetHeldSubmission(id string) (store.Submission, error)
 	GoesIn(id string, a store.Allowance) (bool, error)
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	HeldSubmissions(forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	HeldLinksAtWork(now time.Time) (bool, error)
+	LinksAtWork(ids []string, now time.Time) (map[string]bool, error)
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 	NewestHeld() (store.HeldMark, error)
-	Notes
+	runs.Data
 	ReleaseHeld(ids []string, a store.Allowance) (store.Released, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 	Tally(month string) (store.Tally, error)
@@ -67,6 +69,9 @@ type QuarantineHandler struct {
 	Notifier Notifier
 	Webhook  WebhookSender
 	Work     *underway.Work // counts what goes out
+	// Runner is SubmitHandler.Runner.
+	Runner *runs.Runner
+	own    runners
 
 	// RetentionDays is how long an install keeps held submissions, for the UI copy. It
 	// is derived from quarantineRetention in main.go, so the two cannot drift. Where a
@@ -163,7 +168,11 @@ type quarantineData struct {
 	// Newest is what the page was drawn from, for "Empty quarantine".
 	Newest store.HeldMark
 
-	HeldTotal         int
+	HeldTotal int
+	// Links is the listed messages whose link to a freebie still works, and HeldLinks whether a
+	// held one has such a link.
+	Links             map[string]bool
+	HeldLinks         bool
 	AwaitingCount     int
 	HeldRecent        int
 	TrafficRecent     int
@@ -266,9 +275,9 @@ func (d quarantineData) Share() string {
 // EmptyQuestion is what is asked before the whole quarantine is deleted.
 func (d quarantineData) EmptyQuestion() string {
 	if d.HeldTotal == 1 {
-		return "Delete 1 held submission? This cannot be undone."
+		return "Delete 1 held submission? This cannot be undone." + LinkStops(d.HeldLinks)
 	}
-	return "Delete all " + sender.Count(d.HeldTotal) + " held submissions? This cannot be undone."
+	return "Delete all " + sender.Count(d.HeldTotal) + " held submissions? This cannot be undone." + LinkStops(d.HeldLinks)
 }
 
 // PanelName is what a screen reader calls the open message.
@@ -453,6 +462,21 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		Fragment:          fragment,
 	}
 	data.FocusElsewhere = focus != ""
+	ids := make([]string, 0, len(rows)+1)
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	if selected != nil {
+		ids = append(ids, selected.ID)
+	}
+	links, linksErr := h.Store.LinksAtWork(ids, h.Limits.Now())
+	heldLinks, heldErr := false, error(nil)
+	if total > 0 {
+		heldLinks, heldErr = h.Store.HeldLinksAtWork(h.Limits.Now())
+	}
+	data.Links, data.HeldLinks = links, heldLinks
+	data.Degraded = logged("quarantine: the links of the listed", linksErr) || data.Degraded
+	data.Degraded = logged("quarantine: the links of the held", heldErr) || data.Degraded
 	// The list has its notice over the panel that is read, which the focus may be on.
 	if data.Released != nil {
 		data.Released["Focus"] = !data.FocusElsewhere

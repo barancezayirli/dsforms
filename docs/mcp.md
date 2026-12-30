@@ -172,6 +172,10 @@ again before it touches the database.
 | `write` | `mark_read`, `mark_all_read`, `mark_spam`, `add_block_rule` |
 | `delete` | `delete_submission`, `delete_quarantined`, `empty_quarantine` |
 
+`get_submission` also says what happened next: for each step, its kind, its result
+(`done`, `failed`, `waits` or `left_out`), when, and why it was not done. It never
+says where a step goes.
+
 `delete` is separate from `write` on purpose: it is the one class of action
 nothing can undo, and a token that files spam should not also be able to erase
 the evidence. Give a client `read` unless it needs more.
@@ -261,8 +265,8 @@ score *below* its threshold, which is the truth: no check fired, a person
 decided — and a signal is recorded naming both the account and the token that
 did it, so with several clients on one account you can tell which one acted.
 
-Restoring is deliberately **not** an MCP tool. A restore owes the notification
-email and webhook that the hold withheld, and that logic lives in the admin; a
+Restoring is deliberately **not** an MCP tool. A restore owes every action
+after a submit that the hold withheld, and that logic lives in the admin; a
 second copy here is how the two drift apart. Use the quarantine screen.
 
 **`add_block_rule` cannot create an allow rule.** Allow rules skip the block

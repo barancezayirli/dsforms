@@ -368,7 +368,7 @@ func (o *outside) all() string {
 func (o *outside) SendNotification(f store.Form, m store.Submission) error {
 	return o.take("email " + f.EmailTo + " " + m.ID)
 }
-func (o *outside) SendNotificationOutside(f store.Form, m store.Submission, _ string) error {
+func (o *outside) SendNotificationOutside(f store.Form, m store.Submission, _, _ string) error {
 	return o.SendNotification(f, m)
 }
 func (o *outside) SendLetter(to, _ string, _ letter.Letter) error { return o.take("letter " + to) }
@@ -439,7 +439,7 @@ func TestAfterARestoreNothingOfTheCopyGoesOut(t *testing.T) { // ORG-AC31, ORG-A
 		b.settled()
 	}
 	const where = `SELECT id || ':' || CASE is_held WHEN 0 THEN 'in' WHEN 1 THEN 'held' ELSE 'waits' END FROM submissions
-		UNION ALL SELECT id || ':' || CASE waits_until WHEN '' THEN 'in' ELSE 'waits' END FROM waitlist_entries ORDER BY 1`
+		UNION ALL SELECT id || ':' || CASE WHEN left_at <> '' THEN 'left' WHEN waits_until = '' THEN 'in' ELSE 'waits' END FROM waitlist_entries ORDER BY 1`
 	is := func(when, want, told string) {
 		t.Helper()
 		if got := s.says(s.file(s.box), where); got != want {
@@ -450,7 +450,7 @@ func TestAfterARestoreNothingOfTheCopyGoesOut(t *testing.T) { // ORG-AC31, ORG-A
 		}
 	}
 	round()
-	is("with a full month", "m-back:in m-held:held m-in:in m-owed:in m-waits:waits s-in:in s-owed:in s-waits:waits", "")
+	is("with a full month", "m-back:in m-held:held m-in:in m-owed:in m-waits:waits s-in:in s-left:left s-owed:in s-waits:waits", "")
 	if got := s.addresses(); got != addressesThen {
 		t.Errorf("ORG-AC31 after the round its addresses are %s, want %s", got, addressesThen)
 	}
@@ -463,14 +463,14 @@ func TestAfterARestoreNothingOfTheCopyGoesOut(t *testing.T) { // ORG-AC31, ORG-A
 	s.allows("9")
 	round()
 	told := "chat https://hook.example/zz m-waits, email eve@people.example m-waits"
-	is("with room for one", "m-back:in m-held:held m-in:in m-owed:in m-waits:in s-in:in s-owed:in s-waits:waits", told)
+	is("with room for one", "m-back:in m-held:held m-in:in m-owed:in m-waits:in s-in:in s-left:left s-owed:in s-waits:waits", told)
 	if got := s.says(s.file(s.box), "SELECT accepted FROM tally WHERE month = '2027-03'"); got != "9" {
 		t.Errorf("ORG-AC27 %s are counted in the month it began to wait in, want 9", got)
 	}
 	s.at(time.Date(2027, time.April, 12, 3, 30, 0, 0, time.UTC))
 	s.must(s.RoundDone(now().Add(-24 * time.Hour)))
 	round()
-	is("a month later", "m-back:in m-in:in m-owed:in m-waits:in s-in:in s-owed:in", told)
+	is("a month later", "m-back:in m-in:in m-owed:in m-waits:in s-in:in s-left:left s-owed:in", told)
 }
 
 // TestTheRoundWhileAnOrganizationIsPutBack: the restore comes at each moment of a night's round,

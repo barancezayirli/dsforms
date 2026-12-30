@@ -3,12 +3,15 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
+import { comes } from './comes.ts';
+import { emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
+import { getsOne, gives } from './made.ts';
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
-import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
-import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
+import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, steps, switcher } from './parts.ts';
+import { acceptsTheTerms, asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
 import { adds, atStripe, leaves as leavesUnpaid, pays, paysWith, picks, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
@@ -18,7 +21,7 @@ import type { Allows } from './test.ts';
 // addresses that the program registers, to the titles in its code and to the drawings. A new page or state goes in here.
 
 /** What a state has to work with, on a service of its own. */
-export interface Here extends Allows {
+export interface Here extends Pick<Allows, 'allowStatus'> {
   /** Signed in as whoever the state is for. */
   page: Page;
   hosted: Hosted;
@@ -85,6 +88,14 @@ const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][num
 const at = (path: string) => (h: Hosted) => h.at(first, path);
 
 const notice = (page: Page, words: string | RegExp): Promise<void> => expect(notices(page).filter({ hasText: words }).first()).toBeVisible();
+/** Has the form give a file, and opens where that is chosen. */
+const givesOne = (words: string) => async ({ page, hosted }: Here) => {
+  const section = at(`/admin/forms/${form.id}/freebie`)(hosted);
+  await gives(page, form.id, { name: 'Price list 2027.pdf', content: Buffer.alloc(1800 * 1024, 'a line of the price list\n') }, undefined, section);
+  await page.goto(section);
+  await says(page, words);
+};
+const nameSwitch = (page: Page) => main(page).getByRole('switch', { name: /Made with Formward/ });
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
 
@@ -116,6 +127,15 @@ const toAnother = async (here: Here, which: 'Upgrade' | 'Go down', { card, extra
   if (card) await paysWith(here.page, here.stripe, card);
   await main(here.page).getByRole('link', { name: which }).first().click();
   await heading(here.page, which === 'Upgrade' ? /^Upgrade to the / : /^Go down to the /);
+};
+/** Looks at a bigger plan while Stripe is away. */
+const whileStripeIsAway = async (here: Here) => {
+  for (const status of [502, 503]) here.allowStatus(status);
+  await toAnother(here, 'Upgrade');
+  await here.stripe.breaks('* *', 'away');
+  await here.page.reload();
+  await notice(here.page, 'Try again in a few minutes.');
+  // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
 };
 const upgrades = (page: Page) => main(page).getByRole('button', { name: /^Upgrade and pay / });
 const goesUp = async ({ page }: Here) => upgrades(page).click();
@@ -150,10 +170,7 @@ const toAnUnpaidMonth = async (here: Here) => {
   const now = here.stripe.now();
   await here.stripe.turnsTo(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 12)));
   // The mark of the way back from the card has the page ask Stripe how it stands.
-  await expect.poll(async () => {
-    await here.page.goto(`${at('/admin/plan/payment')(here.hosted)}?from=card`);
-    return term(here.page, 'Open').count();
-  }, { timeout: 45_000 }).toBe(1);
+  await comes(here.page, term(here.page, 'Open'), { at: `${at('/admin/plan/payment')(here.hosted)}?from=card`, within: 45_000 });
 };
 /** The plan is ended at Stripe while its page of the card is open. Whoever comes back from there sees it at once. */
 const endsThere = async ({ stripe, page }: Here) => {
@@ -284,7 +301,7 @@ const stranger = sixty('aurelia');
 /** The owner types an address of nobody in the organization into a form, in a browser of their own or this one. */
 const saysWhere = async (page: Page, hosted: Hosted) => {
   await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
-  await sends(page, { 'Notify address': stranger }, 'Save changes');
+  await sends(page, { 'Send an email to': stranger }, 'Save changes');
   await says(page, `Saved. We sent a link to ${stranger}.`); // The next page would break off the save.
 };
 const asksStranger = async ({ page, hosted }: Here) => {
@@ -299,6 +316,24 @@ const opensItsLink = async ({ as, hosted, mail, page }: Here) => {
   await page.goto(link);
   return link;
 };
+
+/** The stranger says yes, a message comes, and the link in the foot of its email is opened in this browser. */
+const opensItsEnd = async (here: Here) => {
+  await opensItsLink(here);
+  await button(here.page, 'Yes, send them here').click();
+  await heading(here.page, /^You get the new messages of/);
+  await here.page.request.post(`/f/${form.id}`, { form: { message: 'After the yes' }, headers: { 'X-Forwarded-For': '203.0.113.9', Accept: 'text/html' }, maxRedirects: 0 });
+  const link = await linkTo(here.mail, here.hosted, stranger, 2);
+  await here.page.goto(link);
+  return link;
+};
+const endsThem = async (here: Here) => {
+  await opensItsEnd(here);
+  await button(here.page, 'End these emails').click();
+  await heading(here.page, 'You get no more emails');
+};
+/** Not drawn: the owner is shown a picture of each (T45 of phase 4). */
+const asLeaving = { not: 'the shape of the page that leaves a waitlist' };
 
 /** Picks what is held and says that it is no spam. */
 const noSpam = (many: number) => async ({ page }: Here) => {
@@ -343,10 +378,7 @@ const isMade = async (page: Page, hosted: Hosted, press: string) => {
 /** Presses for an export and waits until there is what the press leads to. The page can be left meanwhile. */
 const prepares = async (page: Page, press: string, leadsTo: Locator) => {
   await button(page, press).click();
-  await expect(async () => {
-    await page.reload();
-    await expect(leadsTo).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
+  await comes(page, leadsTo, { within: 30_000 });
 };
 const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
 /** Has a first file made, on the page of the data, and then new ones until it is said that there were too many. */
@@ -357,10 +389,7 @@ export const tooOften = async (page: Page) => {
     await again.click();
     await page.waitForLoadState();
     if (await tooMany.isVisible()) break;
-    await expect(async () => {
-      await page.goto(there);
-      await expect(again).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 30_000 });
+    await comes(page, again, { at: there, within: 30_000 });
   }
   await expect(tooMany).toBeVisible();
 };
@@ -713,10 +742,7 @@ export const ofTheService: ServiceState[] = [
     const [one] = (await here.stripe.does('GET', 'subscriptions', 'limit', '10')).data;
     await here.stripe.does('POST', `subscriptions/${one.id}`, 'cancel_at_period_end', 'true');
     await here.stripe.tells(here.hosted);
-    await expect(async () => {
-      await here.page.goto(removalOfAll(here.hosted));
-      await says(here.page, 'The rest of the month you paid for is not paid back.');
-    }).toPass({ timeout: 90_000 });
+    await comes(here.page, 'The rest of the month you paid for is not paid back.', { at: removalOfAll(here.hosted), within: 90_000 });
   } },
   { name: 'the organization is deleted', template: 'account_state.html', who: admin, path: (h) => h.at(second, '/admin/organization/delete'), drawn: 'org.delete.done', act: async ({ page }) => {
     await goes(page, second);
@@ -777,10 +803,7 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'the members, the email of an invite was not sent', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: 'an error over "org.members.several"' }, act: async ({ page, hosted }) => {
     await invites(page, hosted, first, `${newcomer.split('@')[0]}@refused.example`);
-    await expect(async () => {
-      await page.goto(hosted.at(first, '/admin/members'));
-      await expect(main(page).getByText('could not be sent.')).toBeVisible({ timeout: 500 });
-    }).toPass({ timeout: 15_000 });
+    await comes(page, 'could not be sent.', { at: hosted.at(first, '/admin/members') });
   } },
   { name: 'the members, another role is picked', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: '"org.members.several" with "Save" beside the choice' }, act: async ({ page }) => {
     await rowOf(page, member).getByRole('combobox').selectOption({ label: 'Admin' });
@@ -927,7 +950,8 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'Nothing was paid, and nothing changed.');
   } },
   { name: 'before the payment page', template: 'plan_pay.html', who: owner, sells: sold, drawn: 'plan.pay.first', act: toThePlan },
-  { name: 'before the payment page, with a name of 60 letters', template: 'plan_pay.html', who: owner, sells: { Start: sold.Start, [second]: sold.Middle, [first]: sold.Email }, drawn: words('plan.pay.first'), act: toThePlan },
+  // What two pages say of the card stands in parts.html, so one of these is of that.
+  { name: 'before the payment page, with a name of 60 letters', template: 'parts.html', who: owner, sells: { Start: sold.Start, [second]: sold.Middle, [first]: sold.Email }, drawn: words('plan.pay.first'), act: toThePlan },
   { name: 'the payment page does not open', template: 'plan_pay.html', who: owner, sells: sold, drawn: 'plan.pay.closed', act: async (here) => {
     for (const status of [502, 503]) here.allowStatus(status);
     await toThePlan(here);
@@ -967,14 +991,8 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'There is no card for this plan any more.');
     await expect(button(here.page, 'Use another card')).toBeVisible();
   } },
-  { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: async (here) => {
-    for (const status of [502, 503]) here.allowStatus(status);
-    await toAnother(here, 'Upgrade');
-    await here.stripe.breaks('* *', 'away');
-    await here.page.reload();
-    await notice(here.page, 'Try again in a few minutes.');
-    await here.stripe.mends('* *');
-  } },
+  { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: whileStripeIsAway },
+  { name: 'a sum that can not be asked for, as two pages say it', template: 'parts.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: whileStripeIsAway },
   { name: 'a bigger plan, that waits for the 1st since a payment went back', template: 'plan_change.html', who: owner, sells: sold, drawn: { not: '"plan.pay.change" with the sentence of the 1st in the place of the sum and the button' },
     act: (here) => whileHeld(here, `/admin/plan/choose/${here.stripe.product('Large')}`) },
   { name: 'a smaller plan', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.pay.down', act: (here) => toAnother(here, 'Go down') },
@@ -1082,7 +1100,7 @@ export const ofTheService: ServiceState[] = [
     await button(here.page, 'Change on the payment page').click();
     await notice(here.page, 'does not open right now');
     await says(here.page, "can't be shown now");
-    await here.stripe.mends('* *');
+    // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
   } },
   // A payment that failed (T27 of phase 3).
   { name: 'forms, with a payment that failed', template: 'dashboard.html', who: owner, sells: sold, drawn: 'plan.failed.notice', act: async (here) => {
@@ -1124,7 +1142,7 @@ export const ofTheService: ServiceState[] = [
   { name: 'a bigger plan whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the plan that they go back to' }, act: async (here) => {
     await toTheInvoices(here);
     await isDisputedThere(here, 'a bigger plan');
-    await says(here.page, /goes back to the Middle plan\. Nothing is deleted\.$/);
+    await says(here.page, /goes back to the Middle plan\. Email stops\. Nothing is deleted\.$/);
   } },
   { name: 'an extra whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the extra that stops' }, act: async (here) => {
     await toTheInvoices(here);
@@ -1175,7 +1193,7 @@ export const ofTheService: ServiceState[] = [
     await here.stripe.breaks('* *', 'away');
     await here.page.reload();
     await notice(here.page, 'Try again in a few minutes.');
-    await here.stripe.mends('* *');
+    // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
   } },
   { name: 'an extra, while the bank wants the payment confirmed', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: '"plan.extra.add" with the notice and the button of "plan.pay.waits"' }, act: async (here) => {
     await toTheExtra(here, 'the bank asks');
@@ -1276,9 +1294,9 @@ export const ofTheService: ServiceState[] = [
   // Which addresses are taken is a rule of the service's own: an install takes this one, whose domain is one word (T30).
   ...([['new form', 'form_new.html', '/admin/forms/new', 'Create form', 'form.new.errors'], ['form settings', 'form_edit.html', `/admin/forms/${form.id}/edit`, 'Save changes', 'form.settings.errors']] as const).map(([name, template, path, press, drawn]): ServiceState => ({
     name: `${name}, an address that is none`, template, who: owner, path: at(path), drawn: { not: `"${drawn}" with the error at the address alone` }, act: async ({ page }) => {
-      await sends(page, { Name: 'Quotes', 'Notify address': 'sales@lind' }, press);
+      await sends(page, { Name: 'Quotes', 'Send an email to': 'sales@lind' }, press);
       await isWrong(page, 1);
-      await says(page, 'Type one email address.');
+      await says(page, 'This is not an email address.');
     },
   })),
   // An address outside of the organization (T17): it says yes before a message goes to it.
@@ -1302,6 +1320,43 @@ export const ofTheService: ServiceState[] = [
     await button(here.page, 'Yes, send them here').click();
     await heading(here.page, /^You get the new messages of/);
   } },
+  // The link in the foot of its emails (T45 of phase 4).
+  { name: 'the question whether the emails end', template: 'account_state.html', drawn: asLeaving, act: async (here) => {
+    await opensItsEnd(here);
+    await heading(here.page, 'End these emails?');
+  } },
+  { name: 'the emails have ended', template: 'account_state.html', drawn: asLeaving, act: endsThem },
+  { name: 'a link that ends no emails', template: 'account_state.html', drawn: asLeaving, act: async ({ page, allowStatus }) => {
+    allowStatus(404);
+    await page.goto(`/notify/end/${'a'.repeat(43)}`);
+    await heading(page, 'This link does not work');
+  } },
+  { name: 'the link of somebody who belongs to the organization by now', template: 'account_state.html', drawn: asLeaving, act: async (here) => {
+    const link = await opensItsEnd(here);
+    const [from, joins] = [await here.as(owner), await here.as()];
+    await invites(from, here.hosted, first, stranger);
+    await says(from, `Invite sent to ${stranger}.`);
+    await joins.goto(await linkTo(here.mail, here.hosted, stranger, 3));
+    await field(joins, 'Password').fill(chosen);
+    await acceptsTheTerms(joins);
+    await button(joins, 'Create account and join').click();
+    await joins.waitForURL(/\/admin/);
+    await here.page.goto(link);
+    await heading(here.page, /^You belong to/);
+  } },
+  { name: 'form settings, an address that said no', template: 'form_edit.html', who: owner, drawn: words('form.notify.waits'), act: async (here) => {
+    await endsThem({ ...here, page: await here.as() });
+    await here.page.goto(at(`/admin/forms/${form.id}/edit`)(here.hosted));
+    await notice(here.page, `${stranger} said no to these emails.`);
+    await expect(button(here.page, 'Send the link')).toBeVisible();
+  } },
+  { name: 'form after a submit, an address that said no', template: 'form_edit.html', who: owner, drawn: { not: '"form.actions.failing" with "said no to these emails" in the row, and no notice' }, act: async (here) => {
+    await endsThem({ ...here, page: await here.as() });
+    await here.page.goto(at(`/admin/forms/${form.id}/after`)(here.hosted));
+    const row = steps(here.page).filter({ hasText: stranger });
+    await expect(row).toContainText(`${stranger} said no to these emails`);
+    await expect(row).toContainText('failing');
+  } },
   { name: 'a link to the messages that was used', template: 'account_state.html', drawn: words('auth.verify.old'), act: async (here) => {
     const link = await opensItsLink(here);
     await button(here.page, 'Yes, send them here').click();
@@ -1310,6 +1365,39 @@ export const ofTheService: ServiceState[] = [
     await heading(here.page, 'This link is too old');
   } },
   { name: 'form settings, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
+  // What a form gives (T41 of phase 4).
+  { name: 'form freebie, a file', template: 'form_edit.html', who: owner, path: at('/admin/forms'), drawn: 'form.freebie.file', act: givesOne('The visitor gets it on the thank-you page and by email.') },
+  { name: 'form freebie, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at('/admin/forms'), drawn: 'form.freebie.plan', holds: with_({ emails: 0 }), act: givesOne('Email is not in your plan, so the freebie shows only on the thank-you page.') },
+  { name: 'form freebie, that a plan has no more', template: 'form_edit.html', who: owner, path: at('/admin/forms'), drawn: { not: 'a line over "form.freebie.file": "A freebie is not in your plan", and what is kept' }, act: async (here) => {
+    await givesOne('The freebie')(here);
+    here.hosted.allows({ freebie: false });
+    await here.page.reload();
+    await says(here.page, /A freebie is not in your plan/);
+    await says(here.page, 'Price list 2027.pdf');
+  } },
+  // The name before visitors (T44 of phase 4). The first has every tab of the settings, a part that these pages share.
+  { name: 'the name before visitors, shown', template: 'parts.html', who: owner, path: at('/admin/settings/branding'), drawn: 'settings.branding.hosted', act: ({ page }) => expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'true') },
+  { name: 'the name before visitors, for an admin', template: 'branding.html', who: admin, path: at('/admin/settings/branding'), drawn: { not: '"settings.branding.hosted" without the tab "Data", which an owner alone has' }, act: ({ page }) => expect(nameSwitch(page)).toBeEnabled() },
+  { name: 'the name before visitors, taken off', template: 'branding.html', who: owner, path: at('/admin/settings/branding'), drawn: { not: '"settings.branding.hosted" with the switch and the words of "settings.branding.off"' }, act: async ({ page }) => {
+    await nameSwitch(page).click();
+    await expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'false');
+    await says(page, 'You can close this page.');
+  } },
+  { name: 'the name before visitors, that the plan does not let go', template: 'branding.html', who: owner, path: at('/admin/settings/branding'), drawn: 'settings.branding.plan', holds: with_({ ownName: false }), act: async ({ page }) => {
+    await says(page, 'Taking the name off is not in your plan');
+    await expect(nameSwitch(page)).toBeDisabled();
+    await expect(nameSwitch(page)).toHaveAttribute('aria-checked', 'true');
+  } },
+  // Who got it (T42 of phase 4). It is drawn as at an install, and the service has a reason more why nothing goes out.
+  { name: 'who got the freebie, sent again when the plan has none', template: 'recipients.html', who: owner, path: at('/admin/forms'), drawn: { not: '"form.recipients.failed" with "Not in your plan" on the line' }, act: async (here) => {
+    await givesOne('The freebie')(here);
+    await getsOne(here.page, form.id);
+    const list = at(`/admin/forms/${form.id}/freebie/recipients`)(here.hosted);
+    await emailsEnded(here.page, join(here.hosted.folder, 'hosted', 'orgs', `${here.hosted.id(first)}.db`), list, ['elif@example.com'], /email failed/);
+    here.hosted.allows({ freebie: false });
+    await sendsAgain(here.page, /not in your plan/i);
+  } },
+  { name: 'form freebie, that a plan does not have', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/freebie`), drawn: { not: '"form.freebie.none" with "A freebie is not in your plan"' }, holds: with_({ freebie: false }), act: ({ page }) => says(page, /A freebie is not in your plan/) },
   { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
   { name: 'forms, with every form there may be', template: 'dashboard.html', who: admin, path: at('/admin/forms'), drawn: 'limit.reached.shapes', holds: with_({ forms: 1 }) },
   { name: 'forms, while some wait', template: 'dashboard.html', who: owner, path: at('/admin/forms'), drawn: like('limit.waiting.some'), holds: waiting },
@@ -1374,6 +1462,11 @@ export const ofTheService: ServiceState[] = [
     name: `${empty.template} with nothing in it, for a member`, template: empty.template, who: member, path: (h) => h.at(empty.in === 'Cargo' ? first : second, empty.path),
     drawn: { not: 'the empty page of phase 1 with the sentences for a member' }, holds: nothing,
   })),
+  { name: 'message, what each of its steps did', template: 'submission_detail.html', who: member, path: at(`/admin/forms/${form.id}/submissions/${form.id}-1`), drawn: { not: 'as at an install (message-light.png and message-dark.png of batch-1)' }, act: async ({ page, hosted }) => {
+    fiveSteps(join(hosted.folder, 'hosted', 'orgs', `${hosted.id(first)}.db`), form.id, `${form.id}-1`, { hosted: true });
+    await page.reload();
+    await saysAllFive(page);
+  } },
   { name: 'form, a member may not delete', template: 'form_detail.html', who: admin, path: at(`/admin/forms/${form.id}`), drawn: 'role.no.action', act: async ({ page, hosted }) => {
     hosted.becomes(admin, first, 'member');
     await rows(page).first().getByRole('button', { name: /^Delete/ }).click();

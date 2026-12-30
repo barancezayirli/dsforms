@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -464,6 +465,8 @@ var namesARole = regexp.MustCompile(`(?i)\b(roles?|members?|admins|owners)\b|\bo
 func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.Kept, string) {
 	t.Helper()
 	v, r, s, token := installOf(t, everyone)
+	alreadyGives(t, s, "zz-acme-f")
+	lostItsEmail(t, s, "zz-acme-f", "zz-acme-gift")
 	return v, r, dbfail.Keep(t, s.DB()), token
 }
 
@@ -477,8 +480,8 @@ func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Sto
 	aForm(t, s, "zz-acme-f", "Contact")
 	form, err := s.GetForm("zz-acme-f")
 	if err == nil {
-		form.EmailTo, form.WebhookURL = notifies, chatAddress
-		err = s.UpdateForm(form)
+		form.EmailTo, form.WebhookURL, form.WebhookFormat = notifies, chatAddress, "slack"
+		err = savedform.Save(s, form)
 	}
 	if err == nil {
 		err = s.CreateUser("jonas", theirPassphrase)
@@ -490,6 +493,8 @@ func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Sto
 		accepted(t, s, "zz-acme-f", "zz-acme-"+n, time.Hour, map[string]string{"name": "Jane", "email": "zz@visitors.example", "message": "About zz-acme"})
 		held(t, s, "zz-acme-f", "zz-acme-h"+n, time.Hour, map[string]string{"name": "Joe", "message": "Offer"})
 	}
+	hasFailed(t, s, "zz-acme-1", "zz-acme-r1") // which has the button that tries it again
+	missedTwenty(t, s, "zz-acme-f")            // whose page tries all again, and disconnects
 	aWaitlist(t, s, "zz-acme-w", "Launch", 2)
 	jonas, err := s.GetUserByUsername("jonas")
 	if err == nil {
@@ -523,6 +528,7 @@ func TestOnAnInstallEverybodyDoesEverything(t *testing.T) { // ORG-AC29, ORG-R18
 		}
 	}
 	offers := offersOf(t, v, r, func(path string, a answer) { wordless(path, a.words) })
+	offers["POST /admin/twenty"] = connectsNothing(v.root)
 	n := 0
 	for name, asks := range asksOf(t, r, "") {
 		if !strings.Contains(name, " /admin") || asks.none != "" || strings.HasSuffix(name, "/backups/import") {

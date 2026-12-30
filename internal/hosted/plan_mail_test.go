@@ -45,11 +45,12 @@ type slowToOwe struct {
 	first func()
 }
 
-func (s slowToOwe) OweEmail(id string) error { s.first(); return s.Store.OweEmail(id) }
-
 func (s slowToOwe) OweConfirmation(id string) error { s.first(); return s.Store.OweConfirmation(id) }
 
-func (s slowToOwe) Unclaim(id string, by store.Way) error { s.first(); return s.Store.Unclaim(id, by) }
+func (s slowToOwe) RunPutBack(id string, notBefore time.Time) error {
+	s.first()
+	return s.Store.RunPutBack(id, notBefore)
+}
 
 // saysMore is what sends the emails of an organization, with a word around each error.
 type saysMore struct{ hosted.Outbox }
@@ -73,8 +74,17 @@ func around(err error) error {
 // message, "/w/w0" a sign-up, and "/picked" gives held messages back.
 func (r *running) meets(n int, path string, form url.Values) {
 	r.t.Helper()
+	r.meetsWith(n, path, form, func(o *orgs.Org) handler.Limits {
+		return roomFor{hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now), r.now}
+	})
+}
+
+// meetsWith is meets with these limits: r.Limits are those that the service gives its pages,
+// which take a note of steps away too.
+func (r *running) meetsWith(n int, path string, form url.Values, by func(*orgs.Org) handler.Limits) {
+	r.t.Helper()
 	r.must(r.orgs.Use(context.Background(), r.ids[n], func(o *orgs.Org) error {
-		limits := roomFor{hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now), r.now}
+		limits := by(o)
 		mail, data := r.Mail(o.ID, emails{r.outside}), slowToOwe{o.Store, func() {}}
 		if r.wraps {
 			mail = saysMore{mail}
@@ -89,6 +99,11 @@ func (r *running) meets(n int, path string, form url.Values) {
 			Screener: screen.New(100), BaseURL: "https://forms.example"}).Handle)
 		all.Post("/w/{waitlistID}", (&handler.WaitlistSubmitHandler{Store: data, Mailer: mail, Work: o.Work, Limits: limits, BaseURL: "https://forms.example"}).Handle)
 		all.Post("/picked", held.Picked)
+		read := &handler.AdminHandler{Store: data, Runner: handler.NewRunner(mail, chats{r.outside}, data, limits, o.Work, true)}
+		read.Limits, read.Hosted = limits, true
+		all.Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", read.TryAgain)
+		all.Post("/admin/twenty/again", read.TryAllAgain)
+		all.Post("/admin/forms/{id}/freebie/recipients/{message}/again", read.FreebieAgain)
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()

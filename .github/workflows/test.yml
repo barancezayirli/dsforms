@@ -3,6 +3,10 @@ name: Tests
 # Runs the suite, the Go tests and the browser tests side by side, on every push to
 # main, to the release branch and to a phase branch, and on every pull request.
 #
+# The long tests (TestSlow_…) are left out on a push to a phase branch, feature/**, which
+# every merged task is (owner, 2026-12-28). When a phase is finished its branch is pushed
+# as phase-end/<phase> too, before it is merged: that runs all of it.
+#
 # Until now nothing ran the tests automatically: .github/workflows/ held only
 # auto-tag and docker-publish, so every guard in this repo — the wiring checks,
 # the AST detectors, the contract probes, the mutation-verified regressions —
@@ -17,7 +21,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, release/formward, 'feature/**']
+    branches: [main, release/formward, 'feature/**', 'phase-end/**']
   pull_request:
 
 # This workflow only reads the code. auto-tag.yml needs contents:write to push a
@@ -30,6 +34,10 @@ permissions:
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # The long tests, which the ordinary parts leave out and the parts of "slow" share.
+  SLOW: '^TestSlow_'
 
 jobs:
   # The built program in a real browser (e2e/). Beside the Go tests, not after them.
@@ -68,22 +76,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  # In sixty-four parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
+  # In thirty-nine parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
   # and begins first, as it takes the longest; the others begin as places are free. Each pattern under
   # env has all names of the one before it, and a part takes what its pattern has and the one before has
-  # not, so a new test is in exactly one of them; the thirty-ninth part has every name that no pattern
-  # knows. The last twenty-five have the slow tests alone, by a chain of their own, which the twenty-fifth
-  # part leaves out: they have thousands of databases open and time what they see, or are the rest of a
-  # table of which a few cells always run. What is checked once stands in the first part.
+  # not, so a new test is in exactly one of them; the last part has every name that no pattern knows. The
+  # twenty-fifth leaves out the long tests, which have parts of their own in the job "slow". What is
+  # checked once stands in the first part.
   #
   # The cuts are where the times of the tests, added up by name, make parts of about one length: five to
   # eight minutes, of which nearly two are there before the first test runs. One runner can take a good
   # quarter longer than another. When a part takes more than nine, they are cut anew: the log of each says
   # what its packages and its longest tests took there. Packages run beside each other and share the
   # processors, so a part is as long as all that is in it, and never shorter than a test that goes one step
-  # after another. A table that is too long for one part is shared out (support.Share). The slow crowds of
-  # hosted_crowds_test.go compare how long visitors wait, so no slow test of another package stands beside
-  # them: those of one package wait for each other.
+  # after another. A table that is too long for one part is shared out (support.Share).
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -129,31 +134,6 @@ jobs:
           - '-run="$P37" -skip="$P36"'
           - '-run="$P38" -skip="$P37"'
           - '-skip="$P38"'
-          - '-run="$SLOW1"'
-          - '-run="$SLOW2" -skip="$SLOW1"'
-          - '-run="$SLOW3" -skip="$SLOW2"'
-          - '-run="$SLOW4" -skip="$SLOW3"'
-          - '-run="$SLOW5" -skip="$SLOW4"'
-          - '-run="$SLOW6" -skip="$SLOW5"'
-          - '-run="$SLOW7" -skip="$SLOW6"'
-          - '-run="$SLOW8" -skip="$SLOW7"'
-          - '-run="$SLOW9" -skip="$SLOW8"'
-          - '-run="$SLOW10" -skip="$SLOW9"'
-          - '-run="$SLOW11" -skip="$SLOW10"'
-          - '-run="$SLOW12" -skip="$SLOW11"'
-          - '-run="$SLOW13" -skip="$SLOW12"'
-          - '-run="$SLOW14" -skip="$SLOW13"'
-          - '-run="$SLOW15" -skip="$SLOW14"'
-          - '-run="$SLOW16" -skip="$SLOW15"'
-          - '-run="$SLOW17" -skip="$SLOW16"'
-          - '-run="$SLOW18" -skip="$SLOW17"'
-          - '-run="$SLOW19" -skip="$SLOW18"'
-          - '-run="$SLOW20" -skip="$SLOW19"'
-          - '-run="$SLOW21" -skip="$SLOW20"'
-          - '-run="$SLOW22" -skip="$SLOW21"'
-          - '-run="$SLOW23" -skip="$SLOW22"'
-          - '-run="$SLOW24" -skip="$SLOW23"'
-          - '-run="$SLOW" -skip="$SLOW24"'
     env:
       P1: '^TestA([AB]|Ca|Change[A-O])'
       P2: '^TestA([AB]|C[a-h])'
@@ -193,31 +173,6 @@ jobs:
       P36: '^Test([A-V]|What([A-V]|Was([A-O]|Pa)))'
       P37: '^Test([A-V]|What([A-V]|Wa))'
       P38: '^Test([A-V]|What([A-W]|ever([A-H]|Is[A-P])))'
-      SLOW1: '^TestSlow_A([A-L]|MonthIsPaidOnceWhateverWas)'
-      SLOW2: '^TestSlow_A[A-M]'
-      SLOW3: '^TestSlow_A[A-R]'
-      SLOW4: '^TestSlow_A([A-R]|WishKeepsItsDateThoughN)'
-      SLOW5: '^TestSlow_A'
-      SLOW6: '^TestSlow_([A-D]|EachMonthIsPaidOnceWhateverWas)'
-      SLOW7: '^TestSlow_([A-D]|Ea)'
-      SLOW8: '^TestSlow_([A-D]|Ea|EveryMonthIsPaidOnceWhateverWas)'
-      SLOW9: '^TestSlow_[A-E]'
-      SLOW10: '^TestSlow_([A-R]|StoppedWhere)'
-      SLOW11: '^TestSlow_([A-R]|StoppedWh(ere|ileAWishWaitsForT))'
-      SLOW12: '^TestSlow_[A-S]'
-      SLOW13: '^TestSlow_([A-S]|The)'
-      SLOW14: '^TestSlow_[A-T]'
-      SLOW15: '^TestSlow_([A-V]|WhatIsC)'
-      SLOW16: '^TestSlow_([A-V]|WhatIs([CS]|NotedAfterAPurchaseStays_1))'
-      SLOW17: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_3)'
-      SLOW18: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_[23]|WhateverIsChosenAroundTheFirst_1)'
-      SLOW19: '^TestSlow_([A-V]|What(I|e))'
-      SLOW20: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_1))'
-      SLOW21: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_[12]))'
-      SLOW22: '^TestSlow_([A-V]|What)'
-      SLOW23: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_[23])'
-      SLOW24: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_1)'
-      SLOW: '^TestSlow_'
 
     steps:
       - uses: actions/checkout@v7
@@ -268,9 +223,98 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Every package against its minimum (scripts/cover.sh), from what all parts ran.
+  # The long tests, in twenty-five parts by a chain of patterns of their own, cut as those above. They have
+  # thousands of databases open and time what they see, or are the rest of a table of which a few cells
+  # always run. The slow crowds of hosted_crowds_test.go compare how long visitors wait, so no slow test of
+  # another package stands beside them: those of one package wait for each other.
+  #
+  # A push to a phase branch starts none of these, and any other run all: what is not named here gets them.
+  slow:
+    if: ${{ !startsWith(github.ref, 'refs/heads/feature/') }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tests:
+          - '-run="$SLOW1"'
+          - '-run="$SLOW2" -skip="$SLOW1"'
+          - '-run="$SLOW3" -skip="$SLOW2"'
+          - '-run="$SLOW4" -skip="$SLOW3"'
+          - '-run="$SLOW5" -skip="$SLOW4"'
+          - '-run="$SLOW6" -skip="$SLOW5"'
+          - '-run="$SLOW7" -skip="$SLOW6"'
+          - '-run="$SLOW8" -skip="$SLOW7"'
+          - '-run="$SLOW9" -skip="$SLOW8"'
+          - '-run="$SLOW10" -skip="$SLOW9"'
+          - '-run="$SLOW11" -skip="$SLOW10"'
+          - '-run="$SLOW12" -skip="$SLOW11"'
+          - '-run="$SLOW13" -skip="$SLOW12"'
+          - '-run="$SLOW14" -skip="$SLOW13"'
+          - '-run="$SLOW15" -skip="$SLOW14"'
+          - '-run="$SLOW16" -skip="$SLOW15"'
+          - '-run="$SLOW17" -skip="$SLOW16"'
+          - '-run="$SLOW18" -skip="$SLOW17"'
+          - '-run="$SLOW19" -skip="$SLOW18"'
+          - '-run="$SLOW20" -skip="$SLOW19"'
+          - '-run="$SLOW21" -skip="$SLOW20"'
+          - '-run="$SLOW22" -skip="$SLOW21"'
+          - '-run="$SLOW23" -skip="$SLOW22"'
+          - '-run="$SLOW24" -skip="$SLOW23"'
+          - '-run="$SLOW" -skip="$SLOW24"'
+    env:
+      SLOW1: '^TestSlow_A([A-L]|MonthIsPaidOnceWhateverWas)'
+      SLOW2: '^TestSlow_A[A-M]'
+      SLOW3: '^TestSlow_A[A-R]'
+      SLOW4: '^TestSlow_A([A-R]|WishKeepsItsDateThoughN)'
+      SLOW5: '^TestSlow_A'
+      SLOW6: '^TestSlow_([A-D]|EachMonthIsPaidOnceWhateverWas)'
+      SLOW7: '^TestSlow_([A-D]|Ea)'
+      SLOW8: '^TestSlow_([A-D]|Ea|EveryMonthIsPaidOnceWhateverWas)'
+      SLOW9: '^TestSlow_[A-E]'
+      SLOW10: '^TestSlow_([A-R]|StoppedWhere)'
+      SLOW11: '^TestSlow_([A-R]|StoppedWh(ere|ileAWishWaitsForT))'
+      SLOW12: '^TestSlow_[A-S]'
+      SLOW13: '^TestSlow_([A-S]|The)'
+      SLOW14: '^TestSlow_[A-T]'
+      SLOW15: '^TestSlow_([A-V]|WhatIsC)'
+      SLOW16: '^TestSlow_([A-V]|WhatIs([CS]|NotedAfterAPurchaseStays_1))'
+      SLOW17: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_3)'
+      SLOW18: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_[23]|WhateverIsChosenAroundTheFirst_1)'
+      SLOW19: '^TestSlow_([A-V]|What(I|e))'
+      SLOW20: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_1))'
+      SLOW21: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_[12]))'
+      SLOW22: '^TestSlow_([A-V]|What)'
+      SLOW23: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_[23])'
+      SLOW24: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_1)'
+
+    # The steps of an ordinary part, but for what is checked once.
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test -race
+        run: scripts/go-part.sh ${{ matrix.tests }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counts-slow-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/counts
+          if-no-files-found: error
+          retention-days: 1
+
+  # Every package against its minimum (scripts/cover.sh), from what all parts ran. Where the long ones were
+  # left out the numbers lack what those cover, so they are only shown. GitHub would leave this job out too
+  # then, but for its "if", which is as strict as none where a part has failed.
   cover:
-    needs: test
+    needs: [test, slow]
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
 
     steps:
@@ -287,6 +331,13 @@ jobs:
           path: ${{ runner.temp }}/counts
 
       - name: coverage of every package
+        if: needs.slow.result != 'skipped'
         run: |
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-39,$RUNNER_TEMP/counts/counts-40,$RUNNER_TEMP/counts/counts-41,$RUNNER_TEMP/counts/counts-42,$RUNNER_TEMP/counts/counts-43,$RUNNER_TEMP/counts/counts-44,$RUNNER_TEMP/counts/counts-45,$RUNNER_TEMP/counts/counts-46,$RUNNER_TEMP/counts/counts-47,$RUNNER_TEMP/counts/counts-48,$RUNNER_TEMP/counts/counts-49,$RUNNER_TEMP/counts/counts-50,$RUNNER_TEMP/counts/counts-51,$RUNNER_TEMP/counts/counts-52,$RUNNER_TEMP/counts/counts-53,$RUNNER_TEMP/counts/counts-54,$RUNNER_TEMP/counts/counts-55,$RUNNER_TEMP/counts/counts-56,$RUNNER_TEMP/counts/counts-57,$RUNNER_TEMP/counts/counts-58,$RUNNER_TEMP/counts/counts-59,$RUNNER_TEMP/counts/counts-60,$RUNNER_TEMP/counts/counts-61,$RUNNER_TEMP/counts/counts-62,$RUNNER_TEMP/counts/counts-63" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-slow-0,$RUNNER_TEMP/counts/counts-slow-1,$RUNNER_TEMP/counts/counts-slow-2,$RUNNER_TEMP/counts/counts-slow-3,$RUNNER_TEMP/counts/counts-slow-4,$RUNNER_TEMP/counts/counts-slow-5,$RUNNER_TEMP/counts/counts-slow-6,$RUNNER_TEMP/counts/counts-slow-7,$RUNNER_TEMP/counts/counts-slow-8,$RUNNER_TEMP/counts/counts-slow-9,$RUNNER_TEMP/counts/counts-slow-10,$RUNNER_TEMP/counts/counts-slow-11,$RUNNER_TEMP/counts/counts-slow-12,$RUNNER_TEMP/counts/counts-slow-13,$RUNNER_TEMP/counts/counts-slow-14,$RUNNER_TEMP/counts/counts-slow-15,$RUNNER_TEMP/counts/counts-slow-16,$RUNNER_TEMP/counts/counts-slow-17,$RUNNER_TEMP/counts/counts-slow-18,$RUNNER_TEMP/counts/counts-slow-19,$RUNNER_TEMP/counts/counts-slow-20,$RUNNER_TEMP/counts/counts-slow-21,$RUNNER_TEMP/counts/counts-slow-22,$RUNNER_TEMP/counts/counts-slow-23,$RUNNER_TEMP/counts/counts-slow-24" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"
+
+      - name: coverage without the long tests, shown and not judged
+        if: needs.slow.result == 'skipped'
+        run: |
+          echo "The long tests did not run here, so no package is held to its minimum. Without them:"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38"

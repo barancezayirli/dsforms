@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/store"
@@ -57,7 +55,15 @@ func standalonePageDataAt(root string) map[string][]any {
 			InviteData{AssetVer: "a", Root: root, State: "sign-in", Title: "T", Icon: "envelope-open", SignIn: root + "/admin/login"},
 		},
 		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
+		"thanks.html": {thanksPage{AssetVer: "a", Icon: "check-circle", Title: cameThrough, Text: hereItIs, Words: []Piece{{Text: "a@x.example", Strong: true}},
+			Gift: &giftShown{Icon: "file", Name: "a.pdf", Says: "1 MB", To: "/f/f1/thanks/k/file", Button: "Download", ButtonIcon: "download-simple"}},
+			thanksPage{AssetVer: "a", Title: "This is no longer given"}},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
+		"public_form.html": {readyPage{AssetVer: "a", State: "form", ID: "f1", Button: "Send", Thanks: "Thanks", KeyName: "_sent", Key: "k", Trap: "_honeypot",
+			Fields: []readyField{{ID: "f0", Name: "name", Label: "Name", Type: "text", Required: true}}},
+			readyPage{AssetVer: "a", State: "closed"}, readyPage{AssetVer: "a", State: "unshown"}},
+		"leave.html": {LeavePage{AssetVer: "a", Named: true, State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", Named: true, State: LeaveDone, List: "Launch", Email: "a@x.example"},
+			LeavePage{AssetVer: "a", Named: true, State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", Named: true, State: LeaveNoOne}},
 	}
 }
 
@@ -109,7 +115,7 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 			}
 			// A visitor's pages do not name the product (GRD-AC29, GRD-D9, GRD-R17;
 			// TestTheThankYouPageIsTheVisitorsOwn, visitor_pages_test.go).
-			if name == "success.html" || name == "form_gone.html" {
+			if name == "success.html" || name == "form_gone.html" || name == "public_form.html" || name == "thanks.html" {
 				continue
 			}
 			if title := pageTitle.FindStringSubmatch(page); title == nil || !strings.HasSuffix(title[1], "Formward") {
@@ -137,32 +143,6 @@ func TestAPageShowsAFormsNameAsTyped(t *testing.T) {
 	}
 	if !strings.Contains(page.String(), oldname.TypedFormName) {
 		t.Errorf("GRD-R1 the page does not show the form as %q", oldname.TypedFormName)
-	}
-}
-
-// TestTheTestNotificationSaysFormward is GRD-R1 for the message the "send a
-// test" button sends to a chat.
-func TestTheTestNotificationSaysFormward(t *testing.T) {
-	t.Parallel()
-	s, err := store.New(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: "https://hooks.example.com/x", WebhookFormat: "slack"}); err != nil {
-		t.Fatal(err)
-	}
-	chat := newMockWebhookSender()
-	r := chi.NewRouter()
-	r.Post("/admin/forms/{id}/test-webhook", (&AdminHandler{Limits: NoLimits{}, Store: s, Webhook: chat}).TestWebhook)
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/admin/forms/f1/test-webhook", nil))
-
-	sent, ok := chat.lastCall()
-	if !ok {
-		t.Fatal("no notification was sent")
-	}
-	if got, want := sent.Sub.Data["message"], "This is a test from Formward"; got != want {
-		t.Errorf("GRD-R1 the test message is %q, want %q", got, want)
 	}
 }
 

@@ -66,18 +66,22 @@ var credentialTables = []string{
 var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
-// yes of an address is kept, and no copy can say one.
+// yes of an address is kept, and no copy can say one. So is its end_key, the key of the link that
+// ends its emails, which works on: whoever reads a copy can end emails on the live service.
 var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL, sent_hash = NULL",
 	// What was chosen of a plan is done after a restore too, without the page of the bank.
 	"changes": "page = ''"}
 
 // CopyTo is a copy of the database of an organization in the file path, which is not there
 // yet, stripped like a snapshot, and one that the account which runs the program reads,
-// and no other. The database may be in use.
-func CopyTo(db *sql.DB, path string) error { return copyTo(db, path) }
+// and no other. The database may be in use. on is the disk, where it is not as the system has
+// it; a copy that it has no room for is not begun (OutOfRoom).
+func CopyTo(db *sql.DB, path string, on ...Disk) error { return copyTo(db, path, on) }
 
 // CopyServiceTo is CopyTo for the main database of the hosted service.
-func CopyServiceTo(db *sql.DB, path string) error { return copyTo(db, path, serviceTables...) }
+func CopyServiceTo(db *sql.DB, path string, on ...Disk) error {
+	return copyTo(db, path, on, serviceTables...)
+}
 
 // MarkCopied notes in a copy that CopyServiceTo made at a moment that what was chosen of a plan
 // comes from a copy, so that it isn't taken blindly where the copy is put back.
@@ -90,16 +94,26 @@ func MarkCopied(path string, at time.Time) error {
 	})
 }
 
-func copyTo(db *sql.DB, path string, also ...string) error {
+func copyTo(db *sql.DB, path string, on []Disk, also ...string) error {
 	// VACUUM INTO takes an empty file, which keeps its rights.
-	if err := dbconn.CreatePrivate(path); err != nil {
+	// A name that is taken is refused here: what follows removes what is at the name.
+	if err := dbconn.CreatePrivateNew(path); err != nil {
 		return err
 	}
-	return snapshot(db, path, also...)
+	// A copy that fails leaves nothing: on a full disk SQLite leaves its journal too.
+	if err := snapshot(db, path, on, also...); err != nil {
+		return errors.Join(err, sqlfile.Remove(path))
+	}
+	return nil
 }
 
 // snapshot writes the content of db into path, without what lets somebody in.
-func snapshot(db *sql.DB, path string, also ...string) error {
+func snapshot(db *sql.DB, path string, on []Disk, also ...string) error {
+	release, err := room(db, path, on)
+	if err != nil {
+		return fmt.Errorf("export: %w", err)
+	}
+	defer release()
 	if _, err := db.Exec("VACUUM INTO ?", path); err != nil {
 		return fmt.Errorf("export: vacuum into: %w", err)
 	}
@@ -112,8 +126,9 @@ func snapshot(db *sql.DB, path string, also ...string) error {
 
 // Export creates a snapshot of the DB using VACUUM INTO, with the credential
 // tables emptied.
-// Returns the path to the temp file. Caller must Discard it.
-func Export(db *sql.DB) (string, error) {
+// Returns the path to the temp file. Caller must Discard it. on is as for CopyTo, of the
+// temporary folder.
+func Export(db *sql.DB, on ...Disk) (string, error) {
 	removeOldSnapshots()
 	// In a folder that is its owner's alone: until the credentials are out, and
 	// while every message is in it, nobody else may read it.
@@ -123,7 +138,7 @@ func Export(db *sql.DB) (string, error) {
 	}
 	tmpPath := filepath.Join(dir, "snapshot.db")
 
-	if err := snapshot(db, tmpPath); err != nil {
+	if err := snapshot(db, tmpPath, on); err != nil {
 		Discard(tmpPath)
 		return "", err
 	}
@@ -297,13 +312,15 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 }
 
 // rejected wraps a refusal that came before the live database was touched, and
-// adds ErrNotAttempted where the failure was not the upload's: SQLite says so, or
-// it was of a database the program made for itself.
+// adds ErrNotAttempted where the failure was not the upload's: SQLite says so, it
+// was of a database the program made for itself, or the file system failed, as
+// where the staged upload is gone: nothing that is in a file does that.
 //
 // One function for every step that still reads the staged file, so the two
 // cannot drift into disagreeing about the same error.
 func rejected(err error) error {
-	if machineFault(err) || errors.Is(err, sqlfile.ErrOwnDatabase) {
+	var file *fs.PathError
+	if machineFault(err) || errors.Is(err, sqlfile.ErrOwnDatabase) || errors.As(err, &file) {
 		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
 	}
 	return fmt.Errorf("%w: %w", ErrRejected, err)
@@ -439,6 +456,8 @@ const StagedUploadPattern = "formward-import-*.db"
 var (
 	stagedUpload        = withItsFiles(`formward-import-[0-9]+\.db`)
 	earlierStagedUpload = withItsFiles(`dsforms-import-[0-9]+\.db`)
+	// A file that was sent and put aside, such as that of a freebie (sqlfile.PutAside).
+	asideUpload = regexp.MustCompile(`^formward-freebie-[0-9]+$`)
 )
 
 // withItsFiles matches a database's name and the names of the files beside it.
@@ -484,7 +503,7 @@ func filesNamed(dir string, names ...*regexp.Regexp) ([]string, error) {
 // Returns the number removed. A failure to remove one is not fatal — a leftover
 // file wastes space, and refusing to boot over it would be the worse trade.
 func SweepStagedUploads(dir string) (int, error) {
-	matches, err := filesNamed(dir, stagedUpload, earlierStagedUpload)
+	matches, err := filesNamed(dir, stagedUpload, earlierStagedUpload, asideUpload)
 	if err != nil {
 		return 0, fmt.Errorf("sweep staged uploads: %w", err)
 	}

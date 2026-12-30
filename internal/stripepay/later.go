@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/barancezayirli/formward/internal/pay"
@@ -55,7 +56,15 @@ func (c *Client) note(ctx context.Context, s *stripe.Subscription, want next, ke
 	if err := c.replace(ctx, s, want, key, selling); err != nil {
 		return err
 	}
-	return c.drop(ctx, s)
+	err := c.drop(ctx, s)
+	if err == nil {
+		return nil
+	}
+	// The note is taken: a closing that Stripe refuses is not a refusal of it.
+	if err = failed(ctx, "closing a change that waits", err); errors.Is(err, pay.ErrRequest) {
+		return fmt.Errorf("%w (%v)", pay.ErrUnclosed, err)
+	}
+	return fmt.Errorf("%w: %w", pay.ErrUnclosed, err)
 }
 
 func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next, key string, selling *error) (err error) {

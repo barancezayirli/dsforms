@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -34,9 +35,23 @@ const stripeNews = "/stripe/news"
 // and read it themselves, among the pages at root.
 func readsItsOwnBody(root string) func(string) bool {
 	return func(path string) bool {
-		return path == root+"/admin/backups/import" || path == "/mcp" || path == stripeNews ||
+		return path == root+"/admin/backups/import" || isFreebiePost(root, path) || path == "/mcp" || path == stripeNews ||
 			strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
 	}
+}
+
+// isFreebiePost says that path is where the freebie of one form is saved, and no other. The
+// router of the whole hosted service has no root of its own, and sees that of the organization.
+func isFreebiePost(root, path string) bool {
+	if root == "" {
+		path = urlsafe.Below(path)
+	}
+	id, ok := strings.CutPrefix(path, root+"/admin/forms/")
+	if !ok {
+		return false
+	}
+	id, ok = strings.CutSuffix(id, "/freebie")
+	return ok && id != "" && !strings.Contains(id, "/")
 }
 
 // rootAt is root for a path at or below it, and none for any other: what answers
@@ -80,11 +95,12 @@ func requireSignIn(s auth.SessionStore, root string, base handler.Base) func(htt
 // below it.
 // first are what every request passes before anything is read of it.
 func newRouter(healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
-	return newRouterFor(nil, healthy, templates, root, first...)
+	return newRouterFor(nil, healthy, templates, root, false, first...)
 }
 
-// newRouterFor is newRouter for the program's work, which says how a panic is logged.
-func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
+// newRouterFor is newRouter for the program's work, which says how a panic is logged, and for
+// the hosted service (handler.Addressed).
+func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string]*template.Template, root string, service bool, first ...func(http.Handler) http.Handler) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
@@ -95,6 +111,7 @@ func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string
 	// Recovery middleware — must be first so it wraps all other middleware
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w = handler.Addressed(w, r.URL.EscapedPath(), service) // whatever answers from here on knows whose address it is
 			defer func() {
 				rec := recover()
 				if rec == nil {
@@ -181,7 +198,8 @@ func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		render(w, r, "404.html", http.StatusNotFound, "Page not found")
+		// An address nobody knows is a visitor's, wherever it stands.
+		render(handler.AtVisitors(w), r, "404.html", http.StatusNotFound, "Page not found")
 	})
 
 	return r
@@ -214,22 +232,75 @@ type posted struct {
 	do      http.HandlerFunc
 }
 
+// leaveAddress is where the link in an email to a waitlist leads.
+const leaveAddress = "/w/{waitlistID}/leave/{key}"
+
 // mountVisitors mounts what a website and its visitors ask for, in either program: a form
 // and a sign-up, the page that says thanks, and the files of the pages.
-func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, files http.Handler, success handler.AdminHandler) {
+func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, leave http.HandlerFunc, ready posted, thanks thanksRoutes, files http.Handler, success handler.AdminHandler) {
 	// Every method but POST, which is named after it and so takes its place.
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
 	handler.Open(r.With(form.through...), forVisitors).Post("/f/{formID}", form.do)
 	handler.Open(r.With(signUp.through...), forVisitors).Post("/w/{waitlistID}", signUp.do)
+	handler.Open(r, forVisitors).Handle(leaveAddress, leave)
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
 	handler.Open(r, publicFile).Handle("/static/*", files)
+	// The ready-made form, and the script that puts it into a page of any website.
+	handler.Open(r.With(ready.through...), forVisitors).Get("/f/{formID}/form", ready.do)
+	handler.Open(r.With(ready.through...), forVisitors).Head("/f/{formID}/form", ready.do)
+	handler.Open(r, publicFile).Get("/embed.js", embedScript)
+	handler.Open(r, publicFile).Head("/embed.js", embedScript)
+	// The page of thanks, and the file of a freebie, for whoever has its key.
+	handler.Open(r.With(thanks.page.through...), forVisitors).Get("/f/{formID}/thanks", thanks.page.do)
+	handler.Open(r.With(thanks.page.through...), forVisitors).Head("/f/{formID}/thanks", thanks.page.do)
+	handler.Open(r.With(thanks.page.through...), forVisitors).Get("/f/{formID}/thanks/{key}", thanks.page.do)
+	handler.Open(r.With(thanks.page.through...), forVisitors).Head("/f/{formID}/thanks/{key}", thanks.page.do)
+	handler.Open(r.With(thanks.file.through...), forVisitors).Get("/f/{formID}/thanks/{key}/file", thanks.file.do)
+	handler.Open(r.With(thanks.asked.through...), forVisitors).Head("/f/{formID}/thanks/{key}/file", thanks.asked.do)
 	handler.Open(r, forVisitors).Get("/success", success.Success)
+	handler.Open(r, forVisitors).Head("/success", success.Success)
+}
+
+// A download of a freebie takes so long as its reader does, so there are so many at once.
+const mostDownloadsOfOne, mostDownloads = 6, 64
+
+// fewAtOnce counts the downloads of one program, by place and all, and answers one too many.
+func fewAtOnce(tooMany http.HandlerFunc) chi.Middlewares {
+	places, all := &ratelimit.AtOnce{Most: mostDownloadsOfOne}, &ratelimit.AtOnce{Most: mostDownloads}
+	return chi.Middlewares{func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			done, ok := places.Take(handler.CountedAs(r))
+			if !ok {
+				tooMany(w, r)
+				return
+			}
+			defer done()
+			gone, ok := all.Take("")
+			if !ok {
+				tooMany(w, r)
+				return
+			}
+			defer gone()
+			next.ServeHTTP(w, r)
+		})
+	}}
+}
+
+// thanksRoutes are the page of thanks and the file of its freebie.
+type thanksRoutes struct {
+	page, file posted
+	// asked is the file asked about with HEAD: it is no download, and takes no place of one.
+	asked posted
 }
 
 // maxBody is how long the body of a request may be, but where its address has its own.
 const maxBody = 64 * 1024
+
+// Who may look at ready-made forms how often: a page of a website with several of them, seen
+// again and again, stays well within it.
+const lookBurst, looksPerMinute = 120, 60
 
 func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 	return limited(l, handler.TooManyForAProgram)

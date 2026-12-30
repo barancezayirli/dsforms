@@ -1,0 +1,40 @@
+# Phase 4: the record
+
+- 2026-12-28 06:39 the owner has it start beside the end of phase 3; feature/phase-3 merged in
+- 2026-12-28 06:55 T32 claimed by phase-4/t32-steps; its tests are being written
+- 2026-12-28 06:55 T33 claimed by phase-4/t33-twenty; first every call is tried against a throwaway Twenty, today's and 1.17
+- 2026-12-28 07:28 T32 tests 81fe79e4 (49 red; 39 older test files changed, each with its reason); their defaults are taken, also that a notice is given up after five tries however often "Not spam" is pressed (lead, design E4). Build started
+- 2026-12-28 07:45 T33 source note fca227a0: every call was tried on 2.75.3 and 1.17.0, and the throwaway copies are gone. The design changes in E15, E16, E18, E20, E22, E23 and E63 (lead); its tests are next
+- 2026-12-28 08:25 T33 tests 2ba16034 (62 red, both versions; each passes against a throwaway build). An unreadable address and no name: nobody to save (lead). Build started
+- 2026-12-28 08:38 T33 built e37e1b40; review started
+- 2026-12-28 08:42 T32 is built in part (f3cf4849): the store, the runner, the doers and the handler are green; hosted, cli and takeout go on with a second builder
+- 2026-12-28 09:01 T33 reviewed: 0 critical, 4 important, 5 minor, 1 suggestion, all decided (T33-decisions.md); fixes b5e1a71e, being judged and tried against a real Twenty
+- 2026-12-28 09:32 T33 done, merged e5550b2e: its fixes and a last one (793efd26, an answer that says a name twice) are judged; the built client was tried at b5e1a71e against a real Twenty 2.75.3 and 1.17.0, every case as expected. T36 has to hold one run at a time per connection
+- 2026-12-28 09:32 T38 claimed by phase-4/t38-fields; its tests are being written
+- 2026-12-28 10:45 T38 tests 562d61cf; its defaults are taken, the words of the drawn pages count. Build started with everything but the pages; the visitor's page for a refused message is shown to the owner first
+- 2026-12-28 11:40 T32 is built but for one point (05842057): when the note of an organization with steps to do is taken away; decided by the lead, being built. Then a test author, then the strict review
+- 2026-12-28 12:20 T38: what a form accepts is built in the rules, the store and the submit path (09976301); the rules for saving are next, then the pages
+- 2026-12-28 13:32 T32 is built (cd57d597): a run is written with its message, claimed, sent and tried again; whoever ends last takes the note of an organization away. Its tests are being judged and its strict review runs
+- 2026-12-28 13:52 T32's strict review: nothing lost for good, three important and five small finds, all taken; their tests are being written
+- 2026-12-28 16:27 T32 done, merged 5c8f8af3
+- 2026-12-28 18:23 T43 done, merged c71f60d1; 18:31 T38, 3d83f1b1; 18:47 T35, ba52d92c; 18:50 T40, 8cf20f76
+- 2026-12-28 20:18 T34 done, merged 3e78c6e9; 22:39 T39, a6b19d7a; 22:45 T45, 88d76577; 22:56 T37, adec8484
+- 2026-12-29 00:29 T36 done, merged b99961ae; 02:04 T41, aae9e051; 02:35 T42, 9e1b35b5; 03:46 T44, 7ac8e05a; 03:48 T46, 43ab4004
+- 2026-12-29 04:06 pushed 11dd6782; the end of the phase begins: four readers over the whole range, the tests of all 52 criteria read one by one
+- 2026-12-29 05:07 to 06:16 their findings are mended and merged: sending 6c7df0fa, pages and export 07cd805d, five missing tests db70f8e3, guides 50bba70f
+- 2026-12-29 06:03 the affected run finds a payment test that fails now and then, also at 11dd6782: the program notes a choice before it closes what waits for the bank. Being turned round, with 88 moments as its test
+- 2026-12-29 07:24 the round by hand: a 19 of 19, b 21 of 21, c 58 drawn states and 18 undrawn; what differs is decided (planning/reports/phase-4-after-a-submit.md, section 5) and being built in one round
+- 2026-12-29 09:13 pushed 7907a026 after the round by hand and the mended payment; the long run: 61 of 66 parts green, the red ones in tests that depended on speed, and one night round that stood still
+- 2026-12-29 10:50 the night round measured against phase 3: with a full computer 100 to 150 organizations in the time that phase 3 needs for 250. More tables to open (1.5 for 1.3 ms), a new question for each, and notes that keep what a crash would lose. Writing the notes together brought nothing in a first try on this computer, whose disk is fast; see 12:55
+- 2026-12-29 11:55 the eight tests are mended, merged and judged by two others; before the push 32 affected tests, 260 in the browser, the guards, Linux, the test check and the self-test are green; pushed 2a03990d with the long run
+- 2026-12-29 12:33 the long run of 2a03990d: 64 of 66 parts green, one skipped; red is the night round alone, stopped after 15 minutes
+- 2026-12-29 12:55 its cause, found in Linux with four processors and a disk that others use too: every message made two writes of its own to the main database, and the night stood behind them in the queue. All that wait are one write now. After 60 s: 100 organizations before, 1,250 now, 1,100 with no notes at all; the whole test 2 minutes
+- 2026-12-29 13:20 the strict review found one fault (a note that had only just come was refused with those that had waited a minute) and three missing tests; mended and looked at again. The affected run, nearly all of the 2,980 tests, found three guards red: two of a list, one because a panic's words could reach a log. The cause is mended, with no exception
+- 2026-12-29 13:24 pushed d9412c94: the usual run red in one of 1,488 browser tests, the long run 62 of 65 parts green. The night round is green; red are 822 MB of 800, and a comparison of the round
+- 2026-12-29 16:45 mended and merged: browser tests that looked before the page could have it; the comparison (tenth, mean, 95th); the memory (10 pages for an organization's database, 64 connections to the main one): 688 and 691 MB at the highest in Linux, with every slow test green twice
+- 2026-12-29 17:00 the affected run found a copy on a full disk that left its journal; mended in the one place where copies are made (5ae99283)
+- 2026-12-29 17:02 the owner: phase 5 begins now, beside the last run; if that is red only in a measurement of speed or memory, phase 4 is merged and it is mended in phase 5
+- 2026-12-29 17:20 six tests are red in the last days of a month; mended with one shared helper (7cd26b3d), each tried as on four days
+- 2026-12-29 17:31 pushed cdc5e6e5 with the long run
+- 2026-12-29 18:26 the long run of cdc5e6e5: 65 of 65 parts green, 731 MB at the highest. Red is the count of coverage alone, which ran for the first time in this phase: it leaves out the tests that go through the pages. With all tests nine of the ten packages under their minimum have 94 to 100%
+- 2026-12-29 18:47 the owner: every test counts, the minimums stay, and phase 4 is merged now; the count is changed in phase 5

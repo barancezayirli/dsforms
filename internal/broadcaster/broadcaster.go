@@ -23,6 +23,7 @@ type Store interface {
 	NextPendingDeliveries(limit int) ([]store.Delivery, error)
 	GetBroadcast(id string) (store.Broadcast, error)
 	DeliveryRecipient(deliveryID string) (store.Recipient, error)
+	LeaveKey(waitlistID, email string) (string, error)
 	StartDelivery(id string) (bool, error)
 	ReturnDelivery(id string) error
 	SettleDeliveries() error
@@ -56,6 +57,7 @@ type Worker struct {
 	Store       Store
 	Mailer      Mailer
 	Work        *underway.Work // counts each email, and ends the worker at a stop
+	Site        string         // the service's own address, for the link to leave
 	BatchSize   int            // deliveries pulled per pass
 	MaxAttempts int            // attempts before a delivery is marked failed
 	Throttle    time.Duration  // pause between individual sends
@@ -198,6 +200,18 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	}
 	subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
 		letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
+
+	// Without its link the email is not sent, and is tried in a later round.
+	key, kerr := w.Store.LeaveKey(b.WaitlistID, d.Email)
+	if errors.Is(kerr, store.ErrNotFound) {
+		// They left: what waits to go to them went with them, and what an older
+		// version queued since is ended here.
+		return true, w.Store.MarkDeliveryFailed(d.ID, "They are not on the list any more.", 1)
+	}
+	if kerr != nil {
+		return false, kerr
+	}
+	mail.Leave = letter.LeaveAt(w.Site, b.WaitlistID, key)
 
 	// Asked last of all, right before it would go.
 	if w.May != nil {

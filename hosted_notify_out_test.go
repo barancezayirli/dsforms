@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -67,7 +68,7 @@ func TestTwoLinksThatBothFail(t *testing.T) { // ORG-AC36, design E17
 	w, server := newSlow(t)
 	ada := w.as(w.ada, w.acme)
 	form := w.form(w.acme, "quotes")
-	ada.lands(ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": stranger}))
+	ada.lands(ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": stranger}))
 	server.waitsAt(t, 1)
 	page := w.settings(ada, form)
 	if page.buttonOf(sendAgain) == nil {
@@ -110,7 +111,7 @@ func TestALinkIsOutThoughAnotherWasRefused(t *testing.T) { // ORG-AC36, design E
 			w, server := newSlow(t)
 			ada := w.as(w.ada, w.acme)
 			form := w.form(w.acme, "quotes")
-			ada.lands(ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": stranger}))
+			ada.lands(ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": stranger}))
 			server.waitsAt(t, 1)
 			if !c.together {
 				server.answer <- c.answers[0]
@@ -145,7 +146,7 @@ func TestSavingAsksOnceWhileALinkIsOnItsWay(t *testing.T) { // ORG-AC36, design 
 	w, server := newSlow(t)
 	ada := w.as(w.ada, w.acme)
 	for _, form := range []string{w.form(w.acme, "one"), w.form(w.acme, "two")} {
-		ada.lands(ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": stranger}))
+		ada.lands(ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": stranger}))
 		server.waitsAt(t, 1)
 	}
 	server.answer <- ""
@@ -211,7 +212,7 @@ func (w *writesTo) namesOn(form, address string) {
 		f, err := s.GetForm(form)
 		if err == nil {
 			f.EmailTo = address
-			err = s.UpdateForm(f)
+			err = savedform.Save(s, f)
 		}
 		if err != nil {
 			w.t.Fatal(err)
@@ -328,7 +329,7 @@ func TestSavingAFormWaitsForNobody(t *testing.T) { // ORG-AC36, ORG-AC19
 	for what, to := range map[string]string{"a member's": w.mia.Username, "one that said yes": stranger, "one whose link is out": asked, "none": ""} {
 		n++
 		form := w.form(w.acme, fmt.Sprint("form-", n))
-		at, fields := ada.fills(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": to})
+		at, fields := ada.fills(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": to})
 		w.settled()
 		letGo := dbfail.HoldTurn(t, filepath.Join(w.dir, "service.db"))
 		after := soonAnswered(t, "saving a form with the address "+what, func() answer { return ada.post(at, fields) })

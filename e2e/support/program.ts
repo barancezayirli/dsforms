@@ -16,24 +16,55 @@ const text = (file: string) => readFileSync(`${root}${file}`, 'utf8');
 /** The folder of a file, by which another package names what is in it. */
 const folder = (file: string) => file.split('/').at(-2) ?? '';
 
+/** What is given to a function whose bracket was just opened, one by one, as it is written. A comma in a text or in brackets divides nothing. */
+function givenAt(go: string, at: number): string[] {
+  const all = [''];
+  let depth = 0;
+  for (const [part] of go.slice(at).matchAll(/"(?:\\.|[^"\\])*"|`[^`]*`|'(?:\\.|[^'\\])*'|[^]/g)) {
+    if (/^[([{]$/.test(part)) depth++;
+    if (/^[)\]}]$/.test(part) && depth-- === 0) return all.map((one) => one.trim()).filter((one) => one !== '');
+    if (part === ',' && depth === 0) all.push('');
+    else all[all.length - 1] += part;
+  }
+  return [];
+}
+
 /**
- * The addresses that are registered for a method: written there, by a constant of the same package or of another one, or
- * one after another in a loop. One that is named by anything else is given as unknown, so that no list has it.
+ * The addresses that these files register for a method, by handler.Routes, which is the only way (roles_routes_test.go):
+ * each is written there, is a constant of the same package or of another one, or stands for one after another in a loop,
+ * or is several of these with a + between them. One that is named by anything else is given as unknown, so that no list
+ * has it. What is registered by Handle answers every method.
  */
-export function registered(method: 'Get' | 'Post'): string[] {
-  const go = files('.go').map((file) => ({ of: folder(file), t: text(file) }));
-  const constants = Object.fromEntries(go.flatMap(({ of, t }) => [...t.matchAll(/^(?:const )?\s*(\w+)\s*=\s*"(\/[^"]*)"/gm)].map((m) => [`${of}.${m[1]}`, m[2]!])));
+export function addressesIn(files: { of: string; t: string }[], method: 'Get' | 'Post'): string[] {
+  const go = files.map(({ of, t }) => ({ of, t: t.replace(/^\s*\/\/.*$/gm, '') }));
+  const constants = Object.fromEntries(go.flatMap(({ of, t }) => [...t.matchAll(/^(?:const )?\s*(\w+)\s*=\s*"(\/[^"]*)"[ \t]*(?:\/\/.*)?$/gm)].map((m) => [`${of}.${m[1]}`, m[2]!])));
   return go.flatMap(({ of, t }) => {
-    const named = (name: string) => constants[name.includes('.') ? name : `${of}.${name}`] ?? `the unknown address ${name}`;
-    const loops = [...t.matchAll(/^(\s*)for _, (\w+) := range \[\]string\{([^\n]*)\} \{\n([\s\S]*?)\n\1\}/gm)].filter(([, , name, , body]) => body!.includes(`.${method}(${name},`));
-    return [
-      ...[...t.matchAll(new RegExp(`\\.${method}\\("(/[^"]*)"`, 'g'))].map((m) => m[1]!),
-      // A flash and a client of HTTP have a method of this name too, and register nothing.
-      ...[...t.matchAll(new RegExp(`(?<!\\b(?:flash|client|http))\\.${method}\\(([a-zA-Z][\\w.]*),`, 'g'))].map((m) => m[1]!).filter((name) => !loops.some(([, , each]) => each === name)).map(named),
-      ...loops.flatMap(([, , , list]) => [...list!.matchAll(/"([^"]*)"|([a-zA-Z][\w.]*)/g)].map((m) => m[1] ?? named(m[2]!))),
-    ];
+    const loops = [...t.matchAll(/^(\s*)for _, (\w+) := range \[\]string\{([^\n]*)\} \{\n[\s\S]*?\n\1\}/gm)].map((m) => ({ each: m[2]!, list: m[3]!.split(/,\s*/).filter(Boolean), from: m.index, to: m.index + m[0].length }));
+    /** All that an address can be, or nothing where that can't be read. */
+    const read = (address: string, at: number): string[] => {
+      if (!/^(?:"[^"]*"|`[^`]*`|[\w.]+)(?:\s*\+\s*(?:"[^"]*"|`[^`]*`|[\w.]+))*$/.test(address)) return [];
+      const parts = [...address.matchAll(/["`]([^"`]*)["`]|([\w.]+)/g)].map(([, text, name]) => {
+        if (name === undefined) return [text!];
+        const loop = loops.find((l) => l.each === name && l.from < at && at < l.to);
+        if (loop) return loop.list.flatMap((one) => { const is = read(one, loop.from); return is.length ? is : [`the unknown address ${one}`]; });
+        const is = constants[name.includes('.') ? name : `${of}.${name}`];
+        return is === undefined ? [] : [is];
+      });
+      return parts.reduce((all, part) => all.flatMap((begun) => part.map((one) => begun + one)), ['']);
+    };
+    // A flash and a client of HTTP have a method of this name too, and register nothing; nor does what is only asked for a value.
+    return [...t.matchAll(new RegExp(`(?<!\\b(?:flash|client|http))\\.(?:${method}|Handle)\\(`, 'g'))].flatMap((m) => {
+      const [address, ...by] = givenAt(t, m.index + m[0].length);
+      if (address === undefined || by.length === 0) return [];
+      const is = read(address, m.index);
+      return is.length ? is : [`the unknown address ${address}`];
+    });
   });
 }
+
+/** The addresses that the program registers for a method. The line left out is of handler.Routes itself, which is given each. */
+export const registered = (method: 'Get' | 'Post') =>
+  addressesIn(files('.go').map((file) => ({ of: folder(file), t: text(file).replace('to.on.Handle(pattern, to.asking(h))', '') })), method);
 
 export const templateFiles = files('.html').filter((f) => f.startsWith('templates/')).map((f) => f.slice('templates/'.length));
 const template = (file: string) => text(`templates/${file}`);
@@ -49,8 +80,9 @@ export function wordsOf(file: string): string[] {
   return wordy([...given, ...texts]);
 }
 
-/** The names of the fields of a template that can be wrong. Such a field is described by `<name>-error`. */
-export const canBeWrong = (file: string) => [...new Set([...template(file).matchAll(/\.At "(\w+)"/g)].map((m) => m[1]!))];
+/** The names of the fields of a template that can be wrong. Such a field is described by `<name>-error`.
+ * `eq .At` asks where a row of tabs is, and of no mistake. */
+export const canBeWrong = (file: string) => [...new Set([...template(file).matchAll(/(?<!\beq )\.At "(\w+)"/g)].map((m) => m[1]!))];
 
 /** A line that speaks to no page: a comment, a header by its name, or the log, to which `say` of a Background writes too. */
 const saysNothing = /^\s*\/\/|\blog\.Print|\bb\.say\(|\.Header(\(\))?\./;
@@ -110,7 +142,7 @@ export function questionsOfTheService(): string[] {
 export const settingNames = [...new Set(files('.go').filter((f) => f.startsWith('internal/config/')).flatMap((f) => [...text(f).matchAll(/"([A-Z][A-Z0-9]*_[A-Z0-9_]*)"/g)].map((m) => m[1]!)))];
 
 /** What an install says nothing of (ORG-R18, PAY-R24): organizations and their people, plans and what leads to a bigger one, prices and payments. */
-export const ofTheServiceAlone = /\b(organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*|stripe\w*|prices?|payments?|billing|invoices?)\b|[$€£]\s?\d+([.,]\d\d)?\b/gi;
+export const ofTheServiceAlone = /\b(organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*|stripe\w*|prices?(?! list)|payments?|billing|invoices?)\b|[$€£]\s?\d+([.,]\d\d)?\b/gi;
 
 /** What nobody can use who has not set the program up: where it runs, its files, its log and its settings by their names. */
 export const ofWhoeverRunsIt = [

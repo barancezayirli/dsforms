@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/leadsto"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // Where a browser is sent on by an address that came with a request or from a setting,
@@ -71,14 +72,19 @@ func TestAPostLeadsToAPlainAddressOrToThePageOfItsForm(t *testing.T) { // ORG-AC
 	owner, visitor := admin(t, r), newVisitor(t, r)
 	setTo := func(to string) {
 		t.Helper()
-		for _, table := range []string{"forms", "waitlists"} {
-			if _, err := s.DB().Exec("UPDATE "+table+" SET redirect = ?", to); err != nil {
-				t.Fatal(err)
-			}
+		_, err := s.DB().Exec("DELETE FROM steps WHERE kind = 'page'")
+		if err == nil && to != "" { // the page is checked, and the store takes any
+			_, err = s.AddStep(store.Step{FormID: "f1", Kind: store.StepPage, On: true, Target: to})
+		}
+		if err == nil {
+			_, err = s.DB().Exec("UPDATE waitlists SET redirect = ?", to)
+		}
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 	// leads sends to both, by each way out, and looks where the browser goes.
-	leads := func(what, to string, want func(host, path string) bool) {
+	leads := func(what, to string, want func(at, host, path string) bool) {
 		t.Helper()
 		for _, at := range []string{"/f/f1", "/w/w1"} {
 			for trap, email := range map[string]string{"": "ada@example.com", "filled": "bot@example.com"} {
@@ -87,13 +93,13 @@ func TestAPostLeadsToAPlainAddressOrToThePageOfItsForm(t *testing.T) { // ORG-AC
 					form.Set("_redirect", to)
 				}
 				a := visitor.post(at, form)
-				if host, path := leadsto.Place(a.to); a.status != 302 || !want(host, path) {
+				if host, path := leadsto.Place(a.to); a.status != 302 || !want(at, host, path) {
 					t.Errorf("ORG-AC29 a post to %s (trap %q), %s %q: %d, to %q", at, trap, what, to, a.status, a.to)
 				}
 			}
 		}
 	}
-	thanks := func(host, path string) bool { return host == leadsto.Host && path == "/success" }
+	thanks := func(at, host, path string) bool { return host == leadsto.Host && path == thanksAfter(at) }
 	for _, to := range slices.Concat(leadsto.Elsewhere, leadsto.Unplain) {
 		setTo("")
 		leads("_redirect", to, thanks)
@@ -101,9 +107,12 @@ func TestAPostLeadsToAPlainAddressOrToThePageOfItsForm(t *testing.T) { // ORG-AC
 			continue // an owner may have a page on any site
 		}
 		for path, form := range map[string]url.Values{
-			"/admin/forms/f1/edit":     {"name": {"Contact"}, "redirect": {to}},
-			"/admin/waitlists/w1/edit": {"name": {"Launch"}, "redirect": {to}},
+			"/admin/forms/f1/after/new/page": {"show": {"own"}, "target": {to}},
+			"/admin/waitlists/w1/edit":       {"name": {"Launch"}, "redirect": {to}},
 		} {
+			if form.Has("show") && to != strings.TrimSpace(to) {
+				continue // blanks at its ends are cut there, and it is another
+			}
 			if a := owner.post(path, form); a.status != 200 || a.to != "" {
 				t.Errorf("ORG-AC29 %s takes %q: %d, to %q", path, to, a.status, a.to)
 			}
@@ -113,7 +122,12 @@ func TestAPostLeadsToAPlainAddressOrToThePageOfItsForm(t *testing.T) { // ORG-AC
 	}
 	for _, to := range leadsto.Onsite {
 		host, path := leadsto.Place(leadsto.Header(to))
-		same := func(h, p string) bool { return h == host && strings.EqualFold(p, path) } // "%c3" is "%C3"
+		same := func(at, h, p string) bool {
+			if path == thanksAfter("/w/w1") {
+				return h == host && p == thanksAfter(at) // who names the old page of thanks lands on the form's own (ACT-AC41)
+			}
+			return h == host && strings.EqualFold(p, path) // "%c3" is "%C3"
+		}
 		setTo("")
 		leads("_redirect", to, same)
 		setTo(to)

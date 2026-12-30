@@ -1,0 +1,12 @@
+<!-- A visitor's own page: it names no product (GRD-D9). -->
+{{template "bare-start" (dict "Title" "Thanks" "AssetVer" .AssetVer "NoIcon" true)}}
+{{template "empty" (dict "Icon" .Icon "Title" .Title "Text" .Text "Words" .Words)}}
+{{with .Gift}}
+<div class="card gift" data-gift>
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  <span><strong dir="auto">{{breakable .Name}}</strong><small dir="auto">{{.Says}}</small></span>
+  <a class="btn btn-primary" href="{{.To}}"{{if .Away}} target="_blank" rel="noopener noreferrer"{{end}}><svg class="i" aria-hidden="true"><use href="#ph-{{.ButtonIcon}}"/></svg>{{.Button}}</a>
+</div>
+{{end}}
+{{if .MadeWith}}{{template "made-with"}}{{end}}
+{{template "bare-end"}}

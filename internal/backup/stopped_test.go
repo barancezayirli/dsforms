@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
-	"syscall"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
@@ -133,6 +132,8 @@ func TestARestoreWithNoRoomForIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// In a folder of its own, as Stage has it: a refusal can leave a log beside the last one.
+		uploaded = filepath.Join(t.TempDir(), "upload.db")
 		if err := os.WriteFile(uploaded, content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -145,23 +146,12 @@ func TestARestoreWithNoRoomForIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
-	none := limit.Cur
-	most := func(size uint64) {
-		limit.Cur = size
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-			t.Fatal(err)
-		}
-	}
 	refused, enough := uint64(info.Size())/2, uint64(info.Size())*3/2
 	works := func(size uint64) bool {
 		put(source)
-		most(size)
+		back := ownprocess.FilesUpTo(t, size)
 		err := Restore(live, uploaded)
-		most(none)
+		back()
 		when := fmt.Sprintf("with room for %d bytes", size)
 		if err != nil {
 			if !errors.Is(err, ErrRejected) || !errors.Is(err, ErrNotAttempted) {
@@ -195,5 +185,5 @@ func TestARestoreWithNoRoomForIt(t *testing.T) {
 			refused = half
 		}
 	}
-	before.serves(t, live, path, filepath.Base(uploaded))
+	before.serves(t, live, path)
 }

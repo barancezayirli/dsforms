@@ -120,7 +120,8 @@ func TestEveryEmailToWhoeverRunsTheServiceHasItsRow(t *testing.T) { // T31 W1
 			}
 			ast.Inspect(f.Body, func(n ast.Node) bool {
 				if call, is := n.(*ast.CallExpr); is {
-					if to, is := call.Fun.(*ast.Ident); is {
+					// A variable of the function itself can have the name of one that makes an email.
+					if to, is := call.Fun.(*ast.Ident); is && (to.Obj == nil || to.Obj.Kind == ast.Fun) {
 						calls[f.Name.Name] = append(calls[f.Name.Name], to.Name)
 					}
 				}

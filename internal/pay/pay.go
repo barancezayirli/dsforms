@@ -31,6 +31,10 @@ var (
 	// ErrChanged is a wish that no longer fits what there is at Stripe, or that was counted for
 	// a month that is over: whoever asks looks again, and lets the customer choose anew.
 	ErrChanged = errors.New("things have changed at Stripe: look again")
+	// ErrUnclosed is something that is noted as it was asked, while a change that waits for the
+	// bank could not be closed with it, and may still be paid. It stands beside ErrAway where the
+	// closing got no answer, and never beside a refusal: nothing that was asked is refused.
+	ErrUnclosed = errors.New("it is noted, and what waits for the bank isn't closed yet")
 	// ErrUnconfirmed stands beside the error of a Change whose request that buys was sent, and
 	// ended with no answer that says nothing was made: it may still be taken.
 	ErrUnconfirmed = errors.New("it isn't known whether it was bought")
@@ -95,6 +99,9 @@ func IDs(prices []Price) (ids []string) {
 func SameIDs(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
+
+// SamePrices says whether two lists are for the same prices, each as often, in whatever order.
+func SamePrices(a, b []Price) bool { return SameIDs(IDs(a), IDs(b)) }
 
 // Sum is what these prices come to together, in the currency of the last of them, and in the
 // one that is given where there is none.

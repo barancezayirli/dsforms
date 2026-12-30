@@ -254,6 +254,15 @@ func TestFormsComeBackBeyondThePlan(t *testing.T) { // ORG-AC31, ORG-AC16
 	}
 }
 
+// joins has somebody accept an invite of Boxworks.
+func (o *offices) joins(who access.User) {
+	o.t.Helper()
+	raw, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: who.Username, Role: service.Member, By: o.ada.ID, Until: later.Add(time.Hour)})
+	o.must(err)
+	_, err = o.Join(raw, who.ID)
+	o.must(err)
+}
+
 // TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack: at none of the addresses they had while they
 // were in it, however it is written, and at once, also where their account is gone and nothing of
 // them is kept. So goes every address that nobody here knows. Whoever is in it stays, and so does
@@ -261,13 +270,6 @@ func TestFormsComeBackBeyondThePlan(t *testing.T) { // ORG-AC31, ORG-AC16
 // taken off, and names none.
 func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC31, ORG-AC14, ORG-R9, PAY-AC39
 	o := newOffices(t)
-	joins := func(who access.User) {
-		t.Helper()
-		raw, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: who.Username, Role: service.Member, By: o.ada.ID, Until: later.Add(time.Hour)})
-		o.must(err)
-		_, err = o.Join(raw, who.ID)
-		o.must(err)
-	}
 	moves := func(who access.User, to string) access.User {
 		t.Helper()
 		_, err := o.DB().Exec("UPDATE users SET username = ? WHERE id = ?", to, who.ID)
@@ -276,10 +278,10 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 		return who
 	}
 	ann, kim, lee := o.friend("ann"), o.friend("kim"), o.friend("lee")
-	joins(o.eve)
-	joins(o.mia)
-	joins(kim)
-	joins(lee)
+	o.joins(o.eve)
+	o.joins(o.mia)
+	o.joins(kim)
+	o.joins(lee)
 	moves(lee, "lee1@people.example")
 	forms := map[string]struct{ to, then string }{
 		"to-eve":   {"eve@people.example", ""},
@@ -315,11 +317,11 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 	// off a form. Mia was out, and is back.
 	o.eve = moves(moves(o.eve, "eve1@people.example"), "eve2@people.example")
 	ann = moves(ann, "eve1@people.example")
-	joins(ann)
+	o.joins(ann)
 	moves(o.ada, "ada2@people.example")
 	o.must(o.RemoveMember(o.box, o.eve.ID, o.ada.ID))
 	o.must(o.RemoveMember(o.box, o.mia.ID, o.ada.ID))
-	joins(o.mia)
+	o.joins(o.mia)
 	asLee, err := o.CheckPassword("lee1@people.example", passphrase)
 	o.must(err)
 	o.must(o.DeleteAccount(asLee))
@@ -348,6 +350,100 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 	}
 	if again := o.putsBack(o.copies()); strings.Contains(again, "no email any more") {
 		t.Errorf("PAY-AC39 with nothing to take off it says:\n%s", again)
+	}
+}
+
+// TestWhatAPutBackFormKeepsOfAnAddressThatWasAsked, by every way that an address outside stands with
+// the organization: once it was asked, its answer decides whether an email goes, and the form keeps it,
+// also where the link was refused, is too old, or is not in a copy of which the whole service was put
+// back. What a member had goes with them, with whatever they said before.
+func TestWhatAPutBackFormKeepsOfAnAddressThatWasAsked(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R20, ACT-R22
+	o := newOffices(t)
+	asks := func(organization, address string) *service.NoticeLink {
+		t.Helper()
+		asked, err := o.NewNoticeLink(organization, address, then.Add(time.Hour), true, func() (func(), bool) { return func() {}, true })
+		o.must(err)
+		return &asked
+	}
+	arrives := func(address string) { t.Helper(); o.must(asks(o.box, address).Sent()) }
+	refused := func(address string) { t.Helper(); o.must(asks(o.box, address).Undo()) }
+	saysNo := func(address string) {
+		t.Helper()
+		o.saidYes(o.box, address)
+		key, err := o.NoticeEndKey(o.box, address)
+		o.must(err)
+		_, err = o.SayNo(key)
+		o.must(err)
+	}
+	leaves := func(name string) access.User {
+		t.Helper()
+		who := o.friend(name)
+		o.saidYes(o.box, who.Username) // before they were in it
+		o.joins(who)
+		o.must(o.RemoveMember(o.box, who.ID, o.ada.ID))
+		return who
+	}
+	kinds := map[string]struct {
+		address string
+		stands  func(address string)
+		keeps   bool
+	}{
+		"never asked":                        {"never@lind.example", func(string) {}, false},
+		"asked by another organization":      {"theirs@lind.example", func(a string) { o.must(asks(o.acme, a).Sent()) }, false},
+		"asked":                              {"asked@lind.example", arrives, true},
+		"asked, and the link refused":        {"refused@lind.example", refused, true},
+		"asked, and the second link refused": {"second@lind.example", func(a string) { arrives(a); refused(a) }, true},
+		"said yes":                           {"yes@lind.example", func(a string) { o.saidYes(o.box, a) }, true},
+		"said no":                            {"no@lind.example", saysNo, true},
+		"said no, and asked again":           {"again@lind.example", func(a string) { saysNo(a); arrives(a) }, true},
+		"said yes, and is a member":          {"ann@people.example", func(a string) { o.saidYes(o.box, a); o.joins(o.friend("ann")) }, true},
+		"said yes, was a member, and left":   {"kim@people.example", func(string) { leaves("kim") }, false},
+		"was a member, left, and said yes": {"lee@people.example", func(a string) {
+			leaves("lee")
+			arrives(a)
+			o.does(o.main(), "UPDATE notice_addresses SET said_yes = '2027-03-15 03:30:00' WHERE email = '"+a+"'")
+		}, true},
+		"was a member, and has no account by now": {"sam@people.example", func(a string) {
+			leaves("sam")
+			who, err := o.CheckPassword(a, passphrase)
+			o.must(err)
+			o.must(o.DeleteAccount(who))
+			o.must(o.LeaverDone(o.box, a))
+		}, false},
+	}
+	o.does(o.file(o.box), "DELETE FROM forms")
+	ids := map[string]string{}
+	for kind, k := range kinds {
+		k.stands(k.address)
+		id := "to-" + strings.NewReplacer("@", "-", ".", "-").Replace(k.address)
+		ids[kind] = id
+		o.adds(o.box, service.AForm, id)
+		o.puts(o.file(o.box), "forms", record{"id": id, "name": "zz", "email_to": k.address})
+	}
+	given := o.copies()
+	for _, whole := range []bool{false, true} {
+		where := "the service that ran on"
+		if whole {
+			where, o = "a service put back whole from the copy", o.in(t, given, o.backups, later)
+		}
+		o.at(later)
+		p, err := o.BeginPutBack(o.box)
+		o.must(err)
+		p.Close()
+		o.putsBack(given)
+		is := o.kept(o.file(o.box))
+		for kind, k := range kinds {
+			if knows := slices.Contains(p.Known, k.address) && !slices.Contains(p.Departed, k.address); knows != k.keeps {
+				t.Errorf("ORG-AC31 in %s an address that was %s is known: %v, want %v", where, kind, knows, k.keeps)
+			}
+			want := ""
+			if k.keeps {
+				want = k.address
+			}
+			if to := is.where(t, "forms", ids[kind])["email_to"]; to != want {
+				t.Errorf("ORG-AC31 in %s the form of an address that was %s writes to %q after it, want %q", where, kind, to, want)
+			}
+		}
 	}
 }
 
@@ -527,21 +623,28 @@ func TestACopyOfAnOlderVersionIsPutBack(t *testing.T) { // ORG-AC31, ORG-AC23
 	o := newOffices(t)
 	given := o.copies()
 	path := inside(t, given, o.box+".db")
+	left := o.kept(path)
 	// SQLite drops no column at the end of a table where a comment stands before it.
 	away := []string{"PRAGMA writable_schema = ON"}
 	for _, table := range []string{"submissions", "waitlist_entries"} {
 		makes := regexp.MustCompile(`--[^\n]*`).ReplaceAllString(o.says(path, "SELECT sql FROM sqlite_master WHERE name = ?", table), "")
 		away = append(away, fmt.Sprintf("UPDATE sqlite_master SET sql = '%s' WHERE name = '%s'", strings.ReplaceAll(makes, "'", "''"), table))
 	}
-	away = append(away, "PRAGMA writable_schema = RESET", "DROP INDEX idx_submissions_waiting", "DROP INDEX idx_waitlist_entries_waiting")
+	away = append(away, "PRAGMA writable_schema = RESET", "DROP INDEX idx_submissions_waiting", "DROP INDEX idx_waitlist_entries_waiting", "DROP INDEX IF EXISTS idx_waitlist_entries_owed", "DROP INDEX idx_waitlist_entries_leave_key")
 	for _, c := range []string{"chat_until", "chat_tries", "sending_until", "send_tries", "chat_notice"} {
 		away = append(away, "ALTER TABLE submissions DROP COLUMN "+c)
 	}
-	for _, c := range []string{"sending_until", "send_tries", "confirm_owed"} {
+	for _, c := range []string{"leave_key", "left_at", "sending_until", "send_tries", "confirm_owed"} {
 		away = append(away, "ALTER TABLE waitlist_entries DROP COLUMN "+c)
 	}
-	o.does(path, away...)
+	o.does(path, append(away, "DROP TABLE waitlist_left")...)
 	was := o.kept(path)
+	// Who left is not in it, and is known from what is there now (ACT-R21, E54).
+	was["waitlist_left"] = left["waitlist_left"]
+	for _, r := range was["waitlist_entries"] {
+		i := slices.IndexFunc(left["waitlist_entries"], func(l record) bool { return l["id"] == r["id"] })
+		r["left_at"], r["leave_key"] = left["waitlist_entries"][i]["left_at"], left["waitlist_entries"][i]["leave_key"]
+	}
 	for _, r := range was["submissions"] {
 		r["chat_notice"] = "0" // what a message has that nothing was noted of
 	}

@@ -10,110 +10,311 @@
 {{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{if .Addresses.Has .Kept.ID}}{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Kept.ID))}}{{else}}{{template "page-head" (dict "Title" .Title)}}{{end}}
-{{with .MailBox}}{{if .Above}}{{template "notice" .}}{{end}}{{end}}
+<nav class="tabs" aria-label="Sections">
+  {{range .Sections}}<a href="{{$.Root}}/admin/forms/{{$.Form.ID}}{{.Path}}" {{if .Open}}aria-current="page"{{end}}>{{.Name}}</a>
+  {{end}}
+</nav>
 
+{{if eq .Section "/connect"}}
+{{if .Addresses.Has .Kept.ID}}
 <div class="row">
-  <div class="col-main">
-    <form class="stack" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/edit">
-      <div class="card">
-        <span class="card-title">Form</span>
-        {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
-        {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" .AddressType "Inputmode" "email" "Value" .Form.EmailTo "Autofocus" (.First "email_to") "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone." "Error" (.At "email_to"))}}
-        {{- with .MailBox}}{{if not .Above}}{{template "notice" .}}{{end}}{{end}}
-        {{- with .AsksYes}}{{template "notice" .}}{{if .PostText}}
-  <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
-</div>{{end}}
-        {{- end}}
-        {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
-        {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
-        {{template "field" (dict "Name" "webhook_format" "Label" "Webhook format" "Type" "select" "Options" .Formats)}}
-      </div>
-
-      <div class="card">
-        <span class="card-title">Spam &amp; abuse</span>
-        <p class="card-body">
-          Submissions scoring at or above this form's threshold are held for
-          review rather than delivered. They stay recoverable in
-          <a class="link" href="{{$.Root}}/admin/quarantine">Quarantine</a>.
-        </p>
-
-        <div class="field-choice field-choice-grid" role="group" aria-label="Spam sensitivity">
-          {{range .Strictness}}
-          <label class="field-choice-opt"><input type="radio" name="spam_threshold" value="{{.Value}}" {{if .Picked}}checked{{end}}><span>{{.Label}}</span></label>
-          {{end}}
-        </div>
-
-        <!-- The weights are absolute constants, so moving the threshold changes
-             which single signals are enough on their own. Naming that here is
-             the tradeoff the operator is actually choosing between. -->
-        <div class="panel-box">
-          <div><strong>Lenient · 9</strong> <span class="muted">— a lone link-markup hit (+6) no longer holds.</span></div>
-          <div><strong>Balanced · 6</strong> <span class="muted">— one markup link holds; one keyword never does.</span></div>
-          <div><strong>Strict · 4</strong> <span class="muted">— a lone keyword hit (+5) now holds on its own.</span></div>
-        </div>
-      </div>
-
-      <div class="cluster">
-        <button class="btn btn-primary" type="submit">
-          <svg class="i"><use href="#ph-check"/></svg>Save changes
-        </button>
-        <a class="btn btn-secondary" href="{{$.Root}}/admin/forms">Cancel</a>
-      </div>
-    </form>
-    {{- if and .AsksYes .AsksYes.PostText}}
-    <form id="send-link" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/send-link"></form>
-    {{- end}}
+  <div class="col-main stack">
+    {{with .SetPage}}{{template "notice" (dict "Kind" "info" "Icon" "arrow-right" "Text" $.VisitorsLand "Link" . "LinkText" "Set a page")}}{{end}}
+    <div class="card">
+      <span class="card-title">Address</span>
+      <p class="card-body">Put it in the <code>action</code> of any HTML form.
+        {{- if .AnyField}} Every field is kept, whatever its name.{{else if not .CodeUnread}} Only the fields you chose are kept.{{end}}</p>
+      {{template "code" (dict "ID" "endpoint-url" "Text" .Address "Copy" "Copy")}}
+    </div>
+    <div class="card">
+      <span class="card-title">Or start from this form</span>
+      {{template "code" (dict "ID" "form-snippet" "Copy" "Copy the form" "BaseURL" .BaseURL "Path" (print "/f/" .Kept.ID) "Redirect" .Kept.Redirect "Fields" .Code "Trap" .Kept.Trap "Unread" (or .Unread .CodeUnread))}}
+    </div>
   </div>
-
+  {{if .Received}}
   <div class="col-side stack">
     <div class="card">
-      <span class="card-title">Endpoint</span>
-      {{- if .Addresses.Has .Kept.ID}}
-      {{template "code" (dict "ID" "endpoint-url" "Text" .Address "Copy" "Copy")}}
+      <div class="card-head">
+        <span class="card-title">It works</span>
+        <span class="tag tag-blue"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>receiving</span>
+      </div>
+      <div class="field-grid">
+        {{with .Last}}
+        <div class="field-key">Last message</div>
+        <div class="field-val">{{.Format "Jan 2, 15:04"}}</div>
+        {{end}}
+        <div class="field-key">In all</div>
+        <div class="field-val">{{count .Received}}</div>
+      </div>
+    </div>
+  </div>
+  {{end}}
+</div>
+{{else}}
+{{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
+{{end}}
 
-      <p class="card-meta">Paste-ready HTML</p>
-      {{template "code" (dict "ID" "form-snippet" "Copy" "Copy snippet" "BaseURL" .BaseURL "Path" (print "/f/" .Kept.ID) "Redirect" .Kept.Redirect "Unread" .Unread)}}
-      {{if not (or .Kept.Redirect .Unread)}}
-      <span class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</span>
-      {{end}}
-      {{- else}}
-      {{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
-      {{- end}}
-
-      {{if .CanTest}}
+{{else if eq .Section "/fields"}}
+{{with .Fields}}
+{{with .Lacked}}{{template "notice" (dict "Kind" "warning" "Words" .)}}{{end}}
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/fields" data-unsaved="{{if $.Changed}}changed{{end}}">
+  <!-- What Enter in a field presses: without it that would be a button of the first row. -->
+  <button type="submit" tabindex="-1" hidden></button>
+  <div class="card">
+    <span class="card-title">Which fields</span>
+    <label class="field-pick">
+      <input type="radio" name="accept" value="any" {{if .Any}}checked{{end}}>
+      <span><strong>Accept any field</strong><small>Every field your form sends is kept.</small></span>
+    </label>
+    <label class="field-pick">
+      <input type="radio" name="accept" value="list" {{if not .Any}}checked{{end}} {{if $.At "rows"}}aria-invalid="true" aria-describedby="rows-error"{{end}}>
+      <span><strong>Only the fields I choose</strong><small>Other fields are dropped. A message without a required one is refused.</small></span>
+    </label>
+    <div class="lines-chosen">
       <hr class="hr">
-      <!-- Tries the address that is saved, so the button goes while the field
-           shows another. A script reports the result here; without one the
-           answer is a page. -->
-      <form class="cluster" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/test-webhook" data-test-webhook>
-        <button class="btn btn-secondary" type="submit">
-          <svg class="i"><use href="#ph-webhooks-logo"/></svg>Test webhook
-        </button>
-        <span class="muted">This tries the saved address.</span>
-      </form>
-      <p class="muted" role="status" data-test-result></p>
+      <!-- A list that is put in order: "lines lines-sorted" with data-sorted-rows; each row a
+           "line" with a data-sorted-handle, a hidden "row" that is its key, and buttons named "do"
+           (forms_sorted.go). The buttons stand in the page, beside their form (question_test.go). -->
+      <div class="lines lines-sorted" data-sorted-rows>
+        {{$unnamed := .Unnamed}}
+        {{range .Rows}}
+        {{$note := and .Address $unnamed}}
+        <div class="line">
+          <div class="line-handle" data-sorted-handle data-js hidden aria-hidden="true"><svg class="i"><use href="#ph-dots-six-vertical"/></svg></div>
+          <input type="hidden" name="row" value="{{.Key}}">
+          {{$name := print "name-" .Key}}{{$why := $.At $name}}
+          <div class="line-name">
+            <label class="unseen" for="{{$name}}">Field</label>
+            <input id="{{$name}}" name="{{$name}}" value="{{.Name}}" dir="auto" maxlength="{{$.Fields.Most}}" {{if or ($.First $name) (eq .Focus "name")}}autofocus{{end}} {{if $why}}aria-invalid="true" aria-describedby="{{$name}}-error"{{end}}>
+            {{with $why}}<span class="field-error" id="{{$name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+          </div>
+          <div class="line-kind">
+            <label class="unseen" for="kind-{{.Key}}">Kind</label>
+            <select id="kind-{{.Key}}" name="kind-{{.Key}}" {{if $note}}aria-describedby="note-{{.Key}}"{{end}}>
+              {{range .Kinds}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
+            </select>
+          </div>
+          <label class="field-switch"><input type="checkbox" name="required-{{.Key}}" value="on" {{if .Required}}checked{{end}}><span class="field-switch-track" aria-hidden="true"></span>Required</label>
+          <span class="end">
+            <button class="btn btn-quiet btn-icon" type="submit" name="do" value="up-{{.Key}}" aria-label="Move up {{.Of}}" title="Move up" {{if eq .Focus "up"}}autofocus{{end}}><svg class="i" aria-hidden="true"><use href="#ph-caret-up"/></svg></button>
+            <button class="btn btn-quiet btn-icon" type="submit" name="do" value="down-{{.Key}}" aria-label="Move down {{.Of}}" title="Move down" {{if eq .Focus "down"}}autofocus{{end}}><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></button>
+            <button class="btn btn-quiet btn-icon" type="submit" name="do" value="remove-{{.Key}}" aria-label="Remove {{.Of}}" title="Remove"><svg class="i" aria-hidden="true"><use href="#ph-x"/></svg></button>
+          </span>
+          <p class="field-hint" id="note-{{.Key}}" data-not-theirs="{{$.Fields.AddressName}}" {{if not $note}}hidden{{end}}>Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.</p>
+        </div>
+        {{end}}
+      </div>
+      {{with $.At "rows"}}<span class="field-error" id="rows-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+      <div class="cluster">
+        <button class="btn btn-secondary" type="submit" name="do" value="add" {{if .AddFocus}}autofocus{{end}}><svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Add a field</button>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <span class="card-title">Trap for bots</span>
+    {{template "field" (dict "Name" "trap" "Label" "Name of the trap field" "Value" .Trap "Max" .Most "Autofocus" ($.First "trap") "Hint" "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has." "Error" ($.At "trap"))}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
+    </div>
+  </div>
+</form>
+{{else}}
+{{template "notice" (dict "Kind" "warning" "Text" "The fields can't be read right now. Try again.")}}
+{{end}}
+
+{{else if eq .Section "/spam"}}
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/spam" data-unsaved="{{if .Changed}}changed{{end}}">
+  <div class="card">
+    <span class="card-title">How strict</span>
+    <p class="card-body">Messages at or over this score wait in <a class="link" href="{{$.Root}}/admin/quarantine">quarantine</a>{{with .HeldFor}} for {{.}}{{end}}. Nothing is thrown away.</p>
+    <div class="field-choice field-choice-grid" role="group" aria-label="How strict">
+      {{range .Strictness}}
+      <label class="field-choice-opt"><input type="radio" name="spam_threshold" value="{{.Value}}" {{if .Picked}}checked{{end}}><span>{{.Label}}</span></label>
       {{end}}
     </div>
+    <div class="panel-box">
+      <div><strong>Lenient</strong> One suspicious link gets through.</div>
+      <div><strong>Balanced</strong> One suspicious link is held. One spam word is not.</div>
+      <div><strong>Strict</strong> One spam word is enough to be held.</div>
+    </div>
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
+    </div>
+  </div>
+</form>
 
-    <div class="card">
-      <span class="card-title">Danger zone</span>
-      <p class="card-body">
-        Deleting this form deletes every submission it has ever received
-        {{- if .Addresses.Has .Kept.ID}}, and
-        the endpoint stops accepting new ones{{end}}.
-      </p>
-      <div class="cluster">
-        <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">
-          <svg class="i"><use href="#ph-file-csv"/></svg>Export CSV
-        </a>
-        <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/delete"
-              data-confirm-title="{{.DeleteTitle}}" data-confirm="{{.DeleteQuestion}}">
-          <button class="btn btn-danger" type="submit">
-            <svg class="i"><use href="#ph-trash"/></svg>Delete form
-          </button>
-        </form>
+{{else if eq .Section "/after"}}
+{{with .Steps}}
+<div class="stack narrow">
+  {{range .Notices}}{{template "notice" .}}{{end}}
+  {{if .Unread}}
+  {{template "notice" (dict "Kind" "warning" "Text" "The actions can't be read right now. Try again.")}}
+  {{else}}
+  <div class="card">
+    <span class="card-title">What happens after a submit</span>
+    <p class="card-body">From top to bottom. If one fails, the next ones still run.</p>
+    <!-- Put in order by the handles (static/sorted.js), each drop saved at once, and by the
+         buttons without a script. -->
+    <ol class="steps" data-sorted-rows data-sorted-saves>
+      {{template "step" (dict "Start" true "Icon" "shield-check" "Title" "A message passes the spam check" "Says" "Held ones wait. Their actions run if you press \"Not spam\".")}}
+      {{range .Rows}}
+      {{template "step" (dict "Icon" .Icon "Title" .Title "Says" .Says "Off" (not .On) "Row" . "Root" $.Root "Form" $.Form.ID "Href" (print $.Root "/admin/forms/" $.Form.ID "/after/" .ID))}}
+      {{end}}
+    </ol>
+    {{if not .Rows}}<p class="muted">Nothing else yet. The message waits in the inbox.</p>{{end}}
+    <div class="cluster">
+      <a class="btn btn-primary" href="{{$.Root}}/admin/forms/{{$.Form.ID}}/after/new"><svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Add an action</a>
+    </div>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{else if eq .Section "/freebie"}}
+{{with .Freebie}}
+{{range .Notices}}{{template "notice" .}}{{end}}
+{{if .None}}
+<div class="card">{{template "empty" (dict "Icon" "gift" "Title" "Give something back" "Under" true "Text" "A price list, a guide or a discount page, for whoever fills in the form." "Link" .AddHref "LinkText" "Add a freebie" "LinkIcon" "plus" "Also" .Got "AlsoText" "Who got it" "AlsoIcon" "users-three")}}</div>
+{{else}}
+<div class="row row-lists">
+  <div class="col-main stack">
+    <form class="stack give" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie" enctype="multipart/form-data" data-unsaved="{{if $.Changed}}changed{{end}}">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">The freebie</span>
+          {{if or .Exists .Got}}<a class="btn btn-secondary" href="{{.People}}"><svg class="i" aria-hidden="true"><use href="#ph-users-three"/></svg>Who got it</a>{{end}}
+        </div>
+        <div class="field-choice" role="radiogroup" aria-label="What to give">
+          <label class="field-choice-opt"><input type="radio" name="give" value="file" {{if eq .Give "file"}}checked{{end}}><span>A file</span></label>
+          <label class="field-choice-opt"><input type="radio" name="give" value="link" {{if eq .Give "link"}}checked{{end}}><span>A link</span></label>
+        </div>
+        <div class="give-file stack">
+          {{with .File}}
+          {{template "connection" (dict "Icon" "file" "Title" (breakable .Name) "Says" .Says "Href" $.Freebie.ReplaceHref "Remove" "freebie-remove")}}
+          {{end}}
+          <div class="dropzone" {{if .File}}hidden {{end}}data-dropzone data-dropzone-max="{{.Max}}" data-dropzone-over="{name} is {size} MB. Choose a file up to 10 MB, or give a link.">
+            <svg class="i" aria-hidden="true"><use href="#ph-upload-simple"/></svg>
+            <strong id="freebie-name" dir="auto" data-dropzone-name>Drop a file here, or choose one</strong>
+            <span class="muted" id="freebie-size" data-dropzone-size>Up to 10 MB</span>
+            <input type="file" name="file" aria-labelledby="freebie-name freebie-size" {{if $.At "file"}}aria-invalid="true" aria-describedby="file-error"{{end}}>
+          </div>
+          <span id="file-over" role="alert" data-dropzone-error hidden><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span></span></span>
+          {{with $.At "file"}}<span class="field-error" id="file-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+          {{if and .Exists (not .File) (eq .Give "file")}}<div class="cluster"><button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button></div>{{end}}
+        </div>
+        <div class="give-link stack">
+          {{template "field" (dict "Name" "link" "Label" "Link" "Value" .Link "Inputmode" "url" "Autofocus" ($.First "link") "Error" ($.At "link"))}}
+          {{template "field" (dict "Name" "link_name" "Label" "Name on the page" "Value" .LinkName "Hint" "Leave it empty to show the address." "Autofocus" ($.First "link_name") "Error" ($.At "link_name"))}}
+          {{if .Exists}}<div class="cluster"><button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button></div>{{end}}
+        </div>
       </div>
+      <div class="card">
+        <span class="card-title">The email</span>
+        {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Autofocus" ($.First "subject") "Error" ($.At "subject"))}}
+        {{template "field" (dict "Name" "text" "Label" "Text" "Type" "textarea" "Rows" 5 "Value" .Text "Hint" .Hint "Autofocus" ($.First "text") "Error" ($.At "text"))}}
+        <div class="cluster">
+          <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
+        </div>
+      </div>
+    </form>
+    {{if .Exists}}<form id="freebie-remove" method="POST" action="{{$.Root}}/admin/forms/{{$.Form.ID}}/freebie/remove" data-confirm-title="{{.AskTitle}}" data-confirm="{{.AskText}}"></form>{{end}}
+  </div>
+  <div class="col-side stack">
+    {{if or .Sees .Exists}}
+    <div class="card">
+      <span class="card-title">What they see</span>
+      {{with .Sees}}<p class="card-body">{{.}}</p>{{end}}
+      {{if .Exists}}<div class="cluster">
+        <a class="btn btn-secondary" href="{{.Page}}"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See the page</a>
+        <a class="btn btn-secondary" href="{{.Email}}"><svg class="i" aria-hidden="true"><use href="#ph-envelope-simple"/></svg>See the email</a>
+      </div>{{end}}
+    </div>
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{else if eq .Section "/ready"}}
+{{if .Addresses.Has .Kept.ID}}
+<div class="row row-lists">
+  <div class="col-main stack">
+    <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/ready" data-unsaved="{{if .Changed}}changed{{end}}">
+      <div class="card">
+        <span class="card-title">Your form</span>
+        <p class="card-body">The fields come from <a class="link" href="{{$.Root}}/admin/forms/{{.Form.ID}}/fields">Fields</a>.</p>
+        {{template "field" (dict "Name" "title" "Label" "Title" "Value" .Form.ReadyTitle "Autofocus" (.First "title") "Error" (.At "title"))}}
+        {{template "field" (dict "Name" "button" "Label" "Button" "Value" .Form.ReadyButton "Placeholder" "Send" "Autofocus" (.First "button") "Error" (.At "button"))}}
+        {{template "field" (dict "Name" "thanks" "Label" "Thank-you text" "Value" .Form.ReadyThanks "Placeholder" "Thanks, that came through" "Autofocus" (.First "thanks") "Error" (.At "thanks"))}}
+        <div class="field-picks" role="radiogroup" aria-labelledby="colours-label">
+          <span id="colours-label">Colours</span>
+          <div class="field-choice">
+            {{range .Ready.Colours}}<label class="field-choice-opt"><input type="radio" name="colours" value="{{.Value}}" {{if .Picked}}checked{{end}}><span>{{.Label}}</span></label>{{end}}
+          </div>
+        </div>
+        <div class="cluster">
+          <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
+        </div>
+      </div>
+    </form>
+    <div class="card">
+      <span class="card-title">Put it on your site</span>
+      <p class="card-body">Paste this where the form should be.</p>
+      {{template "code" (dict "ID" "embed-line" "Text" .Ready.Line "Copy" "Copy the code" "Wrap" true)}}
+    </div>
+  </div>
+  <div class="col-side stack">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Preview</span>
+        <a class="btn btn-quiet" href="{{.Ready.Preview}}"><svg class="i" aria-hidden="true"><use href="#ph-arrow-up-right"/></svg>Open it</a>
+      </div>
+      <script src="/static/embed.js?v={{$.AssetVer}}" data-preview></script>
+      <iframe class="card-frame" title="Preview" src="{{.Ready.Preview}}"></iframe>
     </div>
   </div>
 </div>
+{{else}}
+{{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
+{{end}}
+
+{{else}}
+{{with .MailBox}}{{if .Above}}{{template "notice" .}}{{end}}{{end}}
+<div class="stack narrow">
+  <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/edit" data-unsaved="{{if .Changed}}changed{{end}}">
+    <input type="hidden" name="shown" value="{{.Shown}}">
+    <div class="card">
+      {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
+      {{template "field" (dict "Name" "email_to" "Label" "Send an email to" "Type" .AddressType "Inputmode" "email" "Value" .Form.EmailTo "Autofocus" (.First "email_to") "Placeholder" "you@example.com" "Hint" "Leave it empty to only keep messages here." "Error" (.At "email_to"))}}
+      {{- with .MailBox}}{{if not .Above}}{{template "notice" .}}{{end}}{{end}}
+      {{- with .AsksYes}}{{template "notice" .}}{{if .PostText}}
+  <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
+</div>{{end}}
+      {{- end}}
+      <div class="cluster">
+        <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
+      </div>
+    </div>
+  </form>
+  {{- if and .AsksYes .AsksYes.PostText}}
+  <form id="send-link" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/send-link"></form>
+  {{- end}}
+
+  <div class="card">
+    <span class="card-title">Delete this form</span>
+    <p class="card-body">{{.Goes}}</p>
+    <div class="cluster">
+      <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export" target="_blank" rel="noopener">
+        <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export messages
+      </a>
+      <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/delete"
+            data-confirm-title="{{.DeleteTitle}}" data-confirm="{{.DeleteQuestion}}">
+        <button class="btn btn-danger" type="submit">
+          <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete form
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{{end}}
 {{end}}

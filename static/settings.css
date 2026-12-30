@@ -2,6 +2,7 @@
 
 /* — restoring a backup — */
 .dropzone { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 20px; border: 1px dashed var(--field); border-radius: 20px; text-align: center; cursor: pointer; }
+.dropzone[hidden] { display: none; }
 .dropzone:hover, .dropzone.over { border-color: var(--blue); background: var(--wash-2); }
 .dropzone:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .dropzone .i { font-size: 22px; color: var(--blue); }
@@ -9,11 +10,76 @@
 .dropzone input { max-width: 100%; }
 /* With the script the zone says what was chosen, and the field lies over all of it, unseen. */
 .dropzone-live input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+/* — the freebie: a file or a link, and only what is chosen is asked for — */
+.give:has(input[name="give"][value="file"]:checked) .give-link, .give:has(input[name="give"][value="link"]:checked) .give-file { display: none; }
+.gift { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; font-size: 14.5px; }
+.give-file .connection { margin-bottom: 0; }
+.gift > span:nth-child(2) { flex: 1 1 12ch; min-width: 0; overflow-wrap: anywhere; }
+.gift strong { display: block; font-weight: 600; }
+.gift small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; }
+.gift .btn { margin-inline-start: auto; }
+.bare .card.gift { flex-direction: row; gap: 13px; padding: 18px 20px; text-align: start; }
+.bare .card.gift > .btn { margin-top: 0; }
+@media (max-width: 640px) {
+  .gift .btn { width: 100%; margin-top: 6px; }
+}
 /* The people of a waitlist: the columns stand still from page to page. */
 .list-people { table-layout: fixed; }
-.list-people .cell-who { width: 46%; }
-.list-people .cell-place { width: 18%; }
-.list-people .cell-when { width: 26%; }
+.list-people .cell-who { width: 40%; }
+.list-people .cell-place { width: 12%; }
+.list-people .cell-when { width: 22%; }
+.list-people .cell-left { width: 16%; }
 .list-people .cell-remove { width: 10%; }
+/* Narrower, there is no room for fixed shares: each column is as wide as its head and what is in it. */
+@media (min-width: 641px) and (max-width: 960px) {
+  .list-people { table-layout: auto; }
+  .list-people .cell-who, .list-people .cell-place, .list-people .cell-when, .list-people .cell-left, .list-people .cell-remove { width: auto; }
+}
 /* A date may take two lines in a narrow column, rather than stand over the button. */
 .list-people td.nowrap { white-space: normal; }
+
+/* — step: what happens after a submit, from top to bottom. — */
+.steps { list-style: none; margin: 6px 0 0; padding: 0; }
+.step { position: relative; display: flex; align-items: center; gap: 14px; min-height: 62px; padding: 10px 0; font-size: 14.5px; }
+.step:not(:last-child)::before { content: ""; position: absolute; left: 18px; top: 52px; bottom: -9px; width: 2px; background: var(--edge); }
+.step-i { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--blue-wash); color: var(--blue-ink); }
+.step-i .i { font-size: 19px; }
+.step-t { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.step strong, .step-kind strong { display: block; font-weight: 600; }
+.step small, .step-kind small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; font-weight: 400; }
+.step.off .step-i { background: var(--wash); color: var(--quiet); }
+.step.off strong { color: var(--quiet); }
+.step.start .step-i { background: var(--button); color: var(--on-button); }
+.step-acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.step-moves { display: flex; gap: 2px; }
+.step-switch { display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; cursor: pointer; }
+.step-switch .field-switch-track { display: block; }
+.step-switch:disabled { cursor: not-allowed; opacity: .55; }
+.switch-row { display: flex; align-items: flex-start; gap: 10px; }
+.preview-box { text-align: center; }
+.step-switch[aria-checked="true"] .field-switch-track { background: var(--blue); box-shadow: inset 0 0 0 1px var(--blue), inset 15px 0 0 0 var(--sheet); }
+.step-kind { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--sheet); box-shadow: var(--shadow-sm); font-size: 15px; }
+a.step-kind:hover { background: var(--wash-2); }
+.step-kind > span:not(.step-i) { min-width: 0; overflow-wrap: anywhere; }
+.step-kind-off .step-i { background: var(--wash); color: var(--quiet); }
+.step-kind-off strong { color: var(--quiet); }
+
+/* — connection: what a step works with, and what goes where in it. — */
+.connection { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; margin-bottom: 16px; padding: 12px 14px; border-radius: 18px; background: var(--wash-2); font-size: 14.5px; }
+.connection > span:nth-child(2) { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
+.connection strong { display: block; font-weight: 600; }
+.connection small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; }
+.connection-end { margin-left: auto; }
+.map { display: flex; flex-direction: column; gap: 9px; }
+.map-r, .map-h { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); align-items: center; gap: 10px; }
+.map-r select { width: 100%; min-width: 0; }
+.map-h { font-size: 13px; color: var(--quiet); }
+@media (max-width: 640px) { .map-r select { min-height: 44px; } }
+@media (max-width: 640px) {
+  .step { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+  .step-t { flex: 1 1 calc(100% - 100px); }
+  .step-acts { order: 2; flex: 1 0 100%; padding-inline-start: 48px; }
+  .step .line-handle { order: 1; }
+  .step-moves .btn-icon, .step-switch, a.step-t { min-height: 44px; }
+  .step-moves .btn-icon, .step-switch { min-width: 44px; }
+}

@@ -66,7 +66,7 @@ func lostAddresses(t *testing.T) *hosted {
 // givesAway is what of a lost address, or of a way to use it, is in a page.
 func givesAway(body string) (found []string) {
 	for _, one := range []string{"/f/zz-acme-f", "/w/zz-acme-w", "/f/zz-bare-f", "/w/zz-bare-w",
-		"data-copy", "endpoint-url", "form-snippet", "wl-snippet", "Paste", "Get the snippet", "Get the form", "Put the form on your site",
+		"data-copy", "endpoint-url", "embed.js", "<iframe", "form-snippet", "wl-snippet", "Paste", "Get the snippet", "Get the form", "Put the form on your site",
 		"address stops working", "stops accepting", cannotBeShown} {
 		if strings.Contains(body, one) {
 			found = append(found, one)
@@ -83,11 +83,11 @@ func TestAFormWithoutItsAddressSaysSo(t *testing.T) { // ORG-AC31, ORG-AC10
 	for name, who := range map[string]access.User{"its owner": h.ada, "a member": h.mia} {
 		v := h.as(who, h.acme)
 		for page, says := range map[string]string{
-			"/admin/forms/zz-acme-f": formWithout, "/admin/forms/zz-bare-f": formWithout, "/admin/forms/zz-acme-f/edit": formWithout,
+			"/admin/forms/zz-acme-f": formWithout, "/admin/forms/zz-bare-f": formWithout, "/admin/forms/zz-acme-f/connect": formWithout, "/admin/forms/zz-acme-f/ready": formWithout,
 			"/admin/waitlists/zz-acme-w": waitlistWithout, "/admin/waitlists/zz-bare-w": waitlistWithout, "/admin/waitlists/zz-acme-w/edit": waitlistWithout,
 		} {
 			a := v.get(v.root + page)
-			if who == h.mia && a.status != http.StatusOK && strings.HasSuffix(page, "/edit") {
+			if who == h.mia && a.status != http.StatusOK && (strings.HasSuffix(page, "/edit") || strings.HasSuffix(page, "/connect") || strings.HasSuffix(page, "/ready")) {
 				continue // her role may not change it
 			}
 			must(t, a, http.StatusOK)
@@ -101,11 +101,11 @@ func TestAFormWithoutItsAddressSaysSo(t *testing.T) { // ORG-AC31, ORG-AC10
 	}
 	ada := h.as(h.ada, h.acme)
 	for page, field := range map[string]url.Values{
-		"/admin/forms/zz-acme-f/edit":     {"name": {""}, "spam_threshold": {"0"}},
+		"/admin/forms/zz-acme-f/edit":     {"name": {""}},
 		"/admin/waitlists/zz-acme-w/edit": {"name": {""}},
 	} {
 		a := ada.post(ada.root+page, field)
-		says := formWithout
+		says := "" // the section with the code says it, and this is another
 		if strings.Contains(page, "waitlists") {
 			says = waitlistWithout
 		}
@@ -212,7 +212,7 @@ func TestWhatAFormWithoutItsAddressHasStays(t *testing.T) { // ORG-AC31, ORG-AC1
 func TestAnAddressThatCanNotBeLookedUpIsNotGuessed(t *testing.T) { // ORG-AC31, E3
 	t.Parallel()
 	for _, path := range []string{
-		"/admin/forms/zz-own-f", "/admin/forms/zz-acme-f", "/admin/forms/zz-own-f/edit", "/admin/forms/zz-acme-f/edit",
+		"/admin/forms/zz-own-f", "/admin/forms/zz-acme-f", "/admin/forms/zz-own-f/connect", "/admin/forms/zz-acme-f/connect", "/admin/forms/zz-own-f/ready", "/admin/forms/zz-acme-f/ready",
 		"/admin/waitlists/zz-own-w", "/admin/waitlists/zz-acme-w", "/admin/waitlists/zz-own-w/edit", "/admin/waitlists/zz-acme-w/edit",
 		"/admin/waitlists", "list_forms",
 	} {
@@ -305,8 +305,8 @@ func TestAnInstallKnowsNothingOfLostAddresses(t *testing.T) { // ORG-AC29, ORG-R
 	}{
 		"/admin/forms/zz-f":          {9, "/f/zz-f"},
 		"/admin/forms/zz-f/edit":     {6, "/f/zz-f"},
-		"/admin/waitlists/zz-w":      {6, "/w/zz-w"},
-		"/admin/waitlists/zz-w/edit": {6, "/w/zz-w"},
+		"/admin/waitlists/zz-w":      {7, "/w/zz-w"}, // one more since: how many left the list (ACT-AC42)
+		"/admin/waitlists/zz-w/edit": {7, "/w/zz-w"}, // one more since: the forms that add to it, which the question before it is deleted names (ACT-R11)
 		"/admin/waitlists":           {4, "/w/zz-w"},
 	} {
 		must(t, v.get(page), http.StatusOK) // the first time marks as seen

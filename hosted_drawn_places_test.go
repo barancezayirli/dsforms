@@ -18,9 +18,9 @@ type listRow struct {
 	presses    int
 }
 
-// listRows are the rows of the lists in <main>, as they stand.
+// listRows are the rows of the lists in <main>, or in a piece of a page, as they stand.
 func (a answer) listRows() (all []listRow) {
-	for _, one := range strings.Split(mainOf(a).body, "<li")[1:] {
+	for _, one := range strings.Split(mainOfOr(a).body, "<li")[1:] {
 		one, _, _ = strings.Cut("<li"+one, "</li>")
 		els, words := readHTML(one)
 		row := listRow{says: plainWords(words)}

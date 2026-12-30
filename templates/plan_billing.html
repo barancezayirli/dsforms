@@ -4,7 +4,7 @@
 {{template "page-head" (dict "Title" "Payment and invoices" "Dir" "ltr" "Text" .Says)}}
 {{with .Then}}<p class="muted">{{.}}</p>{{end}}
 {{if .Confirm}}{{template "bank-waits" .}}{{end}}
-{{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
+{{with .Changing}}{{template "change-waits" .}}{{end}}
 {{if .Ends}}
 {{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .Ends "Open" true)}}
   {{if not .KeepHidden}}<button class="notice-link" type="submit" form="keep-plan">Keep the plan</button>{{end}}
@@ -69,6 +69,7 @@
       <form method="post" action="{{$.Root}}/admin/plan/cancel"
             data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}" data-confirm-yes="{{.Ask.Yes}}" data-confirm-no="{{.Ask.No}}">
         <input type="hidden" name="ask" value="first" data-ask>
+        {{with .Ask.Stops}}<template data-question-rows><div id="question-rows" data-question-more>{{template "stops" .}}</div></template>{{end}}
         <button class="btn btn-secondary" type="submit">Cancel the plan</button>
       </form>
     </div>

@@ -45,6 +45,11 @@ func (to Routes) Get(pattern string, h http.HandlerFunc) {
 	to.on.Method(http.MethodGet, pattern, to.asking(h))
 }
 
+// Head registers what is only asked about, at an address that Get has.
+func (to Routes) Head(pattern string, h http.HandlerFunc) {
+	to.on.Method(http.MethodHead, pattern, to.asking(h))
+}
+
 // Post registers what is sent to.
 func (to Routes) Post(pattern string, h http.HandlerFunc) {
 	to.on.Method(http.MethodPost, pattern, to.asking(h))

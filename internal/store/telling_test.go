@@ -34,7 +34,10 @@ func TestNewMessagesStopGoingToOneMailbox(t *testing.T) { // ORG-AC14
 					t.Fatal(err)
 				}
 				// As it stands there, which may be from before an address was read anew.
-				if _, err := s.DB().Exec("UPDATE forms SET email_to = ?, created_at = '2027-01-01 00:00:00' WHERE id = ?", to, id); err != nil {
+				if _, err := s.DB().Exec("UPDATE steps SET target = ? WHERE form_id = ? AND kind = 'email'", to, id); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.DB().Exec("UPDATE forms SET created_at = '2027-01-01 00:00:00' WHERE id = ?", id); err != nil {
 					t.Fatal(err)
 				}
 				if i < len(hers) {

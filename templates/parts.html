@@ -29,7 +29,7 @@
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if .Once}}data-once="yes"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
   <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
-  <span>{{if .Title}}<strong>{{.Title}}</strong><br>{{end}}{{with .Text}}{{breakable .}}{{end}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</span>
+  <span>{{if .Title}}<strong>{{.Title}}</strong><br>{{end}}{{with .Text}}{{breakable .}}{{end}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else if .Code}}<code>{{.Text}}</code>{{else}}{{breakable .Text}}{{end}}{{end}}</span>
   {{if .Link}}<a class="{{if .Button}}btn btn-primary{{else}}notice-link{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
 {{if not .Open}}</div>{{end}}
 {{end}}
@@ -44,7 +44,12 @@
   {{if .Under}}<h2>{{.Title}}</h2>{{else}}<h1>{{.Title}}</h1>{{end}}
   {{if .Wide}}<p class="empty-wide" data-js hidden>{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
   <p>{{with .Text}}{{breakable .}}{{end}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>
+  {{with .Told}}<ul class="empty-told">{{range .}}
+    <li><strong dir="auto">{{breakable .Label}}</strong> <span><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.Why}}</span></li>{{end}}
+  </ul>{{end}}
+  {{with .Then}}<p>{{.}}</p>{{end}}
   {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{with .LinkIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.LinkText}}</a>{{end}}
+  {{with .Also}}<a class="btn btn-secondary" href="{{.}}">{{with $.AlsoIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{$.AlsoText}}</a>{{end}}
 </div>
 {{end}}
 
@@ -55,32 +60,34 @@
      Placeholder, Required, Autofocus, Autocomplete, Max (the most letters). What is typed has its own
      direction. Readonly, for one that is shown and not typed into. Autosubmit sends a form as soon as another is
      chosen. Strength, the least number of letters of a new password, draws
-     how strong it is under the field. */}}
-{{define "field"}}
+     how strong it is under the field. ID, where the name can't be one; Waits,
+     for an error that a script fills in. Rows, of a text area: how many lines
+     it has; it grows with its text where the browser can. */}}
+{{define "field"}}{{$id := or .ID .Name}}
 <div {{if ne (print .Type) "tick"}}class="field"{{end}}>
-  {{if ne (print .Type) "tick"}}<label for="{{.Name}}">{{.Label}}</label>{{end}}
+  {{if ne (print .Type) "tick"}}<label for="{{$id}}">{{.Label}}</label>{{end}}
   {{if eq (print .Type) "textarea"}}
-  <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
-            {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
+  <textarea id="{{$id}}" name="{{.Name}}" dir="auto" {{with .Rows}}rows="{{.}}" style="--rows: {{.}}"{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+            {{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>{{.Value}}</textarea>
   {{else if eq (print .Type) "tick"}}
   <label class="field-pick">
-    <input id="{{.Name}}" name="{{.Name}}" type="checkbox" value="on" {{if .Value}}checked{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}}
-           {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+    <input id="{{$id}}" name="{{.Name}}" type="checkbox" value="on" {{if .Value}}checked{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}}
+           {{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
     <span><strong>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</strong></span>
   </label>
   {{else if eq (print .Type) "select"}}
-  <select id="{{.Name}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
-    {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
+  <select id="{{$id}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Autofocus}}autofocus {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
+    {{range .Options}}<option value="{{.Value}}" dir="auto" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}
-  <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
+  <input id="{{$id}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
          {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Inputmode}}inputmode="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
-         {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
-         {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
-  {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
+         {{if .Strength}}data-strength="#{{$id}}-strength" data-strength-min="{{.Strength}}"{{end}}
+         {{if .Error}}aria-invalid="true" aria-describedby="{{$id}}-error"{{end}}>
+  {{if .Strength}}<span class="field-strength" id="{{$id}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
   {{end}}
   {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
-  {{if .Error}}<span class="field-error" id="{{.Name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.Error}}</span>{{end}}
+  {{if or .Error .Waits}}<span class="field-error" id="{{$id}}-error" {{if not .Error}}hidden{{end}}><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg><span data-why>{{.Error}}</span></span>{{end}}
 </div>
 {{end}}
 
@@ -129,19 +136,21 @@
 
 {{/* code: something to copy. Text, a line or a block of them; or, for the form
      to paste into a site, Path (with BaseURL and Redirect) in its place, Signup
-     for a waitlist's, and Unread when what it is made of can't be read. ID and
+     for a waitlist's, Fields (each Name, Label, Type, Required and Long) for a form
+     that accepts only those, Trap, the name of its trap, and Unread when what it is made of can't be read. ID and
      Copy, for a button named Copy that copies it. The keyboard can reach the
      box, to scroll what is too wide. */}}
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
-  <pre class="code" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
-{{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
+  <pre class="code{{if .Wrap}} code-wrap{{end}}" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
+{{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else if .Fields}}{{range $i, $f := .Fields}}{{if $i}}
+{{end}}  &lt;label&gt;{{inPasted .Label}} {{if .Long}}&lt;textarea name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;&lt;/textarea&gt;{{else}}&lt;input type="{{.Type}}" name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;{{end}}&lt;/label&gt;{{end}}{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
   &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}
 
-  &lt;!-- left empty by people, filled by bots --&gt;
-  &lt;input type="text" name="_honeypot" style="display:none" tabindex="-1"&gt;
+  &lt;!-- people leave this empty, bots fill it --&gt;
+  &lt;input type="text" name="{{with .Trap}}{{inPasted .}}{{else}}_honeypot{{end}}" style="display:none" tabindex="-1"&gt;
 {{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{inPasted .Redirect}}"&gt;
 {{end}}
   &lt;button type="submit"&gt;{{if .Signup}}Join{{else}}Send{{end}}&lt;/button&gt;
@@ -184,6 +193,33 @@
   {{end}}
 </div>
 {{end}}
+
+{{/* stops: what stops with another plan, or with cancelling, from its rows */}}
+{{define "stops"}}
+{{with .}}
+<ul class="has stops">
+  {{range .}}
+  <li>
+    <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+    <span><strong>{{.Head}}</strong><br>{{.Says}}</span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{end}}
+
+{{/* pay-shut: Stripe's page did not open, on a page of payment. Its dot is whether a page of Stripe's
+     had been open before: where none had, it says that nothing was paid. */}}
+{{define "pay-shut"}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" (payShut (not .)))}}{{end}}
+
+{{/* card-note: where the card is typed, and who sells */}}
+{{define "card-note"}}<p class="muted">You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.</p>{{end}}
+
+{{/* cost-unknown: the sum can't be asked for, and the page tries again by itself */}}
+{{define "cost-unknown"}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}</div>{{end}}
+
+{{/* change-waits: a change that is being confirmed, in the words that are its dot */}}
+{{define "change-waits"}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
 
 {{/* plan-has: what a plan has and has not, from its lines */}}
 {{define "plan-has"}}
@@ -251,7 +287,7 @@
      brings a tick back with "Back". */}}
 {{define "field-tick"}}
 <label class="field-tick" {{if .All}}data-js hidden{{end}}>
-  <input type="checkbox" autocomplete="off" {{if .All}}data-bulk-all{{else}}name="ids" value="{{.Value}}" form="{{.Form}}" data-bulk-item{{end}} aria-label="{{.Label}}">
+  <input type="checkbox" autocomplete="off" {{if .All}}data-bulk-all{{else}}name="ids" value="{{.Value}}" form="{{.Form}}" data-bulk-item{{if .Linked}} data-linked{{end}}{{end}} aria-label="{{.Label}}">
   <span class="field-tick-box"></span>
 </label>
 {{if .All}}<span class="count" data-bulk-count data-js hidden>0 selected</span>{{end}}
@@ -297,6 +333,62 @@
 </dialog>{{end}}
 {{end}}
 
+{{/* step: one row of the list of what happens after a submit. Icon of the sprite, Title and Says.
+     Start is the row that everything starts from. Any other has Href, where its words lead, Off, and
+     Row (handler.stepRow) with what can be done with it, for which Root and Form (its id). */}}
+{{define "step"}}
+<li class="step{{if .Start}} start{{end}}{{if .Off}} off{{end}}"{{if .Start}} data-sorted-fixed{{end}}>
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  {{if .Href}}<a class="step-t" href="{{.Href}}"><strong>{{.Title}}</strong>{{with .Says}}<small dir="auto">{{breakable .}}</small>{{end}}</a>
+  {{- else}}<span class="step-t"><strong>{{.Title}}</strong>{{with .Says}}<small>{{.}}</small>{{end}}</span>{{end}}
+  {{with .Row}}
+  <span class="step-acts">
+    {{if .Failing}}<span class="tag"><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>failing</span>{{end}}
+    {{if not .On}}<span class="tag">off</span>{{end}}
+    <form class="step-moves" method="POST" action="{{$.Root}}/admin/forms/{{$.Form}}/after/{{.ID}}/move">
+      <input type="hidden" name="to" value="" data-sorted-place>
+      <button class="btn btn-quiet btn-icon" type="submit" name="do" value="up" aria-label="{{.Up}}" title="Move up"><svg class="i" aria-hidden="true"><use href="#ph-caret-up"/></svg></button>
+      <button class="btn btn-quiet btn-icon" type="submit" name="do" value="down" aria-label="{{.Down}}" title="Move down"><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></button>
+    </form>
+    <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form}}/after/{{.ID}}/on">
+      <input type="hidden" name="on" value="{{if .On}}false{{else}}true{{end}}">
+      <button class="step-switch" type="submit" role="switch" aria-checked="{{.On}}" aria-label="{{.Switch}}"><span class="field-switch-track" aria-hidden="true"></span></button>
+    </form>
+  </span>
+  <div class="line-handle" data-sorted-handle data-js hidden aria-hidden="true"><svg class="i"><use href="#ph-dots-six-vertical"/></svg></div>
+  {{end}}
+</li>
+{{end}}
+
+{{/* connection: what a step works with. Icon of the sprite, Title and Says, and Until, the day
+     to which its key holds. Href leads to where it is changed; or Post is where it is taken
+     away, which Asks first. For a file that is kept, Href replaces it and Remove is the id
+     of the form that takes it away; its Title can be a name in any script. */}}
+{{define "connection"}}
+<div class="connection">
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  <span><strong{{if .Remove}} dir="auto"{{end}}>{{.Title}}</strong><small>{{.Says}}</small>{{with .Until}}<small>The key holds until {{.}}</small>{{end}}</span>
+  {{if .Remove}}<span class="connection-end cluster">
+    <a class="btn btn-quiet" href="{{.Href}}">Replace</a>
+    <button class="btn btn-quiet" type="submit" form="{{.Remove}}">Remove</button>
+  </span>{{else}}{{with .Href}}<a class="btn btn-quiet connection-end" href="{{.}}">Change</a>{{end}}{{end}}
+  {{if .Post}}<form class="connection-end" method="POST" action="{{.Post}}"
+        data-confirm-title="{{.Asks.Title}}" data-confirm="{{.Asks.Text}}" data-confirm-yes="{{.Asks.Yes}}">
+    <input type="hidden" name="ask" value="yes" data-ask>
+    <button class="btn btn-quiet" type="submit">Disconnect</button>
+  </form>{{end}}
+</div>
+{{end}}
+
+{{/* step-kind: one kind of step as it is picked. Icon, Title and Hint; Href, or with none it is
+     not offered, and Why says why. */}}
+{{define "step-kind"}}
+{{if .Href}}<a class="step-kind" href="{{.Href}}">{{else}}<div class="step-kind step-kind-off">{{end}}
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  <span><strong>{{.Title}}</strong><small>{{.Hint}}</small>{{with .Why}}<small>{{.}}</small>{{end}}</span>
+{{if .Href}}</a>{{else}}</div>{{end}}
+{{end}}
+
 {{/* extra-rows: the extras of an organization, each with what can be done with it. */}}
 {{define "extra-rows"}}
 <ul class="has extra-rows">
@@ -328,11 +420,30 @@
   <link rel="stylesheet" href="/static/settings.css?v={{.}}">
 {{end}}
 
+{{/* settings-tabs: of the pages of settings. Root; At, the one that is open; Organization,
+     the settings are an organization's; Data, whoever looks has its data */}}
+{{define "settings-tabs"}}
+<nav class="field-choice field-choice-bar" aria-label="Settings">
+  {{- if .Organization}}
+  <a class="field-choice-opt" href="{{$.Root}}/admin/organization" {{if eq .At "general"}}aria-current="true"{{end}}>General</a>{{end}}
+  <a class="field-choice-opt" href="{{$.Root}}/admin/settings/branding" {{if eq .At "branding"}}aria-current="true"{{end}}>Branding</a>
+  {{- if .Data}}
+  <a class="field-choice-opt" href="{{$.Root}}/admin/organization/data" {{if eq .At "data"}}aria-current="true"{{end}}>Data</a>{{end}}
+</nav>
+{{end}}
+
+{{/* made-with: our name before visitors, the one place it is written for a page. A page for
+     visitors asks it where the switch says so. The link says nothing of whom it is from. */}}
+{{define "made-with"}}
+<p class="made-with">Made with <a href="https://github.com/barancezayirli/formward" target="_blank" rel="noopener noreferrer">Formward</a></p>
+{{end}}
+
 {{/* bare-start and bare-end: the whole document of a page without the menu.
      Title, AssetVer, Brand (the product's mark above the page) and NoIcon (no
-     product icon in the browser tab), Wide (a wider box). */}}
+     product icon in the browser tab), Wide (a wider box). bare-end takes the
+     icons of a page that has only some of the sprite. */}}
 {{define "bare-start"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en"{{with .Look}} data-look="{{.}}"{{end}}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -341,7 +452,8 @@
   {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
   {{template "styles" .AssetVer}}{{if .Hosted}}
-  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}{{if .ReadyForm}}
+  <link rel="stylesheet" href="/static/form.css?v={{.AssetVer}}">{{end}}
 </head>
 <body>
 <main class="bare">
@@ -357,7 +469,7 @@
 {{define "bare-end"}}
 </div>
 </main>
-{{template "icons"}}
+{{with .}}{{.}}{{else}}{{template "icons"}}{{end}}
 </body>
 </html>
 {{end}}

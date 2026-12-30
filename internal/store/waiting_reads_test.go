@@ -1,7 +1,9 @@
 package store
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"maps"
 	"reflect"
 	"regexp"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -138,12 +141,23 @@ var notOfTheWork = map[string]string{
 	"Close": "ends it", "DB": "gives the handle", "BringUpToDate": "another file", "Usable": "another file", "CopyFrom": "another file",
 }
 
+// again is a file that can be read any number of times.
+type again struct{ over bool }
+
+func (a *again) Read(p []byte) (int, error) {
+	if a.over = !a.over; a.over {
+		return copy(p, "new"), nil
+	}
+	return 0, io.EOF
+}
+
 // callsWith are the ways to ask every method about id, with everything a stranger to the
 // store could put beside it: any text is id at least once, a list holds it, and the times
 // and numbers are those that take in the most.
 func callsWith(t *testing.T, w *world, id string) (all []call) {
 	t.Helper()
 	far, room := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), Allow(time.Now(), 1000, 1000, 14)
+	var told bytes.Buffer
 	given := map[reflect.Type]any{
 		reflect.TypeFor[[]string]():         []string{id, "s1", "h1"},
 		reflect.TypeFor[time.Time]():        far,
@@ -158,8 +172,17 @@ func callsWith(t *testing.T, w *world, id string) (all []call) {
 		reflect.TypeFor[WaitlistEntry]():    WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "new@example.com"},
 		reflect.TypeFor[Broadcast]():        Broadcast{ID: "new", WaitlistID: "w1", Subject: "News"},
 		reflect.TypeFor[[]SpamSignal]():     []SpamSignal{{Check: "markup", Field: "a", Match: "x", Weight: 9}},
+		reflect.TypeFor[fields.Rules]():     chosenAnew,
 		reflect.TypeFor[*int]():             (*int)(nil),
-		reflect.TypeFor[Way]():              ByEmail,
+		reflect.TypeFor[Step]():             Step{ID: "zz", FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com"},
+		reflect.TypeFor[Mapping]():          Mapping(""),
+		reflect.TypeFor[StepKind]():         StepTwenty,
+		reflect.TypeFor[Connection]():       aConnection(4, far),
+		reflect.TypeFor[Why]():              WhyPlan,
+		reflect.TypeFor[bool]():             true,
+		reflect.TypeFor[Freebie]():          w.given,
+		reflect.TypeFor[io.Reader]():        &again{},
+		reflect.TypeFor[io.Writer]():        &told,
 		reflect.TypeOf(always):              always,
 	}
 	text, number := reflect.TypeFor[string](), reflect.TypeFor[int]()

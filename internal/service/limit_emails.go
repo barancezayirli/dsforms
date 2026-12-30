@@ -141,12 +141,13 @@ const dueLimits = 500
 // LimitsDue is what of an organization is still to be sent, of those that failed no more
 // than tried times and that nobody has claimed.
 func (m *Main) LimitsDue(organization string, tried int) ([]LimitEmail, error) {
+	at, far := dbconn.Moment(m.now())
 	out, err := dbconn.All(m.db, func(row dbconn.RowScanner) (e LimitEmail, err error) {
 		err = row.Scan(&e.Organization, &e.Month, &e.Kind, &e.Limit, &e.User)
 		return e, err
 	}, "SELECT organization_id, month, kind, bound, user_id FROM limit_emails WHERE organization_id = ? AND settled = 0"+
-		" AND tries <= ? AND claimed_until < ? ORDER BY month, kind, bound, user_id LIMIT ?",
-		organization, tried, dbconn.Timestamp(m.now()), dueLimits)
+		" AND tries <= ? AND "+dbconn.Unclaimed("claimed_until")+" ORDER BY month, kind, bound, user_id LIMIT ?",
+		organization, tried, at, far, dueLimits)
 	if err != nil {
 		return nil, fmt.Errorf("list the emails of limits: %w", err)
 	}
@@ -170,8 +171,9 @@ type ownerEmail struct {
 func (e LimitEmail) row() ownerEmail { return ownerEmail{"limit_emails", oneLimit, e.key()} }
 
 func (m *Main) claimEmail(e ownerEmail, until time.Time, tried int) (bool, error) {
-	n, err := dbconn.Changed(m.db.Exec("UPDATE "+e.table+" SET claimed_until = ?"+e.where+" AND settled = 0 AND tries <= ? AND claimed_until < ?",
-		slices.Concat([]any{dbconn.Timestamp(until)}, e.key, []any{tried, dbconn.Timestamp(m.now())})...))
+	at, far := dbconn.Moment(m.now())
+	n, err := dbconn.Changed(m.db.Exec("UPDATE "+e.table+" SET claimed_until = ?"+e.where+" AND settled = 0 AND tries <= ? AND "+dbconn.Unclaimed("claimed_until"),
+		slices.Concat([]any{dbconn.Timestamp(until)}, e.key, []any{tried, at, far})...))
 	return n == 1, err
 }
 

@@ -68,6 +68,10 @@ func TestVisitorsAreAnsweredAsBefore(t *testing.T) { // GRD-AC4, GRD-R4, GRD-AC3
 				was.Stored = []support.Stored{{In: strings.TrimPrefix(was.To, "/f/"), IP: was.IP, Threshold: 7,
 					Fields: map[string]string{"message": "with a file", "cv": "cv.pdf (file not kept)"}}}
 			}
+			if was.Location == "/success" && strings.HasPrefix(was.To, "/f/") {
+				// Each form has a page of thanks of its own now (ACT-AC41).
+				was.Location = was.To + "/thanks"
+			}
 			if len(was.Stored) == 1 && was.Stored[0].Fields["message"] == "from a script" {
 				// "script" gave 3 points as random letters then, and is a word now (GRD-D29).
 				was.Stored = slices.Clone(was.Stored)
@@ -102,7 +106,7 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
 		mails, chats, work := make(mailbox, 500), make(mailbox, 500), new(underway.Work)
 		r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: after, BaseURL: oldAddress}, mailer: mails, webhook: chats, work: work})
 		// By now every form tells both ways, so that none is quiet for want of an address.
-		if _, err := s.DB().Exec("UPDATE forms SET email_to = 'owner@example.com', webhook_url = 'https://hooks.example.com/x', webhook_format = 'slack'"); err != nil {
+		if _, err := s.DB().Exec(support.EmailTo("", "owner@example.com") + "; " + support.ChatTo("", "slack", "https://hooks.example.com/x")); err != nil {
 			t.Fatal(err)
 		}
 		var ids, untold []string
@@ -191,7 +195,7 @@ func TestAnOldAddressStillTakesMessages(t *testing.T) { // GRD-AC4, GRD-R4, GRD-
 	}
 
 	resp = send("/f/"+old.ID["contact"], "192.0.2.212", "text/html", url.Values{"email": {"rude.person@example.com"}, "message": {"let me in"}})
-	if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || to != "/success" {
+	if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || to != "/f/"+old.ID["contact"]+"/thanks" {
 		t.Errorf("GRD-AC3 a blocked sender is told %d %q, want what everybody is told", resp.StatusCode, to)
 	}
 	held, err := s.GetHeldSubmission(last("submissions"))

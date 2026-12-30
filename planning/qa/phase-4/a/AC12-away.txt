@@ -1,0 +1,5 @@
+AC12. A webhook whose server is not listening for 10 minutes (clock of the browser tests: +70s, then +610s, the server started just before). The server got:
+{"at":"2026-12-29T13:58:30.919Z","method":"POST","url":"/ok/
+The server's log:
+2026/12/29 06:57:58 submit: form c36d0158-bb1f-40bd-9c54-97d088959449: webhook failed for submission <id>: send webhook: connection refused
+2026/12/29 06:59:20 steps: webhook failed for submission <id>: send webhook: connection refused

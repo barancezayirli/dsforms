@@ -33,7 +33,7 @@ func mailRouter(t *testing.T, as ...*postbox.Box) (*chi.Mux, *store.Store, *post
 	templates := shippedTemplates(t)
 	box := postbox.Open(t, as...)
 	m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
-	worker := &broadcaster.Worker{Store: s, Mailer: m, BatchSize: 10, MaxAttempts: 3}
+	worker := &broadcaster.Worker{Store: s, Mailer: m, Site: site, BatchSize: 10, MaxAttempts: 3}
 	return routes(serverDeps{
 		store: s, templates: templates, mailer: m, sendMailer: m, worker: worker, everyone: roles.Everything(), limits: handler.NoLimits{},
 		cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
@@ -309,7 +309,7 @@ func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 			},
 			"a form of an older version": func(t *testing.T, _ *visitor, s *store.Store) {
 				aForm(t, s, "f1", "Contact")
-				if _, err := s.DB().Exec("UPDATE forms SET email_to = ?", typed); err != nil {
+				if _, err := s.DB().Exec(support.EmailTo("", typed)); err != nil {
 					t.Fatal(err)
 				}
 			},

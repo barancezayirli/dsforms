@@ -22,6 +22,7 @@ func (m *Main) LastUsed(userID string) (organization string, err error) {
 // SetLastUsed keeps that somebody uses an organization now. It is ErrNoMember for anybody
 // who is no member, and then nothing changes. It writes only when this is another one than
 // before, so that looking at a page again does not wait for its turn to write.
+// Exported for the tests of other packages: the program calls it nowhere.
 func (m *Main) SetLastUsed(organization, userID string) error {
 	last, err := isLastUsed(m.db.QueryRow, organization, userID)
 	if err != nil || last {

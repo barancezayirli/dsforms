@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { App } from './app.ts';
+import { notSoon, triedOnce } from './happened.ts';
 import { letIn } from './letin.ts';
 import { newForm, restoreHeld, write, type Asking } from './made.ts';
 import { seed, type Seeded } from './seed.ts';
@@ -83,6 +84,15 @@ export async function fill(app: App, asking: Asking): Promise<Full> {
     for (let i = 0; i < 52; i++) came(i + 2, `person${i}@example.com`);
     came(1, 'worst@example.com');
     for (let i = 0; i < 26; i++) came(7 * i + 5, `seller${i}@example.com`);
+    // Nobody is at the address that the form tells, so the program would try each step again after a minute, in the middle
+    // of whichever test runs then. Each is tried once, and not again while tests share the app.
+    const later = notSoon();
+    const rests = db.prepare("UPDATE runs SET not_before = ? WHERE state = 'waits' AND tries > 0 AND claimed_until = '' AND not_before <> ?");
+    const due = db.prepare("SELECT count(*) AS n FROM runs WHERE state = 'waits' AND not_before <> ?");
+    await triedOnce('the steps of the busy app', () => {
+      rests.run(later, later);
+      return Number(due.get(later)!.n);
+    }, 90_000);
     return {
       ...d,
       busy: { id: busy },

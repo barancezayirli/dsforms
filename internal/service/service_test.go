@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -47,7 +48,9 @@ func bare(t testing.TB) *world {
 	return w
 }
 
-// opened opens the same database once more, as another program beside the server does.
+// opened opens the same database once more, as another program beside the server does. It has
+// one connection, so whoever holds it and asks for a second is found at once (design E12):
+// dbfail.OneConnection.
 func (w *world) opened() *service.Main {
 	w.t.Helper()
 	m, err := service.Open(w.dir)
@@ -56,6 +59,7 @@ func (w *world) opened() *service.Main {
 	}
 	m.Now = func() time.Time { return w.now }
 	w.t.Cleanup(func() { m.Close() })
+	dbfail.OneConnection(w.t, m.DB())
 	return m
 }
 
@@ -75,9 +79,13 @@ func (w *world) must(err error) {
 	}
 }
 
-// settings is a change that says everything.
-func settings(forms, users, messages, days, emails int, agents bool) plan.Change {
-	return support.SwitchedOn(plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Emails: &emails, Agents: &agents})
+// settings is a change that says everything: has is for each feature.
+func settings(forms, users, messages, days, emails int, has bool) plan.Change {
+	c := plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Emails: &emails}
+	for _, f := range plan.AllFeatures {
+		c = support.Switch(c, f, has)
+	}
+	return c
 }
 
 func (w *world) plan(id string, c plan.Change) service.Plan {

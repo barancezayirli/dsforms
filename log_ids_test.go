@@ -64,21 +64,28 @@ type logged struct {
 func realOnes(t *testing.T, s *store.Store) map[string]string {
 	t.Helper()
 	own := map[string]string{"word": "zz-acme"}
-	for n, kind := range []string{"form", "form2", "message", "message2", "held", "held2", "held3", "waitlist", "letter", "entry"} {
+	for n, kind := range []string{"form", "form2", "message", "message2", "held", "held2", "held3", "waitlist", "letter", "entry", "run", "gift"} {
 		own[kind] = fmt.Sprintf("0a0a0a0a-0a0a-4a0a-8a0a-0000000000%02d", n)
 	}
 	aForm(t, s, own["form"], "Real")
 	aForm(t, s, own["form2"], "Real too")
+	own["step"] = ofSteps(t, s, own["form2"], "webhook "+chatAddress, "page /thanks")[0]
 	for _, kind := range []string{"message", "message2"} {
 		accepted(t, s, own["form"], own[kind], time.Hour, map[string]string{"message": "A question"})
 	}
 	for _, kind := range []string{"held", "held2", "held3"} {
 		held(t, s, own["form"], own[kind], time.Hour, map[string]string{"message": "An offer"})
 	}
+	hasFailed(t, s, own["message"], own["run"])
+	alreadyGives(t, s, own["form2"])
+	lostItsEmail(t, s, own["form2"], own["gift"])
 	aWaitlist(t, s, own["waitlist"], "Real", 1)
 	_, err := s.DB().Exec("UPDATE waitlist_entries SET id = ? WHERE waitlist_id = ?", own["entry"], own["waitlist"])
 	if err == nil {
 		_, err = s.BroadcastToWaitlist(store.Broadcast{ID: own["letter"], WaitlistID: own["waitlist"], Subject: "We open", Body: "Today."}, nil)
+	}
+	if err == nil {
+		own["leave"], err = s.LeaveKey(own["waitlist"], value(t, s.DB(), "SELECT email FROM waitlist_entries WHERE id = ?", own["entry"]))
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -98,6 +105,7 @@ var theLogged = map[string]func(t *testing.T) *logged{
 			w.in(w.acme, func(s *store.Store) {
 				maps.Copy(w.ids["own"], realOnes(t, s))
 				areTyped(t, s.DB())
+				w.ids["own"]["trap"] = value(t, s.DB(), "SELECT trap FROM forms WHERE id = ?", w.ids["own"]["form"])
 			})
 			areTyped(t, w.main.DB(), "users.username") // which is an email there, and stands in no line
 			for kind, of := range map[string]service.AddressOf{"form": service.AForm, "form2": service.AForm, "waitlist": service.AWaitlist} {
@@ -141,6 +149,7 @@ func loggedInstall(t *testing.T, name string) *logged {
 	own["organization"], own["any"] = "zz-none", "zz-none"
 	who := value(t, s.DB(), "SELECT id FROM users WHERE username = 'jonas'")
 	areTyped(t, s.DB())
+	own["trap"] = value(t, s.DB(), "SELECT trap FROM forms WHERE id = ?", own["form"])
 	if name != "" {
 		if _, err := s.DB().Exec("UPDATE users SET username = ? WHERE id = ?", name, who); err != nil {
 			t.Fatal(err)
@@ -457,25 +466,38 @@ func (w *logged) walksLogged(name, method string, c call, names map[string]bool)
 
 // namedInLines are routes and the kinds of ids that a line of the log names as one of their queries is refused.
 var namedInLines = map[string][]string{
-	"GET /admin/forms/{id}":                               {"form"},
-	"GET /admin/forms/{formID}/submissions/{subID}":       {"form", "message"},
-	"GET /admin/quarantine":                               {"held2"},
-	"GET /admin/waitlists/{id}":                           {"waitlist"},
-	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {"letter"},
-	"POST /admin/forms/{id}/edit":                         {"form"},
-	"POST /admin/forms/{id}/delete":                       {"form"},
-	"POST /admin/forms/{id}/test-webhook":                 {"form"},
-	"POST /admin/quarantine/picked":                       {"held"},
-	"POST /admin/quarantine/{id}/restore":                 {"held", "message"}, // a message is there already
-	"POST /admin/quarantine/{id}/report":                  {"held"},
-	"POST /admin/rules/{id}/delete":                       {"rule"},
-	"POST /admin/tokens/{id}/delete":                      {"token"},
-	"POST /admin/tokens/grants/{id}/delete":               {"app"},
-	"POST /admin/waitlists/{id}/edit":                     {"waitlist"},
-	"POST /admin/waitlists/{id}/delete":                   {"waitlist"},
-	"POST /admin/waitlists/{id}/entries/{entryID}/delete": {"waitlist", "entry"},
-	"GET /oauth/authorize":                                {"client"},
-	"POST /oauth/token":                                   {"client"},
+	"GET /admin/forms/{id}":                                             {"form"},
+	"GET /admin/forms/{formID}/submissions/{subID}":                     {"form", "message"},
+	"GET /admin/quarantine":                                             {"held2"},
+	"GET /admin/waitlists/{id}":                                         {"waitlist"},
+	"GET /admin/waitlists/{id}/broadcasts/{bid}":                        {"letter"},
+	"POST /admin/forms/{id}/edit":                                       {"form"},
+	"POST /admin/forms/{id}/fields":                                     {"form"},
+	"POST /admin/forms/{id}/spam":                                       {"form"},
+	"POST /admin/forms/{id}/after/new/{kind}":                           {"form"},
+	"POST /admin/forms/{id}/after/{step}":                               {"step"},
+	"POST /admin/forms/{id}/after/{step}/on":                            {"step"},
+	"POST /admin/forms/{id}/after/{step}/move":                          {"step"},
+	"POST /admin/forms/{id}/after/{step}/remove":                        {"step"},
+	"POST /admin/forms/{id}/delete":                                     {"form"},
+	"POST /admin/quarantine/picked":                                     {"held"},
+	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {"form", "message"},
+	"POST /admin/quarantine/{id}/restore":                               {"held", "message"}, // a message is there already
+	"POST /admin/quarantine/{id}/report":                                {"held"},
+	"POST /admin/rules/{id}/delete":                                     {"rule"},
+	"POST /admin/tokens/{id}/delete":                                    {"token"},
+	"POST /admin/tokens/grants/{id}/delete":                             {"app"},
+	"POST /admin/waitlists/{id}/edit":                                   {"waitlist"},
+	"POST /admin/waitlists/{id}/delete":                                 {"waitlist"},
+	"POST /admin/waitlists/{id}/entries/{entryID}/delete":               {"waitlist", "entry"},
+	"GET /oauth/authorize":                                              {"client"},
+	"POST /oauth/token":                                                 {"client"},
+	"POST /admin/forms/{id}/freebie":                                    {"form2"},
+	"GET /admin/forms/{id}/freebie/email":                               {"form2"},
+	"GET /admin/forms/{id}/freebie/recipients":                          {"form2"},
+	"POST /admin/forms/{id}/freebie/recipients/{message}/again":         {"gift"},
+	"POST /admin/forms/{id}/freebie/remove":                             {"form2"},
+	"POST /admin/forms/{id}/ready":                                      {"form"},
 }
 
 // TestALineOfTheLogNamesARealID, or nobody can tell from the log what a trouble was about.

@@ -30,7 +30,7 @@ const (
 // invited asks for an invite, and fails unless it is let through or refused in words.
 func (p *pages) invited(what, organization, by, email string, want bool) {
 	p.t.Helper()
-	said := p.a.MayInvite(organization, by, email)
+	_, said := p.a.takeInvite(organization, by, email)
 	if want != (said == "") {
 		p.t.Errorf("ORG-AC11 %s: it answers %q, want it let through: %v", what, said, want)
 	}
@@ -99,7 +99,7 @@ func TestInvitesOfADayAreCounted(t *testing.T) { // ORG-AC11, ORG-D17
 			}
 			organization, by := who(0)
 			for i := range 200 { // hundreds of them
-				if p.a.MayInvite(organization, by, at(100+i)) == "" {
+				if _, said := p.a.takeInvite(organization, by, at(100+i)); said == "" {
 					t.Fatalf("ORG-AC11 %s: number %d of a day is sent", what, aDay+1+i)
 				}
 			}
@@ -135,7 +135,7 @@ func TestTheCountOfInvitesIsKeptForADay(t *testing.T) { // ORG-AC11
 		p.invited("to one, before four hours are over", "third", "third", "ivy@people.example", false)
 		sent := 0
 		for i := range 2 * aDay {
-			if p.a.MayInvite("org", "person", fmt.Sprintf("b%d@people.example", i)) == "" {
+			if _, said := p.a.takeInvite("org", "person", fmt.Sprintf("b%d@people.example", i)); said == "" {
 				sent++
 			}
 		}
@@ -302,7 +302,7 @@ func TestTheFormsStopWritingToWhoeverIsOut(t *testing.T) { // ORG-AC14
 	settles("at the next round", stopped)
 
 	// An address that somebody puts there again on purpose stays: she is out, and it was done.
-	must(s.UpdateForm(store.Form{ID: "none", Name: "none", EmailTo: "mia@people.example"}))
+	must(s.SaveBasics("none", "none", "mia@people.example"))
 	settles("a round later", "adas=ada@people.example hers= none=mia@people.example too=")
 
 	if err := main.Close(); err != nil {

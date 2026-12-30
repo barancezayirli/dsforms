@@ -25,6 +25,15 @@ type Form struct {
 	// SpamThreshold overrides the instance-wide threshold for this form.
 	// 0 means inherit — not "hold everything", which is why it is not nullable.
 	SpamThreshold int
+
+	// Trap is the name of the field that people don't see. Whoever fills it in is a program.
+	Trap string
+
+	// OnlyChosen says that only the fields chosen for the form are accepted: FieldRules has them.
+	OnlyChosen bool
+
+	// The words of the ready-made form, "" for the usual ones, and its colours (SaveReady).
+	ReadyTitle, ReadyButton, ReadyThanks, ReadyColours string
 }
 
 // WithoutAddresses is the form as somebody sees it who may not change it: the addresses
@@ -50,23 +59,25 @@ type FormSummary struct {
 	UnreadCount int
 }
 
-// CreateForm creates a new form.
+// CreateForm creates a new form, with a step for each of the three settings that says something.
 func (s *Store) CreateForm(f Form) error {
-	_, err := s.conn().Exec(
-		"INSERT INTO forms (id, name, email_to, redirect, webhook_url, webhook_format, spam_threshold) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		f.ID, f.Name, sender.WithoutDot(f.EmailTo), f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold,
-	)
-	if err != nil {
-		return fmt.Errorf("create form: %w", err)
-	}
-	return nil
+	return s.write("create form", func(tx *sql.Tx) error {
+		if _, err := tx.Exec("INSERT INTO forms (id, name, spam_threshold, steps_made) VALUES (?, ?, ?, 1)",
+			f.ID, f.Name, f.SpamThreshold); err != nil {
+			return err
+		}
+		if err := addSettings(tx, f); err != nil {
+			return err
+		}
+		return noteForBefore(tx, f.ID)
+	})
 }
 
 // GetForm returns a form by ID.
 func (s *Store) GetForm(id string) (Form, error) {
 	var f Form
 	err := s.conn().QueryRow(
-		"SELECT "+formColumns+" FROM forms WHERE id = ?",
+		"SELECT "+formColumns+" FROM forms f WHERE id = ?",
 		id,
 	).Scan(f.columns()...)
 	if err != nil {
@@ -127,12 +138,43 @@ func formRows(db dbconn.Querier, clause string, args ...any) ([]Form, error) {
 // which of two made in the same second comes first.
 const newestFirst = " ORDER BY f.created_at DESC, f.id"
 
-// formColumns are the columns of a form, in the order of Form.columns.
-const formColumns = "id, name, email_to, redirect, webhook_url, webhook_format, created_at, spam_threshold"
+// The three settings of a form are its first step that is on of their kinds, read from
+// "forms f". The columns of the same names are for the version before alone (noteForBefore).
+const (
+	firstOn = " FROM steps WHERE form_id = f.id AND is_on = 1 AND kind "
+	first   = stepOrder + " LIMIT 1), '')"
+	chatIn  = "IN ('slack', 'discord', 'webhook')"
+
+	emailOf  = "COALESCE((SELECT target" + firstOn + "= 'email'" + first
+	pageOf   = "COALESCE((SELECT target" + firstOn + "= 'page'" + first
+	urlOf    = "COALESCE((SELECT target" + firstOn + chatIn + first
+	formatOf = "COALESCE((SELECT CASE kind WHEN 'webhook' THEN 'generic' ELSE kind END" + firstOn + chatIn + first
+)
+
+// formColumns are the columns of a form, in the order of Form.columns, of "forms f".
+const formColumns = "id, name, " + emailOf + ", " + pageOf + ", " + urlOf + ", " + formatOf + ", created_at, spam_threshold, trap, chosen_fields, ready_title, ready_button, ready_thanks, ready_colours"
+
+// noteForBefore writes the settings of a form where the version before reads them, for
+// whoever goes back to it (docs/upgrading.md). Nothing of this version reads them there.
+func noteForBefore(tx *sql.Tx, formID string) error {
+	_, err := tx.Exec("UPDATE forms AS f SET email_to = "+emailOf+", redirect = "+pageOf+
+		", webhook_url = "+urlOf+", webhook_format = "+formatOf+" WHERE id = ?", formID)
+	return err
+}
+
+// SendingTo is the form as the chat or webhook step of a kind tells of its messages: to target,
+// in the form that the kind has. Its test message and every run of it send by this.
+func (f Form) SendingTo(kind StepKind, target string) Form {
+	f.WebhookURL, f.WebhookFormat = target, string(kind)
+	if kind == StepWebhook {
+		f.WebhookFormat = "generic"
+	}
+	return f
+}
 
 // columns are where a row of formColumns is read into.
 func (f *Form) columns() []any {
-	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold}
+	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold, &f.Trap, &f.OnlyChosen, &f.ReadyTitle, &f.ReadyButton, &f.ReadyThanks, &f.ReadyColours}
 }
 
 // address is a form's address as it is read: an older version saved one with the
@@ -149,19 +191,6 @@ func (a *address) Scan(src any) error {
 	return nil
 }
 
-// UpdateForm updates a form's fields.
-// Returns ErrNotFound if no form with the given ID exists.
-func (s *Store) UpdateForm(f Form) error {
-	res, err := s.conn().Exec(
-		"UPDATE forms SET name = ?, email_to = ?, redirect = ?, webhook_url = ?, webhook_format = ?, spam_threshold = ? WHERE id = ?",
-		f.Name, sender.WithoutDot(f.EmailTo), f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold, f.ID,
-	)
-	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
-		return fmt.Errorf("update form: %w", err)
-	}
-	return nil
-}
-
 // DeleteForm deletes a form and its submissions.
 // Returns ErrNotFound if no form with the given ID exists.
 func (s *Store) DeleteForm(id string) error {
@@ -175,18 +204,18 @@ func (s *Store) DeleteForm(id string) error {
 // FormsTellingAny is the forms whose new messages go to one of these mailboxes, however its
 // address is typed there, in the order of Forms.
 func (s *Store) FormsTellingAny(emails []string) ([]Form, error) {
-	all, err := formRows(s.conn(), "")
+	out, _, err := writingTo(s.conn(), func(to string) bool { return writesTo(Form{EmailTo: to}, emails) })
 	if err != nil {
 		return nil, fmt.Errorf("forms that write to an address: %w", err)
 	}
-	return telling(all, emails...), nil
+	return out, nil
 }
 
 // StopTelling takes an address off every form whose new messages go to it, and gives those
 // forms, as FormsTellingAny does. They send no email from then on.
 func (s *Store) StopTelling(email string) (stopped []Form, err error) {
 	err = s.write("stop writing to an address", func(tx *sql.Tx) (err error) {
-		stopped, err = stopSending(tx, func(f Form) bool { return writesTo(f, []string{email}) })
+		stopped, err = stopSending(tx, func(to string) bool { return writesTo(Form{EmailTo: to}, []string{email}) })
 		return err
 	})
 	if err != nil {
@@ -195,16 +224,39 @@ func (s *Store) StopTelling(email string) (stopped []Form, err error) {
 	return stopped, nil
 }
 
-// stopSending takes the address off every form of which off says so, in a write that is there,
-// and gives those forms.
-func stopSending(tx *sql.Tx, off func(Form) bool) ([]Form, error) {
-	all, err := formRows(tx, "")
+// writingTo is the forms with a step that is on that sends an email to an address of which of
+// says so, and every step of email, on or off, with such an address.
+func writingTo(db dbconn.Querier, of func(address string) bool) (forms []Form, steps []Step, err error) {
+	all, err := dbconn.All(db, scanStep, "SELECT "+stepColumns+" FROM steps WHERE kind = ?", StepEmail)
+	if err != nil {
+		return nil, nil, err
+	}
+	on := map[string]bool{}
+	for _, one := range all {
+		if of(one.Target) {
+			steps = append(steps, one)
+			on[one.FormID] = on[one.FormID] || one.On
+		}
+	}
+	forms, err = formRows(db, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	return slices.DeleteFunc(forms, func(f Form) bool { return !on[f.ID] }), steps, nil
+}
+
+// stopSending takes out every step that sends an email to an address of which off says so, in
+// a write that is there, and gives the forms that sent one.
+func stopSending(tx *sql.Tx, off func(address string) bool) ([]Form, error) {
+	stopped, steps, err := writingTo(tx, off)
 	if err != nil {
 		return nil, err
 	}
-	stopped := slices.DeleteFunc(all, func(f Form) bool { return !off(f) })
-	for _, f := range stopped {
-		if _, err := tx.Exec("UPDATE forms SET email_to = '' WHERE id = ?", f.ID); err != nil {
+	for _, one := range steps {
+		if err := removeStep(tx, one.FormID, one.ID); err != nil {
+			return nil, err
+		}
+		if err := noteForBefore(tx, one.FormID); err != nil {
 			return nil, err
 		}
 	}

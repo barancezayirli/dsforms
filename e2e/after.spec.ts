@@ -1,6 +1,8 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import { phone, wide } from './support/expect.ts';
-import { newForm, write } from './support/made.ts';
+import { getsOne, gives, newForm, write } from './support/made.ts';
 import { pages } from './support/pages.ts';
 import { naming } from './support/naming.ts';
 import { bar, drawer, heldPanel, main, notices, rows } from './support/parts.ts';
@@ -148,6 +150,50 @@ test.describe('in an app of its own', () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(page.getByText(path === inbox ? 'Submission deleted.' : '1 submission deleted.', { exact: true })).toBeVisible();
       await expect(rows(page), `${path}: as many as it said`).toHaveCount(3);
+    }
+  });
+
+  test('E11: the question before the ticked ones are deleted says that download links stop, and nothing where none does', async ({ page, ownApp }) => {
+    await signIn(page);
+    const form = await newForm(page, { name: 'Contact' });
+    await write(page, form, [{ name: 'Before', email: 'before@example.com', message: 'I came before there was anything' }]);
+    await gives(page, form, { name: 'Price list 2027.pdf', content: Buffer.from('a list') });
+    for (const name of ['Ada', 'Grace', 'Mary']) await getsOne(page, form, { name, email: `${name.toLowerCase()}@example.com` });
+    // Mary's keys are over.
+    const db = (...does: string[]) => {
+      const file = new DatabaseSync(join(ownApp.folder, 'app.db'), { timeout: 5_000 });
+      try { for (const one of does) file.exec(one); } finally { file.close(); }
+    };
+    const over = `until = datetime('now', '-1 hours') WHERE submission_id = (SELECT id FROM submissions WHERE data LIKE '%mary@%')`;
+    db(`UPDATE gifts SET ${over}`, `UPDATE gift_keys SET ${over}`);
+    const stops = ' Any download link they got stops working, too.';
+    for (const [path, what] of [[`/admin/forms/${form}`, 'submission'], ['/admin/quarantine', 'held submission']] as const) {
+      if (path === '/admin/quarantine') db(`UPDATE submissions SET is_held = 1, held_at = datetime('now')`); // marked by hand
+      await page.goto(path);
+      await expect(rows(page)).toHaveCount(4);
+      const label = (name: string) => rows(page).filter({ hasText: path === '/admin/quarantine' ? name : `${name.toLowerCase()}@example.com` }).locator('label');
+      const asks = async (when: string, n: number, more: string) => {
+        await expect(rows(page).getByRole('checkbox', { checked: true }), when).toHaveCount(n);
+        await bar(page).getByRole('button', { name: 'Delete', exact: true }).click();
+        await expect(page.getByRole('dialog').getByText(`Delete ${n} ${what}${n === 1 ? '' : 's'}? This cannot be undone.${more}`, { exact: true }), `${path}, ${when}`).toBeVisible();
+        await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+      };
+      await label('Before').click();
+      await asks('one that got nothing', 1, '');
+      await label('Mary').click();
+      await asks('and one whose link is over', 2, '');
+      await label('Ada').click();
+      await asks('and one whose link works', 3, stops);
+      await bar(page).locator('label').click();
+      await asks('all of them', 4, stops);
+      await label('Before').click();
+      await label('Mary').click();
+      await asks('two whose links work', 2, stops);
+      await label('Grace').click();
+      await asks('one whose link works', 1, stops);
+      await label('Ada').click();
+      await label('Before').click();
+      await asks('again one that got nothing', 1, '');
     }
   });
 

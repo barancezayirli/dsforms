@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sheet"
@@ -146,8 +147,6 @@ func records[T any](f *file, name string, fixed []string, all, each func(do func
 	})
 }
 
-func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
 func (f *file) all(organization string, members []service.Membership) error {
 	if err := f.about(organization); err != nil {
 		return err
@@ -155,8 +154,17 @@ func (f *file) all(organization string, members []service.Membership) error {
 	if err := f.forms(); err != nil {
 		return err
 	}
+	if err := f.freebies(); err != nil {
+		return err
+	}
 	lists, err := f.from.Waitlists()
 	if err != nil {
+		return err
+	}
+	if err := f.steps(lists); err != nil {
+		return err
+	}
+	if err := f.happened(); err != nil {
 		return err
 	}
 	if err := f.waitlists(lists); err != nil {
@@ -169,13 +177,34 @@ func (f *file) all(organization string, members []service.Membership) error {
 	if err != nil {
 		return err
 	}
+	if err := f.connections(); err != nil {
+		return err
+	}
 	if err := f.sheet("rules.csv", []string{"kind", "type", "value", "note", "hits", "created_at"}, rowsOf(rules, func(r screen.Rule) []string {
-		return []string{string(r.Kind), string(r.Type), r.Value, r.Note, strconv.Itoa(r.Hits), stamp(r.CreatedAt)}
+		return []string{string(r.Kind), string(r.Type), r.Value, r.Note, strconv.Itoa(r.Hits), sheet.Stamp(r.CreatedAt)}
 	})); err != nil {
 		return err
 	}
 	return f.sheet("members.csv", []string{"email", "role", "since"}, rowsOf(members, func(m service.Membership) []string {
-		return []string{m.Email, string(m.Role), stamp(m.Since)}
+		return []string{m.Email, string(m.Role), sheet.Stamp(m.Since)}
+	}))
+}
+
+// connections says what steps are connected with: that there is an address and a key, never
+// which.
+func (f *file) connections() error {
+	all, err := f.from.Connections()
+	if err != nil {
+		return err
+	}
+	set := func(there bool) string {
+		if there {
+			return "set"
+		}
+		return ""
+	}
+	return f.sheet("connections.csv", []string{"kind", "address", "key", "connected_at"}, rowsOf(all, func(c store.Connected) []string {
+		return []string{string(c.Kind), set(c.Address), set(c.Key), sheet.Stamp(c.Since)}
 	}))
 }
 
@@ -197,8 +226,9 @@ Held messages over the plan: %d
 Of these the file has the number alone.
 
 Webhook addresses are not in this file, only whether a form has one.
+Nor is the address or the key of Twenty, only that it is connected.
 Passwords, access tokens and connected apps are not in this file.
-`, organization, stamp(f.made), left.Messages, left.SignUps, left.Held)
+`, organization, sheet.Stamp(f.made), left.Messages, left.SignUps, left.Held)
 	if err != nil {
 		return fmt.Errorf("about.txt: %w", err)
 	}
@@ -214,8 +244,18 @@ func (f *file) forms() error {
 	for i, form := range forms {
 		files[i] = fileName(i+1, form.Name, "form")
 	}
+	rules := make([]fields.Rules, len(forms))
+	var chosen [][]string
+	for i, form := range forms {
+		if rules[i], err = f.from.FieldRules(form.ID); err != nil {
+			return err
+		}
+		for place, one := range rules[i].List {
+			chosen = append(chosen, []string{form.ID, form.Name, strconv.Itoa(place + 1), one.Name, string(one.Kind), strconv.FormatBool(one.Required)})
+		}
+	}
 	i := 0
-	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold"},
+	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap", "ready_title", "ready_button", "ready_thanks", "ready_colours"},
 		rowsOf(forms, func(form store.Form) []string {
 			// Whoever has the address of a chat writes there: the file says only that there is one.
 			webhook := ""
@@ -223,10 +263,20 @@ func (f *file) forms() error {
 				webhook = "set"
 			}
 			name := files[i]
+			accepts := "chosen fields"
+			if rules[i].Any {
+				accepts = "any field"
+			}
 			i++
-			return []string{form.ID, form.Name, stamp(form.CreatedAt), "messages/" + name, "held/" + name, form.EmailTo, form.Redirect,
-				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold)}
+			return []string{form.ID, form.Name, sheet.Stamp(form.CreatedAt), "messages/" + name, "held/" + name, form.EmailTo, form.Redirect,
+				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold), accepts, form.Trap,
+				form.ReadyTitle, form.ReadyButton, form.ReadyThanks, form.ReadyColours}
 		})); err != nil {
+		return err
+	}
+	// The list of a form that accepts any field is what was chosen for it before.
+	if err := f.sheet("fields.csv", []string{"form_id", "form", "place", "name", "kind", "required"},
+		rowsOf(chosen, func(row []string) []string { return row })); err != nil {
 		return err
 	}
 	data := func(s store.Submission) map[string]string { return s.Data }
@@ -235,7 +285,7 @@ func (f *file) forms() error {
 			func(do func(store.Submission) error) error { return f.from.MessagesAsTheyCome(form.ID, do) },
 			func(do func(store.Submission) error) error { return f.from.Messages(form.ID, do) }, data,
 			func(s store.Submission) ([]string, error) {
-				return []string{form.Name, s.ID, stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read), strconv.Itoa(s.SpamScore)}, nil
+				return []string{form.Name, s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read), strconv.Itoa(s.SpamScore)}, nil
 			}); err != nil {
 			return err
 		}
@@ -247,13 +297,91 @@ func (f *file) forms() error {
 				if err != nil {
 					return nil, err
 				}
-				return []string{form.Name, s.ID, stamp(s.CreatedAt), s.IP, stamp(s.QuarantinedSince()), strconv.Itoa(s.SpamScore),
+				return []string{form.Name, s.ID, sheet.Stamp(s.CreatedAt), s.IP, sheet.Stamp(s.QuarantinedSince()), strconv.Itoa(s.SpamScore),
 					strconv.Itoa(s.HeldThreshold), reasons(why)}, nil
 			}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// freebies writes what each form gives and who got it, and then each file as it was given. The
+// keys, which open the page, are not told.
+func (f *file) freebies() error {
+	forms, err := f.from.Forms()
+	if err != nil {
+		return err
+	}
+	of, err := f.from.Freebies()
+	if err != nil {
+		return err
+	}
+	names := map[string]string{} // of the forms
+	type given struct {
+		form string
+		store.Freebie
+		file string // where it stands, "" for a link
+	}
+	var all []given
+	files := 0
+	for _, form := range forms {
+		names[form.ID] = form.Name
+		one, there := of[form.ID]
+		if !there {
+			continue
+		}
+		at := ""
+		if one.Link == "" {
+			files++
+			at = "freebies/" + strconv.Itoa(files) + " " + kept(freebie.Name(one.Name))
+		}
+		all = append(all, given{form.Name, one, at})
+	}
+	if err := f.sheet("freebies.csv", []string{"form_id", "form", "name", "link", "file", "size", "subject", "body", "since"},
+		rowsOf(all, func(g given) []string {
+			return []string{g.FormID, g.form, g.Name, g.Link, g.file, strconv.FormatInt(g.Size, 10), g.Subject, g.Text, sheet.Stamp(g.Since)}
+		})); err != nil {
+		return err
+	}
+	if err := f.gifts(names); err != nil {
+		return err
+	}
+	for _, g := range all {
+		if g.file == "" {
+			continue
+		}
+		w, err := f.part(g.file)
+		if err == nil {
+			err = f.from.FreebieFile(g.Freebie, stopping{f.ctx, w})
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", g.file, err)
+		}
+	}
+	return nil
+}
+
+// gifts writes who got a freebie. formName is the name of each form, by its id.
+func (f *file) gifts(formName map[string]string) error {
+	return f.sheet("gifts.csv", []string{"form_id", "form", "message_id", "name", "email"}, func(row func([]string) error) error {
+		return f.from.Gifts(func(g store.Gift) error {
+			return row([]string{g.FormID, formName[g.FormID], g.SubmissionID, g.Name, g.Email})
+		})
+	})
+}
+
+// stopping writes until ctx ends.
+type stopping struct {
+	ctx  context.Context
+	into io.Writer
+}
+
+func (s stopping) Write(p []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.into.Write(p)
 }
 
 // reasons is why a message is held, in the words of the page.
@@ -282,17 +410,21 @@ func (f *file) waitlists(lists []store.Waitlist) error {
 		rowsOf(lists, func(l store.Waitlist) []string {
 			name := files[i]
 			i++
-			return []string{l.ID, l.Name, stamp(l.CreatedAt), name, l.Redirect, l.ConfirmSubject, l.ConfirmBody}
+			return []string{l.ID, l.Name, sheet.Stamp(l.CreatedAt), name, l.Redirect, l.ConfirmSubject, l.ConfirmBody}
 		})); err != nil {
 		return err
 	}
 	for i, list := range lists {
-		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "ip"},
+		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "left_at", "ip"},
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUpsAsTheyCome(list.ID, do) },
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUps(list.ID, do) },
 			func(e store.WaitlistEntry) map[string]string { return e.Data },
 			func(e store.WaitlistEntry) ([]string, error) {
-				return []string{list.Name, strconv.Itoa(e.Position), e.Email, stamp(e.CreatedAt), e.IP}, nil
+				left := "" // for who is on the list
+				if !e.LeftAt.IsZero() {
+					left = sheet.Stamp(e.LeftAt)
+				}
+				return []string{list.Name, strconv.Itoa(e.Position), e.Email, sheet.Stamp(e.CreatedAt), left, e.IP}, nil
 			}); err != nil {
 			return err
 		}
@@ -301,22 +433,17 @@ func (f *file) waitlists(lists []store.Waitlist) error {
 }
 
 func (f *file) sent(lists []store.Waitlist) error {
-	name := func(id string) string {
-		if i := slices.IndexFunc(lists, func(l store.Waitlist) bool { return l.ID == id }); i >= 0 {
-			return lists[i].Name
-		}
-		return ""
-	}
+	name := func(id string) string { return listName(lists, id) }
 	if err := f.sheet("sent.csv", []string{"id", "waitlist", "subject", "body", "status", "created_at"}, func(row func([]string) error) error {
 		return f.from.Sent(func(b store.Broadcast) error {
-			return row([]string{b.ID, name(b.WaitlistID), b.Subject, b.Body, b.Status, stamp(b.CreatedAt)})
+			return row([]string{b.ID, name(b.WaitlistID), b.Subject, b.Body, b.Status, sheet.Stamp(b.CreatedAt)})
 		})
 	}); err != nil {
 		return err
 	}
 	return f.sheet("sent-to.csv", []string{"sent_id", "waitlist", "email", "status", "error", "attempts", "updated_at"}, func(row func([]string) error) error {
 		return f.from.Recipients(func(s store.SentTo) error {
-			return row([]string{s.BroadcastID, name(s.WaitlistID), s.Email, s.Status, s.Error, strconv.Itoa(s.Attempts), stamp(s.UpdatedAt)})
+			return row([]string{s.BroadcastID, name(s.WaitlistID), s.Email, s.Status, s.Error, strconv.Itoa(s.Attempts), sheet.Stamp(s.UpdatedAt)})
 		})
 	})
 }

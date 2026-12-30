@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What an agent and the page of a further organization say of the plans that are sold (T23 of
@@ -136,6 +138,65 @@ func TestTheWayToThePlansOfTheFreeOne(t *testing.T) { // PAY-AC40, ORG-D18, ORG-
 	o.must(o.main.SetRole(id, omar.ID, service.Admin, o.mia.ID))
 	is("once he owns it no more", omar, asksUs)
 	is("for the owner who didn't make it", o.mia, asksUs)
+}
+
+// TestOfWhichFeatureAPlanHelps: of each that a plan on sale has and theirs has not. One that is agreed
+// on beside the plan is there, and one that was taken away is not given back by a plan.
+func TestOfWhichFeatureAPlanHelps(t *testing.T) { // ACT-R23, PAY-AC40, AC48
+	t.Parallel()
+	of := func(p handler.Plans) string {
+		return support.Features(func(f plan.Feature) bool {
+			name := strings.ReplaceAll(string(f), "_", "")
+			one := reflect.ValueOf(p).FieldByNameFunc(func(field string) bool { return strings.EqualFold(field, name) })
+			if !one.IsValid() {
+				t.Fatalf("ACT-R23 handler.Plans can't say whether a plan on sale has %q", f)
+			}
+			return one.Bool()
+		})
+	}
+	o := newTeam(t)
+	o.sellsBigger(true)
+	_, id := o.free("omar@people.example", "Boxworks")
+	helps := func(when, want string) {
+		t.Helper()
+		more, err := AgentPages{Main: o.main.Main, ID: id, Sells: true}.More()
+		o.must(err)
+		if got := of(more.Plans); got != want {
+			t.Errorf("ACT-R23 %s the plans have more of %q, want %q", when, got, want)
+		}
+	}
+	set := func(product, column string, on bool) { // beside Stripe: which setting becomes which column is tested in internal/service
+		t.Helper()
+		_, err := o.main.DB().Exec("UPDATE plans SET "+column+" = ? WHERE product = ?", on, product)
+		o.must(err)
+	}
+	agrees := func(f plan.Feature, on bool) {
+		t.Helper()
+		e, err := plan.NewException(support.Switch(plan.Change{}, f, on), time.Date(2090, time.March, 31, 0, 0, 0, 0, time.UTC))
+		o.must(err)
+		o.must(o.main.SetException(service.Exception{Organization: id, Why: "a friend", Exception: e}))
+	}
+	helps("where no plan has any", "")
+	for _, f := range plan.AllFeatures {
+		set("prod_bigger", string(f), true)
+		helps("where the bigger one has "+string(f), string(f))
+		agrees(f, true)
+		helps("where "+string(f)+" was agreed on", "")
+		agrees(f, false)
+		helps("where "+string(f)+" was taken away for a while", "")
+		o.must(o.main.EndException(id))
+		set("prod_start", string(f), true)
+		helps("where both have "+string(f), "")
+		set("prod_bigger", string(f), false)
+		helps("where only their own has "+string(f), "")
+		set("prod_start", string(f), false)
+	}
+	for _, f := range plan.AllFeatures {
+		set("prod_bigger", string(f), true)
+	}
+	helps("where the bigger one has all", "agents twenty freebie own_name")
+	o.sellsBigger(false)
+	helps("where the bigger one is sold no more", "")
 }
 
 // TestOfWhatAPlanHelps: of forms and people one has to have room for one more than are there now,

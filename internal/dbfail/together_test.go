@@ -3,11 +3,14 @@ package dbfail
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -120,4 +123,41 @@ func TestWhoeverHoldsTheTurnLetsGoOfAll(t *testing.T) {
 	if left, _ := filepath.Glob(path + "-*"); len(left) > 0 {
 		t.Errorf("all are closed, and there are still %v", left)
 	}
+}
+
+// ended is a test that notes why it was ended.
+type ended struct {
+	testing.TB
+	why string
+}
+
+func (e *ended) Fatal(args ...any) {
+	e.why = fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+// TestNoTurnIsHeldOnSynctestsClock: on Linux that clock stands still while SQLite waits, so it is
+// refused on every system, also to what the test has begun beside itself.
+func TestNoTurnIsHeldOnSynctestsClock(t *testing.T) { // T40
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "own.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE a (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		one, over := &ended{TB: t}, make(chan struct{})
+		go func() {
+			defer close(over)
+			HoldTurn(one, path)
+		}()
+		<-over
+		if one.why == "" {
+			t.Error("a turn to write is held on synctest's clock, and nobody says that it can't be")
+		}
+	})
 }

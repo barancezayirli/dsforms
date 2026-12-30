@@ -52,8 +52,11 @@ func (r *running) hasUnderWay(emails int) {
 // givesClaimsBack, which waits until so many of these ids were.
 func (f *folder) notesClaimsBack(n int, table string) {
 	f.t.Helper()
-	f.sql(n, "CREATE TABLE zz_back (id TEXT)",
-		"CREATE TRIGGER zz_back AFTER UPDATE OF sending_until ON "+table+" WHEN OLD.sending_until <> '' AND NEW.sending_until = '' BEGIN INSERT INTO zz_back VALUES (NEW.id); END")
+	back := "AFTER UPDATE OF sending_until ON " + table + " WHEN OLD.sending_until <> '' AND NEW.sending_until = '' BEGIN INSERT INTO zz_back VALUES (NEW.id); END"
+	if table == "submissions" { // whose email is a step
+		back = "AFTER UPDATE OF claimed_until ON runs WHEN NEW.kind = 'email' AND NEW.state = 'waits' AND OLD.claimed_until <> '' AND NEW.claimed_until = '' BEGIN INSERT INTO zz_back VALUES (NEW.submission_id); END"
+	}
+	f.sql(n, "CREATE TABLE zz_back (id TEXT)", "CREATE TRIGGER zz_back "+back)
 }
 
 func (f *folder) givesClaimsBack(n, times int, ids ...string) {
@@ -64,6 +67,29 @@ func (f *folder) givesClaimsBack(n, times int, ids ...string) {
 			return len(slices.DeleteFunc(slices.Clone(back), func(one string) bool { return one != id })) < times
 		})
 	})
+}
+
+// standInEveryPlace is takesEveryPlace with nothing locked: one message more than there are places comes to
+// organization n, and those that have a place stand in it until letGo, counted and not yet sent. So
+// whoever waited is counted after them, all else is written at once, and nobody waits by a clock:
+// neither for the turn to write, which takes seconds for each message where somebody else has it, nor
+// on synctest's clock, which stands still while SQLite waits for that turn on Linux.
+func (r *running) standInEveryPlace(n, places int) (letGo func()) {
+	r.t.Helper()
+	var stand atomic.Int32
+	now, goOn := r.base.Now, make(chan struct{})
+	r.base.Now = func() time.Time {
+		if support.CalledBy(".(*Background).oneEmail") && !support.CalledBy(".(*Main).TakeEmail") {
+			stand.Add(1)
+			<-goOn
+		}
+		return now()
+	}
+	letGo = sync.OnceFunc(func() { close(goOn) })
+	r.t.Cleanup(letGo)
+	r.takesEveryPlace(n, places, places+1)
+	support.Comes(r.t, "an email to stand in every place", func() (any, bool) { return stand.Load(), stand.Load() == int32(places) })
+	return letGo
 }
 
 // begins does something beside the test, and says when it has ended.
@@ -80,7 +106,7 @@ func TestEmailsThatFoundNoPlaceToBeCountedGoAfter(t *testing.T) { // PAY-AC18, O
 	t.Parallel()
 	const open, messages = 4, 7 // two places to count, so five find none
 	f := newFolder(t, 1)
-	f.sql(0, "UPDATE forms SET webhook_url = ''")
+	f.sql(0, support.NoChat)
 	f.hasEmails(0, messages+1)
 	r := f.starts(setup{open: open})
 	letGo := dbfail.HoldTurn(t, f.file(-1))
@@ -121,7 +147,7 @@ func TestAnEmailWithoutAPlaceGoesAfterHoweverLongItsNoteTakes(t *testing.T) { //
 			t.Run(fmt.Sprintf("%s, with more around the error %v", what, wraps), func(t *testing.T) {
 				t.Parallel()
 				f := newFolder(t, 1)
-				f.sql(0, "UPDATE forms SET webhook_url = ''")
+				f.sql(0, support.NoChat)
 				f.hasEmails(0, before+1)
 				f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
 				r := f.starts(setup{open: open})
@@ -178,10 +204,10 @@ func TestWhatALookOrANightFindsNoPlaceForGoesAfter(t *testing.T) { // PAY-AC18, 
 			t.Run(by+", "+what, func(t *testing.T) {
 				t.Parallel()
 				f := newFolder(t, 1)
-				f.sql(0, "UPDATE forms SET webhook_url = ''")
+				f.sql(0, support.NoChat)
 				f.comes(0, 9, f.now(), tc.id)
-				owed := map[string]string{"submissions": "notified = 0", "waitlist_entries": "confirm_owed = 1"}[tc.table]
-				f.sql(0, fmt.Sprintf("UPDATE %s SET %s, send_tries = %d", tc.table, owed, tc.tries))
+				owed := map[string]string{"submissions": "UPDATE runs SET state = 'waits', tries = %d", "waitlist_entries": "UPDATE waitlist_entries SET confirm_owed = 1, send_tries = %d"}[tc.table]
+				f.sql(0, fmt.Sprintf(owed, tc.tries))
 				f.notesClaimsBack(0, tc.table)
 				f.hasEmails(0, before+1)
 				r := f.starts(setup{open: open})
@@ -228,9 +254,8 @@ func TestAWayThatFailedIsNotTriedAgainWithTheEmailThatFoundNoPlace(t *testing.T)
 				f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), tc.id)
 			} else {
 				f.comes(0, 9, f.now(), tc.id)
-				f.sql(0, "UPDATE submissions SET notified = 0, chat_notice = 1")
+				f.sql(0, fmt.Sprintf("UPDATE runs SET state = 'waits', tries = %d", tc.tries))
 			}
-			f.sql(0, fmt.Sprintf("UPDATE submissions SET send_tries = %d, chat_tries = %[1]d", tc.tries))
 			f.notesClaimsBack(0, "submissions")
 			f.hasEmails(0, before+1)
 			chat, email := byChat(0, tc.id)[0], byEmail(0, tc.id)[0]
@@ -249,14 +274,14 @@ func TestAWayThatFailedIsNotTriedAgainWithTheEmailThatFoundNoPlace(t *testing.T)
 				return nil
 			})
 			tried := func() string {
-				return f.list(0, "SELECT chat_notice || ' ' || chat_tries FROM submissions WHERE id = ?", tc.id)
+				return f.list(0, "SELECT state || ' ' || tries FROM runs WHERE kind = 'slack' AND submission_id = ?", tc.id)
 			}
 			r := f.starts(setup{open: open})
 			letGo := dbfail.HoldTurn(t, f.file(-1))
 			r.takesEveryPlace(0, open/2, before)
 			ended := begins(func() { tc.looks(r) })
 			f.givesClaimsBack(0, 1, tc.id)
-			want := fmt.Sprint("1 ", tc.tries+1) // still owed, and one more failed
+			want := fmt.Sprint("waits ", tc.tries+1) // still owed, and one more failed
 			support.Comes(t, "the webhook to have failed", func() (any, bool) { return tried(), tried() == want })
 			letGo()
 			support.Within(t, support.Hangs, ended, "the end of "+what)
@@ -265,22 +290,21 @@ func TestAWayThatFailedIsNotTriedAgainWithTheEmailThatFoundNoPlace(t *testing.T)
 				t.Errorf("ORG-AC24 the webhook was asked %d times and the mail server %d times, want each once", chats.Load(), emails.Load())
 			}
 			f.is("ORG-AC24 that the webhook is owed, and how often it failed", tried(), want)
-			wantEmail := fmt.Sprint("1 ", tc.tries)
+			wantEmail := fmt.Sprint("done ", tc.tries+1)
 			if tc.refusesEmails {
-				wantEmail = fmt.Sprint("0 ", tc.tries+1)
+				wantEmail = fmt.Sprint("waits ", tc.tries+1)
 			}
-			f.is("ORG-AC20 that the email went, and how often it failed", f.list(0, "SELECT notified || ' ' || send_tries FROM submissions WHERE id = ?", tc.id), wantEmail)
+			f.is("ORG-AC20 that the email went, and how often it was tried", f.list(0, "SELECT state || ' ' || tries FROM runs WHERE kind = 'email' AND submission_id = ?", tc.id), wantEmail)
 		})
 	}
 }
 
 // waitsForAPlace is a night of organization 0 at the moment when the emails of these messages
-// found no place, and somebody else has the turn to write until letGo. Each failed in an earlier
+// found no place, and those that have one stand there until letGo. Each failed in an earlier
 // night, so that this night alone may send it.
 func (f *folder) waitsForAPlace(r *running, ids ...string) (letGo func(), ended <-chan struct{}) {
 	f.t.Helper()
-	letGo = dbfail.HoldTurn(f.t, f.file(-1))
-	r.takesEveryPlace(0, 2, 3)
+	letGo = r.standInEveryPlace(0, 2)
 	ended = begins(func() { r.Round(context.Background()) })
 	f.givesClaimsBack(0, 1, ids...)
 	return letGo, ended
@@ -291,7 +315,7 @@ func (f *folder) waitsForAPlace(r *running, ids ...string) (letGo func(), ended 
 func (f *folder) owesAll(ids ...string) (now func() (out, owed []string)) {
 	f.t.Helper()
 	f.comes(0, 9, f.now(), ids...)
-	f.sql(0, "UPDATE submissions SET notified = 0, send_tries = 1")
+	f.sql(0, "UPDATE runs SET state = 'waits', tries = 1 WHERE kind = 'email'")
 	f.notesClaimsBack(0, "submissions")
 	f.hasEmails(0, 50)
 	return func() (out, owed []string) {
@@ -300,7 +324,7 @@ func (f *folder) owesAll(ids ...string) (now func() (out, owed []string)) {
 				out = append(out, id)
 			}
 		}
-		left := strings.Split(f.list(0, "SELECT id FROM submissions WHERE notified = 0 AND send_tries = 1 AND sending_until = '' ORDER BY id"), ", ")
+		left := strings.Split(f.list(0, "SELECT submission_id FROM runs WHERE kind = 'email' AND state = 'waits' AND tries = 1 AND claimed_until = '' ORDER BY submission_id"), ", ")
 		return out, slices.DeleteFunc(left, func(id string) bool { return !slices.Contains(ids, id) })
 	}
 }
@@ -322,7 +346,7 @@ func TestOneErrorKeepsNoneOfTheOthersThatWaitForAPlace(t *testing.T) { // PAY-AC
 			t.Parallel()
 			f := newFolder(t, 1)
 			went := f.owesAll(ids...)
-			f.sql(0, "UPDATE submissions SET chat_notice = 1, chat_tries = 1 WHERE id = 'm4'")
+			f.sql(0, "UPDATE runs SET state = 'waits', tries = 1 WHERE kind = 'slack' AND submission_id = 'm4'")
 			var met atomic.Bool
 			at, goOn := make(chan struct{}), make(chan struct{})
 			goesOn := sync.OnceFunc(func() { close(goOn) })
@@ -371,7 +395,7 @@ func TestAStopEndsTheWaitForAPlaceAtOnce(t *testing.T) { // PAY-AC18, ORG-AC20, 
 			t.Parallel()
 			f := newFolder(t, 1)
 			went := f.owesAll(ids...)
-			f.sql(0, "UPDATE forms SET webhook_url = ''")
+			f.sql(0, support.NoChat)
 			at, goOn := make(chan struct{}, len(ids)), make(chan struct{})
 			goesOn := sync.OnceFunc(func() { close(goOn) })
 			f.answers(func(line string) error {
@@ -405,13 +429,14 @@ func TestAStopEndsTheWaitForAPlaceAtOnce(t *testing.T) { // PAY-AC18, ORG-AC20, 
 func TestNotSpamSendsTheEmailThatFailedBeforeOnceThereIsAPlace(t *testing.T) { // PAY-AC18, ORG-AC20, ORG-AC24, T31
 	t.Parallel()
 	const open, before = 4, 3
-	for tries := 1; tries < store.SendTries; tries++ {
+	for tries := 1; tries < store.RunTries; tries++ {
 		t.Run(fmt.Sprintf("after %d that failed", tries), func(t *testing.T) {
 			t.Parallel()
 			f := newFolder(t, 1)
 			went := f.owesAll("m1")
 			f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
-			f.sql(0, "UPDATE forms SET webhook_url = ''", fmt.Sprintf("UPDATE submissions SET send_tries = %d WHERE id = 'h1'", tries))
+			f.sql(0, support.NoChat, // it was in the inbox then, and marked as spam since
+				fmt.Sprintf("INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) SELECT 'zz-h1', 'h1', id, kind, place, 'left_out', 'spam', %d FROM steps", tries))
 			r := f.starts(setup{open: open})
 			letGo := dbfail.HoldTurn(t, f.file(-1))
 			r.takesEveryPlace(0, open/2, before)
@@ -441,9 +466,8 @@ func TestAPlaceLostToVisitorsAgainAndAgainHoldsUpNoOther(t *testing.T) { // PAY-
 	f := newFolder(t, 3) // what waits, the visitors, and the other
 	went := f.owesAll("m1")
 	f.comes(2, 9, f.now(), "c1")
-	f.sql(0, "UPDATE forms SET webhook_url = ''")
-	f.sql(1, "UPDATE forms SET webhook_url = ''")
-	f.sql(2, "UPDATE submissions SET notified = 1, chat_notice = 2")
+	f.sql(0, support.NoChat)
+	f.sql(1, support.NoChat)
 	f.hasEmails(1, 50)
 	var stopsAt atomic.Bool
 	opening, goOn := make(chan struct{}), make(chan struct{})
@@ -494,7 +518,7 @@ func TestAPlaceLostToVisitorsAgainAndAgainHoldsUpNoOther(t *testing.T) { // PAY-
 		goOn <- struct{}{}
 		f.givesClaimsBack(0, lost+2, "m1")
 	}
-	f.sql(2, "UPDATE submissions SET chat_notice = 1")
+	f.sql(2, "UPDATE runs SET state = 'waits' WHERE kind = 'slack'")
 	others := begins(func() { r.LookAtChanges(context.Background()) })
 	support.Comes(t, "the other to be told while the first still waits", func() (any, bool) {
 		all := f.asTold()
@@ -533,7 +557,7 @@ func TestMoreEmailsThanAreKeptGoOnceThereIsAPlace(t *testing.T) { // PAY-AC18, O
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			f := newFolder(t, 1)
-			f.sql(0, "UPDATE forms SET webhook_url = ''")
+			f.sql(0, support.NoChat)
 			f.hasEmails(0, 50)
 			r := f.starts(setup{open: open, keeps: tc.keeps})
 			letGo := dbfail.HoldTurn(t, f.file(-1))
@@ -543,7 +567,7 @@ func TestMoreEmailsThanAreKeptGoOnceThereIsAPlace(t *testing.T) { // PAY-AC18, O
 				r.hasUnderWay(places)
 			}
 			if tc.meanwhile > 0 {
-				kept := byEmail(0, f.list(0, "SELECT id FROM submissions WHERE notified = 0"))[0]
+				kept := byEmail(0, f.list(0, "SELECT submission_id FROM runs WHERE kind = 'email' AND state = 'waits' AND claimed_until = ''"))[0] // the others have a place
 				at, goOn := make(chan struct{}), make(chan struct{})
 				goesOn := sync.OnceFunc(func() { close(goOn) })
 				t.Cleanup(goesOn)
@@ -584,22 +608,23 @@ func TestTheOldestThatWaitForAPlaceHaveTheLastEmailsOfTheMonth(t *testing.T) { /
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			f := newFolder(t, 1)
-			f.sql(0, "UPDATE forms SET webhook_url = ''")
+			f.sql(0, support.NoChat)
 			f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
 			f.sql(0, "UPDATE submissions SET created_at = replace(created_at, '2027', '2026')") // a page has the clock of the computer
+			f.notesClaimsBack(0, "submissions")
 			f.hasEmails(0, places+left)
 			r := f.starts(setup{open: open})
-			letGo := dbfail.HoldTurn(t, f.file(-1))
-			r.takesEveryPlace(0, places, places+1)
+			letGo := r.standInEveryPlace(0, places)
 			for range waits - 1 {
 				r.writesIn(0, "zz-new")
 				r.hasUnderWay(places)
 			}
 			if givesBack {
 				r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}})
+				f.givesClaimsBack(0, 1, "h1") // its email begins after the page is answered
 				r.hasUnderWay(places)
 			}
-			waiting := strings.Split(f.list(0, "SELECT id FROM submissions WHERE notified = 0 AND is_held = 0 ORDER BY created_at, rowid"), ", ")
+			waiting := strings.Split(f.list(0, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE r.kind = 'email' AND r.state = 'waits' AND r.claimed_until = '' ORDER BY s.created_at, s.rowid"), ", ")
 			if len(waiting) < waits || givesBack != (waiting[0] == "h1") {
 				t.Fatalf("%q wait for a place, so this tests nothing", waiting)
 			}
@@ -626,7 +651,7 @@ func TestAWaitlistsEmailWithoutAPlaceOpensNothingToTellOfMessages(t *testing.T) 
 	t.Parallel()
 	const open, messages, people = 4, 3, 3 // two places to count
 	f := newFolder(t, 2)
-	f.sql(0, "UPDATE forms SET webhook_url = ''")
+	f.sql(0, support.NoChat)
 	f.writes(1, people)
 	f.sql(1, "UPDATE waitlist_entries SET confirm_owed = 0")
 	f.due(f.now(), 1)
@@ -651,4 +676,36 @@ func TestAWaitlistsEmailWithoutAPlaceOpensNothingToTellOfMessages(t *testing.T) 
 		}
 	}
 	r.stops()
+}
+
+// TestOfThoseThatCameInOneSecondTheFirstHasTheLastEmail: the time of a message says no more than the
+// second, so among these it can't say which came first. The ids go against the order.
+func TestOfThoseThatCameInOneSecondTheFirstHasTheLastEmail(t *testing.T) { // PAY-AC18, ORG-AC21
+	t.Parallel()
+	const places = 2
+	ids := []string{"hm", "hz", "ha", "hk", "hx", "hb", "hp"}
+	f := newFolder(t, 1)
+	f.sql(0, support.NoChat)
+	f.holds(0, f.now().Add(-time.Hour), store.Allow(f.now(), 99, 99, theirDays), ids...)
+	f.sql(0, "UPDATE submissions SET created_at = replace(created_at, '2027', '2026')") // a page has the clock of the computer
+	f.is("PAY-AC18 of messages of one second there are", f.list(0, "SELECT count(*) FROM submissions GROUP BY created_at"), fmt.Sprint(len(ids)))
+	f.notesClaimsBack(0, "submissions")
+	f.hasEmails(0, places+1)
+	r := f.starts(setup{open: 2 * places})
+	letGo := r.standInEveryPlace(0, places)
+	for _, id := range ids {
+		r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {id}})
+		f.givesClaimsBack(0, 1, id) // its email begins after the page is answered
+		r.hasUnderWay(places)       // and that it found no place is noted before the next one comes
+	}
+	f.is("PAY-AC18 of those given back there wait", f.list(0, "SELECT count(*) FROM runs WHERE kind = 'email' AND state = 'waits' AND claimed_until = '' AND submission_id LIKE 'h%'"), fmt.Sprint(len(ids)))
+	letGo()
+	r.settled()
+	var got []string
+	for _, line := range f.emailsOut() {
+		if id := strings.TrimPrefix(line, "email 0@people.example "); slices.Contains(ids, id) {
+			got = append(got, id)
+		}
+	}
+	f.is("PAY-AC18 the last email of the month went out about", fmt.Sprint(got), fmt.Sprint(ids[:1]))
 }

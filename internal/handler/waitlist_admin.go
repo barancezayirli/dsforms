@@ -34,6 +34,7 @@ type BroadcastNotifier interface {
 type WaitlistStore interface {
 	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	CountEntries(waitlistID string) (int, error)
+	CountSubscribed(waitlistID string) (int, error)
 	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)
 	CreateWaitlist(wl store.Waitlist) error
@@ -49,6 +50,7 @@ type WaitlistStore interface {
 	ListWaitlists() ([]store.WaitlistSummary, error)
 	UpdateWaitlist(wl store.Waitlist) error
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
+	FormsOfWaitlist(waitlistID string) ([]string, error)
 }
 
 // WaitlistHandler handles admin waitlist pages.
@@ -98,6 +100,7 @@ type waitlistFormData struct {
 	Waiting int
 	// MailBox says that the plan has no emails to waitlists, nil where it has them.
 	MailBox map[string]any
+	Forms   []string // those with a step for it
 	mistakes
 	unsaved
 }
@@ -131,7 +134,7 @@ func (d waitlistFormData) AddressFields() []map[string]any {
 func (d waitlistFormData) EmailFields() []map[string]any {
 	return []map[string]any{
 		{"Name": "confirm_subject", "Label": "Subject", "Value": d.Waitlist.ConfirmSubject, "Placeholder": "You are number {{position}}"},
-		{"Name": "confirm_body", "Label": "Text", "Type": "textarea", "Value": d.Waitlist.ConfirmBody,
+		{"Name": "confirm_body", "Label": "Text", "Type": "textarea", "Rows": 5, "Value": d.Waitlist.ConfirmBody,
 			"Placeholder": "Hi {{name}},\n\nyou are number {{position}} on the list.", "Hint": "You can use {{name}}, {{email}} and {{position}}."},
 	}
 }
@@ -165,7 +168,15 @@ func (d waitlistFormData) DeleteTitle() string { return deleteTitle(d.Kept().Nam
 func (d waitlistFormData) DeleteQuestion() string {
 	return d.withWaiting(whatGoes(d.People, "No signups are on it.", "Its signups and their positions are deleted.",
 		"Its 1 signup and its position are deleted.", "Its %s signups and their positions are deleted."),
-		"is deleted", "are deleted") + " This can't be undone."
+		"is deleted", "are deleted") + d.usedBy() + " This can't be undone."
+}
+
+// usedBy names the forms that have a step for the waitlist.
+func (d waitlistFormData) usedBy() string {
+	if len(d.Forms) == 0 {
+		return ""
+	}
+	return " Forms that add people to it: " + strings.Join(d.Forms, ", ") + "."
 }
 
 // List renders all waitlists.
@@ -265,6 +276,11 @@ func (h *WaitlistHandler) settings(w http.ResponseWriter, r *http.Request, typed
 		data.People = unknownFigure
 	}
 	data.Waiting = waiting
+	data.Forms, err = h.Store.FormsOfWaitlist(typed.ID)
+	if err != nil {
+		log.Printf("waitlist %s: the forms that add to it: %v", typed.ID, err)
+		data.Degraded = true
+	}
 	box, degraded := h.noEmailOr(r, noConfirmation, confirmationsAdded)
 	data.MailBox = box
 	data.Degraded = data.Degraded || degraded || data.People == unknownFigure
@@ -288,6 +304,24 @@ func (h *WaitlistHandler) people(id string) figure {
 		return unknownFigure
 	}
 	return figure(n)
+}
+
+// subscribed is how many an email to everyone goes to, or unknownFigure.
+func (h *WaitlistHandler) subscribed(id string) figure {
+	n, err := h.Store.CountSubscribed(id)
+	if err != nil {
+		log.Printf("waitlist %s: count who gets the emails: %v", id, err)
+		return unknownFigure
+	}
+	return figure(n)
+}
+
+// whoLeft is how many of the total have left, or unknownFigure where either number is.
+func whoLeft(total, subscribed figure) figure {
+	if total == unknownFigure || subscribed == unknownFigure {
+		return unknownFigure
+	}
+	return max(total-subscribed, 0)
 }
 
 // Edit handles POST to update a waitlist.

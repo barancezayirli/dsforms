@@ -249,27 +249,29 @@ func TestAnAddressThatIsNowhere(t *testing.T) { // ORG-AC36
 type twoKinds struct {
 	*mailbox
 	went []string
+	ends []string // the links that end the emails to whom each went, "" to somebody of the organization
 	says error
 }
 
-func (k *twoKinds) keeps(kind string, form store.Form, sub store.Submission) error {
+func (k *twoKinds) keeps(kind string, form store.Form, sub store.Submission, ends string) error {
 	if k.says == nil {
+		k.ends = append(k.ends, ends)
 		k.went = append(k.went, kind+" to "+form.EmailTo+" of "+sub.ID)
 	}
 	return k.says
 }
 
 func (k *twoKinds) SendNotification(form store.Form, sub store.Submission) error {
-	return k.keeps("the one for its people", form, sub)
+	return k.keeps("the one for its people", form, sub, "")
 }
 
-func (k *twoKinds) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
-	return k.keeps("the one of "+organization, form, sub)
+func (k *twoKinds) SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error {
+	return k.keeps("the one of "+organization, form, sub, ends)
 }
 
 // mailed is what became of a message to an address that came then.
 func (y *yeses) mailed(k *twoKinds, to string, came time.Time) (string, error) {
-	k.went = nil
+	k.went, k.ends = nil, nil
 	err := y.b.Mail(y.id, k).SendNotification(store.Form{ID: "f", EmailTo: to}, store.Submission{ID: "m", CreatedAt: came})
 	return strings.Join(k.went, ", "), err
 }
@@ -338,6 +340,7 @@ func TestWhatCanNotBeReadIsHeldBack(t *testing.T) { // ORG-AC36, ORG-R16, design
 	q := dbfail.Watch(t, y.main.DB())
 	for to, least := range map[string]int{outside: 3, "mia@people.example": 2} { // the plan, the address, and the name
 		send := func() { _, _ = y.mailed(k, to, now) }
+		q.Unwatched(send) // the first email to an address has its link made (notify_end_test.go)
 		all := q.During(nil, send)
 		if len(k.went) != 1 || all < least {
 			t.Fatalf("to %s went %q after %d questions, so this tests nothing", to, k.went, all)
@@ -346,6 +349,7 @@ func TestWhatCanNotBeReadIsHeldBack(t *testing.T) { // ORG-AC36, ORG-R16, design
 			said := ownprocess.Logged(func() {
 				for range 3 {
 					q.During(func(at int) bool { return at == n+1 }, func() {
+						defer y.waits() // one that is given back is so beside this, and is no question of the next
 						if went, err := y.mailed(k, to, now); went != "" || !errors.Is(err, handler.ErrHeldBack) {
 							t.Errorf("design E15 with question %d of %d refused went %q to %s, %v, want none and that it is held back", n+1, all, went, to, err)
 						}
@@ -504,7 +508,7 @@ func TestTheEmailsOfADayAreUsedUp(t *testing.T) { // ORG-AC36, ORG-AC25, design 
 		if refusals > 0 {
 			z.link("third@lind.example") // what was refused took nothing of another address
 			// Nor of its own number: it sends the next that there is room for.
-			y.later(24*time.Hour/welcomesToOne + time.Minute)
+			y.later(24*time.Hour + time.Minute)
 			z.link(outside)
 			break
 		}
@@ -536,4 +540,27 @@ func TestTooManyLinksOfOneOrganization(t *testing.T) { // ORG-AC36, design E17
 	y.is("after a link that was one too many", handler.Consent{Address: last, Needed: true})
 	other := y.beside("Harbour")
 	other.link(last) // the address itself has all of its day
+}
+
+// TestALinkIsMadeWithOneConnection: whether an address may have one more is asked inside the write that
+// keeps the link, which holds a connection of the main database. A second that is waited for there
+// fails the test with the name of who waits (dbfail.OneConnection).
+func TestALinkIsMadeWithOneConnection(t *testing.T) { // T32, E12, ORG-AC36
+	t.Parallel()
+	y := newYeses(t)
+	dbfail.OneConnection(t, y.main.DB())
+	asked := 0
+	for answer := handler.LinkSent; answer == handler.LinkSent; asked++ {
+		if asked > 100 {
+			t.Fatal("ORG-AC36 an address gets as many links as are asked for")
+		}
+		answer, _ = y.Ask(outside, y.by, true)
+		y.waits()
+		if answer != handler.LinkSent && answer != handler.NoMoreLinks && answer != handler.TooManyLinks {
+			t.Fatalf("link %d is answered %d, want that it is sent, or that there are no more", asked+1, answer)
+		}
+	}
+	if n := y.mails(); n != asked-1 || n < 1 {
+		t.Errorf("ORG-AC36 %d emails went for %d questions, want one for each but the last", n, asked)
+	}
 }

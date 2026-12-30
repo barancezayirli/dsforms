@@ -98,10 +98,11 @@ first.
 
 `.claude/workflow/scripts/run-gates.sh` runs the lines of `.claude/workflow.conf`:
 
-- **Every task:** failing tests first, the build, one review, the tests of the
-  changed packages and of everything that depends on them, and the browser tests
-  when a page changed.
-- **Every phase:** the gap analysis, one full review, every test with `-race`,
+- **Every task:** failing tests first, the build, one review, the tests of what
+  changed, and the browser tests of a changed page.
+- **Every push of the phase's branch:** the full suite without the long tests, once,
+  on GitHub, for all tasks that were merged since the last one.
+- **Every phase:** the long tests, the gap analysis, one full review, every test with `-race`,
   the browser tests in Chromium, the QA round, the report.
 - **Before the release:** six reviews and a security review, three browsers,
   coverage minimums (90% for sensitive packages, 80% elsewhere), and an upgrade
@@ -196,9 +197,14 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
+        ├── fields                      what a form accepts: any field, or the chosen ones
+        ├── freebie                     the rules for what a form gives: its file or link
         ├── urlsafe                     which URLs we hand out or call
+        ├── reach                       calling an address that somebody typed: the guard
+        ├── twenty                      the calls to Twenty, on reach and sender
         ├── logline                     what a line of the log may name of what came from outside
         ├── underway                    what goes on in the background, for a stop to wait for
+        ├── steps                       what happens after a submit: the runs, done and tried again
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
         ├── pay                         the words of paying: what is sold and bought
@@ -214,22 +220,32 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, twenty, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `takeout` (the file with everything of an organization) → screen, service, sheet, store
+- `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
 - `sheet` (the one writer of CSV, for a download and for that file) → sender
-- `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
+- `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, safe, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, store, takeout, underway, urlsafe
-- `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
+- `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
+- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `fields` (what a form accepts, judged from values alone) → sender
+- `freebie` (reads and writes nothing) → sender, urlsafe
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, plan, redact, roles, screen, store
-- `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
+- `mcpserver` → access, plan, redact, roles, screen, steps, store
+- `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
+- `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
+  from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, `handler`, which
+  asks it about an address before it is saved, and the program's root, which says what the guard guards
+- `twenty` (alone knows Twenty: its requests, what each answer means, the step that saves a person
+  there and the turns of all who call it) → reach, sender, steps, store.
+  `handler` imports it for the pages of the connection and of the step; the program's root makes the
+  `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
@@ -657,7 +673,10 @@ restoring a held submission sends the email *and* the webhook.
 **Templates.** `base.html` is parsed once and cloned per page; each page defines
 `{{define "content"}}`. A bare page (sign-in, thank-you, 404, 500, approving an
 app) is a document of its own between `{{template "bare-start" …}}` and
-`{{template "bare-end"}}`. A new page joins **two** lists: `handler.Pages`
+`{{template "bare-end"}}`. The ready-made form (`public_form.html`) is one that stands
+in a frame on other sites: it alone loads `static/form.css` and `static/form.js`,
+carries only the icons it shows, and `static/embed.js`, served at `/embed.js`, is the
+script that other sites load. A new page joins **two** lists: `handler.Pages`
 (`internal/handler/pages.go`, read by `pages.go` and by the tests) and the test
 data in `internal/handler` (`populatedPageData`, or `standalonePageData` for a
 bare page). `TestRealTemplatesCoverEveryPage` walks the directory and catches a
@@ -670,15 +689,21 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `settings-tabs`, `made-with`, `bare-start`/`bare-end`, `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
 one part, they are one. A screen that needs a part that is not there is a design
-question, not a new class.
+question, not a new class. A list that a person puts in order is a `lines
+lines-sorted` with its buttons in the page (`forms_sorted.go`, `static/sorted.js`): it works by
+keyboard and without a script, and the script adds dragging.
+
+**A form's settings are sections** (`handler.FormSections`), each with its own
+address and its own save, which writes its own columns alone.
 
 `static/app.css` has four sections, in this order: **Tokens** (the only place a
-colour is written; light and dark follow `prefers-color-scheme`), **Layout**,
+colour is written; light and dark follow `prefers-color-scheme`, and a ready-made
+form set to one of them by its owner keeps it, so the dark tokens stand twice), **Layout**,
 **Parts** (each rule starts with a part class) and **Pages** (only what a page
 not yet on the parts still needs; it shrinks as pages move, and no rule stays
 that nothing uses). `look_test.go` checks all of this, and holds the list of
@@ -807,8 +832,12 @@ internal/
                          under screen/internal/{addr,rules,score,repeat}
   ratelimit/             per-IP token bucket, in-process
   mail/ webhook/ backup/ broadcaster/
+  reach/                 the guard of an address that somebody typed
+  twenty/                the calls to Twenty; twentytest/ is a Twenty for tests,
+                         used by tests only
   letter/                the layout of every email, styled and as plain text
   sender/                who wrote a submission, its text, and the cut for a list
+  fields/                what a form accepts of a message, a pure rule
   safe/                  run a func without letting a panic escape
   underway/              what goes on in the background, counted for a stop
   astcheck/ oldname/     tooling, used by tests only: the harness for the

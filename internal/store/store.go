@@ -50,7 +50,14 @@ func OpenWork(path string) (*Store, error) { return start(path, work) }
 
 // OpenWorkThere is OpenWork for a database that was made before. It makes no file, and
 // puts no table into an empty one.
-func OpenWorkThere(path string) (*Store, error) { return open(path, madeWork) }
+//
+// Hundreds of these are open at once, and SQLite gives no page back that a connection has
+// read, so each connection keeps few. What is read again comes from the system's memory. It
+// is about 110 MB less with a thousand open.
+func OpenWorkThere(path string) (*Store, error) {
+	// In the address, so that every connection of the pool has it.
+	return open(sqlfile.With(path, "_pragma=cache_size(10)"), madeWork)
+}
 
 // start opens the database at path, making its file when it is not there.
 func start(path string, as kind) (*Store, error) {
@@ -117,11 +124,23 @@ func migrate(db *sql.DB) error {
 	if err := access.Migrate(db); err != nil {
 		return err
 	}
-	return migrateWork(db)
+	if err := migrateTables(db); err != nil {
+		return err
+	}
+	// The first start after the update sends no old notices.
+	return stepsFromSettings(db, oldNotice)
 }
 
-// migrateWork brings the tables of forms, messages and waitlists up to date.
+// migrateWork brings the tables of forms, messages and waitlists up to date. What an
+// organization still owed waits, as it was promised.
 func migrateWork(db *sql.DB) error {
+	if err := migrateTables(db); err != nil {
+		return err
+	}
+	return stepsFromSettings(db, 0)
+}
+
+func migrateTables(db *sql.DB) error {
 	if err := runMigrations(db); err != nil {
 		return err
 	}
@@ -215,6 +234,6 @@ func (s *Store) Usable(path string) error {
 		if err := asInstall(id, false); err != nil {
 			return fmt.Errorf("its application_id is %d: %w", id, err)
 		}
-		return nil
+		return soundFreebies(ours)
 	})
 }

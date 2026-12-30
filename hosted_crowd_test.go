@@ -82,6 +82,7 @@ const (
 	acceptedEach, heldEach, joinedEach = 5, 3, 2
 	lastMonthEach                      = 1 // accepted in the month before, whose count only a round copies
 	plain, over, owed                  = "plain", "over", "owed"
+	due                                = "due"   // plain, but nobody was told of its messages yet
 	small                              = "small" // the plan of those over their limit
 	lateWords                          = "It waited until the night"
 )
@@ -134,7 +135,7 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 		refused: map[string]bool{}, back: map[string]bool{}}
 	c.last = append(c.hosting(), "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
 	files := map[string][]byte{}
-	for _, one := range []string{plain, over, owed} {
+	for _, one := range []string{plain, over, owed, due} {
 		files[one] = aDatabaseToCopy(t, one)
 	}
 	hasRoomFor(t, c.dir, 4*z.many*len(files[plain]))
@@ -283,8 +284,11 @@ func aDatabaseToCopy(t *testing.T, kind string) []byte {
 		for n := range joinedEach {
 			note(s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint(theMark, "-e", n), WaitlistID: theMark + "-w", Email: fmt.Sprintf("p%d@example.com", n), RawData: "{}"}, room))
 		}
-		if kind != plain {
+		if kind == over || kind == owed {
 			note(s.TakeSubmission(message("-f1", "-late", lateWords), none))
+		}
+		if kind != due { // they are there for long
+			note(s.DB().Exec("UPDATE runs SET state = 'done'"))
 		}
 		return errors.Join(made...)
 	}); err != nil {
@@ -552,9 +556,24 @@ func (c *crowd) saysNoTrouble(t *testing.T, what string) (full int, waits []time
 	if len(waits) == 0 {
 		t.Fatalf("%s: nobody was answered", what)
 	}
-	t.Logf("%s: %d answers, %d of them to come again; half of them within %v, 95 of 100 within %v, the longest wait %v",
-		what, len(waits), full, waits[len(waits)/2], waits[len(waits)*95/100], waits[len(waits)-1])
+	var tenths []string
+	for part := 10; part < 100; part += 10 {
+		tenths = append(tenths, longestOf(waits, part).Round(time.Millisecond).String())
+	}
+	t.Logf("%s: %d answers, %d of them to come again; a wait of %v in the mean, 95 of 100 within %v, the longest wait %v; each tenth of them within %s",
+		what, len(waits), full, mean(waits), longestOf(waits, 95), waits[len(waits)-1], strings.Join(tenths, ", "))
 	return full, waits
+}
+
+// longestOf is within what time so many of 100 were answered, of waits with the shortest first.
+func longestOf(waits []time.Duration, part int) time.Duration { return waits[len(waits)*part/100] }
+
+func mean(waits []time.Duration) time.Duration {
+	var all time.Duration
+	for _, one := range waits {
+		all += one
+	}
+	return all / time.Duration(len(waits))
 }
 
 // few fails with the first of many lines, and says how many there are.
@@ -823,7 +842,7 @@ func (c *crowd) notKept(t *testing.T, afterARound bool) []string {
 				})
 				// One that is given back when the month is full waits. Nothing is deleted here.
 				want := acceptedEach + lastMonthEach + heldEach + joinedEach + len(h.words)
-				if it.kind != plain {
+				if it.kind == over || it.kind == owed {
 					want++ // the one that waited until the night
 				}
 				if has := h.in + h.held + h.wait; has != want {

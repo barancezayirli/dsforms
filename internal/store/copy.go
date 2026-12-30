@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -13,13 +14,25 @@ import (
 //
 // Nothing that is copied in is sent by itself: the emails to waitlists that are
 // under way in the file at path are ended there first, because a copy does not
-// know whom they reached since.
+// know whom they reached since. So are the steps that wait for a message.
 func (s *Store) CopyFrom(path string) error {
 	if err := endWaitingEmails(path); err != nil {
 		return fmt.Errorf("%w: ending the emails that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
-	if err := s.conn().CopyOver(path); err != nil {
-		return fmt.Errorf("copy into the database: %w", err)
+	if err := endWaitingRuns(path); err != nil {
+		return fmt.Errorf("%w: ending the steps that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
-	return nil
+	// Who left since the copy was made stays out (leaving.go).
+	// What carryLeaving meets in writing the copy it marks as what else makes the copy ready;
+	// the rest is of the database in service (internal/backup).
+	// Both in one turn: who leaves or comes back meanwhile does so after the copy is in.
+	return s.conn().InOneTurn(func(turn dbconn.Turn) error {
+		if err := turn.Attached(sqlfile.Address(path, "mode=rw"), carryLeaving); err != nil {
+			return fmt.Errorf("carrying over who left: %w", err)
+		}
+		if err := turn.CopyOver(path); err != nil {
+			return fmt.Errorf("copy into the database: %w", err)
+		}
+		return nil
+	})
 }

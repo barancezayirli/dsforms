@@ -198,6 +198,13 @@ func TestABodyThatCannotBeReadGetsThePageForIt(t *testing.T) { // GRD-AC42
 				}
 				continue
 			}
+			if route == "/admin/forms/{id}/freebie" { // which reads it itself, and says what became of the file
+				if a.to != "" || a.status >= 500 || !regexp.MustCompile(keptNothing).MatchString(a.words) {
+					t.Errorf("%s answers %d, to %q %q; want the page that says that nothing was kept", where, a.status, a.to, mainOf(a).words)
+					break
+				}
+				continue
+			}
 			if a.status < 400 || a.status > 499 {
 				t.Errorf("%s answers %d, to %q; want that it can't be read", where, a.status, a.to)
 				break
@@ -256,8 +263,19 @@ func TestAFormSentInPartsIsReadLikeAnyOther(t *testing.T) { // GRD-AC42
 	}{
 		{"a new form", "/admin/forms/new", url.Values{"name": {"Größe & Co"}, "email_to": {"ada@example.com"}, "redirect": {"https://example.com/thanks"}},
 			"SELECT name || ', ' || email_to || ', ' || redirect FROM forms WHERE id <> 'f1'", "Größe & Co, ada@example.com, https://example.com/thanks"},
-		{"a form's settings", "/admin/forms/f1/edit", url.Values{"name": {"Sales"}, "email_to": {"kenji@example.com"}, "spam_threshold": {"9"}},
-			"SELECT name || ', ' || email_to || ', ' || spam_threshold FROM forms WHERE id = 'f1'", "Sales, kenji@example.com, 9"},
+		{"a form's settings", "/admin/forms/f1/edit", url.Values{"name": {"Sales"}, "email_to": {"kenji@example.com"}},
+			"SELECT name || ', ' || email_to FROM forms WHERE id = 'f1'", "Sales, kenji@example.com"},
+		{"a form's strictness", "/admin/forms/f1/spam", url.Values{"spam_threshold": {"9"}}, "SELECT spam_threshold FROM forms WHERE id = 'f1'", "9"},
+		{"a form's fields", "/admin/forms/f1/fields", typedFields(acceptsList, "Straße", aRow{"Größe", "number", true}),
+			"SELECT trap || ', ' || a.name || ', ' || kind || ', ' || required FROM forms JOIN form_fields a ON form_id = id", "Straße, Größe, number, 1"},
+		{"what a form gives", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://example.com/guide"}, "link_name": {"Größe"}, "subject": {"Yours"}, "text": {"Line 1\r\nLine 2"}},
+			"SELECT link || ', ' || name || ', ' || subject || ', ' || replace(body, char(13), '') FROM freebies WHERE form_id = 'f1'", "https://example.com/guide, Größe, Yours, Line 1\nLine 2"},
+		{"where a form leads", "/admin/forms/f1/after/new/page", url.Values{"show": {"own"}, "target": {"https://example.com/thanks"}},
+			"SELECT kind || ' ' || target FROM steps WHERE form_id = 'f1' AND kind = 'page'", "page https://example.com/thanks"},
+		{"which chat a form tells", "/admin/forms/f1/after/new/slack", url.Values{"target": {"https://chat.example.com/größe"}},
+			"SELECT kind || ' ' || target FROM steps WHERE form_id = 'f1' AND kind = 'slack'", "slack https://chat.example.com/größe"},
+		{"a ready-made form", "/admin/forms/f1/ready", readyWords("Größe?", "Senden", "Schön", asVisitor),
+			"SELECT ready_title || ', ' || ready_button || ', ' || ready_thanks || ', ' || ready_colours FROM forms WHERE id = 'f1'", "Größe?, Senden, Schön, visitor"},
 		{"a new waitlist", "/admin/waitlists/new", url.Values{"name": {"Beta"}, "redirect": {"https://example.com/beta"}},
 			"SELECT name || ', ' || redirect FROM waitlists WHERE id <> 'w1'", "Beta, https://example.com/beta"},
 		{"a waitlist's settings", "/admin/waitlists/w1/edit", url.Values{"name": {"Spring"}, "confirm_subject": {"You are in"}, "confirm_body": {"Line 1\r\nLine 2"}},

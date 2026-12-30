@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/sheet"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -28,6 +29,7 @@ type formDetailData struct {
 	Addresses     Addresses
 	Form          store.Form
 	Submissions   []store.Submission
+	Links         map[string]bool // of those listed, whose link to a freebie still works
 	TotalCount    int
 	TotalUnknown  bool
 	UnreadCount   int
@@ -233,6 +235,12 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		Pager:         pager,
 		WaitingDays:   h.waitingRows(days),
 	}
+	ids := make([]string, len(subs))
+	for i, sub := range subs {
+		ids[i] = sub.ID
+	}
+	links, err := h.Store.LinksAtWork(ids, h.Limits.Now())
+	data.Links, data.Degraded = links, logged("admin: the links of "+formID, err) || data.Degraded
 	// Both ask the address only where there is something to say of the emails.
 	mails := func(may plan.InForce, oldest func() time.Time) bool {
 		// Whoever may not see the form's address reads none, so it is read here.
@@ -341,7 +349,7 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = sendCSV(w, f.ID+"-submissions.csv", []string{"id", "submitted_at", "ip", "read"}, subs, func(s store.Submission) ([]string, map[string]string) {
-		return []string{s.ID, s.CreatedAt.Format("2006-01-02T15:04:05Z"), s.IP, strconv.FormatBool(s.Read)}, s.Data
+		return []string{s.ID, sheet.Stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read)}, s.Data
 	})
 	if err != nil {
 		// Nothing can be done for this response — a 200 and part of the body have

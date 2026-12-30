@@ -34,11 +34,12 @@ Usage:
 
 const (
 	planSetUsage = "Usage: formward plan set <plan> <setting=value>...\n" +
-		"  settings: name forms users messages held-days emails agents, and first=yes\n" +
-		"  messages and emails are for one month. agents is yes or no. A new plan needs every setting but first."
+		"  settings: name forms users messages held-days emails agents twenty freebie own-name, and first=yes\n" +
+		"  messages and emails are for one month. agents, twenty, freebie and own-name are yes or no.\n" +
+		"  A new plan needs every setting but first."
 	orgExceptionUsage = "Usage: formward org exception <organization> <setting=value>... until=<last day> why=<reason>\n" +
 		"       formward org exception <organization> none\n" +
-		"  settings: forms users messages held-days emails agents; a last day is as 2030-12-31"
+		"  settings: forms users messages held-days emails agents twenty freebie own-name; a last day is as 2030-12-31"
 )
 
 // hosted runs a command where the hosted service is, in dir.
@@ -72,7 +73,7 @@ func (c command) onMain(dir string, run func(m *service.Main) int) int {
 
 // refused says why something was not done, with a setting named as it is typed.
 func (c command) refused(err error) int {
-	return c.fail("Error: %s", strings.ReplaceAll(err.Error(), "held days", "held-days"))
+	return c.fail("Error: %s", strings.NewReplacer("held days", "held-days", "own name", "own-name").Replace(err.Error()))
 }
 
 func (c command) plans(dir string, args []string) int {
@@ -144,10 +145,10 @@ func (c command) listPlans(m *service.Main) int {
 	for _, o := range organizations {
 		on[o.Plan]++
 	}
-	const line = "%-12s %-6v %-6v %-9v %-9v %-7v %-7v %-6v %-13v %s\n"
-	fmt.Fprintf(c.out, line, "ID", "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "FIRST", "ORGANIZATIONS", "NAME")
+	const line = "%-12s %-6v %-6v %-9v %-9v %-7v %-7v %-7v %-8v %-9v %-6v %-13v %s\n"
+	fmt.Fprintf(c.out, line, "ID", "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "TWENTY", "FREEBIE", "OWN-NAME", "FIRST", "ORGANIZATIONS", "NAME")
 	for _, p := range plans {
-		fmt.Fprintf(c.out, line, p.ID, p.Forms, p.Users, p.Messages, p.HeldDays, p.Emails, yes(p.Agents), yes(p.First), on[p.ID], shown(p.Name))
+		fmt.Fprintf(c.out, line, p.ID, p.Forms, p.Users, p.Messages, p.HeldDays, p.Emails, yes(p.Agents), yes(p.Twenty), yes(p.Freebie), yes(p.OwnName), yes(p.First), on[p.ID], shown(p.Name))
 	}
 	return 0
 }
@@ -193,8 +194,8 @@ func (c command) checkPlans(dir string) int {
 		}
 		return c.fail("Nothing of the list is taken over until all of this is mended.")
 	}
-	const line = "%-6v %-6v %-9v %-9v %-7v %-6v %-6v %-14v %s\n"
-	fmt.Fprintf(c.out, line, "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "FIRST", "A MONTH", "NAME")
+	const line = "%-6v %-6v %-9v %-9v %-7v %-7v %-7v %-8v %-9v %-6v %-14v %s\n"
+	fmt.Fprintf(c.out, line, "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "TWENTY", "FREEBIE", "OWN-NAME", "FIRST", "A MONTH", "NAME")
 	price := func(o pay.Offer) string {
 		if !o.OnSale {
 			return "not sold"
@@ -202,13 +203,17 @@ func (c command) checkPlans(dir string) int {
 		return o.Sum.String()
 	}
 	for _, p := range list.Plans {
-		fmt.Fprintf(c.out, line, p.Forms, p.Users, p.Submissions, p.HeldDays, p.Emails, yes(p.Agents), yes(p.First), price(p.Offer), shown(p.Name))
+		fmt.Fprintf(c.out, line, p.Forms, p.Users, p.Submissions, p.HeldDays, p.Emails, yes(p.Agents), yes(p.Twenty), yes(p.Freebie), yes(p.OwnName), yes(p.First), price(p.Offer), shown(p.Name))
 	}
 	if len(list.Extras) > 0 {
 		fmt.Fprintln(c.out, "Extras, each with what it adds:")
 	}
 	for _, x := range list.Extras {
-		fmt.Fprintf(c.out, line, x.Forms, x.Users, x.Submissions, "-", x.Emails, "-", "-", price(x.Offer), shown(x.Name))
+		fmt.Fprintf(c.out, line, x.Forms, x.Users, x.Submissions, "-", x.Emails, "-", "-", "-", "-", "-", price(x.Offer), shown(x.Name))
+	}
+	// Not a mistake: the products from before a setting have none of it.
+	for _, one := range pay.NotSet(products) {
+		fmt.Fprintf(c.out, "Not set: %s\n", shown(one.String()))
 	}
 	return 0
 }
@@ -386,6 +391,9 @@ var planSettings = []setting{
 	number("held-days", func(c *plan.Change) **int { return &c.HeldDays }),
 	number("emails", func(c *plan.Change) **int { return &c.Emails }),
 	onOrOff("agents", func(c *plan.Change) **bool { return &c.Agents }),
+	onOrOff("twenty", func(c *plan.Change) **bool { return &c.Twenty }),
+	onOrOff("freebie", func(c *plan.Change) **bool { return &c.Freebie }),
+	onOrOff("own-name", func(c *plan.Change) **bool { return &c.OwnName }),
 }
 
 // said is the settings a change names, as setting=value.

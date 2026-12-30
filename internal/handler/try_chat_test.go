@@ -1,114 +1,115 @@
 package handler
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+	"github.com/go-chi/chi/v5"
 )
 
-// chatAnswers is a chat that answers a test message in one way. It keeps what
-// it was sent.
-type chatAnswers struct {
-	sentOn bool
-	err    error
-	got    []webhookCall
+// theStepPages are the kinds of steps as they are drawn (form.action.pick), and which of them have
+// "Send a test": what one says is in form_steps_tried_test.go of the root package.
+var theStepPages = []KindPage{
+	{store.StepEmail, "Send an email", "to you or a colleague", true},
+	{store.StepTwenty, "Save in Twenty", "the person, as a contact", true},
+	{store.StepSlack, "Post to Slack", "in a channel", true},
+	{store.StepDiscord, "Post to Discord", "in a channel", true},
+	{store.StepWaitlist, "Add to a waitlist", "one of yours", false},
+	{store.StepWebhook, "Send to a webhook", "as JSON, to any address", true},
+	{store.StepPage, "Show a page", "where the visitor lands", false},
 }
 
-func (c *chatAnswers) Send(form store.Form, sub store.Submission) error {
-	c.got = append(c.got, webhookCall{Form: form, Sub: sub})
-	return c.err
-}
-
-func (c *chatAnswers) Try(form store.Form, sub store.Submission) (bool, error) {
-	return c.sentOn, c.Send(form, sub)
-}
-
-// "Test webhook" says how it went, to a person on the settings page and to a
-// script as JSON, and it sends nothing where there is nothing to send to.
-func TestATestMessageSaysHowItWent(t *testing.T) { // T15-AC2
+// TestEachKindOfAStepHasOnePage: one that the store knows and no page does could be neither seen
+// nor changed.
+func TestEachKindOfAStepHasOnePage(t *testing.T) { // ACT-R3, T34 one list of kinds
 	t.Parallel()
-	in, _ := newFilled(t) // f1 has a chat address, f2 has none
-	refused := errors.New("webhook returned status 410")
-	for _, tt := range []struct {
-		name, form string
-		chat       *chatAnswers
-		sent       int
-		kind       string
-		page, json string // the words, of which the script's have no "Failed: "
-	}{
-		{"it arrived", "f1", &chatAnswers{}, 1, "success", "Delivered.", "Delivered."},
-		{"it was sent on", "f1", &chatAnswers{sentOn: true}, 1, "success",
-			"Delivered. The address answered by sending us on, so check that the message arrived.",
-			"Delivered. The address answered by sending us on, so check that the message arrived."},
-		{"it was refused", "f1", &chatAnswers{err: refused}, 1, "error", "Failed: webhook returned status 410", "webhook returned status 410"},
-		{"no address", "f2", &chatAnswers{}, 0, "error", "Failed: No webhook configured", "No webhook configured"},
-		{"nothing to send with", "f1", nil, 0, "error", "Failed: webhook sender not configured", "webhook sender not configured"},
-	} {
-		in.forms.Webhook = nil
-		if tt.chat != nil {
-			in.forms.Webhook = tt.chat
-		}
-		path := "/admin/forms/" + tt.form + "/test-webhook"
-
-		began := time.Now().Truncate(time.Second) // a message is kept with whole seconds
-		asked := httptest.NewRequest("POST", path, nil)
-		asked.Header.Set("Accept", "text/html,*/*;q=0.8")
-		a := in.do(asked)
-		if a.code != 303 || a.to != "/admin/forms/"+tt.form+"/edit" || a.kind != tt.kind || a.told != tt.page {
-			t.Errorf("T15-AC2 %s, in a browser: %d to %q, told %q %q; want the settings with %q %q", tt.name, a.code, a.to, a.kind, a.told, tt.kind, tt.page)
-		}
-
-		if tt.sent > 0 {
-			if at := tt.chat.got[0].Sub.CreatedAt; at.Before(began) || at.After(time.Now()) {
-				t.Errorf("GRD-AC26 %s: the test message was sent at %v, want the time of the test, after %v", tt.name, at, began)
-			}
-		}
-
-		a = in.post(path, nil)
-		var said struct {
-			Success        bool
-			Message, Error string
-		}
-		if err := json.Unmarshal([]byte(a.body), &said); err != nil {
-			t.Errorf("T15-AC2 %s, in a script: no JSON: %q", tt.name, a.body)
-		}
-		if ok := tt.kind == "success"; a.code != 200 || said.Success != ok || said.Message+said.Error != tt.json || (said.Error == "") != ok {
-			t.Errorf("T15-AC2 %s, in a script: %d %+v, want %v with %q", tt.name, a.code, said, ok, tt.json)
-		}
-		if tt.chat != nil && len(tt.chat.got) != 2*tt.sent {
-			t.Errorf("T15-AC2 %s: %d messages were sent for 2 tries, want %d", tt.name, len(tt.chat.got), 2*tt.sent)
-		}
-		if tt.sent > 0 {
-			if got := tt.chat.got[0]; got.Form.WebhookURL != "https://hooks.example/a" || got.Sub.Data["message"] == "" {
-				t.Errorf("T15-AC2 %s: it sent %+v", tt.name, got)
-			}
+	want := map[store.StepKind]KindPage{}
+	for _, one := range theStepPages {
+		want[one.Kind] = one
+	}
+	for _, kind := range store.StepKinds {
+		if page, there := StepPage(kind); !there || page != want[kind] {
+			t.Errorf("ACT-R3 the page of %q is %+v (%v), want %+v", kind, page, there, want[kind])
 		}
 	}
-	// A form that is gone, and one that can't be read, are not the same.
-	in.forms.Webhook = &chatAnswers{}
-	q := dbfail.Watch(t, in.s.DB())
-	for _, accept := range []string{"text/html", "application/json"} {
-		for path, want := range map[string]int{"/admin/forms/never/test-webhook": 404, "/admin/forms/f1/test-webhook": 500} {
-			asked := httptest.NewRequest("POST", path, nil)
-			asked.Header.Set("Accept", accept)
-			var a answered
-			var refused func(n int) bool
-			if want == 500 {
-				refused = func(n int) bool { return n == 1 }
-			}
-			q.During(refused, func() { a = in.do(asked) })
-			if a.code != want || strings.Contains(a.body, dbfail.Word) || strings.Contains(a.body, "{") != (accept == "application/json") {
-				t.Errorf("T15-AC2 %s for %s: %d %q, want %d without the database's words", path, accept, a.code, a.body, want)
-			}
+	for _, kind := range []store.StepKind{"", "generic", "sheet", "Email"} {
+		if page, there := StepPage(kind); there {
+			t.Errorf("ACT-R3 %q, which is no kind, has the page %+v", kind, page)
 		}
 	}
-	if n := len(in.forms.Webhook.(*chatAnswers).got); n != 0 {
-		t.Errorf("T15-AC2 %d messages were sent for a form that was not found", n)
+}
+
+// muteMail is a mail server that takes the connection and says nothing, until the send is ended.
+type muteMail struct {
+	mu    sync.Mutex
+	ctx   context.Context // of the send
+	leave func()          // whoever asked goes away
+}
+
+func (m *muteMail) Within(ctx context.Context) Notifier {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ctx = ctx
+	return m
+}
+
+// noWord is that the server never said whether it took the email.
+type noWord struct{ error }
+
+func (noWord) Unconfirmed() string { return "it took all of it, and did not answer" }
+
+func (m *muteMail) SendNotification(store.Form, store.Submission) error {
+	m.mu.Lock()
+	ctx := m.ctx
+	m.mu.Unlock()
+	if ctx == nil {
+		return errors.New("nothing ends this send")
+	}
+	m.leave()
+	select {
+	case <-ctx.Done():
+	case <-time.After(support.Hangs):
+		return errors.New("whoever asked has gone, and the send goes on")
+	}
+	return noWord{ctx.Err()}
+}
+
+// TestATestEmailHoldsNobodyUp: it has half a minute, and ends with the request that asked for it.
+func TestATestEmailHoldsNobodyUp(t *testing.T) { // ACT-R3, E60
+	t.Parallel()
+	o := anOrganization(t, nil)
+	o.has(store.Form{ID: "f", Name: "Contact"})
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	mail := &muteMail{leave: leave}
+	o.h.Mailer = mail
+	r := chi.NewRouter()
+	r.Post("/admin/forms/{id}/after/new/{kind}", o.h.CreateStep)
+	req := httptest.NewRequest(http.MethodPost, "/admin/forms/f/after/new/email", strings.NewReader("target=ada%40example.com&do=test"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	began, w := time.Now(), httptest.NewRecorder()
+	r.ServeHTTP(w, req.WithContext(roles.With(auth.WithUser(ctx, access.User{ID: "ada"}), roles.As(roles.Owner))))
+	if mail.ctx == nil {
+		t.Fatal("ACT-R3 a test email is sent with nothing that ends it")
+	}
+	if until, there := mail.ctx.Deadline(); !there || until.Sub(began) > time.Since(began)+30*time.Second {
+		t.Errorf("ACT-R3 a test email has until %v, from %v; want half a minute at most", until, began)
+	}
+	if err := mail.ctx.Err(); !errors.Is(err, context.Canceled) {
+		t.Errorf("ACT-R3 whoever tried it is gone, and the email ends by %v; want it to end with them", err)
+	}
+	if page := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(page, mailUnsure) {
+		t.Errorf("E60 where the mail server did not say whether it took it, the answer is %d, want that it says so: %.300s", w.Code, page)
 	}
 }

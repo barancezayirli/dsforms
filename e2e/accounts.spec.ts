@@ -1,11 +1,13 @@
 import type { Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
-import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
+import { comes } from './support/comes.ts';
+import { expect, navigations, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { button, field, heading, main, notices } from './support/parts.ts';
-import { asksForAnotherEmail, chosen, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
-import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { acceptsTheTerms, asksForAnotherEmail, chosen, invites, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
+import { wordsOn } from './support/program.ts';
 import { tabInto, tabTo } from './support/read.ts';
+import { notComeTo } from './support/seen.ts';
 import { signsIn } from './support/signin.ts';
 import { looksRight } from './support/state.ts';
 
@@ -262,6 +264,10 @@ const unseen: Record<string, string> = {
     .map((words) => [words, 'the email about an extra that was kept too late: TestAnExtraThatIsKeptTooLateStaysOver reads all of it'])),
   ...Object.fromEntries(['was to stop on', 'It changes on', 'The plan that was chosen last could not be put back: it is on the', 'stopped as was noted before, and nothing is charged for it.']
     .map((words) => [words, 'the email about two choices that came too late: TestTwoChoicesThatCameTooLateAreToldInOneEmail reads all of it'])),
+  // Why the email of a message was left out, as it is noted with its step.
+  ...Object.fromEntries(['The address has not said yes', 'The address said no to these emails', 'The plan has no emails', 'The emails of the month are used up']
+    .map((words) => [words, 'the note of a step, and no page has its words: TestWhyAnEmailIsLeftOut brings each about'])),
+  'The plan has no freebie': 'as the ones before: TestAFreebieThatThePlanDoesNotHaveIsSaid',
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
@@ -417,7 +423,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   // The link that asks an address outside of the organization for its yes: the question, the yes, the link used.
   const outsider = 'sales@lind.example';
   await mia.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
-  await main(mia).getByLabel('Notify address', { exact: true }).fill(outsider);
+  await main(mia).getByLabel('Send an email to', { exact: true }).fill(outsider);
   await button(mia, 'Save changes').click();
   await mia.waitForURL(/\/edit$/);
   const asks = await linkTo(mail, hosted, outsider);
@@ -430,15 +436,37 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await theirs.goto(asks);
   await heading(theirs, 'This link is too old');
   await state(theirs);
+  // And the link in the foot of its emails: the question, the no, a link that is cut, and one of somebody who joined since.
+  await theirs.request.post('/f/acme-form', { form: { message: 'After the yes' }, headers: { 'X-Forwarded-For': '203.0.113.9', Accept: 'text/html' }, maxRedirects: 0 });
+  const ends = await linkTo(mail, hosted, outsider, 2);
+  await theirs.goto(ends);
+  await state(theirs);
+  await button(theirs, 'End these emails').click();
+  await heading(theirs, 'You get no more emails');
+  await state(theirs);
+  allowStatus(404);
+  await theirs.goto(ends.slice(0, -1));
+  await heading(theirs, 'This link does not work');
+  await state(theirs);
+  await invites(page, hosted, 'Acme', outsider);
+  const joins = await (await browser.newContext({ baseURL: hosted.url })).newPage();
+  await joins.goto(await linkTo(mail, hosted, outsider, 3));
+  await field(joins, 'Password').fill(chosen);
+  await acceptsTheTerms(joins);
+  await button(joins, 'Create account and join').click();
+  await joins.waitForURL(/\/admin/);
+  await joins.context().close();
+  await theirs.goto(ends);
+  await heading(theirs, /^You belong to/);
+  await state(theirs);
 
   await mail.stop();
   const account = hosted.at('Acme', '/admin/account');
   await page.goto(account);
   await asksForAnotherEmail(page, 'late@example.com', chosen);
-  await expect(async () => {
-    if (!(await wordsOn(page)).includes('could not be sent')) await page.goto(account);
-    expect(await wordsOn(page)).toContain('could not be sent');
-  }).toPass({ timeout: 15_000 });
+  await expect(notices(page), 'what the press is answered with').toContainText('late@example.com');
+  // It is said once: by the answer, or else by a page that is opened after it.
+  if (!(await wordsOn(page)).includes('could not be sent')) await comes(page, 'could not be sent', { at: account });
   await look('account.html');
   await sendsTheSignUp(page, 'another@example.com');
   await heading(page, 'The email was not sent');
@@ -466,20 +494,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   expect(buttons.filter((b) => b.narrower), 'buttons that are not as wide as the text of their card').toEqual([]);
   expect(new Set(buttons.map((b) => b.below)).size, `one gap above the button of every state: ${JSON.stringify(buttons)}`).toBe(1);
 
-  const [opened, sent] = ['GET', 'POST'].map((method) => asked.filter((a) => a.method === method).map((a) => a.path));
-  expect(notAsked(ofAccounts.pages, opened!), 'pages that nobody opened').toEqual([]);
-  expect(notAsked(ofAccounts.posts, sent!), 'forms that nobody sent').toEqual([]);
-
-  const saysAll = (file: string, words: string[], wrong: string[]) => {
-    expect(words.filter((w) => !(seen[file] ?? '').includes(w)), `words of templates/${file} that were not seen`).toEqual([]);
-    expect(wrong.filter((name) => !(seen[file] ?? '').includes(`${name}-error`)), `fields of templates/${file} that were never wrong`).toEqual([]);
-  };
-  for (const file of ofAccounts.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
-  for (const [file, { says, wrong = [] }] of Object.entries(ofAccounts.partsOf)) saysAll(file, says, wrong);
-  const everything = Object.values(seen).join(' ');
-  const sentences = wordsOfTheService(ofAccounts.sentences);
-  expect(sentences.filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
-  expect(Object.keys(unseen).filter((words) => !sentences.includes(words)), 'on the list of what is not seen, and said nowhere').toEqual([]);
+  expect(notComeTo(ofAccounts, { asked, seen, unseen })).toEqual([]);
 });
 
 ofTheService.describe('with a mail server that says nothing', () => {

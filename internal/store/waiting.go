@@ -36,79 +36,12 @@ const (
 	offList = "waits_until <> ''"
 )
 
-// Allowance is what holds at one moment: how many messages a month, how many held ones of a
-// month can be read, and for how many days a held one is kept. The zero Allowance has room
-// for nothing and loses nothing: a message waits, and a held one can't be read and is kept
-// as long as an install keeps it.
-type Allowance struct {
-	now                      time.Time // zero is the moment it is used
-	messages, held, heldDays int
-	dated                    bool // a held one gets a last day of its own, heldDays on
-	unlimited                bool
-}
-
-// Unread says that what is allowed could not be read: this is the zero Allowance.
-func (a Allowance) Unread() bool { return a == Allowance{} }
-
-// NoLimit is the Allowance of an install: nothing waits, nothing is hidden, nothing is
-// counted, and a held message has no last day of its own.
-func NoLimit() Allowance { return Allowance{unlimited: true} }
-
-// Allow is an Allowance with limits. now is the moment it holds at, whose month in UTC is
-// the one that is counted. 0 is none, and so is less.
-func Allow(now time.Time, messages, held, heldDays int) Allowance {
-	return Allowance{now: now, messages: max(messages, 0), held: max(held, 0), heldDays: max(heldDays, 0), dated: true}
-}
-
 // orNow is t, and now when t says nothing.
 func orNow(t time.Time) time.Time {
 	if t.IsZero() {
 		return time.Now()
 	}
 	return t
-}
-
-// heldUntil is the last moment of one that is held at heldAt, "" for one without.
-func (a Allowance) heldUntil(heldAt time.Time) string {
-	if !a.dated {
-		return ""
-	}
-	return dbconn.Timestamp(heldAt.UTC().AddDate(0, 0, a.heldDays))
-}
-
-// admit takes a place of month for one, when there is one, and counts it. It is the only
-// thing that decides by an Allowance whether there is room. q is the write that stores
-// what is counted, so that nobody else takes the place between the two.
-func (a Allowance) admit(q dbconn.ExecQuerier, month string, one Tally) (bool, error) {
-	ok, err := a.room(q, month, one)
-	if err != nil || !ok || a.unlimited {
-		return ok, err
-	}
-	return true, count(q, month, one)
-}
-
-// room says whether month has a place for one, and takes none.
-func (a Allowance) room(q dbconn.ExecQuerier, month string, one Tally) (bool, error) {
-	if a.unlimited {
-		return true, nil
-	}
-	used, err := tallyOf(q, month)
-	if err != nil {
-		return false, err
-	}
-	full := (one.Accepted > 0 && used.Accepted >= a.messages) || (one.Held > 0 && used.Held >= a.held)
-	return !full, nil
-}
-
-// count adds to the tally of a month. Nothing takes from it.
-func count(q dbconn.ExecQuerier, month string, more Tally) error {
-	_, err := q.Exec(`INSERT INTO tally (month, accepted, held) VALUES (?, ?, ?)
-		ON CONFLICT (month) DO UPDATE SET accepted = accepted + excluded.accepted, held = held + excluded.held`,
-		month, more.Accepted, more.Held)
-	if err != nil {
-		return fmt.Errorf("count in %s: %w", month, err)
-	}
-	return nil
 }
 
 func tallyOf(q dbconn.ExecQuerier, month string) (Tally, error) {
@@ -142,16 +75,6 @@ func (s *Store) write(what string, do func(tx *sql.Tx) error) error {
 	})
 }
 
-// Outcome is where a message went.
-type Outcome string
-
-const (
-	InInbox    Outcome = "in the inbox"
-	Waits      Outcome = "waits"
-	Held       Outcome = "held"
-	HeldHidden Outcome = "held, and can't be read"
-)
-
 // Tally is how many messages and sign-ups of a month were let in, and how many held ones
 // came within the allowance for them.
 type Tally struct{ Accepted, Held int }
@@ -171,6 +94,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 	createdAt := orNow(sub.CreatedAt)
 	var out Outcome
 	err := s.write("take submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, sub.RawData, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		now := orNow(a.now)
 		in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
 		if err != nil {
@@ -185,12 +112,20 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			state, notified, waitsUntil, ruleID = stateWaits, 0, dbconn.Timestamp(monthAfter(now)), ""
 		}
 		if _, err := tx.Exec(
-			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until) "+
-				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until, sent_key) "+
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
-			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil,
+			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil, sub.SentKey,
 		); err != nil {
 			return err
+		}
+		if in {
+			if err := addRuns(tx, sub.FormID, sub.ID, true, true); err != nil {
+				return err
+			}
+			if err := give(tx, a, sub.FormID, sub.ID, sub.RawData, !sub.LandsElsewhere); err != nil {
+				return err
+			}
 		}
 		return countRuleHit(tx, ruleID)
 	})
@@ -217,6 +152,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 
 	var out Outcome
 	err := s.write("take held submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, raw, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		readable, err := a.admit(tx, plan.Month(orNow(a.now)), Tally{Held: 1})
 		if err != nil {
 			return err
@@ -230,10 +169,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 		}
 		// notified = 0, so that a release knows the notification was withheld.
 		if _, err := tx.Exec(`
-			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text, sent_key)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
 			sub.ID, sub.FormID, raw, sub.IP, dbconn.Timestamp(createdAt), stateHeld, score, threshold,
-			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread,
+			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread, sub.SentKey,
 		); err != nil {
 			return err
 		}
@@ -260,12 +199,16 @@ type Joined struct {
 	Position int
 	Already  bool // the address was on the list, or waits for it
 	Waits    bool
+	Back     bool // they had left, and this put them back in their old place
+	Left     bool // they left the list, so a step doesn't add them: nothing was changed
+	TakenOff bool // the owner took off whom this step had put on it: nothing was changed
 }
 
 // TakeEntry puts a sign-up on a waitlist, unless its address is there already. Addresses
 // that differ only in A to Z and a to z are one person's, and the one that was typed first
 // is kept. It gives the position of that person, the oldest where the list has both
 // spellings. It counts like a message, and over the limit it has its position and waits.
+// Who a step adds takes nothing of the allowance: their message was let in and counted.
 func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	if e.Email == "" {
 		return Joined{}, fmt.Errorf("take entry: email must not be empty")
@@ -281,17 +224,51 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	err := s.write("take entry", func(tx *sql.Tx) error {
 		// NOCASE folds A to Z alone, and not LIKE: _ and % are letters of an address.
 		var row int64
-		err := tx.QueryRow(`SELECT rowid, NOT (`+onList+`) FROM waitlist_entries
+		var left bool
+		err := tx.QueryRow(`SELECT rowid, NOT (`+onList+`), left_at <> '' FROM waitlist_entries
 			WHERE waitlist_id = ? AND email = ? COLLATE NOCASE ORDER BY rowid LIMIT 1`,
-			e.WaitlistID, e.Email).Scan(&row, &j.Waits)
+			e.WaitlistID, e.Email).Scan(&row, &j.Waits, &left)
+		// Asked here, in the write that would add them, so that no removal comes between.
+		if e.By == AStep && (err == nil && !left || errors.Is(err, sql.ErrNoRows)) {
+			gone, noGone := false, error(nil)
+			if errors.Is(err, sql.ErrNoRows) {
+				gone, noGone = removedLeft(tx, e.WaitlistID, e.Email)
+			}
+			off, noOff := takenOffBefore(tx, e)
+			if bad := errors.Join(noGone, noOff); bad != nil {
+				return bad
+			}
+			if gone || off {
+				j = Joined{Left: gone, TakenOff: !gone}
+				return nil
+			}
+		}
 		switch {
+		case err == nil && left && e.By == AStep:
+			j = Joined{Left: true}
+			return nil
+		case err == nil && left:
+			// Back in the old place: to the website this is a new one, and to the plan nothing.
+			if err := comeBack(tx, e.WaitlistID, e.Email); err != nil {
+				return fmt.Errorf("come back: %w", err)
+			}
+			j.Back = true
+		case err == nil && j.Waits && e.By == AStep:
+			// Their message was counted, so they are let in here and take nothing more. The
+			// line is the step's from now on: a later try still confirms them.
+			j.Waits = false
+			if _, err := tx.Exec("UPDATE waitlist_entries SET id = ?, waits_until = '' WHERE rowid = ?", e.ID, row); err != nil {
+				return fmt.Errorf("let in: %w", err)
+			}
 		case err == nil:
 			j.Already = true
 		case errors.Is(err, sql.ErrNoRows):
 			now := orNow(a.now)
-			in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
-			if err != nil {
-				return err
+			in := e.By == AStep
+			if !in {
+				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
+					return err
+				}
 			}
 			waitsUntil := ""
 			if !in {
@@ -309,6 +286,12 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 			}
 		default:
 			return fmt.Errorf("look for the address: %w", err)
+		}
+		// Who typed it themselves is on the list, whatever was before.
+		if e.By == ThePerson {
+			if err := forget(tx, e.WaitlistID, e.Email); err != nil {
+				return fmt.Errorf("that they left: %w", err)
+			}
 		}
 		// Those who wait have their places too.
 		err = tx.QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND rowid <= ?",
@@ -383,7 +366,7 @@ func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 		); err != nil {
 			return fmt.Errorf("signal: %w", err)
 		}
-		return nil
+		return leaveOutRuns(tx, id, heldAt)
 	})
 	if err != nil {
 		return Submission{}, err
@@ -467,7 +450,7 @@ func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
 				out.Until = until
 				continue
 			}
-			sub, err := toInbox(tx, h.ID, stateHeld)
+			sub, err := toInbox(tx, a, h.ID, stateHeld)
 			if err != nil {
 				return err
 			}
@@ -553,6 +536,13 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 		}
 		return out, err
 	}
+	if a.asking != nil {
+		*a.asking = true
+		return out, nil
+	}
+	if a.around != nil {
+		defer (*a.around)()()
+	}
 	err := s.write("release waiting", func(tx *sql.Tx) error {
 		next, err := a.next(tx)
 		if err != nil {
@@ -572,7 +562,7 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 				out.Months = append(out.Months, w.month)
 			}
 			if w.waitlist == "" {
-				sub, err := toInbox(tx, w.id, stateWaits)
+				sub, err := toInbox(tx, a, w.id, stateWaits)
 				if err != nil {
 					return err
 				}
@@ -657,9 +647,37 @@ func (s *Store) DropHeld(now time.Time) (int, error) {
 	return n, nil
 }
 
-// toInbox puts one message in the inbox as unread, from the state it is in, with nothing
-// left of what held it back. ErrNotFound says it is not in that state.
-func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
+// toInbox puts a message of the state from in the inbox, and reads it. One that was never
+// in the inbox gets the runs of the steps that are on now, in this write. One that somebody
+// marked as spam was there before: only what waited then takes up again.
+func toInbox(tx *sql.Tx, a Allowance, id string, from int) (Submission, error) {
+	was, err := scanHeld(tx.QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ? AND is_held = ?", id, from))
+	if err != nil {
+		return Submission{}, err
+	}
+	// One that somebody marked as spam was in the inbox before, and got then what it got.
+	before := false
+	if from == stateHeld {
+		if before, err = heldByHand(tx, id); err != nil {
+			return Submission{}, err
+		}
+	}
+	// Only one that was let in before has runs.
+	var ran bool
+	if err = takeUpRuns(tx, id, orNow(a.now)); err == nil {
+		err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ?)", id).Scan(&ran)
+	}
+	// One that was marked before it ever had a run is told as one that was never in the inbox.
+	if err == nil && !ran {
+		// What a version from before the steps still had to tell is named by two columns.
+		err = addRuns(tx, was.FormID, id, !was.Notified, was.ChatOwed || !was.Notified && !was.ChatTold)
+	}
+	if err == nil && !before {
+		err = give(tx, a, was.FormID, id, was.RawData, false)
+	}
+	if err != nil {
+		return Submission{}, err
+	}
 	return scanHeld(tx.QueryRow(
 		"UPDATE submissions SET is_held = ?, read = 0, held_at = '', held_until = '', unread_text = 0, waits_until = '' "+
 			// One that nobody was told of is now to be told of.

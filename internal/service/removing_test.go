@@ -209,6 +209,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(third(w.AskExport(id, by.ID)))
 	w.must(w.KeepCheckout(id, service.Checkout{Key: "key-" + mark, By: by.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.MailDue(id, noon))
+	w.must(w.StepsDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
 	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeKeep, Turn: noon}))
 	w.must(w.Watch(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeMore, Turn: noon}))
@@ -351,6 +352,7 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.InvitesTo(f.mia.ID)
 			return none(len(all), err)
 		},
+		"LookAtNoticeEnd":  func(f *filled) error { return refused(second(f.LookAtNoticeEnd(f.endsNotice))) },
 		"LookAtNoticeLink": func(f *filled) error { return refused(second(f.LookAtNoticeLink(f.notice))) },
 		"ToLookAt": func(f *filled) error {
 			all, err := f.ToLookAt()
@@ -359,6 +361,10 @@ func notThere() map[string]func(f *filled) error {
 		"MailToSend": func(f *filled) error {
 			all, err := f.MailToSend()
 			return none(len(slices.DeleteFunc(all, func(d service.DueMail) bool { return d.Organization != f.id })), err)
+		},
+		"StepsToDo": func(f *filled) error {
+			all, err := f.StepsToDo()
+			return none(len(slices.DeleteFunc(all, func(d service.DueNote) bool { return d.Organization != f.id })), err)
 		},
 		"LimitsDue": func(f *filled) error {
 			all, err := f.LimitsDue(f.id, 9)
@@ -387,6 +393,8 @@ func notThere() map[string]func(f *filled) error {
 		"Join":               func(f *filled) error { return refused(second(f.Join(f.toShare, f.mia.ID))) },
 		"JoinInvited":        func(f *filled) error { return refused(second(f.JoinInvited(f.toMia, f.mia.ID))) },
 		"JoinAnew":           func(f *filled) error { return refused(third(f.JoinAnew(f.forNew, "another passphrase", "2027-02"))) },
+		"SayNo":              func(f *filled) error { return refused(second(f.SayNo(f.endsNotice))) },
+		"NoticeEndKey":       func(f *filled) error { return refused(second(f.NoticeEndKey(f.id, "agreed@x.example"))) },
 		"SayYes":             func(f *filled) error { return refused(third(f.SayYes(f.notice))) },
 	}
 }
@@ -442,8 +450,8 @@ func TestFromTheFirstStepOnNobodyFindsIt(t *testing.T) { // PAY-AC37, ORG-R6, de
 // byItsID are the lookups that lead nobody to an organization: whoever asks has its id from one
 // that does, or they are about all of them.
 var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", "EmailsUsed", "Members", "TokensFor", "Invites", "Leavers",
-	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
-	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
+	"AddressesOf", "NoticeAddress", "NoticeAddresses", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
+	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "StepsNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "DeletedAt", "Sold", "GetUserByUsername", "CheckPassword",
 	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched"}
 

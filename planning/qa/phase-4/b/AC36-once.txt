@@ -1,0 +1,8 @@
+send 1 as fiona@example.com: Thanks, that came through | Here is your freebie. We also send it to fiona@example.com. | price-list.pdf | 1 KB | Download
+send 2 as fiona@example.com: Thanks, that came through | Here is your freebie. We also send it to fiona@example.com. | price-list.pdf | 1 KB | Download
+send 3 as FIONA@Example.com: Thanks, that came through | Here is your freebie. We also send it to FIONA@Example.com. | price-list.pdf | 1 KB | Download
+send 4 as fiona+again@example.com: Thanks, that came through | Here is your freebie. We also send it to fiona+again@example.com. | price-list.pdf | 1 KB | Download
+send 5 as fiona@example.com: Thanks, that came through | Here is your freebie. We also send it to fiona@example.com. | price-list.pdf | 1 KB | Download
+emails to that mailbox after 5 sends: 1
+form inbox: Total 7 all time Unread 7 waiting for you Held 0
+who got it: The default password is still in use. Change it now Who got it price-list.pdf Person	When	How	 Send again F Fiona Five fiona@example.com Dec 29, 13:56	 page email  N No Address No address Dec 29, 13:56	 page  G Greta Gift greta@example.com Dec 29, 13:56	 page email 

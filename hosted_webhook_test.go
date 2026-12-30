@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -30,13 +30,15 @@ import (
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
-// The service hands its webhooks the guard of internal/webhook, whose rules are tested
+// The service hands its webhooks the guard of internal/reach, whose rules are tested
 // there: here, that every way to a webhook goes through it, with the service's own
 // addresses as they were set.
 
 // webhookWays are the ways to send to the webhook of a form of Acme, by the handler that has
 // the sender. TestWhoeverSendsAWebhookIsKnown says that there is no other.
 var webhookWays = map[string]map[string]func(h *hosted, v *visitor, n int, form string) answer{
+	// What the runs of the three ways below send by, which has no way of its own.
+	"chatDoer": {},
 	"SubmitHandler": {"a message": func(h *hosted, _ *visitor, n int, form string) answer {
 		req := httptest.NewRequest("POST", site+"/f/"+form, strings.NewReader(url.Values{"name": {"Jane"}, "message": {"About zz-sent-to-" + form + "."}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -54,7 +56,7 @@ var webhookWays = map[string]map[string]func(h *hosted, v *visitor, n int, form 
 		},
 	},
 	"AdminHandler": {"the test": func(_ *hosted, v *visitor, _ int, form string) answer {
-		return v.post(v.root+"/admin/forms/"+form+"/test-webhook", nil)
+		return v.lands(v.press(v.opensStep(form, 1), sendATest, nil))
 	}},
 	"BackgroundOptions": {"let in at night": func(h *hosted, _ *visitor, _ int, form string) answer {
 		h.in(h.acme, func(s *store.Store) {
@@ -71,7 +73,7 @@ var webhookWays = map[string]map[string]func(h *hosted, v *visitor, n int, form 
 
 // TestEveryWebhookOfTheServiceIsGuarded: each way, in each format, to each kind of address.
 // It is not parallel, since the log is one for the whole program.
-func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
+func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17, ACT-AC49
 	const public, private, own = "93.184.215.14", "10.0.0.5", "116.203.10.9"
 	n := ownnet.New(t)
 	n.Name("inside.example", private)
@@ -87,16 +89,12 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
 	v := h.as(h.ada, h.acme)
 	logged := ownprocess.LogOf(t)
 
-	type told struct {
-		Success bool
-		Error   string
-	}
 	each, visitor := 0, 0 // ways, and who sends
 	for _, ways := range webhookWays {
 		each += len(ways)
 	}
-	// sendsAll goes every way to one address, and gives what the test of it is told.
-	sendsAll := func(form, address, format string) (test told) {
+	// sendsAll goes every way to one address, and gives what the page says of the test.
+	sendsAll := func(form, address, format string) (says string) {
 		t.Helper()
 		h.addsForm(h.acme, store.Form{ID: form, Name: "Contact", WebhookURL: address, WebhookFormat: format})
 		h.later(time.Minute) // an organization sends so many test messages in a minute
@@ -106,11 +104,13 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
 				a := goes(h, v, visitor, form)
 				switch way {
 				case "the test":
-					if err := json.Unmarshal([]byte(a.body), &test); err != nil {
-						t.Fatalf("ORG-AC28 the test of a webhook answers %.200q: %v", a.body, err)
+					says = plainly(a).reads()
+					if notices(a) == "" && reasonAt(a) == "" {
+						t.Errorf("ORG-AC28 %s, %s: the page after the test says nothing of it", address, format)
 					}
+					says = notices(a) + reasonAt(a)
 				case "a message":
-					if a.status != http.StatusFound || !strings.HasSuffix(a.to, "/success") {
+					if a.status != http.StatusFound || !strings.HasSuffix(a.to, "/f/"+form+"/thanks") {
 						t.Errorf("ORG-AC28 %s, %s: the visitor is answered %d, to %q, want thanks", address, format, a.status, a.to)
 					}
 				case "let in at night": // nobody is answered
@@ -122,23 +122,33 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
 		if got := h.has(h.acme, "submissions", "zz-sent-to-"+form+"."); got != 1 {
 			t.Errorf("ORG-AC28 %s, %s: the message is stored %d times, want once", address, format, got)
 		}
-		return test
+		return says
 	}
 
-	sentences := map[string]bool{}
+	// An address that is inside by itself is refused at its field, and one that leads there when it is
+	// called. Each has one sentence.
+	atTheField, called, ofOurOwn := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i, address := range []string{"http://127.0.0.1/", "http://" + private + "/", "http://inside.example/", "http://" + own + "/f/f1", "http://[::ffff:127.0.0.1]/"} {
 		for _, format := range []string{"generic", "slack", "discord"} {
 			form := fmt.Sprintf("in-%d-%s", i, format)
 			test := sendsAll(form, address, format)
-			if test.Success || test.Error == "" {
-				t.Errorf("ORG-AC28 %s, %s: the test says success %v, %q", address, format, test.Success, test.Error)
+			if strings.Contains(test, cameThrough) || test == "" {
+				t.Errorf("ORG-AC28 %s, %s: the test says %q", address, format, test)
 			}
-			sentences[test.Error] = true
+			sentences := atTheField
+			if strings.Contains(address, "inside.example") {
+				sentences = called
+			}
+			if strings.Contains(address, own) { // a public address, which either may refuse
+				ofOurOwn[test] = true
+			} else {
+				sentences[test] = true
+			}
 			// They go out after the answer, and the sender gives each its line.
 			line := "webhook of form " + form + ": "
-			if err := support.Until(fmt.Sprint(each, " refusals of ", form), func() (bool, string, error) {
+			if err := support.Until(fmt.Sprint(each-1, " refusals of ", form), func() (bool, string, error) {
 				refused, reached := strings.Count(logged.String(), line), n.Reached()
-				return refused >= each || len(reached) > 0, fmt.Sprintf("%d, and connections to %q", refused, reached), nil
+				return refused >= each-1 || len(reached) > 0, fmt.Sprintf("%d, and connections to %q", refused, reached), nil
 			}); err != nil {
 				t.Fatalf("ORG-AC28 %s, %s: %v", address, format, err)
 			}
@@ -154,14 +164,20 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
 	}
 
 	// A closed port of a public address is told in the same words.
-	sentences[sendsAll("closed", "http://hook.example:81/", "generic").Error] = true
-	if len(sentences) != 1 {
-		t.Errorf("ORG-AC28 the test of a webhook has more than one sentence: %q", slices.Collect(maps.Keys(sentences)))
+	called[sendsAll("closed", "http://hook.example:81/", "generic")] = true
+	if len(called) != 1 || len(atTheField) != 1 {
+		t.Errorf("ORG-AC28 the test of a webhook has more than one sentence: %q, and at its field %q", slices.Collect(maps.Keys(called)), slices.Collect(maps.Keys(atTheField)))
+	}
+
+	for test := range ofOurOwn {
+		if !called[test] && !atTheField[test] {
+			t.Errorf("ORG-AC28 of the service's own address a third sentence is told: %q", test)
+		}
 	}
 
 	for _, format := range []string{"generic", "slack", "discord"} {
-		if test := sendsAll("out-"+format, "http://hook.example/", format); !test.Success {
-			t.Errorf("ORG-AC28 a public address, %s: the test says %q", format, test.Error)
+		if test := sendsAll("out-"+format, "http://hook.example/", format); !strings.Contains(test, cameThrough) {
+			t.Errorf("ORG-AC28 a public address, %s: the test says %q", format, test)
 		}
 	}
 	want := 3 * each
@@ -224,24 +240,91 @@ var keepsASender = astcheck.Detector{
 	},
 }
 
-// callsOut are the places where a file makes a sender of webhooks without a guard, or calls
-// another computer over HTTP by itself.
+const reachPkg = "github.com/barancezayirli/formward/internal/reach"
+
+// outwards are the ways of Go to reach another computer, by the package that has them.
+var outwards = map[string][]string{
+	"net/http":   {"Client", "DefaultClient", "Transport", "DefaultTransport", "Get", "Head", "Post", "PostForm"},
+	"net":        {"Dial", "DialTimeout", "DialTCP", "DialUDP", "DialIP", "DialUnix", "Dialer"},
+	"crypto/tls": {"Dial", "DialWithDialer", "Dialer"},
+	"net/smtp":   {"Dial", "SendMail"},
+	webhookPkg:   {"NewSender", "Sender"},
+}
+
+// callsOut are the places where a file makes a sender of webhooks without a guard, opens a
+// guard, or calls another computer by itself. To be given a client, or to keep one, is none:
+// whoever made it is seen where they did.
 func callsOut(f *ast.File) (at []token.Pos) {
-	webhooks := astcheck.ImportedAs(f, webhookPkg)
-	web := astcheck.ImportedAs(f, "net/http")
-	ast.Inspect(f, func(n ast.Node) bool {
-		s, ok := n.(*ast.SelectorExpr)
-		if !ok {
-			return true
+	out := map[string][]string{}
+	for path, names := range outwards {
+		for name := range astcheck.ImportedAs(f, path) {
+			out[name] = append(out[name], names...)
 		}
-		from, ok := s.X.(*ast.Ident)
-		if ok && (webhooks[from.Name] && (s.Sel.Name == "NewSender" || s.Sel.Name == "Sender") ||
-			web[from.Name] && slices.Contains([]string{"Client", "DefaultClient", "Transport", "DefaultTransport", "Get", "Head", "Post", "PostForm"}, s.Sel.Name)) {
-			at = append(at, s.Pos())
+	}
+	guards := astcheck.ImportedAs(f, reachPkg)
+	of := func(n ast.Node) (from, name string) {
+		if s, ok := n.(*ast.SelectorExpr); ok {
+			if x, ok := s.X.(*ast.Ident); ok {
+				return x.Name, s.Sel.Name
+			}
+		}
+		return "", ""
+	}
+	given := map[ast.Node]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Field:
+			ast.Inspect(n.Type, func(n ast.Node) bool {
+				if to, ok := n.(*ast.StarExpr); ok {
+					if from, name := of(to.X); from != "" && (name == "Client" || name == "Dialer") {
+						given[to.X] = true
+					}
+				}
+				return true
+			})
+		case *ast.SelectorExpr:
+			if from, name := of(n); !given[n] && slices.Contains(out[from], name) {
+				at = append(at, n.Pos())
+			}
+		case *ast.CompositeLit:
+			if from, name := of(n.Type); !guards[from] || name != "Guard" {
+				return true
+			}
+			for _, e := range n.Elts {
+				part, named := e.(*ast.KeyValueExpr)
+				if !named {
+					at = append(at, e.Pos()) // the first of them is Open
+					break
+				}
+				if key, ok := part.Key.(*ast.Ident); ok && key.Name == "Open" {
+					at = append(at, part.Pos())
+				}
+			}
+		case *ast.AssignStmt:
+			for i, to := range n.Lhs {
+				if s, ok := to.(*ast.SelectorExpr); ok && s.Sel.Name == "Open" && opens(s.X, n.Rhs[min(i, len(n.Rhs)-1)], len(guards) > 0) {
+					at = append(at, s.Pos())
+				}
+			}
 		}
 		return true
 	})
 	return at
+}
+
+// opens says whether of.Open = to can open a guard. Other things have an Open too: a page, a
+// till, and the options of the accounts, whose Open is a function.
+func opens(of, to ast.Expr, knowsGuards bool) bool {
+	name := ""
+	switch of := of.(type) {
+	case *ast.Ident:
+		name = of.Name
+	case *ast.SelectorExpr:
+		name = of.Sel.Name
+	}
+	_, does := to.(*ast.FuncLit)
+	yes, _ := to.(*ast.Ident)
+	return !does && (knowsGuards || strings.EqualFold(name, "guard") || yes != nil && yes.Name == "true")
 }
 
 var reachesOut = astcheck.Detector{
@@ -253,9 +336,24 @@ var reachesOut = astcheck.Detector{
 		"a client":               "package a\nimport \"net/http\"\nvar b = &http.Client{}\n",
 		"the client of all":      "package a\nimport \"net/http\"\nfunc b() { http.DefaultClient.Do(nil) }\n",
 		"in one step":            "package a\nimport \"net/http\"\nfunc b() { http.Post(\"\", \"\", nil) }\n",
+		"a new client":           "package a\nimport \"net/http\"\nvar b = new(http.Client)\n",
+		"a client that is there": "package a\nimport \"net/http\"\ntype b struct { c http.Client }\n",
+		"a connection":           "package a\nimport \"net\"\nfunc b() { net.Dial(\"tcp\", \"\") }\n",
+		"a dialer":               "package a\nimport \"net\"\nvar b = net.Dialer{}\n",
+		"a connection with TLS":  "package a\nimport \"crypto/tls\"\nfunc b() { tls.Dial(\"tcp\", \"\", nil) }\n",
+		"a mail":                 "package a\nimport \"net/smtp\"\nfunc b() { smtp.SendMail(\"\", nil, \"\", nil, nil) }\n",
+		"an open guard":          "package a\nimport \"github.com/barancezayirli/formward/internal/reach\"\nvar b = reach.Client(reach.Guard{Open: true})\n",
+		"an open one, unnamed":   "package a\nimport \"github.com/barancezayirli/formward/internal/reach\"\nvar b = reach.Guard{true, nil, nil, nil, nil}\n",
+		"one opened later":       "package a\nfunc b(c hosting) { c.guard.Open = c.home }\n",
+		"one of another name":    "package a\nfunc b(c hosting) { c.network.Open = true }\n",
 	},
 	Negative: map[string]string{
-		"a guarded sender": "package a\nimport \"github.com/barancezayirli/formward/internal/webhook\"\nvar b = webhook.NewGuardedSender(webhook.Guard{})\n",
+		"a guarded sender": "package a\nimport \"github.com/barancezayirli/formward/internal/webhook\"\nvar b = webhook.NewGuardedSender(c)\n",
+		"a guarded client": "package a\nimport \"github.com/barancezayirli/formward/internal/reach\"\nvar b = reach.Client(reach.Guard{Own: nil})\n",
+		"to be given one":  "package a\nimport \"net/http\"\ntype b struct { c *http.Client }\nfunc d(c *http.Client) {}\n",
+		"another Open":     "package a\nimport \"github.com/barancezayirli/formward/internal/reach\"\nvar g reach.Guard\nfunc b(c options) { c.Open = func() {} }\n",
+		"an open page":     "package a\nfunc b(c page) { c.Open = false }\n",
+		"to listen":        "package a\nimport \"net\"\nfunc b() { net.Listen(\"tcp\", \"\") }\n",
 		"a route":          "package a\nimport \"net/http\"\nfunc c(r router, w http.ResponseWriter) { r.Post(\"/\", nil); r.Get(\"/\", nil) }\n",
 	},
 }
@@ -337,15 +435,17 @@ var leavesItsGuard = astcheck.Detector{
 // TestWhoeverSendsAWebhookIsKnown reads the whole program: which handlers keep a sender, so
 // that the test above goes every way, and who makes one or calls out beside it. The door is
 // given a guard and no sender, so that there is none without.
-func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28
+func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28, ACT-AC49
 	t.Parallel()
 	keepsASender.Verify(t)
 	reachesOut.Verify(t)
 	leavesItsGuard.Verify(t)
-	astcheck.Declared(t, ".", webhookPkg+".Sender", webhookPkg+".NewSender", handlerPkg+".WebhookSender")
+	astcheck.Declared(t, ".", webhookPkg+".Sender", webhookPkg+".NewSender", reachPkg+".Guard", reachPkg+".Client", handlerPkg+".WebhookSender")
 	may := map[string]string{
 		"main.go":                     "an install, whose webhook may lead into the home network",
-		"internal/webhook/webhook.go": "it is the sender",
+		"internal/webhook/webhook.go": "it makes the sender of an install",
+		"internal/reach/guard.go":     "it is the guard",
+		"internal/mail/smtp.go":       "it calls the mail server, which whoever runs the program chose",
 		"internal/screen/internal/score/maketable/main.go": "it is a tool, and no part of the program",
 	}
 	// It has a guard of its own, and may reach out through that alone. It asks one address, which
@@ -435,18 +535,15 @@ func TestTheServiceThatIsStartedSendsNothingInside(t *testing.T) { // ORG-AC28
 		if a := sends(site, "/f/"+format, i, url.Values{"message": {"Hello zz-" + format}}); a.status != http.StatusOK {
 			t.Errorf("ORG-AC28 %s: the visitor is answered %d, %v", format, a.status, a.err)
 		}
-		resp, err := owner.client.Post(site+rootOf(o.acme)+"/admin/forms/"+format+"/test-webhook", "application/x-www-form-urlencoded", nil)
+		kind := strings.Replace(format, "generic", "webhook", 1)
+		resp, err := owner.client.PostForm(site+rootOf(o.acme)+"/admin/forms/"+format+"/after/new/"+kind, url.Values{"target": {home}, "do": {"test"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var told struct {
-			Success bool
-			Error   string
-		}
-		err = json.NewDecoder(resp.Body).Decode(&told)
+		page, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if err != nil || told.Success || told.Error == "" {
-			t.Errorf("ORG-AC28 %s: the test says success %v, %q, %v", format, told.Success, told.Error, err)
+		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(page), `aria-invalid="true"`) || strings.Contains(string(page), cameThrough) {
+			t.Errorf("ORG-AC28 %s: the test is answered %d, %v, and not at the field: %.300q", format, resp.StatusCode, err, page)
 		}
 	}
 	p.stops(t, site, syscall.SIGTERM)
@@ -454,8 +551,8 @@ func TestTheServiceThatIsStartedSendsNothingInside(t *testing.T) { // ORG-AC28
 	if n := came.Load(); n != 0 {
 		t.Errorf("ORG-AC28 %d connections came to a server on this computer, want none", n)
 	}
-	if said := p.logged(); strings.Count(said, "not a public") != 6 {
-		t.Errorf("ORG-AC28 the log does not say 6 times that the address is not a public one:\n%s", said)
+	if said := p.logged(); strings.Count(said, "not a public") < 3 { // of each message; what is refused at a field may say nothing
+		t.Errorf("ORG-AC28 the log does not say 3 times that the address is not a public one:\n%s", said)
 	}
 	if messages := messagesIn(t, p.data("orgs", o.acme+".db")); !slices.ContainsFunc(messages, func(m string) bool { return strings.Contains(m, "zz-slack") }) {
 		t.Errorf("ORG-AC28 the messages that are stored are %q", messages)

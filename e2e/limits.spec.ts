@@ -83,7 +83,7 @@ test('ORG-AC25: a box among the fields stands as far from the next one as they d
   const page = await (await browserOf(ada)).newPage();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ['/admin/forms/new', '/admin/forms/acme-form/edit', '/admin/waitlists/acme-list/edit']) {
+    for (const path of ['/admin/waitlists/acme-list/edit']) { // a form's Basics has no field below it, and a new one neither
       await page.goto(hosted.at('Acme', path));
       const box = notices(page).filter({ hasText: 'Email is not in your plan' });
       await expect(box, path).toHaveCount(1);

@@ -19,7 +19,14 @@ type Limits struct {
 	id    string
 	store *store.Store
 	work  *underway.Work
+	notes *underway.Work // of what notes a step in the main database
 	now   func() time.Time
+	// What holds the note of a step for a message that is coming, and what takes it away
+	// (Background.notesSteps). nil is none of it.
+	coming, writing func() (over func())
+	ran             func()
+	// deleted says that the organization is being deleted (Background.notesSteps). nil is never.
+	deleted func() bool
 
 	copies underway.Latest[struct{}] // the months whose tally is waiting to be read
 	// reading is held from reading a tally until it is handed on, so that a later reading
@@ -35,7 +42,7 @@ func NewLimits(main *service.Main, id string, s *store.Store, work *underway.Wor
 	if now == nil {
 		now = time.Now
 	}
-	return &Limits{main: main, id: id, store: s, work: work, now: now, reading: make(chan struct{}, 1)}
+	return &Limits{main: main, id: id, store: s, work: work, notes: work, now: now, reading: make(chan struct{}, 1)}
 }
 
 // inForce is what holds now. ok is false where that can't be read, which the log says.
@@ -46,6 +53,13 @@ func (l *Limits) inForce() (may plan.InForce, ok bool) {
 		return plan.InForce{}, false
 	}
 	return may, true
+}
+
+// Feature says whether the plan has one, and known is false where that can't be read
+// (handler.Featured).
+func (l *Limits) Feature(f plan.Feature) (has, known bool) {
+	may, ok := l.inForce()
+	return ok && may.Has(f), ok
 }
 
 // Allowance is what holds now: as many held messages can be read in a month as the plan
@@ -60,8 +74,66 @@ func (l *Limits) Allowance() store.Allowance {
 
 // allows is the Allowance of what is in force, at a moment.
 func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
-	return store.Allow(at, may.Messages, may.Messages, may.HeldDays)
+	a := store.Allow(at, may.Messages, may.Messages, may.HeldDays)
+	if !may.Has(plan.Freebie) {
+		a = a.WithoutFreebie()
+	}
+	return a
 }
+
+// StepsDue notes in the main database that a step of a message is to be done then, so that the
+// organization is opened for it (handler.NotesTries). One that can't be noted holds up no
+// message: the night finds it.
+func (l *Limits) StepsDue(at time.Time) {
+	// The write is counted too: it may end after the message it is for, and nobody else
+	// would then take the note away.
+	written := held(l.writing)
+	noted := make(chan struct{})
+	l.notes.Go("", func() {
+		defer close(noted)
+		defer written()
+		if err := l.main.StepsDue(l.id, at); err != nil {
+			log.Printf("organization %s: %v", l.id, err)
+		}
+	})
+	// Another may have the turn to write to the main database for long.
+	select {
+	case <-noted:
+	case <-time.After(noteWithin):
+	}
+}
+
+// Coming is StepsDue for a message that is about to be let in (handler.NotesTries): until
+// over is called, nobody takes the note away.
+func (l *Limits) Coming(at time.Time) (over func()) {
+	stored := held(l.coming)
+	l.StepsDue(at)
+	return func() {
+		stored()
+		l.Ran()
+	}
+}
+
+// Ran takes the note of steps away where nothing waits any more (handler.NotesTries).
+func (l *Limits) Ran() {
+	if l.ran != nil {
+		l.ran()
+	}
+}
+
+// held holds the note of steps by what by counts, until over is called.
+func held(by func() (over func())) (over func()) {
+	if by == nil {
+		return func() {}
+	}
+	return by()
+}
+
+// Halted says that no further step of the organization is to be begun (handler.Halts).
+func (l *Limits) Halted() bool { return l.deleted != nil && l.deleted() }
+
+// noteWithin is how long whoever has a note made waits for it.
+const noteWithin = time.Second
 
 // Now is the service's clock.
 func (l *Limits) Now() time.Time { return l.now() }

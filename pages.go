@@ -142,6 +142,22 @@ func staticHandler(hosted bool) http.Handler {
 	}))
 }
 
+// embedScript is the script that other websites load. It is kept for an hour, so that a changed
+// one reaches every site by then: it has no version in its address.
+func embedScript(w http.ResponseWriter, _ *http.Request) {
+	script, err := staticFS.ReadFile("static/embed.js")
+	if err != nil {
+		log.Printf("embed script: %v", err)
+		http.Error(w, "not available", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	if _, err := w.Write(script); err != nil {
+		log.Printf("embed script: %v", err) // the browser has gone
+	}
+}
+
 // without is a folder of files that does not list one of them, and unless opens is as if
 // that one were not there.
 type without struct {

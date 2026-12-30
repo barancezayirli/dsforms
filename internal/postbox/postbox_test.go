@@ -114,6 +114,63 @@ func TestWhatLoadsOrLeadsAwayIsFound(t *testing.T) {
 	}
 }
 
+// TestAnotherWayOutIsFound: an email with the way out is as it should be, and each of these is not.
+func TestAnotherWayOutIsFound(t *testing.T) { // ACT-R20
+	t.Parallel()
+	const site, owners = "https://forms.example.com", "https://ours.example/places"
+	const link, another = site + "/w/w1/leave/k3yOfHannah-_0123456789", site + "/w/w1/leave/k3yOfSomebodyElse012345"
+	read := func(source, plain string, head ...string) Email {
+		page, err := Parse("<html><body>" + source + "</body></html>")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := Email{Text: plain, HTML: source, Page: page, Header: map[string][]string{}}
+		for _, line := range head {
+			name, value, _ := strings.Cut(line, ": ")
+			e.Header[name] = append(e.Header[name], value)
+		}
+		return e
+	}
+	const page, plain = `<a href="` + owners + `">x</a> <a href="` + link + `">Leave the list</a>`, "See " + owners + "\n\nLeave the list: " + link
+	to, post := "List-Unsubscribe: <"+link+">", "List-Unsubscribe-Post: List-Unsubscribe=One-Click"
+	if leads, faults := read(page, plain, to, post).wayOut(site, []string{owners}); leads != link || len(faults) > 0 {
+		t.Errorf("a good one leads to %q, with %q", leads, faults)
+	}
+	const onHTTP = "http://forms.example.com"
+	if _, faults := read(strings.ReplaceAll(page, site, onHTTP), strings.ReplaceAll(plain, site, onHTTP)).wayOut(onHTTP, []string{owners}); len(faults) > 0 {
+		t.Errorf("a good one on http has %q", faults)
+	}
+	if _, faults := read(page+" Made with Formward", plain+"\n\nMade with Formward\n", to, post).wayOut(site, []string{owners}); len(faults) > 0 {
+		t.Errorf("a good one with our name at its end has %q", faults)
+	}
+	for what, e := range map[string]Email{
+		"our name twice":            read(page, plain+"\n\nMade with Formward\n\nMade with Formward", to, post),
+		"our name on its line":      read(page, plain+" Made with Formward", to, post),
+		"our name, and more":        read(page, plain+"\n\nMade with Formward\n\nMore", to, post),
+		"our name and a link":       read(page+`<a href="https://ours.example">Made with Formward</a>`, plain+"\n\nMade with Formward", to, post),
+		"no link":                   read("x", plain, to, post),
+		"the owner's alone":         read(`<a href="`+owners+`">x</a>`, plain, to, post),
+		"one more link":             read(`<a href="https://evil.example">x</a>`+page, plain, to, post),
+		"the owner's lost":          read(`<a href="`+link+`">Leave the list</a>`, plain, to, post),
+		"another site":              read(strings.ReplaceAll(page, site, "https://evil.example"), plain, to, post),
+		"no key":                    read(strings.ReplaceAll(page, "k3yOfHannah-_0123456789", ""), plain, to, post),
+		"the plain one of another":  read(page, strings.ReplaceAll(plain, link, another), to, post),
+		"the plain one without it":  read(page, "See "+owners, to, post),
+		"something after it":        read(page, plain+"\nMore", to, post),
+		"it twice":                  read(page+" Leave the list", plain, to, post),
+		"the site once more":        read(page+" forms.example.com", plain, to, post),
+		"the site in the plain one": read(page, "At forms.example.com. "+plain, to, post),
+		"no head":                   read(page, plain),
+		"half a head":               read(page, plain, to),
+		"the head of another":       read(page, plain, "List-Unsubscribe: <"+another+">", post),
+		"the head twice":            read(page, plain, to, to, post),
+	} {
+		if _, faults := e.wayOut(site, []string{owners}); len(faults) == 0 {
+			t.Errorf("an email with %s is taken for a good one", what)
+		}
+	}
+}
+
 func TestTheServerKeepsWhatCameOverTheWire(t *testing.T) {
 	t.Parallel()
 	b := Open(t, &Box{Answer: func(m Mail) string {

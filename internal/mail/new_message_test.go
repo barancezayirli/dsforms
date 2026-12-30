@@ -79,8 +79,8 @@ func TestTheEmailAboutANewMessage(t *testing.T) {
 	}
 }
 
-// ORG-AC36, ORG-R20: whoever is nobody in the organization can open none of its pages, so the
-// email leads to none and says what is not in it.
+// ORG-AC36, ORG-R20, ACT-AC47: whoever is nobody in the organization can open none of its pages, so
+// the email leads to none and says what is not in it. Its one link ends these emails.
 func TestTheEmailToAnAddressOutside(t *testing.T) {
 	t.Parallel()
 	const why, rest = "You get this because you said yes to the messages of “Acme”.", "The rest is in Formward."
@@ -101,7 +101,7 @@ func TestTheEmailToAnAddressOutside(t *testing.T) {
 			m, box := mailer(t)
 			sub := ada
 			sub.Data = c.fields
-			if err := m.SendNotificationOutside(store.Form{ID: "f1", Name: "Quote request", EmailTo: "sales@lind.example"}, sub, "“Acme”"); err != nil {
+			if err := m.SendNotificationOutside(store.Form{ID: "f1", Name: "Quote request", EmailTo: "sales@lind.example"}, sub, "“Acme”", endsThem); err != nil {
 				t.Fatal(err)
 			}
 			e := box.Only(t)
@@ -115,10 +115,8 @@ func TestTheEmailToAnAddressOutside(t *testing.T) {
 					t.Errorf("ORG-AC36 the %s version says %d times that there is more, want %d:\n%s", version, n, c.rests, text)
 				}
 			}
-			e.LoadsNothing(t)
-			if links := e.Page.Links(); len(links) > 0 {
-				t.Errorf("ORG-AC36 it leads to %q, want nowhere", links)
-			}
+			e.LoadsNothing(t, endsThem)
+			endsIn(t, e, endsThem)
 		})
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Emails about new messages go to people in the organization, and to any other address only
@@ -72,7 +73,7 @@ func (w *writesTo) form(of, id string) string {
 func (w *writesTo) saves(v *visitor, form, email string) answer {
 	w.t.Helper()
 	return w.honest(func() answer {
-		return v.press(v.at("/forms/"+form+"/edit"), "Save changes", typing{"Notify address": email})
+		return v.press(v.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": email})
 	}, v)
 }
 
@@ -295,7 +296,7 @@ func TestAnAddressOfNobodyHereIsAskedFirst(t *testing.T) { // ORG-AC36, ORG-R20,
 	}
 	linkIn(t, e)
 
-	made := plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made now", "Notify address": "new@lind.example"})))
+	made := plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made now", "Send an email to": "new@lind.example"})))
 	asSaid(t, "ORG-R20", "a new form with a stranger's address", notices(made), "We sent a link to new@lind.example.")
 	if n := w.to("new@lind.example"); n != 1 {
 		t.Errorf("ORG-R20 %d emails went to the address of a new form, want the one with the link", n)
@@ -764,7 +765,7 @@ func TestManyPressesAtOnceSendThreeLinks(t *testing.T) { // ORG-AC36, design E17
 	hands := make([]*visitor, many)
 	for n := range presses {
 		v := w.as(w.ada, w.acme)
-		at, fields := v.fills(v.at("/forms/"+w.form(w.acme, fmt.Sprint("form-", n))+"/edit"), "Save changes", typing{"Notify address": stranger})
+		at, fields := v.fills(v.at("/forms/"+w.form(w.acme, fmt.Sprint("form-", n))+"/edit"), "Save changes", typing{"Send an email to": stranger})
 		hands[n], presses[n] = v, func() answer { return v.post(at, fields) }
 	}
 	after := make([]answer, many)
@@ -802,19 +803,24 @@ func TestManyPressesAtOnceSendThreeLinks(t *testing.T) { // ORG-AC36, design E17
 	}
 }
 
-// TestALinkThatTheMailServerRefused was not sent: the settings don't say so, the button sends
-// it, and it counts for nothing.
-func TestALinkThatTheMailServerRefused(t *testing.T) { // ORG-AC36, design E17
-	t.Parallel()
-	var deaf atomic.Bool
+// refusesMail is newWritesTo with a mail server that takes no email while deaf is set.
+func refusesMail(t *testing.T) (w *writesTo, deaf *atomic.Bool) {
+	t.Helper()
+	deaf = &atomic.Bool{}
 	box := postbox.Open(t, &postbox.Box{Step: func(step string) string {
 		if step == "RCPT" && deaf.Load() {
 			return "550 no such person"
 		}
 		return ""
 	}})
-	h := theService(t, func(d *hostedDeps) { d.sendsTo(box); withContact(d) })
-	w := &writesTo{hosted: h, t: t, mails: box}
+	return &writesTo{hosted: theService(t, func(d *hostedDeps) { d.sendsTo(box); withContact(d) }), t: t, mails: box}, deaf
+}
+
+// TestALinkThatTheMailServerRefused was not sent: the settings don't say so, the button sends
+// it, and it counts for nothing.
+func TestALinkThatTheMailServerRefused(t *testing.T) { // ORG-AC36, design E17
+	t.Parallel()
+	w, deaf := refusesMail(t)
 	ada := w.as(w.ada, w.acme)
 	form := w.form(w.acme, "quotes")
 	w.deaf = true
@@ -843,6 +849,84 @@ func TestALinkThatTheMailServerRefused(t *testing.T) { // ORG-AC36, design E17
 	w.message(form, "zz-taken.")
 	if w.told("zz-taken.") != 1 {
 		t.Errorf("ORG-AC36 the link that went at last does not work: %d emails", w.told("zz-taken."))
+	}
+}
+
+// TestThePageSaysOneThingOfALinkThatWasRefused: the mail server refuses it before the next page is
+// opened, which then says that it could not be sent, and not that it was sent too.
+func TestThePageSaysOneThingOfALinkThatWasRefused(t *testing.T) { // ORG-AC36, ACT-R3, design E17
+	t.Parallel()
+	w, deaf := refusesMail(t)
+	ada := w.as(w.ada, w.acme)
+	form := w.form(w.acme, "quotes")
+	deaf.Store(true)
+	ada.lands(ada.press(ada.adds(form, kindNamed(store.StepEmail)), saveAction, typing{"To": stranger}))
+	w.settled() // until it is refused the link is out, and the button has the name for that
+	for _, press := range []struct {
+		what  string
+		on    func() answer
+		saves bool
+	}{
+		{"the button of the step", func() answer { return ada.press(ada.opensStep(form, 1), sendLink, nil) }, false},
+		{"the button of Basics", func() answer { return ada.press(ada.at("/forms/"+form+"/edit"), sendLink, nil) }, false},
+		{"another address in Basics", func() answer {
+			return ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": "zz-other@lind.example"})
+		}, true},
+	} {
+		sent := press.on()
+		w.settled() // the server has refused it by now
+		says := plainly(ada.lands(sent)).reads()
+		if !strings.Contains(says, "The link could not be sent.") || strings.Contains(unquoted(says), "We sent a link") {
+			t.Errorf("ORG-AC36 after %s, whose link was refused, the page says %.700q; want that it could not be sent, and nothing else of it", press.what, says)
+		}
+		if press.saves && !strings.Contains(says, "Saved.") {
+			t.Errorf("ORG-AC36 after %s the page does not say that it is saved: %.700q", press.what, says)
+		}
+	}
+	if n := len(newLetters(w.mails)); n != 0 {
+		t.Fatalf("the mail server took %d emails, so this tests nothing", n)
+	}
+}
+
+// TestALinkIsAskedForOnlyWhereTheAddressWasSaved: a page saves nothing of its address where that is not
+// changed, or was changed elsewhere, and so nobody is asked, and the page says nothing of a link.
+func TestALinkIsAskedForOnlyWhereTheAddressWasSaved(t *testing.T) { // ORG-AC36, ACT-AC4, review N3
+	t.Parallel()
+	const gone, theirs, typed = "zz-gone@lind.example", "zz-theirs@lind.example", "zz-typed@lind.example"
+	named, another := typing{"Name": "zz-new"}, typing{"Send an email to": typed}
+	for what, tc := range map[string]struct {
+		change func(s *store.Store, id string) error
+		sent   typing
+	}{
+		"the name alone, and it was removed":      {(*store.Store).RemoveStep, named},
+		"the name alone, and it was switched off": {(*store.Store).SwitchOffStep, named},
+		"the name alone, and it was changed":      {func(s *store.Store, id string) error { return s.RetargetStep(id, theirs) }, named},
+		"another, and it was removed":             {(*store.Store).RemoveStep, another},
+		"another, and it was changed":             {func(s *store.Store, id string) error { return s.RetargetStep(id, theirs) }, another},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w := newWritesTo(t)
+			ada := w.as(w.ada, w.acme)
+			form, id := w.form(w.acme, "quotes"), ""
+			w.in(w.acme, func(s *store.Store) { id = ofSteps(t, s, form, "email "+gone)[0] })
+			basics, step := ada.at("/forms/"+form+"/edit"), ada.opensStep(form, 1)
+			w.in(w.acme, func(s *store.Store) {
+				if err := tc.change(s, id); err != nil {
+					t.Fatal(err)
+				}
+			})
+			asked := func(where string, after answer) {
+				t.Helper()
+				if n := w.links(); n != 0 || strings.Contains(unquoted(notices(after)), claims) {
+					t.Errorf("ORG-AC36 %s: %d links went, to %s, %s and %s: %d, %d, %d; and the page says %q", where, n, gone, theirs, typed, w.to(gone), w.to(theirs), w.to(typed), notices(after))
+				}
+			}
+			asked("Basics is saved", plainly(ada.lands(ada.press(basics, "Save changes", tc.sent))))
+			if strings.HasSuffix(what, "removed") {
+				asked("the step that is gone is saved", plainly(ada.lands(ada.press(step, saveAction, typing{"To": typed}))))
+			}
+		})
 	}
 }
 
@@ -1180,7 +1264,7 @@ func TestAnOrganizationPutBackFromACopy(t *testing.T) { // ORG-AC36, ORG-AC31, P
 	w.saves(ada, gone, "other@lind.example")
 	unknown := w.form(w.acme, "unknown")
 	w.in(w.acme, func(s *store.Store) { // as one is on it whose account is gone since
-		if _, err := s.DB().Exec("UPDATE forms SET email_to = 'lost@lind.example' WHERE id = ?", unknown); err != nil {
+		if _, err := s.DB().Exec(support.EmailTo("id = '"+unknown+"'", "lost@lind.example")); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -1318,7 +1402,7 @@ func TestAnInstallWritesToWhomeverItIsTold(t *testing.T) { // ORG-AC29
 	}
 	owner := admin(t, r)
 	settings := func() answer { return must(t, owner.get("/admin/forms/f1/edit"), http.StatusOK) }
-	after := owner.lands(owner.press(settings(), "Save changes", typing{"Notify address": stranger}))
+	after := owner.lands(owner.press(settings(), "Save changes", typing{"Send an email to": stranger}))
 	notSaid(t, "ORG-AC29", "an install", notices(after)+" "+settings().reads(), "We sent a link", "gets no emails yet", sendAgain)
 	must(t, newVisitor(t, r).post("/f/f1", url.Values{"message": {"zz-install"}}), http.StatusFound)
 	if e := box.Wait(t, 1)[0].Open(t); e.To.Address != stranger || !strings.Contains(e.Text, "zz-install") {
@@ -1331,7 +1415,8 @@ func TestAnInstallWritesToWhomeverItIsTold(t *testing.T) { // ORG-AC29
 }
 
 // TestTheEmailToAStrangerLeadsNowhere: whoever said yes and is nobody in the organization has no
-// page to open. Their email says why it comes, and where the rest of a long message is; to
+// page to open: its one link ends these emails (T45 of phase 4). Their email says why it comes, and
+// where the rest of a long message is; to
 // everybody else it is as it was, on the service and on an install (internal/mail).
 func TestTheEmailToAStrangerLeadsNowhere(t *testing.T) { // ORG-AC36, ORG-R20
 	t.Parallel()
@@ -1381,10 +1466,7 @@ func TestTheEmailToAStrangerLeadsNowhere(t *testing.T) { // ORG-AC36, ORG-R20
 					t.Errorf("%s says %d times %q, want %d: %s", item, n, rest, want, text)
 				}
 			}
-			if links := e.Page.Links(); len(links) > 0 {
-				t.Errorf("ORG-AC36 to %s, %s, it leads to %q, want nowhere", to, what, links)
-			}
-			e.LoadsNothing(t)
+			e.LoadsNothing(t, site+endLink(t, e))
 			if e.Subject != "[Formward] New submission: Form "+form {
 				t.Errorf("ORG-AC36 to %s the subject is %q", to, e.Subject)
 			}

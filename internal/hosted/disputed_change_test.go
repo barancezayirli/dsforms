@@ -19,7 +19,7 @@ import (
 // failed_crossing_test.go, paid_back_test.go, turn_grid_test.go and turn_wish_test.go.
 
 // aDispute is what they had, what a change made of it whose payment is disputed, and what is said of the
-// day on which it goes.
+// day on which it goes. What stops with each other plan is in hosted_stops_test.go in the root.
 type aDispute struct {
 	came, to              []string
 	notice, onPage, email string
@@ -36,7 +36,7 @@ var disputes = map[string]aDispute{
 		"then you go back to the Small plan.", "zz-name 0 goes back to the Small plan. Nothing is deleted.",
 		"Boxworks goes back to the Small plan, and nothing is deleted."},
 	"a plan beside Email alone": {[]string{"mail"}, []string{"small", "mail"},
-		"then you go back to the Start plan.", "zz-name 0 goes back to the Start plan. Nothing is deleted.",
+		"then you go back to the Start plan.", "zz-name 0 goes back to the Start plan. Agents stop. Nothing is deleted.",
 		"Boxworks goes back to the Start plan, and nothing is deleted."},
 }
 
@@ -395,7 +395,7 @@ func TestTheMonthIsDisputedBesideAChange(t *testing.T) { // PAY-D10, design E32,
 		b.changesTo(b.standing(0).Subscription, "big", "mail")
 		b.hearsAll()
 		b.lastsUntilDone()
-		b.reads("N2", b.opens(ada, toFix), "The payment of April 1 is disputed", "April 15 zz-name 0 goes to the Start plan and email stops. Nothing is deleted.", "not: goes back")
+		b.reads("N2", b.opens(ada, toFix), "The payment of April 1 is disputed", "April 15 zz-name 0 goes to the Start plan. Email and agents stop. Nothing is deleted.", "not: goes back")
 	})
 }
 

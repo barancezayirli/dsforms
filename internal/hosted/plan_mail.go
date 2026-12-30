@@ -7,10 +7,13 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -29,7 +32,7 @@ func (b *Background) mayMail(organization string) (emails int, err error) {
 	case err != nil:
 		return 0, handler.ErrHeldBack
 	case may.Emails == 0:
-		return 0, handler.ErrLeftOut
+		return 0, handler.LeftOut{Reason: store.WhyPlan, Said: "The plan has no emails"}
 	}
 	return may.Emails, nil
 }
@@ -65,7 +68,7 @@ func (b *Background) oneEmail(organization string, emails int) (went func(handed
 	case err != nil:
 		return nil, handler.ErrHeldBack
 	case !ok:
-		return nil, handler.ErrLeftOut
+		return nil, handler.LeftOut{Reason: store.WhyUsedUp, Said: "The emails of the month are used up"}
 	}
 	few := plan.Room{Of: emails, Used: used}.Near()
 	return func(handed bool) {
@@ -227,26 +230,77 @@ type planned struct {
 	noted func(handler.Waiting)
 }
 
+// withContext is what of the Emails of the program ends a send with a context.
+type withContext interface {
+	Sending(ctx context.Context) func(store.Form, store.Submission) error
+	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string, string) error
+}
+
+// SendLetter ends with ctx where the program's sender can end a letter (handler.LetterEnder).
+func (e endsWith) SendLetter(to, subject string, l letter.Letter) error {
+	if ends, can := e.Emails.(handler.LetterEnder); can {
+		return ends.SendingLetter(e.ctx)(to, subject, l)
+	}
+	return e.Emails.SendLetter(to, subject, l)
+}
+
+// Within is p for one send of a message, which the end of ctx ends where the sender of the
+// program can be ended (handler.ContextNotifier).
+func (p planned) Within(ctx context.Context) handler.Notifier {
+	if ends, can := p.emails.(withContext); can {
+		p.emails = endsWith{p.emails, ends, ctx} // of this send alone: p is a copy
+	}
+	return p
+}
+
+// endsWith is the Emails of the program whose sends of a message end with ctx.
+type endsWith struct {
+	Emails
+	ends withContext
+	ctx  context.Context
+}
+
+func (e endsWith) SendNotification(form store.Form, sub store.Submission) error {
+	return e.ends.Sending(e.ctx)(form, sub)
+}
+
+func (e endsWith) SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error {
+	return e.ends.SendingOutside(e.ctx)(form, sub, organization, ends)
+}
+
 func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	emails, err := p.b.mayMail(p.organization)
 	if err != nil {
 		return err
 	}
-	outside, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt)
+	outside, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt, "may an address get the messages")
 	if err != nil {
 		return err
 	}
 	send := func() error { return p.emails.SendNotification(form, sub) }
-	if outside {
+	if outside != "" {
 		organization, err := p.b.o.Main.Organization(p.organization)
 		p.b.say("the name for an email of a message", p.organization, err)
 		if err != nil {
 			return handler.ErrHeldBack
 		}
-		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name)) }
+		// Without its link none goes, so the key is made first.
+		key, err := p.b.o.Main.NoticeEndKey(p.organization, outside)
+		p.b.say("the link that ends the emails of an address", p.organization, err)
+		if err != nil {
+			return handler.ErrHeldBack
+		}
+		ends := strings.TrimRight(p.b.o.Site, "/") + noticeEndPath + key
+		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name), ends) }
 	}
 	after, err := p.count(emails)
 	if err != nil {
+		return err
+	}
+	// Counting waits its turn to write, and meanwhile a no may have been answered, or a member
+	// taken out: what an address may get is read last, and what was counted is given back.
+	if _, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt, "may an address still get the messages"); err != nil {
+		after(err)
 		return err
 	}
 	err = send()
@@ -254,7 +308,30 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	return err
 }
 
-// SendLetter sends the confirmation of a sign-up. One address gets so many in a day, and
+// MayGive says whether the plan has the freebie, and whose name its email is of.
+func (p planned) MayGive() (brand string, err error) {
+	may, err := p.b.o.Main.InForce(p.organization)
+	var organization service.Organization
+	if err == nil {
+		organization, err = p.b.o.Main.Organization(p.organization)
+	}
+	p.b.say("may a freebie go out", p.organization, err)
+	switch {
+	case err != nil:
+		return "", handler.ErrHeldBack
+	case !may.Has(plan.Freebie):
+		return "", handler.LeftOut{Reason: store.WhyPlan, Said: "The plan has no freebie"}
+	}
+	return organization.Name, nil
+}
+
+// Brand is whose name an email of this organization is of.
+func (p planned) Brand() (string, error) {
+	organization, err := p.b.o.Main.Organization(p.organization)
+	return organization.Name, err
+}
+
+// SendLetter sends the confirmation of a sign-up, or the email of a freebie. One address gets so many in a day, and
 // beyond that none, also not later. One that was surely not handed over is not counted, by
 // the day or by the month.
 func (p planned) SendLetter(to, subject string, l letter.Letter) error {
@@ -264,7 +341,7 @@ func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 	}
 	back, ok := p.b.oneOfTheDay(p.organization, to)
 	if !ok {
-		return handler.ErrLeftOut
+		return handler.OutOfDay
 	}
 	after, err := p.count(emails)
 	if err != nil {
@@ -283,7 +360,7 @@ func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 // gives it back, for one that was surely not handed over.
 func (b *Background) oneOfTheDay(organization, to string) (back func(), ok bool) {
 	// The one of the organization first: what it refuses uses up nothing of the other.
-	whose := countedAs(to)
+	whose := sender.CountedBox(to)
 	ofOne, ok := b.welcomesOfOne.Try(whose + " " + organization)
 	if !ok {
 		return nil, false

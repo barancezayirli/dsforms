@@ -439,9 +439,15 @@ func TestTheOperationsPageNamesAllThatIsNotInASnapshot(t *testing.T) { // GRD-AC
 // dataTables are the tables a backup exists to keep. Together with
 // credentialTables they must name every table in the schema.
 var dataTables = []string{
-	"users", "forms", "submissions", "spam_signals", "filter_rules",
+	"users", "forms", "form_fields", "submissions", "spam_signals", "filter_rules",
 	"waitlists", "waitlist_entries", "broadcasts", "deliveries", "submissions_fts",
-	"tally", // it goes with the messages it counts
+	"tally",                                           // it goes with the messages it counts
+	"freebies", "freebie_files", "gifts", "gift_keys", // a key opens one freebie, and goes on working (ACT-AC39)
+	"settings",      // the switch of the name before visitors is as in the copy (ACT-R19)
+	"steps", "runs", // what waits in a copy is ended as it is restored (E44 of phase 4)
+	"connections",    // whoever has a backup has the key, and the guide says so (phase 4, §6)
+	"runs_taken_off", // goes with runs: whom the owner took off, or a later try would add them (T37)
+	"waitlist_left",  // who left a waitlist, or a restore would have them written to again (E54)
 }
 
 // TestEverySchemaTableIsClassified closes the gap the test above admits to: a

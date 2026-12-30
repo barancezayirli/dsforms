@@ -5,8 +5,10 @@ import { appThatAsks, callback, type Asks } from './asks.ts';
 export interface Seeded {
   /** A form that holds `message` and `held`. */
   form: { id: string; name: string };
-  /** A form nobody has written to. */
+  /** A form nobody has written to. Its visitors land on /thanks. */
   emptyForm: { id: string; name: string };
+  /** The step of `emptyForm` that says so. */
+  step: { id: string };
   /** A message in the inbox of `form`; `text` is what its visitor wrote. */
   message: { id: string; text: string };
   /** A message to `form` that waits in quarantine, and the address it says it is from. */
@@ -72,12 +74,14 @@ export async function seed(app: App, { text: typed, host, redirect } = plainly):
   if (signedIn.to.startsWith('/admin/login')) throw new Error('seed: the sign-in was refused');
   cookie = signedIn.cookies.map((c) => c.split(';')[0]).join('; ');
 
-  async function newForm(name: string) {
-    const { to } = await post('/admin/forms/new', { name });
-    return { id: found(to, /^\/admin\/forms\/([^/]+)\/edit$/, 'the new form'), name };
+  async function newForm(name: string, landing = '') {
+    const { to } = await post('/admin/forms/new', { name, redirect: landing });
+    return { id: found(to, /^\/admin\/forms\/([^/]+)\/[a-z]+$/, 'the new form'), name };
   }
   const form = await newForm(typed(`Contact ${tag}`));
-  const emptyForm = await newForm(typed(`Quiet ${tag}`));
+  const emptyForm = await newForm(typed(`Quiet ${tag}`), '/thanks');
+  // Without a link in the list only the tests of its page fail, and not all of them.
+  const step = { id: /\/after\/([0-9a-f-]{36})"/.exec((await call(`/admin/forms/${emptyForm.id}/after`, 200)).body)?.[1] ?? 'no-link' };
 
   // Each visitor writes from an address of their own, so none counts as the same one writing again.
   const submit = (fields: Record<string, string>) =>
@@ -127,6 +131,7 @@ export async function seed(app: App, { text: typed, host, redirect } = plainly):
   return {
     form,
     emptyForm,
+    step,
     message,
     held,
     waitlist: { ...list, email },

@@ -109,8 +109,8 @@
       text = target.innerText || target.textContent || '';
     }
     var done = function () {
+      sayOnButton(btn, 'Copied', 1500, '#ph-check');
       btn.setAttribute('aria-label', 'Copied');
-      sayOnButton(btn, 'Copied', 1500, function () { btn.setAttribute('aria-label', 'Copy'); });
     };
     // navigator.clipboard is undefined on any non-secure origin except
     // localhost, and this project explicitly supports plain-http deployments.
@@ -140,14 +140,21 @@
     sayOnButton(btn, 'Press ' + (navigator.platform.indexOf('Mac') === 0 ? '⌘C' : 'Ctrl+C'), 2500);
   }
 
-  // sayOnButton has a copy button say something else for a moment, and then what it said before.
-  function sayOnButton(btn, words, ms, after) {
+  // sayOnButton has a copy button say something else for a moment, with an icon of its own where
+  // one is given, and then what it said before. Pressed again meanwhile, the moment begins anew.
+  function sayOnButton(btn, words, ms, icon) {
     var label = $('[data-copy-label], .copy-label', btn) || btn;
-    var original = label.textContent;
+    var use = $('use', btn);
+    var was = btn.said || (btn.said = { words: label.textContent, icon: use && use.getAttribute('href') });
+    clearTimeout(was.timer);
+    btn.removeAttribute('aria-label');
     label.textContent = words;
-    setTimeout(function () {
-      label.textContent = original;
-      if (after) after();
+    if (use) use.setAttribute('href', icon || was.icon);
+    was.timer = setTimeout(function () {
+      btn.said = null;
+      btn.removeAttribute('aria-label');
+      label.textContent = was.words;
+      if (use) use.setAttribute('href', was.icon);
     }, ms);
   }
 
@@ -176,9 +183,12 @@
       // The question says how many, in the words the button came with.
       var many = b.getAttribute('data-confirm-many');
       if (many) {
-        b.setAttribute('data-confirm', checked.length === 1
+        // And where the link of one of them stops working with it.
+        var linked = checked.some(function (box) { return box.hasAttribute('data-linked'); });
+        b.setAttribute('data-confirm', (checked.length === 1
           ? b.getAttribute('data-confirm-one')
-          : many.replace('{n}', checked.length));
+          : many.replace('{n}', checked.length))
+          + (linked ? b.getAttribute('data-confirm-linked') : ''));
       }
     });
   }
@@ -202,3 +212,38 @@
     if (/[0-9]/.test(v) || /[^A-Za-z0-9]/.test(v)) score++;
     return Math.min(score, 4);
   }
+
+  /* — an address that is not named as the address ————————————————————————
+     Each row of the fields has the words, hidden. They show where its kind is Email and no row
+     has the name that data-not-theirs gives, as the server draws them. A screen reader is told
+     when they come at a field, and not again while they stay. */
+
+  // Where it is told. It is on the page from the start, since a status that is new says
+  // nothing, and outside what the page is of, so that the words stand there once.
+  var hintStatus = null;
+  if ($('[data-not-theirs]')) {
+    hintStatus = document.createElement('p');
+    hintStatus.classList.add('unseen');
+    hintStatus.setAttribute('role', 'status');
+    document.body.appendChild(hintStatus);
+  }
+
+  document.addEventListener('input', function (e) {
+    var form = closest(e.target, 'form');
+    var notes = form ? $$('[data-not-theirs]', form) : [];
+    if (!notes.length) return;
+    var named = $$('.line-name input', form).some(function (box) {
+      return withoutBlankEnds(box.value).toLowerCase() === notes[0].getAttribute('data-not-theirs');
+    });
+    var come = null;
+    notes.forEach(function (note) {
+      var kind = $('select', note.parentNode);
+      var was = note.hidden;
+      note.hidden = named || kind.value !== 'email';
+      if (was && !note.hidden) come = note;
+      if (note.hidden) kind.removeAttribute('aria-describedby');
+      else kind.setAttribute('aria-describedby', note.id);
+    });
+    if (come) hintStatus.textContent = come.textContent;
+    else if (notes.every(function (note) { return note.hidden; })) hintStatus.textContent = '';
+  });

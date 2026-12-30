@@ -152,7 +152,7 @@ func ofCustomer(ctx context.Context, what string, err error) error {
 // ours says whether an error is in our own words already.
 func ours(err error) bool {
 	var paid pay.PaidAlready
-	for _, kind := range []error{pay.ErrAway, pay.ErrMissing, pay.ErrRequest, pay.ErrChanged, pay.ErrNotActive, pay.ErrNothingToPay} {
+	for _, kind := range []error{pay.ErrAway, pay.ErrMissing, pay.ErrRequest, pay.ErrChanged, pay.ErrNotActive, pay.ErrNothingToPay, pay.ErrUnclosed} {
 		if errors.Is(err, kind) {
 			return true
 		}

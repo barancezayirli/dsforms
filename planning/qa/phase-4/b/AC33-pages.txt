@@ -1,0 +1,23 @@
+file freebie page: https://127.0.0.1:8355/f/e5b4d1b9-abcd-4b74-ad64-2b0cf6c3b907/thanks/<key> 
+   Thanks, that came through | Here is your freebie. We also send it to greta@example.com. | price-list.pdf | 1 KB | Download 
+  links: https://127.0.0.1:8355/f/e5b4d1b9-abcd-4b74-ad64-2b0cf6c3b907/thanks/<key>/file
+  downloaded price-list.pdf same bytes as uploaded
+  after refresh: Thanks, that came through | Here is your freebie. We also send it to greta@example.com. | price-list.pdf | 1 KB | Download
+  emails to greta: 1
+  subject: Your price list, Greta Gift 
+ Guide Club
+
+Your price list, Greta Gift
+
+Hi Greta Gift,
+
+Here is the price list you asked for.
+
+Download price-list.pdf: https://127.0.0.1:8355/f/e5b4d1b9-abcd-4b74-ad64-2b0cf6c3b907/thanks/<key>
+
+You get this because you filled in Guide Club
+
+link freebie page: Thanks, that came through | Here is your freebie. We also send it to lars@example.com. | The baking guide | downloads.example.com/guide | Open 
+  links: https://downloads.example.com/guide?x=1&y=2
+no email address: https://127.0.0.1:8355/f/e5b4d1b9-abcd-4b74-ad64-2b0cf6c3b907/thanks/<key> 
+   Thanks, that came through | Here is your freebie. | price-list.pdf | 1 KB | Download

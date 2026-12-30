@@ -72,7 +72,9 @@ func TestTheRoundLetsInBeforeItDeletes(t *testing.T) { // ORG-AC20, ORG-AC23, OR
 	f.excepts(0, plan.Change{Messages: number(3)})
 	f.fills(0, func(s *store.Store) error { // this month has none left
 		for i := range 3 {
-			if _, err := s.TakeSubmission(message(0, fmt.Sprint("m-x", i), night.Add(-2*day)), store.Allow(night.Add(-2*day), 3, 9, theirDays)); err != nil {
+			id := fmt.Sprint("m-x", i)
+			_, err := s.TakeSubmission(message(0, id, night.Add(-2*day)), store.Allow(night.Add(-2*day), 3, 9, theirDays))
+			if err := errors.Join(err, wasTold(s, id)); err != nil {
 				return err
 			}
 		}
@@ -522,7 +524,7 @@ func TestTheRoundGivesWay(t *testing.T) { // ORG-AC30, ORG-AC20, ORG-AC23
 	t.Parallel()
 	const many, short = 115, 100
 	f := newFolder(t, 2)
-	f.sql(0, "UPDATE forms SET email_to = '', webhook_url = ''", "UPDATE waitlists SET confirm_subject = ''") // nobody to tell
+	f.sql(0, "DELETE FROM steps", "UPDATE waitlists SET confirm_subject = ''") // nobody to tell
 	f.comes(0, 0, night.Add(-day), "m1", "s1")
 	f.many(0, many, "m1")
 	f.many(0, 10, "s1")

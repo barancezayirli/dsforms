@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofBilling, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
+import { comes } from './support/comes.ts';
+import { expect, navigations, ofBilling, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
 import { button, heading, main, rows, says } from './support/parts.ts';
-import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { notComeTo } from './support/seen.ts';
 import { asksStripe } from './support/service-pages.ts';
 import { adds, atStripe, leaves, pays, picks, sold, type AtStripe } from './support/stripe.ts';
 
@@ -22,7 +24,7 @@ const holds: Holds = {
 const [change, cancel, keep, toMe] = ['Change on the payment page', 'Cancel the plan', 'Keep the plan', 'Send them to me'];
 
 const test = ofTheService.extend<{ opens(path?: string, email?: string, options?: BrowserContextOptions): Promise<Page>; paying(options?: BrowserContextOptions): Promise<Page> }>({
-  sells: sold,
+  sells: { ...sold, Middle: { ...sold.Middle, settings: { ...sold.Middle.settings, twenty: 'yes', freebie: 'yes', own_name: 'yes' } } }, // so that each thing stops
   holds,
   opens: async ({ browserOf, hosted }, use) => use(async (path = '/admin/plan/payment', email = ada, options) => {
     const page = await (await browserOf(email, options)).newPage();
@@ -107,6 +109,14 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(box).toContainText('Cancel the plan?');
     await expect(box).toContainText(`until ${lastDay(stripe)}`);
     await expect(box).toContainText('nothing is deleted');
+    const named = [/emails? stop/i, /agents stop/i, /\bTwenty stops/, /freebie stops/i, /Formward name shows again/];
+    for (const one of named) await expect(box, 'ACT-R23: what stops is named').toContainText(one);
+    if (javaScriptEnabled) { // what a screen reader says as the box opens
+      const told = await box.evaluate((el) => ['aria-labelledby', 'aria-describedby'].flatMap((by) => (el.getAttribute(by) ?? '').split(/\s+/).filter(Boolean))
+        .map((id) => document.getElementById(id)?.textContent ?? `nothing has the id ${id}`).join(' '));
+      for (const one of [/Cancel the plan\?/, /nothing is deleted/, ...named]) expect.soft(told, 'ACT-R23: the box is announced with what stops').toMatch(one);
+      expect(told).not.toContain('nothing has the id');
+    }
     await expect(box.getByRole('button', { name: 'Cancel', exact: true }), 'beside "Cancel the plan" nobody knows what it does').toHaveCount(0);
     expect(await stops(), 'before a yes').toBe(false);
     await no.click();
@@ -395,14 +405,11 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
   await stripe.turnsTo(new Date(Date.UTC(year, month + 1, 12, 12)));
   await stripe.tells(hosted);
-  await expect.poll(async () => {
-    await own.goto(payment);
-    return main(own).getByText('Open', { exact: true }).count();
-  }, 'the bank was never answered, so the month is open').toBe(1);
+  await comes(own, main(own).getByText('Open', { exact: true }), { at: payment, what: 'the bank was never answered, so the month is open' });
   await stripe.does('POST', 'refunds', 'payment_intent', through.payment.payment_intent);
   await own.reload();
-  await expect(main(own)).not.toContainText('partly');
   await expect(rows(own).filter({ hasText: 'paid back' })).toHaveCount(1);
+  await expect(main(own)).not.toContainText('partly');
   await look(own);
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();
@@ -424,18 +431,7 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await says(own, 'has ended');
   await look(own);
 
-  const of = (method: string) => [...asked, ...sent, ...herWay].filter((a) => a.method === method).map((a) => a.path);
-  expect(notAsked(ofBilling.pages, of('GET')), 'pages that nobody opened').toEqual([]);
-  expect(notAsked(ofBilling.posts, of('POST')), 'forms that nobody sent').toEqual([]);
-  const words = [
-    ...ofBilling.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
-    ...Object.entries(ofBilling.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
-    ['internal/hosted', wordsOfTheService(ofBilling.sentences)] as const,
-  ];
-  for (const [file, all] of words) {
-    expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
-  }
+  expect(notComeTo(ofBilling, { asked: [...asked, ...sent, ...herWay], seen, unseen })).toEqual([]);
 });
 
 /** Sentences that no browser comes to, each with why and with the Go test that asks for it. */

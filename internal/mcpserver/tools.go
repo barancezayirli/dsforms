@@ -529,6 +529,7 @@ type getSubmissionIn struct {
 type getSubmissionOut struct {
 	Submission submissionOut `json:"submission"`
 	Signals    []signalOut   `json:"signals" jsonschema:"why it was held; empty for a submission that was never held"`
+	Steps      []stepOut     `json:"steps" jsonschema:"what each step did after it was submitted, in order; empty where none was done for it"`
 }
 
 type searchIn struct {
@@ -717,7 +718,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		Name:  "get_submission",
 		Title: "Get one submission",
 		Description: "Fetch one submission by id, with its full field values and, " +
-			"if it was ever held, the recorded reasons why." + untrustedNote,
+			"if it was ever held, the recorded reasons why, and what each step did after it was submitted." + untrustedNote,
 		Annotations: readOnly(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in getSubmissionIn) (*mcp.CallToolResult, getSubmissionOut, error) {
 		if err := requireScope(req, ScopeRead); err != nil {
@@ -735,9 +736,14 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, getSubmissionOut{}, fmt.Errorf("reading the spam breakdown: %w", err)
 		}
+		steps, err := s.stepsOf(sub.ID)
+		if err != nil {
+			return nil, getSubmissionOut{}, fmt.Errorf("reading what happened next: %w", err)
+		}
 		return guarded(getSubmissionOut{
 			Submission: s.toSubmission(sub, names[sub.FormID]),
 			Signals:    s.toSignals(signals),
+			Steps:      steps,
 		})
 	})
 

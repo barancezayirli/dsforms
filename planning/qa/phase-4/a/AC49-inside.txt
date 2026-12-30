@@ -1,0 +1,6 @@
+AC49. Hosted: saving a webhook, Slack or Discord address (https://HOST/ok/inside) on the step's page.
+Refused, all three kinds: 127.0.0.1, localhost, LOCALHOST, localhost., 127.1, 2130706433, 0x7f000001, 0.0.0.0, [::1], [::ffff:127.0.0.1], [0:0:0:0:0:0:0:1], 10.0.0.5, 192.168.1.10, 172.16.0.1, 169.254.169.254, 100.64.0.1, [fe80::1], [fd00::1], 203.0.113.7 (in OWN_ADDRESSES), nas.local, db.internal, router, the address in circled digits, 127.0.0.1.nip.io (a public name leading inside), user:pw@127.0.0.1, 0177.1, 0300.0250.0.1, 127.0.0.01.
+Twenty's page refuses 127.0.0.1, localhost, 10.1.2.3, [::1], 2130706433, 127.0.0.1.nip.io and 203.0.113.7, and http:// ("Start the address with https://").
+The test button with an inside address: refused. The local receiver got 0 requests.
+At the call: inside addresses were then written straight into the three steps in the database (127.0.0.1, localhost, 127.0.0.1.nip.io) and a message sent: "The address is not a public one" on all three, receiver 0 requests (AC49-at-call.png).
+Not tried by hand: an answer from a public server that redirects inside (it needs a server on a public address).

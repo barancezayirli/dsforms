@@ -80,6 +80,7 @@ type submissionDetailData struct {
 	PageData
 	Form       store.Form
 	Submission store.Submission
+	Links      map[string]bool // has the message's ID while its link to a freebie works
 	// Who sent it, whole.
 	From, Email string
 
@@ -91,6 +92,8 @@ type submissionDetailData struct {
 	Message string
 
 	Signals []store.SpamSignal
+
+	Happened happenedData
 
 	// Hidden is what an MCP client would not have been shown. Empty for almost
 	// every submission, and the template renders nothing at all when it is.
@@ -111,6 +114,8 @@ type submissionDetailData struct {
 	// that delete, and LinkPlace in those of the next message.
 	Place     string
 	LinkPlace string
+	// At is the same page of the list, for a form that sends it as fields.
+	At Place
 }
 
 // readSubmission reads one message, and answers when there is none.
@@ -184,7 +189,10 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		log.Printf("submission detail: neighbours for %s: %v", subID, neighboursErr)
 	}
 
+	links, linksErr := h.Store.LinksAtWork([]string{subID}, h.Limits.Now())
+
 	data := submissionDetailData{
+		Links:      links,
 		PageData:   h.Shell(w, r, form.Name, "forms"),
 		Form:       form,
 		Submission: sub,
@@ -208,8 +216,10 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		Fragment:      fragment,
 	}
 	at := placeOf(r, fromPage)
-	data.Place, data.LinkPlace = at.Query("page"), at.Query(fromPage)
-	data.Degraded = data.Degraded || signalsErr != nil || neighboursErr != nil || markReadFailed
+	data.Place, data.LinkPlace, data.At = at.Query("page"), at.Query(fromPage), at
+	data.Happened = h.happened(r, subID)
+	data.Degraded = data.Degraded || signalsErr != nil || neighboursErr != nil || markReadFailed || data.Happened.Unread
+	data.Degraded = logged("submission detail: the link of "+subID, linksErr) || data.Degraded
 
 	// app.js asks for the same URL with X-Fragment when it opens the drawer over
 	// the list. Without JS — or when the link is opened directly, or shared —

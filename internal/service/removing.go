@@ -44,6 +44,7 @@ var atTheFirstStep = []string{
 	// subscription.
 	"DELETE FROM changes WHERE organization_id = ?",
 	"DELETE FROM mail_due WHERE organization_id = ?",
+	"DELETE FROM steps_due WHERE organization_id = ?",
 	"DELETE FROM exceptions WHERE organization_id = ?",
 	"DELETE FROM to_look_at WHERE organization_id = ?",
 }
@@ -73,9 +74,7 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if !asks.Can(roles.DeleteOrganization) {
 			return ErrMayNot
 		}
-		// Read beside this write: whoever settles how it stands waits for the turn that this
-		// one has.
-		stands, err := m.Standing(id)
+		stands, err := m.standingBy(tx.QueryRow, id)
 		if err != nil {
 			return err
 		}

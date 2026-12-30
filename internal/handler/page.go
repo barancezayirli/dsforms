@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // NavCounter supplies the sidebar badge counts, and is the only thing the shell
@@ -207,6 +208,7 @@ var navGroups = map[string]string{
 	"tokens":     "System",
 	"account":    "System",
 	"backups":    "System",
+	"settings":   "System",
 
 	"organization": "System",
 	"members":      "System",
@@ -461,10 +463,43 @@ func writePage(w http.ResponseWriter, tmpl *template.Template, name string, stat
 	return nil
 }
 
+// Addressed is w for the address, as it was typed, which every router asks first. What goes
+// wrong at an address for visitors says no name of ours: that is every address but the admin's
+// own (urlsafe.Admins), and every one that nobody knows, which the router says with AtVisitors.
+func Addressed(w http.ResponseWriter, address string, service bool) http.ResponseWriter {
+	if urlsafe.Admins(address, service) {
+		return w
+	}
+	return AtVisitors(w)
+}
+
+// AtVisitors is w for what a visitor gets.
+func AtVisitors(w http.ResponseWriter) http.ResponseWriter { return atVisitors{w} }
+
+// atVisitors answers at an address for visitors.
+type atVisitors struct{ http.ResponseWriter }
+
+func (a atVisitors) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+// forAVisitor finds what Addressed said of w, under whatever wrapped it since.
+func forAVisitor(w http.ResponseWriter) bool {
+	for {
+		if _, ok := w.(atVisitors); ok {
+			return true
+		}
+		under, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return false
+		}
+		w = under.Unwrap()
+	}
+}
+
 // ErrorPage answers with one of the pages for what went wrong (404.html,
 // 500.html), and with a few plain words when that page can't be made either.
 func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, name string, status int, words, assetVer, root string) {
-	if err := WritePage(w, templates[name], name, status, map[string]any{"AssetVer": assetVer, "Root": root}); err != nil {
+	data := map[string]any{"AssetVer": assetVer, "Root": root, "Visitor": forAVisitor(w)}
+	if err := WritePage(w, templates[name], name, status, data); err != nil {
 		log.Printf("error page: %v", err)
 		http.Error(w, words, status)
 	}
@@ -488,6 +523,15 @@ func found[T any](b *Base, w http.ResponseWriter, r *http.Request, what string, 
 // NotFound answers a request for something that is not there, or no longer is.
 func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
 	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer, b.Root)
+}
+
+// NotFoundSaying is NotFound with a sentence of its own, where whoever asked can be told more.
+func (b *Base) NotFoundSaying(w http.ResponseWriter, text string) {
+	data := map[string]any{"AssetVer": b.AssetVer, "Root": b.Root, "Text": text}
+	if err := WritePage(w, b.Templates["404.html"], "404.html", http.StatusNotFound, data); err != nil {
+		log.Printf("error page: %v", err)
+		http.Error(w, text, http.StatusNotFound)
+	}
 }
 
 // Broke answers when a page can't be made. The reason is logged, not shown. A busy

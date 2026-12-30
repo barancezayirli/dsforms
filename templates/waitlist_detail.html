@@ -36,6 +36,7 @@
 {{if .Entries}}
 <div class="number-strip">
   {{template "number" (dict "Label" "Signups" "Value" .TotalCount "Sub" "in all")}}
+  {{template "number" (dict "Label" "Unsubscribed" "Value" .Unsubscribed "Sub" "get no more emails")}}
 </div>{{with .Box}}
 
 {{template "notice" .}}{{end}}
@@ -48,6 +49,7 @@
           <th class="cell-who">Person</th>
           <th class="cell-place">Position</th>
           <th class="cell-when">Joined</th>
+          <th class="cell-left"><span class="unseen">Status</span></th>
           {{if .Can "delete"}}<th class="cell-remove"><span class="unseen">Remove</span></th>{{end}}
         </tr>
       </thead>
@@ -58,6 +60,7 @@
           <td>{{template "person" (dict "Name" .Name "Email" .Under)}}</td>
           <td data-label="Position"><strong>#{{count .Position}}</strong></td>
           <td class="nowrap" data-label="Joined">{{.Joined}}</td>
+          <td>{{if .Left}}<span class="tag tag-sm">unsubscribed</span>{{end}}</td>
           {{- if $.Can "delete"}}
           <td class="list-end">
             <form method="POST" action="{{$.Root}}/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"

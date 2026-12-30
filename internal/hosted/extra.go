@@ -471,7 +471,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 	turn := t.standing.Turn(now)
 	change := service.PaidChange{Key: made.Key, Kind: service.ChangeMore, Plan: x.ID, Turn: turn, Until: confirmableUntil(now, turn), Before: t.note,
 		Prices: prices, Held: t.current()}
-	if !samePrices(then, prices) {
+	if !pay.SamePrices(then, prices) {
 		change.After = then
 	}
 	o.buy(ctx, w, r, t, change, time.Unix(made.At, 0).UTC(), []service.Extra{x}, func(says changeShows) bool {
@@ -577,7 +577,7 @@ func (o *Organization) stopOrKeep(ctx context.Context, w http.ResponseWriter, r 
 	default:
 		after = append(append(after, t.note...), one.price)
 	}
-	if samePrices(after, t.current()) {
+	if pay.SamePrices(after, t.current()) {
 		after = nil
 	}
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: one.extra.ID, Turn: t.standing.Turn(o.Behind.now()),

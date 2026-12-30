@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -24,6 +25,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -114,7 +116,7 @@ func (e emails) SendNotification(form store.Form, sub store.Submission) error {
 	return e.take("email", form.EmailTo+" "+sub.ID)
 }
 
-func (e emails) SendNotificationOutside(form store.Form, sub store.Submission, _ string) error {
+func (e emails) SendNotificationOutside(form store.Form, sub store.Submission, _, _ string) error {
 	return e.SendNotification(form, sub)
 }
 
@@ -161,6 +163,7 @@ type life struct {
 	last  string
 	ended bool
 	each  func() // what a test looks at before each step, whose number is at
+	over  func() // ends whatever it waits for, as its clock may stand still: who is no more waits for nothing
 }
 
 func (l *life) step(what string) bool {
@@ -178,6 +181,7 @@ func (l *life) step(what string) bool {
 	}
 	if l.at == l.ends {
 		l.ended = true
+		l.over()
 		return false
 	}
 	if what != "" {
@@ -228,7 +232,8 @@ func (f *folder) must(err error) {
 const (
 	theirMessages = 9 // of a month, for each organization here
 	theirDays     = 4 // a held message is kept
-	triedAtMost   = 3 // times is whatever goes out by itself, and then it is given up (ORG-AC20, ORG-AC24)
+	triedAtMost   = 5 // times is a step of a message, and then it is given up (ACT-AC12)
+	mailedAtMost  = 3 // times is any other email that goes out by itself (ORG-AC20, ORG-AC24)
 )
 
 func newOutside() *outside {
@@ -390,7 +395,8 @@ func signUp(n int, id string, came time.Time) store.WaitlistEntry {
 }
 
 // comes has things come to an organization at a moment, when it has room for so many of the
-// month: a message, or a sign-up where the id begins with an s.
+// month: a message, or a sign-up where the id begins with an s. Of a message that found room
+// everybody was told then.
 func (f *folder) comes(n, room int, at time.Time, ids ...string) {
 	f.t.Helper()
 	f.fills(n, func(s *store.Store) error {
@@ -402,12 +408,19 @@ func (f *folder) comes(n, room int, at time.Time, ids ...string) {
 			} else {
 				_, err = s.TakeSubmission(message(n, id, at), a)
 			}
-			if err != nil {
+			if err := errors.Join(err, wasTold(s, id)); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// wasTold says of a message that each of its steps is done.
+func wasTold(s *store.Store, id string) error {
+	// In its turn with the program's own writes.
+	_, err := dbconn.Queued(s.DB()).Exec("UPDATE runs SET state = 'done' WHERE submission_id = ?", id)
+	return err
 }
 
 // many makes so many more of one message or sign-up, m1 or s1, with their ids counted on:
@@ -559,7 +572,8 @@ type setup struct {
 	atOnce  int
 	keeps   int // emails that wait to be counted, one by one of an organization, 0 is as usual
 	noMail  bool
-	ends    int // the step at which it is killed, -1 for one that counts them alone
+	emails  hosted.Emails // who sends those of the organizations, nil is the folder's own
+	ends    int           // the step at which it is killed, -1 for one that counts them alone
 	letters broadcaster.Mailer
 	clock   func() time.Time // nil is the folder's
 	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
@@ -567,6 +581,8 @@ type setup struct {
 	behind  int              // places of the work behind, as orgs.Limits.Behind
 	till    hosted.Till      // Stripe, nil where it isn't set up
 	opens   func(id string)  // called as a database is opened, which goes on when it returns
+	until   context.Context  // the end of a stop, nil is never
+	turns   *twenty.Turns    // how Twenty is called, nil calls nobody
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -574,7 +590,12 @@ func (f *folder) starts(s setup) *running {
 	f.t.Helper()
 	r := &running{folder: f, work: new(underway.Work), ready: map[string]int{}, own: map[string]*sql.DB{}}
 	if s.ends != 0 {
-		r.life = &life{ends: max(s.ends, 0)}
+		if s.until == nil {
+			s.until = context.Background()
+		}
+		until, over := context.WithCancel(s.until)
+		f.t.Cleanup(over)
+		s.until, r.life = until, &life{ends: max(s.ends, 0), over: over}
 		for n := -1; n < len(f.ids); n++ {
 			// One stays open, or closing the last would write the log back each time.
 			aside, err := support.Open(f.file(n))
@@ -644,11 +665,14 @@ func (f *folder) starts(s setup) *running {
 		o.Main, o.Orgs, o.Work, o.Dir, o.Accounts = r.base, r.orgs, r.work, f.dir, accounts
 		r.files = hosted.NewExports(o)
 	}
-	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce, Uncounted: s.keeps,
+	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Until: s.until, Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce, Uncounted: s.keeps, Turns: s.turns,
 		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
 				return nil
+			}
+			if s.emails != nil {
+				return s.emails
 			}
 			return emails{f.outside}
 		}})

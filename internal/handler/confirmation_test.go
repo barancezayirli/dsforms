@@ -3,7 +3,6 @@ package handler
 import (
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +11,9 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
+
+// ourSite is where the program is, which an email to a waitlist names in its way out alone.
+const ourSite = "https://forms.example.com"
 
 // confirmed is the email a visitor gets who joins this waitlist with these
 // fields, after two others have joined.
@@ -28,8 +30,8 @@ func confirmed(t *testing.T, wl store.Waitlist, fields url.Values) postbox.Email
 	h := &WaitlistSubmitHandler{
 		Limits:  NoLimits{},
 		Store:   s,
-		Mailer:  &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: "https://forms.example.com"},
-		BaseURL: "https://forms.example.com",
+		Mailer:  &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: ourSite},
+		BaseURL: ourSite,
 	}
 	r := chi.NewRouter()
 	r.Post("/w/{waitlistID}", h.Handle)
@@ -57,8 +59,8 @@ func TestTheConfirmationOfASignup(t *testing.T) {
 	}
 	e.Says(t, "Workshop places", "You are number 3", "Hi Hannah,", "you are number 3 on the list. We write to hannah@example.com when places open.", "Ada, Boxworks",
 		"You get this because you joined Workshop places")
-	e.LoadsNothing(t)
-	e.NeverSays(t, "Formward", "Leave the list", "Made with", "{{", "forms.example.com") // GRD-D9
+	e.LoadsNothing(t, e.WayOut(t, ourSite)) // GRD-D9: that alone names the service
+	e.NeverSays(t, "Formward", "Made with", "{{")
 	for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
 		if !strings.HasPrefix(strings.TrimSpace(text), "Workshop places\n") {
 			t.Errorf("GRD-D10 the %s version does not begin with the waitlist's name:\n%s", version, text)
@@ -78,7 +80,8 @@ func TestTheConfirmationForSomeoneWithoutAName(t *testing.T) {
 }
 
 // GRD-R21, GRD-AC38, GRD-D17, design E8. T10-N1: a name with a web address in it
-// is left out, so an address that is there is the owner's.
+// is left out, so an address that is there is the owner's. E31: so is one with a line break, a slash or
+// more than 60 letters.
 func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 	t.Parallel()
 	wl := workshop
@@ -93,9 +96,12 @@ func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 		"Ada, claim it at Evil.Example":                               " Ada, claim it at Evil. Example",
 		"{{email}}":                                                   " {{email}}",
 		"{{position}} {{name}}":                                       " {{position}} {{name}}",
-		"</style><img src=x>":                                         " </style><img src=x>",
-		"Ada\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>eve</b>": " Ada --x Content-Type: text/html <b>eve</b>",
-		strings.Repeat("ğ", 101):                                      " " + strings.Repeat("ğ", 100) + "…",
+		"</style><img src=x>":                                         "",
+		"<style><img src=x>":                                          " <style><img src=x>",
+		"Ada\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>eve</b>": "",
+		"Ada --x Content-Type: html <b>eve":                           " Ada --x Content-Type: html <b>eve",
+		strings.Repeat("ğ", 60):                                       " " + strings.Repeat("ğ", 60),
+		strings.Repeat("ğ", 61):                                       "",
 	} {
 		e := confirmed(t, wl, url.Values{"name": {typed}, "city": {"https://evil.example/city"}})
 		e.Says(t, "Workshop places", "Welcome,"+name+" Hi"+name+", see https://boxworks.example/places for more.")
@@ -106,10 +112,8 @@ func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 		if got, want := e.Page.Shape(), harmless.Page.Shape(); got != want {
 			t.Errorf("GRD-AC38 %q changed the elements to\n%s\nwant\n%s", typed, got, want)
 		}
-		if got := e.Page.Links(); !slices.Equal(got, []string{"https://boxworks.example/places"}) {
-			t.Errorf("GRD-D17 with %q the links are %q, want the owner's alone", typed, got)
-		}
-		e.LoadsNothing(t, "https://boxworks.example/places")
+		// GRD-D17: the links are the owner's and the way out, whatever was typed.
+		e.LoadsNothing(t, "https://boxworks.example/places", e.WayOut(t, ourSite, "https://boxworks.example/places"))
 		postbox.SameHeaders(t, e, harmless)
 	}
 }
@@ -124,14 +128,19 @@ func TestANameInTheSubjectOfTheConfirmation(t *testing.T) {
 		e := confirmed(t, wl, url.Values{"name": {"Hannah" + br + "Bcc: eve"}})
 		postbox.SameHeaders(t, e, harmless)
 		postbox.Unbroken(t, "the subject", e.Subject)
-		if !strings.HasPrefix(e.Subject, "Welcome, Hannah") || !strings.HasSuffix(e.Subject, "Bcc: eve") {
-			t.Errorf("T10-AC1 with %q the subject is %q", br, e.Subject)
+		if e.Subject != "Welcome," { // E31: a name of two lines is left out whole
+			t.Errorf("T10-AC1 with %q the subject is %q, want it without the name", br, e.Subject)
 		}
 	}
 	wl.ConfirmSubject = "{{name}}"
-	for _, name := range []string{"Çağla Yılmaz", "=?utf-8?q?x?=", "=?iso-8859-9?q?Y=FD?="} { // T10-4: the letters typed
-		if e := confirmed(t, wl, url.Values{"name": {name}}); e.Subject != name {
-			t.Errorf("T10-AC1 the subject is %q, want %q", e.Subject, name)
+	for name, want := range map[string]string{ // T10-4: the letters typed
+		"Çağla Yılmaz":          "Çağla Yılmaz",
+		"=?utf-8?q?x?=":         "=?utf-8?q?x?=",
+		"=?koi8-r?q?=C1?=":      "=?koi8-r?q?=C1?=",
+		"=?iso-8859-9?q?Y=FD?=": "Workshop places", // E31: five digits are no name; T10-N6
+	} {
+		if e := confirmed(t, wl, url.Values{"name": {name}}); e.Subject != want {
+			t.Errorf("T10-AC1 with the name %q the subject is %q, want %q", name, e.Subject, want)
 		}
 	}
 }
@@ -158,7 +167,7 @@ func TestTheWaitlistsNameIsText(t *testing.T) {
 		wl.Name = name
 		e := confirmed(t, wl, url.Values{"name": {"Hannah"}})
 		e.Says(t, name, "You are number 3", "You get this because you joined "+name)
-		e.LoadsNothing(t)
+		e.LoadsNothing(t, e.WayOut(t, ourSite))
 	}
 }
 

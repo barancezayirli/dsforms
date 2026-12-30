@@ -2,6 +2,7 @@ package sqlfile
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -167,6 +168,49 @@ func TestParseReadsAnAddressAsSQLiteDoes(t *testing.T) {
 	})
 }
 
+// TestAnOptionMoreIsForTheSameDatabase is GRD-R5: whatever names a database names the same one
+// with an option more, which comes after those it has.
+func TestAnOptionMoreIsForTheSameDatabase(t *testing.T) {
+	t.Parallel()
+	const more = "_pragma=cache_size(10)"
+	for _, tc := range []struct {
+		setting, name, had string
+		memory             bool
+	}{
+		{setting: "/a/x.db", name: "/a/x.db"},
+		{setting: "x.db", name: "x.db"},
+		{setting: "/a/what?mode=memory", name: "/a/what?mode=memory"}, // a name, and no option
+		{setting: "/a/b#c.db", name: "/a/b#c.db"},
+		{setting: "/a/b%20c.db", name: "/a/b%20c.db"},
+		{setting: "/a/my shop.db", name: "/a/my shop.db"},
+		{setting: "//a/x.db", name: "/a/x.db"}, // the same file, and "a" is no computer
+		{setting: ":memory:", name: ":memory:", memory: true},
+		{setting: "file:/a/x.db", name: "/a/x.db"},
+		{setting: "file:/a/x.db?", name: "/a/x.db"},
+		{setting: "file:/a/x.db?cache=private&mode=rw", name: "/a/x.db", had: "cache=private&mode=rw"},
+		{setting: "file:/a/b%20c%3F%23%2520.db?cache=private", name: "/a/b c?#%20.db", had: "cache=private"},
+		{setting: "file:/a/my shop.db?note=a%26b", name: "/a/my shop.db", had: "note=a%26b"},
+		{setting: "file:////a/x.db?cache=private", name: "/a/x.db", had: "cache=private"},
+		{setting: "file://localhost/a/x.db", name: "/a/x.db"},
+		{setting: "file://localhost/a/x.db?cache=private", name: "/a/x.db", had: "cache=private"},
+		{setting: "file:/a/x.db#part", name: "/a/x.db"},
+		{setting: "file:/a/x.db?cache=private#part", name: "/a/x.db", had: "cache=private"},
+		{setting: "file::memory:", name: ":memory:", memory: true},
+		{setting: "file::memory:?cache=private", name: ":memory:", had: "cache=private", memory: true},
+		{setting: "file:/a/x.db?mode=memory", name: "/a/x.db", had: "mode=memory", memory: true},
+	} {
+		want := more
+		if tc.had != "" {
+			want = tc.had + "&" + more
+		}
+		address := With(tc.setting, more)
+		if name, query, memory := Parse(address); name != tc.name || query != want || memory != tc.memory {
+			t.Errorf("GRD-R5 %q with an option more is %q: the name %q, the options %q, in memory %v; want %q, %q, %v",
+				tc.setting, address, name, query, memory, tc.name, want, tc.memory)
+		}
+	}
+}
+
 // TestCleanIsTheSameFile is GRD-R5: the shortest name is of the file SQLite opens
 // for the long one, and it is short.
 func TestCleanIsTheSameFile(t *testing.T) {
@@ -233,6 +277,129 @@ func TestCleanIsTheSameFile(t *testing.T) {
 			}
 			if short, err := os.Stat(got); err != nil || !os.SameFile(made, short) {
 				t.Errorf("Clean(%q) = %q is not the file SQLite opens: %v", name, got, err)
+			}
+		})
+	}
+}
+
+// TestWhoDoesNotSayHowLongItIsTakesWhatIsLeft, by one reading of the free room: between two,
+// somebody else could have taken some, and it would be refused with room to spare.
+func TestWhoDoesNotSayHowLongItIsTakesWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	var rooms Rooms
+	asked := 0
+	free := func(string) (uint64, error) {
+		asked++
+		return uint64(RoomToSpare + 1000/asked), nil // less at each reading
+	}
+	release, most, short, err := rooms.TakeRest(free, filepath.Join(t.TempDir(), "a"))
+	if err != nil || short != 0 || most != 1000 || asked != 1 {
+		t.Fatalf("most %d, short %d, %v, read %d times", most, short, err, asked)
+	}
+	// Nobody else has any while it is written, and all of it again after.
+	if _, most, short, err := rooms.TakeRest(func(string) (uint64, error) { return uint64(RoomToSpare + 1000), nil }, filepath.Join(t.TempDir(), "b")); err != nil || short <= 0 {
+		t.Errorf("another takes %d, short %d, %v", most, short, err)
+	}
+	release()
+	if _, most, short, err := rooms.TakeRest(func(string) (uint64, error) { return uint64(RoomToSpare + 1000), nil }, filepath.Join(t.TempDir(), "c")); err != nil || short != 0 || most != 1000 {
+		t.Errorf("after it, %d, short %d, %v", most, short, err)
+	}
+}
+
+// TestWhatIsWrittenOnOneDiskTakesNoRoomOnAnother: a copy that comes in beside the data refuses none in the temporary
+// folder, where that is on a disk of its own. Two folders of one disk share its room.
+func TestWhatIsWrittenOnOneDiskTakesNoRoomOnAnother(t *testing.T) { // P4-end N6, ACT-AC39
+	t.Parallel()
+	const giga = 1 << 30
+	base := t.TempDir()
+	in := func(dir string) string {
+		dir = filepath.Join(base, dir)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	data, uploads, temp := in("data"), in("uploads"), in("temp") // the first two are on one disk
+	free := func(dir string) (uint64, error) {
+		if dir == temp {
+			return RoomToSpare + 5*giga, nil
+		}
+		return RoomToSpare + 100*giga, nil
+	}
+	const tera = 1 << 40
+	mine := Volume{Device: 7, Size: 2 * tera, Free: 100 * giga}
+	// on has the first two folders on mine, and the temporary one on this.
+	on := func(theirs Volume) func(string) (Volume, error) {
+		return func(dir string) (Volume, error) {
+			if dir == temp {
+				return theirs, nil
+			}
+			return mine, nil
+		}
+	}
+	// Two folders are on two disks where everything says so, and on one otherwise: what is counted for nothing refuses
+	// a copy that can be tried again, and what is missed fills the disk that the messages come to.
+	for name, tc := range map[string]struct {
+		disk  func(dir string) (Volume, error)
+		apart bool // the temporary folder has its room to itself
+	}{
+		"the device, the size and the free room differ": {on(Volume{8, tera, 5 * giga}), true},
+		"one device": {on(mine), false},
+		"another device of the same size, as an overlay on a volume":                 {on(Volume{8, 2 * tera, 5 * giga}), false},
+		"another device of the same size and free room":                              {on(Volume{8, 2 * tera, 100 * giga}), false},
+		"another device and size with the same free room, as two datasets of a pool": {on(Volume{8, tera, 100 * giga}), false},
+		// The two are read one after the other, on a disk that may be written to meanwhile.
+		"the free room is a little less at the second reading":   {on(Volume{8, tera, mine.Free - RoomToSpare + 1}), false},
+		"the free room is a little more at the second reading":   {on(Volume{8, tera, mine.Free + RoomToSpare - 1}), false},
+		"the free room is 100 MB less, and all else differs too": {on(Volume{8, tera, mine.Free - RoomToSpare}), true},
+		"the free room is 100 MB more, and all else differs too": {on(Volume{8, tera, mine.Free + RoomToSpare}), true},
+		"one device, of which two sizes are told":                {on(Volume{7, tera, 5 * giga}), false},
+		"the disk of the system, which has all three":            {nil, false},
+		"nobody can say which":                                   {func(string) (Volume, error) { return Volume{}, errors.New("zz-not-known") }, false},
+		"nobody can say it of the temporary folder": {func(dir string) (Volume, error) {
+			if dir == temp {
+				return Volume{8, tera, 5 * giga}, errors.New("zz-not-known")
+			}
+			return mine, nil
+		}, false},
+		"nobody can say it of the other one": {func(dir string) (Volume, error) {
+			if dir == temp {
+				return mine, nil
+			}
+			return Volume{8, tera, 5 * giga}, errors.New("zz-not-known")
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rooms := Rooms{Disk: tc.disk}
+			release, short, err := rooms.Take(free, filepath.Join(data, "upload"), 60*giga)
+			if err != nil || short != 0 {
+				t.Fatalf("N6 the first is refused: %d are missing, %v", short, err)
+			}
+			if _, short, err := rooms.Take(free, filepath.Join(uploads, "another"), 60*giga); err != nil || short != 20*giga {
+				t.Errorf("N6 for a second on the disk of the first %d are missing, %v; want %d", short, err, int64(20*giga))
+			}
+			done, short, err := rooms.Take(free, filepath.Join(temp, "copy"), 3*giga)
+			if err != nil || (short == 0) != tc.apart {
+				t.Fatalf("N6 for one in the temporary folder %d are missing, %v; want that it is taken: %v", short, err, tc.apart)
+			}
+			if !tc.apart {
+				return
+			}
+			if _, short, err := rooms.Take(free, filepath.Join(temp, "copy 2"), 3*giga); err != nil || short != giga {
+				t.Errorf("N6 for a second there %d are missing, %v; want %d", short, err, int64(giga))
+			}
+			if end, most, short, err := rooms.TakeRest(free, filepath.Join(temp, "rest")); err != nil || short != 0 || most != 2*giga {
+				t.Errorf("N6 for one there that does not say how long it is there are %d, with %d missing, %v; want %d", most, short, err, int64(2*giga))
+			} else {
+				end()
+			}
+			release()
+			if _, short, err := rooms.Take(free, filepath.Join(temp, "copy 3"), 3*giga); err != nil || short != giga {
+				t.Errorf("N6 what ends on the one disk gives room on the other: %d are missing, %v; want %d", short, err, int64(giga))
+			}
+			done()
+			if _, short, err := rooms.Take(free, filepath.Join(temp, "copy 4"), 5*giga); err != nil || short != 0 {
+				t.Errorf("N6 with all of it over %d are missing, %v", short, err)
 			}
 		})
 	}

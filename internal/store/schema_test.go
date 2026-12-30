@@ -190,7 +190,8 @@ func columnsOf(t *testing.T, path string) (all []string) {
 	return all
 }
 
-// TestAnInstallGainsOnlyWhatTheDesignNames: the columns that a limit needs, and one table.
+// TestAnInstallGainsOnlyWhatTheDesignNames: what a limit, the steps of a form and leaving a
+// waitlist need.
 func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R18
 	t.Parallel()
 	content, err := os.ReadFile("../../testdata/upgrade/v1.3.0.db")
@@ -212,9 +213,20 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 	after := columnsOf(t, path)
 	gained := slices.DeleteFunc(slices.Clone(after), func(c string) bool { return slices.Contains(before, c) })
 	want := []string{
-		"forms.came_in", "submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until",
+		"connections.address", "connections.api_key", "connections.key_until", "connections.kind", "connections.lost_at", "connections.lost_why", "connections.since",
+		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
+		"forms.came_in", "forms.chosen_fields", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
+		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",
+		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
+		"gift_keys.key", "gift_keys.submission_id", "gift_keys.until", "gifts.email", "gifts.form_id", "gifts.freebie_id", "gifts.key", "gifts.name", "gifts.on_page", "gifts.person", "gifts.submission_id", "gifts.until",
+		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
+		"runs_taken_off.run_id", "runs_taken_off.waitlist_id", // design §2: whom the owner took off, so that no later try adds them
+		"settings.name", "settings.value", // whether visitors see the name of the service (ACT-AC40)
+		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
+		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until", "submissions.sent_key",
 		"submissions.unread_text", "submissions.waits_until", "tally.accepted", "tally.held", "tally.month",
-		"waitlist_entries.confirm_owed", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
+		"waitlist_entries.confirm_owed", "waitlist_entries.leave_key", "waitlist_entries.left_at", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
+		"waitlist_left.left_at", "waitlist_left.person", "waitlist_left.waitlist_id",
 		"waitlists.came_in",
 	}
 	if !slices.Equal(gained, want) || len(after) != len(before)+len(want) {

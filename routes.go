@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -15,9 +17,12 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
@@ -43,10 +48,19 @@ type serverDeps struct {
 	confirms handler.ConfirmationMailer
 	webhook  handler.WebhookSender
 	worker   handler.BroadcastNotifier
+	// guard says what Twenty's client may call: anything on an install (reach.Guard.Open).
+	guard reach.Guard
+	// turns is how all call Twenty, one object for the program: on the service the front door's.
+	turns *twenty.Turns
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
 	work      *underway.Work // nil in a test that stops nothing
+	// noRounds has an install look for no steps that are due: for a test, which would count, refuse
+	// or read in the log what such a look does meanwhile. The program never sets it.
+	noRounds bool
+	// sending ends what is being sent, as the program must end. nil never does.
+	sending context.Context
 	// root stands before /admin in the address of every page: empty on a
 	// self-hosted install, and what urlsafe.Root made of an organization on hosted.
 	root string
@@ -63,14 +77,35 @@ type serverDeps struct {
 	limits handler.Limits
 	// mayTest is handler.AdminHandler.MayTest.
 	mayTest func() string
+	// judge is handler.AdminHandler.Judge.
+	judge func(address string, lookingUp bool) error
 	// consents is handler.AdminHandler.Consents.
 	consents handler.Consents
+	// endedAmong is handler.AdminHandler.EndedAmong.
+	endedAmong func(addresses []string) (map[string]handler.Consent, error)
 	// member says of an organization of the hosted service what its pages and its agents
 	// ask: who the organization is, and what a person may do in it now. nil on an install.
 	member organizationMember
 	// made is where the new tokens of the whole hosted service wait; nil on an install.
 	made *handler.MadeTokens
-	owed func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
+	// room is how many bytes are free in a folder, which a restore asks before it reads a copy;
+	// nil asks the system.
+	room func(dir string) (free uint64, err error)
+	// rooms is the count of what is being written on the disk, and place counts one more
+	// upload of this organization: of the hosted service both, and nil on an install, which
+	// counts its own and has no number. whole is the program's work, whose stop ends the
+	// downloads; nil is work, which on the hosted service is one organization's.
+	rooms *sqlfile.Rooms
+	place func() (done func(), ok bool)
+	whole *underway.Work
+	// from is the name of the organization, on the hosted service, and unknown the limit of
+	// its front door on what asks for what nobody has.
+	from func() (string, error)
+	// named is whether the visitors of an organization see our name. Its zero value is an
+	// install, which goes by the switch in store alone.
+	named   handler.MadeWith
+	unknown *ratelimit.Limiter
+	owed    func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -89,6 +124,8 @@ type organizationPages struct {
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
 	data, prepare, file                                        http.HandlerFunc
+	// head is what stands over the pages of settings that both kinds of service have.
+	head func(*http.Request) (handler.SettingsHead, error)
 	// paying says that Stripe is set up: only then are the pages of paying registered.
 	paying                                       bool
 	choose, payPage, pay, card, keep, noPage     http.HandlerFunc
@@ -101,6 +138,10 @@ type organizationPages struct {
 // accountPages is what answers the page of one's own account on the hosted service. The
 // front door, which never passes its gate to them, leaves them nil.
 type accountPages struct{ page, password, email, ask, delete http.HandlerFunc }
+
+// stepsEvery is how long between two looks of an install for steps that are due, so that a try
+// is made within a minute of its time.
+const stepsEvery = 20 * time.Second
 
 // sendersKnown is how many pairs of a form and an IP are remembered, for an install and
 // for each organization.
@@ -189,6 +230,7 @@ func routes(d serverDeps) *chi.Mux {
 
 	submitHandler := &handler.SubmitHandler{
 		Store:            d.store,
+		Sent:             firstGift(d.store),
 		Limits:           d.limits,
 		Notifier:         d.mailer,
 		Webhook:          d.webhook,
@@ -256,8 +298,28 @@ func routes(d serverDeps) *chi.Mux {
 		DefaultThreshold: d.cfg.SpamThreshold,
 		Consents:         d.consents,
 	}
-	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents}
+	// One object counts all calls to Twenty, those of the pages and those of the steps.
+	turns := d.turns
+	if turns == nil { // an install, whose routes are made once
+		turns = &twenty.Turns{Guard: d.guard}
+	}
+	adminHandler := &handler.AdminHandler{Turns: turns, Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
+		MayTest: d.mayTest, Consents: d.consents, EndedAmong: d.endedAmong, Mailer: d.mailer, Judge: d.judge, Work: d.work,
+		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
+		Unhurried:     uploadTime,
+		SetAside:      func(file io.Reader) (*store.Aside, error) { return store.PutAsideFreebie(d.store, file) }}
+	rooms, whole := d.rooms, d.whole
+	if rooms == nil {
+		rooms = &sqlfile.Rooms{}
+	}
+	if whole == nil {
+		whole = d.work
+	}
+	folder, err := store.Folder(d.store)
+	if err != nil {
+		log.Printf("routes: where the database lies: %v", err)
+	}
+	adminHandler.Uploads = handler.Uploads{Folder: folder, Rooms: rooms, Free: d.room, Place: d.place}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {
@@ -281,9 +343,14 @@ func routes(d serverDeps) *chi.Mux {
 	if d.member != nil {
 		tokensHandler.Of = d.member
 	}
-	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
+	backupHandler := &handler.BackupHandler{Room: d.room, Rooms: rooms, Base: base, Store: d.store, Counts: d.store}
 
-	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
+	// What visitors see and are sent names us as the switch stands then.
+	named := d.named
+	if named.Kept == nil {
+		named.Kept = d.store
+	}
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown, Hosted: named.InForce != nil}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
@@ -294,9 +361,49 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	switch {
 	case d.confirms != nil:
-		waitlistSubmitHandler.Mailer = d.confirms
+		waitlistSubmitHandler.Mailer = handler.Signed(d.confirms, named.Sign)
 	case d.sendMailer != nil:
-		waitlistSubmitHandler.Mailer = d.sendMailer
+		waitlistSubmitHandler.Mailer = handler.Signed(d.sendMailer, named.Sign)
+	}
+	// On an install an address that somebody typed gets a few of these emails a day, whoever
+	// sends them by this mailer. The mailer of a plan counts its own. It is wrapped before anyone
+	// is given the mailer, so that a waitlist step counts too.
+	if !hosted {
+		waitlistSubmitHandler.Mailer = handler.FewADay(waitlistSubmitHandler.Mailer, ratelimit.NewDaily(3, time.Now, d.work))
+	}
+	// What follows a submit, for both ways a message comes into an inbox.
+	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL},
+		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
+	runner.Until = d.sending
+	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
+	handler.SendsFreebies(runner, waitlistSubmitHandler.Mailer, d.store, d.cfg.BaseURL, hosted)
+	adminHandler.Letters, adminHandler.Sign = waitlistSubmitHandler.Mailer, named.Sign
+	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
+	// an install this one does, at once after a start and then again and again.
+	if !hosted && d.work != nil && !d.noRounds {
+		d.work.Whenever("", stepsEvery, nil, func() {
+			if err := runner.Due(time.Now()); err != nil {
+				log.Printf("steps that are due: %v", err)
+			}
+		})
+		// The confirmations of sign-ups that are owed, apart from the steps: a slow mail server
+		// holds up neither. What was being handed over when the program ended may have
+		// arrived, and is not sent again.
+		// None goes until that is written.
+		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Until: d.sending, Rounds: true}
+		waitlistSubmitHandler.Owed = owed
+		settled := false
+		d.work.Whenever("", stepsEvery, nil, func() {
+			if !settled {
+				if err := d.store.SettleConfirmations(); err != nil {
+					log.Printf("confirmations that were being sent: %v", err)
+					return
+				}
+				settled = true
+			}
+			owed.All(d.work.Stopped)
+		})
 	}
 
 	var waitlists handler.WaitlistStore = d.store
@@ -329,12 +436,28 @@ func routes(d serverDeps) *chi.Mux {
 		log.Printf("quarantine digest disabled: DIGEST_TO is set but SMTP is not configured")
 	}
 
-	r := newRouterFor(d.work, databaseAnswers(d.work, d.store), d.templates, d.root)
+	r := newRouterFor(d.work, databaseAnswers(d.work, d.store), d.templates, d.root, d.root != "")
 	success := *adminHandler
 	success.Base = public
 	limit := func(refuse http.HandlerFunc) chi.Middlewares { return chi.Middlewares{limited(limiter, refuse)} }
+	// Links of nobody are counted apart, so that they use up none of what sign-ups have.
+	unknownLinks := d.unknown
+	if unknownLinks == nil {
+		unknownLinks = ratelimit.Running(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now, d.work)
+	}
+	// Looking at a ready-made form has a limit of its own, so that it takes nothing from sending.
+	looks := ratelimit.Running(lookBurst, looksPerMinute, time.Now, d.work)
+	ready := &handler.ReadyFormHandler{Store: d.store, Pages: visitors}
+	thanks := &handler.ThanksHandler{Store: d.store, Pages: visitors, Limits: d.limits, Plan: base.Plan, Mails: d.mailer != nil, Work: whole}
+	downloads := posted{do: thanks.File}
+	if !hosted { // there the front door counts them, of all organizations together
+		downloads.through = fewAtOnce(visitors.ThanksTooMany)
+	}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
+		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
+		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
+		thanksRoutes{posted{do: thanks.Page}, downloads, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 
@@ -363,6 +486,7 @@ func routes(d serverDeps) *chi.Mux {
 			users:      usersHandler,
 			tokens:     tokensHandler,
 			backup:     backupHandler,
+			branding:   &handler.BrandingHandler{Base: base, Store: d.store, Head: organization.head},
 			account:    account,
 
 			organization: organization,
@@ -411,6 +535,7 @@ type pageHandlers struct {
 	users      *handler.UsersHandler
 	tokens     *handler.TokensHandler
 	backup     *handler.BackupHandler
+	branding   *handler.BrandingHandler
 	account    accountPages
 
 	organization organizationPages
@@ -423,6 +548,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 	// finds the handler behind each address.
 	overviewHandler, adminHandler, searchHandler, quarantineHandler := p.overview, p.admin, p.search, p.quarantine
 	waitlistHandler, usersHandler, tokensHandler, backupHandler := p.waitlist, p.users, p.tokens, p.backup
+	brandingHandler := p.branding
 
 	handler.Open(r, signingIn).Get("/", g.home)
 	handler.Open(r, signingIn).Get("/admin/login", g.loginPage)
@@ -443,16 +569,43 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Post("/admin/forms/new", adminHandler.CreateForm)
 		may(roles.Forms).Get("/admin/forms/{id}/edit", adminHandler.EditFormPage)
 		may(roles.Forms).Post("/admin/forms/{id}/edit", adminHandler.EditForm)
+		may(roles.Forms).Get("/admin/forms/{id}/connect", adminHandler.ConnectPage)
+		may(roles.Forms).Get("/admin/forms/{id}/fields", adminHandler.FieldsPage)
+		may(roles.Forms).Post("/admin/forms/{id}/fields", adminHandler.SaveFields)
+		may(roles.Forms).Get("/admin/forms/{id}/spam", adminHandler.SpamPage)
+		may(roles.Forms).Post("/admin/forms/{id}/spam", adminHandler.SaveSpam)
+		may(roles.Forms).Get("/admin/forms/{id}/after", adminHandler.AfterPage)
+		may(roles.Forms).Get("/admin/forms/{id}/after/new", adminHandler.NewStepKinds)
+		may(roles.Forms).Get("/admin/forms/{id}/after/new/{kind}", adminHandler.NewStep)
+		may(roles.Forms).Post("/admin/forms/{id}/after/new/{kind}", adminHandler.CreateStep)
+		may(roles.Forms).Get("/admin/forms/{id}/after/{step}", adminHandler.StepPageOf)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}", adminHandler.SaveStepPage)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/on", adminHandler.SwitchStep)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/move", adminHandler.MoveStep)
+		may(roles.Forms).Post("/admin/forms/{id}/after/{step}/remove", adminHandler.RemoveStep)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie", adminHandler.FreebiePage)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie", adminHandler.SaveFreebie)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/remove", adminHandler.RemoveFreebie)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/email", adminHandler.FreebieEmail)
+		may(roles.Forms).Get("/admin/forms/{id}/freebie/recipients", adminHandler.FreebiePeople)
+		may(roles.Forms).Post("/admin/forms/{id}/freebie/recipients/{message}/again", adminHandler.FreebieAgain)
+		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
+		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
+		may(roles.Forms).Get("/admin/twenty", adminHandler.TwentyPage)
+		may(roles.Forms).Post("/admin/twenty", adminHandler.ConnectTwenty)
+		may(roles.Forms).Post("/admin/twenty/again", adminHandler.TryAllAgain)
+		may(roles.Forms).Post("/admin/twenty/disconnect", adminHandler.DisconnectTwenty)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
 		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
-		may(roles.Forms).Post("/admin/forms/{id}/test-webhook", adminHandler.TestWebhook)
 		if hosted {
 			may(roles.Forms).Post("/admin/forms/{id}/send-link", adminHandler.SendLink)
+			may(roles.Forms).Post("/admin/forms/{id}/after/{step}/send-link", adminHandler.SendStepLink)
 		}
 		may(roles.Export).Get("/admin/forms/{id}/export", adminHandler.ExportCSV)
 		may(roles.Read).Get("/admin/forms/{formID}/submissions/{subID}", adminHandler.SubmissionDetail)
+		may(roles.Mark).Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", adminHandler.TryAgain)
 		may(roles.Delete).Post("/admin/submissions/{id}/delete", adminHandler.DeleteSubmission)
 		may(roles.Read).Get("/admin/search", searchHandler.Page)
 		may(roles.Read).Get("/admin/quarantine", quarantineHandler.Page)
@@ -476,6 +629,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Send).Get("/admin/waitlists/{id}/broadcast", waitlistHandler.BroadcastPage)
 		may(roles.Send).Post("/admin/waitlists/{id}/broadcast", waitlistHandler.CreateBroadcast)
 		may(roles.Send).Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
+		may(roles.Name).Get("/admin/settings/branding", brandingHandler.Page)
+		may(roles.Name).Post("/admin/settings/branding", brandingHandler.Save)
 		may(roles.OwnTokens).Get("/admin/tokens", tokensHandler.Page)
 		may(roles.OwnTokens).Get("/admin/tokens/new", tokensHandler.NewPage)
 		may(roles.OwnTokens).Post("/admin/tokens", tokensHandler.Create)
@@ -553,4 +708,11 @@ func zoneInForce(local *time.Location) (zone, refused string) {
 		refused = tz
 	}
 	return zone, refused
+}
+
+// firstGift says what the first try of a filled-in form got.
+func firstGift(s *store.Store) func(string, string, map[string]string) (store.Gift, error) {
+	return func(form, key string, data map[string]string) (store.Gift, error) {
+		return store.GiftOfSent(s, form, key, data, time.Now())
+	}
 }

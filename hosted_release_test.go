@@ -151,7 +151,7 @@ func TestTheBoxOfNotSpamSaysWhatElseHappened(t *testing.T) { // ORG-AC21, ORG-R1
 					}
 				}
 				if c.quiet {
-					run("UPDATE forms SET email_to = '', webhook_url = '' WHERE id = 'f1'")
+					run("DELETE FROM steps WHERE form_id = 'f1'")
 				}
 				if c.byHand {
 					if _, err := s.TakeSubmission(store.Submission{ID: "zz-by-hand", FormID: "f1", RawData: `{"message":"x"}`}, store.Allow(time.Now().AddDate(0, 0, -70), 1000, 0, 14)); err != nil { // counted in another month

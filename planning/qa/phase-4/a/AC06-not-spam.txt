@@ -1,0 +1,4 @@
+Held message (repeat sender), then Not spam, pressed again from a stale second tab. Receiver and mail while held: nothing. After:
+{"at":"2026-12-29T13:53:55.131Z","method":"POST","url":"/ok/hook1","mode":"ok","
+{"at":"2026-12-29T13:53:55.132Z","method":"POST","url":"/ok/slack","mode":"ok","
+2026-12-29T13:53:55.116Z owner@example.com [Formward] New submission: Quote request

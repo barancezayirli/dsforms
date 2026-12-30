@@ -1,0 +1,7 @@
+offline (request aborted) | said: It was not sent. Check your connection and try again. What you wrote is still here. | all kept: true | button: Try again
+server answers 500 | said: It was not sent. Something went wrong. Try again in a moment. What you wrote is still here. | all kept: true | button: Try again
+server answers 429 | said: It was not sent. There were too many tries. Wait a minute and try again. What you wrote is still here. | all kept: true | button: Try again
+server answers 503 | said: It was not sent. We are busy right now. Try again in a moment. What you wrote is still here. | all kept: true | button: Try again
+server answers 413 | said: It was not sent. Something went wrong. Try again in a moment. What you wrote is still here. | all kept: true | button: Try again
+then with the network back: Thanks, that came through Your message has arrived.
+really too long (200000 signs): status 400, said: It was not sent. It is too long. Make it shorter and try again. What you wrote is still here. | kept 200000 signs

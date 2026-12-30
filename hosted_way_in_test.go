@@ -59,11 +59,13 @@ func TestAnAgeAloneIsNoDifference(t *testing.T) {
 	}
 }
 
-// sameAnswer says in what two answers differ, or "".
+// sameAnswer says in what two answers differ, or "". The methods that an address takes are in any order: the router reads
+// them from a map.
 func sameAnswer(a, b answer) string {
 	header := func(a answer) string {
 		h := a.header.Clone()
 		h.Del("Date")
+		slices.Sort(h["Allow"])
 		return fmt.Sprint(h)
 	}
 	switch {
@@ -82,6 +84,34 @@ func sameAnswer(a, b answer) string {
 		return fmt.Sprintf("after %d bytes the words %.300q and %.300q", n, a.body[from:], b.body[from:])
 	}
 	return ""
+}
+
+// TestTwoAnswersAreTheSameWhateverTheOrderOfTheirMethods: that alone is no difference.
+func TestTwoAnswersAreTheSameWhateverTheOrderOfTheirMethods(t *testing.T) { // ORG-AC9, ORG-AC19
+	t.Parallel()
+	takes := func(name string, values ...string) answer {
+		return answer{status: http.StatusMethodNotAllowed, header: http.Header{name: values, "X-Zz": {"1"}}}
+	}
+	one := takes("Allow", "GET", "HEAD", "PUT")
+	if is := sameAnswer(one, takes("Allow", "PUT", "GET", "HEAD")); is != "" {
+		t.Errorf("the same methods in another order are a difference: %s", is)
+	}
+	if got := one.header["Allow"]; !slices.Equal(got, []string{"GET", "HEAD", "PUT"}) {
+		t.Errorf("comparing changed the answer to %q", got)
+	}
+	for what, other := range map[string]answer{
+		"a method is missing":  takes("Allow", "PUT", "GET"),
+		"a method is another":  takes("Allow", "PUT", "GET", "POST"),
+		"a method comes twice": takes("Allow", "PUT", "GET", "HEAD", "GET"),
+		"there are none":       {status: http.StatusMethodNotAllowed, header: http.Header{"X-Zz": {"1"}}},
+	} {
+		if sameAnswer(one, other) == "" || sameAnswer(other, one) == "" {
+			t.Errorf("%s, and that is no difference", what)
+		}
+	}
+	if sameAnswer(takes("Vary", "Origin", "Accept"), takes("Vary", "Accept", "Origin")) == "" {
+		t.Error("another header in another order is no difference")
+	}
 }
 
 // waysToAsk are the kinds of request that are made to a page.

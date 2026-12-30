@@ -1,31 +1,24 @@
 package handler
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"log"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/sender"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 )
 
-// What a message that was given back or let in is still to be told of, and the telling of
-// it. Whoever gives one back and the hosted service's night both send from here, and may
-// do so at one moment: each way of each message is claimed right before it is handed over,
-// and the claim alone decides whether it is still owed.
-
-// Notes is what the data keeps of what was told of a message.
-type Notes interface {
-	ClaimMessage(id string, way store.Way, now time.Time, tried int) (store.Submission, bool, error)
-	Unclaim(id string, way store.Way) error
-	MarkNotified(id string) error
-	MarkChatTold(id string) error
-	SendFailed(id string, way store.Way) (givenUp int, err error)
-}
+// What goes out by itself and is counted: the notices of messages, which internal/steps
+// sends, and the confirmations of sign-ups.
 
 // Count is what became of notices, for whoever wants to say it. A nil one counts nothing.
 // Sends that run beside each other may share one.
@@ -124,55 +117,6 @@ func (c *Count) GaveUp(n int) {
 	}
 }
 
-// Telling is whoever sends what messages are still to be told of.
-type Telling struct {
-	Work     *underway.Work
-	Log      string // begins the log line of a send that fails; "" writes none
-	Notifier Notifier
-	Webhook  WebhookSender
-	Notes    Notes
-	Count    *Count
-	now      func() time.Time // the clock that claims go by: NewTelling takes it
-
-	// Hosted says that a night sends again what failed: an attempt is counted, a way
-	// that nobody can be told by is not told later, and of a panic the log has the type
-	// alone.
-	Hosted bool
-	Tries  int // what failed more often than this is left
-
-	// Trouble is told what the data could not do. Nil writes it to the log.
-	Trouble func(error)
-}
-
-// NewTelling is t, with the clock that its claims go by. It is the one way to make a
-// Telling that can send, so that none goes by another clock than the night that sends again.
-func NewTelling(now func() time.Time, t Telling) Telling {
-	t.now = now
-	return t
-}
-
-// way is one of the ways in which a message is told of.
-type way struct {
-	of           store.Way
-	kind, called string
-	wanted       bool // the form says where, and there is something to send with
-	send         func(store.Form, store.Submission) error
-}
-
-// ways are the email and the webhook of a form. They are separate promises to the
-// operator, sent apart, so that a slow or dead server of one costs the other nothing.
-func ways(n Notifier, wh WebhookSender, form store.Form) []way {
-	email := way{of: store.ByEmail, kind: emailKind, called: "email", wanted: emails(n, form)}
-	chat := way{of: store.ByChat, kind: webhookKind, called: "webhook", wanted: chats(wh, form)}
-	if email.wanted {
-		email.send = n.SendNotification
-	}
-	if chat.wanted {
-		chat.send = wh.Send
-	}
-	return []way{email, chat}
-}
-
 // owes says which of the two a form has still to be told of a message that is held: what
 // giving it back would send. It is for the page to say so, and decides nothing that is sent.
 func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (email, chat bool) {
@@ -180,85 +124,353 @@ func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (
 		(sub.ChatOwed || !sub.Notified && !sub.ChatTold) && chats(wh, form)
 }
 
-// Owed is what goes out about a message that is in the inbox again, or at last: a send for
-// each way that it has still to be told by. Each hands over only what it can claim, so what
-// is read of sub here does no more than leave out what can't be claimed. Where a night sends
-// again, a way that nobody is there to be told by is noted as told right here.
-func (t Telling) Owed(form store.Form, sub store.Submission) (out []Outbound) {
-	for _, w := range ways(t.Notifier, t.Webhook, form) {
-		switch {
-		case w.of == store.ByEmail && sub.Notified, w.of == store.ByChat && !sub.ChatOwed:
-		case w.wanted:
-			out = append(out, Outbound{w.kind, func() { t.send(w, form, sub.ID) }})
-		case t.Hosted:
-			if _, mine := t.claim(w, sub.ID); mine {
-				t.told(w, sub.ID)
-			}
+// Confirm sends the confirmation of a sign-up, in the words of its waitlist.
+// leave is the whole address at which they leave the list again, where there is one.
+func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, position int, leave ...string) error {
+	subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
+		letter.Person{Name: name, Email: email, Position: position})
+	if len(leave) > 0 {
+		l.Leave = leave[0]
+	}
+	return m.SendLetter(email, subject, l)
+}
+
+// What happens after a submit is done by internal/steps. This is what it is given to do it with:
+// whoever sends emails and notices here.
+
+// Doing is who does the kinds of steps that do more than tell of a message. One without its data
+// is a kind that is not done here.
+type Doing struct {
+	Waitlists WaitlistDoer
+	Twenty    TwentyDoer
+}
+
+// TwentyDoer is what the step "Save the person in Twenty" is done with: the data file as it reads
+// and writes it, and how it calls Twenty. Without the one nothing is connected, and without the
+// other nothing is reached.
+type TwentyDoer struct {
+	Of    twenty.Connections
+	Turns *twenty.Turns
+}
+
+// Featured is a Limits that says whether a plan has a feature, and known is false where that
+// can't be read. A Limits that is none has every one, as an install does.
+type Featured interface {
+	Feature(f plan.Feature) (has, known bool)
+}
+
+// twentyDoer does the steps to Twenty, as the plan of limits lets it.
+func twentyDoer(with TwentyDoer, limits Limits, work *underway.Work) *twenty.Doer {
+	does := &twenty.Doer{Of: with.Of, Turns: with.Turns, Now: limits.Now, Stopping: work.Stopping()}
+	if does.Turns == nil {
+		does.Turns = new(twenty.Turns)
+	}
+	if of, is := limits.(Featured); is {
+		does.Plan = func() (bool, bool) { return of.Feature(plan.Twenty) }
+	}
+	return does
+}
+
+// NewRunner is NewStepRunner for whoever only tells of a message.
+func NewRunner(n Notifier, wh WebhookSender, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
+	return NewStepRunner(n, wh, Doing{}, data, limits, work, hosted)
+}
+
+// NewStepRunner is what does the runs of a data file. limits gives the clock, and is told of a
+// try that is due where it keeps note of those (NotesTries). The program makes its runners with
+// this, so that no kind is done on an install and not on the service.
+func NewStepRunner(n Notifier, wh WebhookSender, with Doing, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
+	r := &runs.Runner{Do: doers(n, wh, with), Data: data, Work: work, Now: limits.Now, Hosted: hosted}
+	r.Do[string(store.StepTwenty)] = twentyDoer(with.Twenty, limits, work)
+	if notes, is := limits.(NotesTries); is {
+		r.Later, r.Ran = notes.StepsDue, notes.Ran
+	}
+	if ends, is := limits.(Halts); is {
+		r.Halted = ends.Halted
+	}
+	return r
+}
+
+// Halts is a Limits of a data file that can be on its way out: once Halted says so, no further
+// step is begun.
+type Halts interface{ Halted() bool }
+
+// NotesTries is a Limits that keeps note that a step of a message is due, for a data file
+// that nobody may open by then.
+type NotesTries interface {
+	// StepsDue notes that a run is to be tried again then.
+	StepsDue(at time.Time)
+	// Coming notes it before a message is let in, and keeps the note until over is called:
+	// once the message is stored, or is not.
+	Coming(at time.Time) (over func())
+	// Ran takes the note away where nothing waits any more.
+	Ran()
+}
+
+// firstTry is how long after a message is let in the note says that something of it is to be
+// done, in case nobody lived to do it.
+const firstTry = time.Minute
+
+// noteTries has that noted before a message is let in. The caller defers over.
+func noteTries(limits Limits) (over func()) {
+	if notes, is := limits.(NotesTries); is {
+		return notes.Coming(limits.Now().Add(firstTry))
+	}
+	return func() {}
+}
+
+// runners holds the runner of a handler that was given none, made at its first use.
+type runners struct {
+	once sync.Once
+	made *runs.Runner
+}
+
+func (r *runners) of(given *runs.Runner, make func() *runs.Runner) *runs.Runner {
+	if given != nil {
+		return given
+	}
+	r.once.Do(func() { r.made = make() })
+	return r.made
+}
+
+// doers is who does each kind of step, and the one place where that is said. A sender that does
+// its own steps is asked, and any other is given the form as it was before there were steps,
+// with the target of the run.
+func doers(n Notifier, wh WebhookSender, with Doing) map[string]runs.Doer {
+	all := map[string]runs.Doer{}
+	if with.Waitlists.Store != nil {
+		all[string(store.StepWaitlist)] = with.Waitlists
+	}
+	if n != nil {
+		if own, does := n.(runs.Doer); does {
+			all[string(store.StepEmail)] = own
+		} else {
+			all[string(store.StepEmail)] = mailDoer{n}
 		}
+	}
+	if wh != nil {
+		chat, does := wh.(runs.Doer)
+		if !does {
+			chat = chatDoer{wh}
+		}
+		for _, kind := range []store.StepKind{store.StepSlack, store.StepDiscord, store.StepWebhook} {
+			all[string(kind)] = chat
+		}
+	}
+	return all
+}
+
+// LeftOut is ErrLeftOut of a sender that says why it sends none.
+type LeftOut struct {
+	Reason store.Why
+	Said   string
+}
+
+func (l LeftOut) Error() string { return ErrLeftOut.Error() + ": " + l.Said }
+
+func (l LeftOut) Unwrap() error { return ErrLeftOut }
+
+// ContextNotifier is a Notifier whose sends can be ended: Within gives it for one send, which
+// the end of ctx ends.
+type ContextNotifier interface {
+	Within(ctx context.Context) Notifier
+}
+
+// SendEnder is how the mail server's sender ends a send: an install's Notifier.
+type SendEnder interface {
+	Sending(ctx context.Context) func(store.Form, store.Submission) error
+}
+
+// ending is one send of a SendEnder.
+type ending func(store.Form, store.Submission) error
+
+func (e ending) SendNotification(form store.Form, sub store.Submission) error { return e(form, sub) }
+
+// LetterEnder is how the mail server's sender ends a letter: an install's mailer.
+type LetterEnder interface {
+	SendingLetter(ctx context.Context) func(to, subject string, l letter.Letter) error
+}
+
+// endingLetter is one send of a LetterEnder.
+type endingLetter func(to, subject string, l letter.Letter) error
+
+func (e endingLetter) SendLetter(to, subject string, l letter.Letter) error { return e(to, subject, l) }
+
+// lettersWithin gives m for one send that the end of ctx ends, as within does for a notice.
+// What stands around a sender of the program stays around it.
+func lettersWithin(ctx context.Context, m ConfirmationMailer) ConfirmationMailer {
+	switch of := m.(type) {
+	case signed:
+		of.to = lettersWithin(ctx, of.to)
+		return of
+	case signedPlan:
+		of.to = lettersWithin(ctx, of.to)
+		return of
+	case fewADay:
+		of.mail = lettersWithin(ctx, of.mail)
+		return of
+	case ContextNotifier:
+		if one, is := of.Within(ctx).(ConfirmationMailer); is {
+			return one
+		}
+	case LetterEnder:
+		return endingLetter(of.SendingLetter(ctx))
+	}
+	return m
+}
+
+// within gives n for one send that the end of ctx ends. Every sender of the program can be
+// ended in one of these two ways: the service's as a ContextNotifier, an install's as a SendEnder.
+func within(ctx context.Context, n Notifier) Notifier {
+	switch ends := n.(type) {
+	case ContextNotifier:
+		return ends.Within(ctx)
+	case SendEnder:
+		return ending(ends.Sending(ctx))
+	}
+	return n
+}
+
+type mailDoer struct{ n Notifier }
+
+func (d mailDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
+	form := m.Form
+	form.EmailTo = run.Target
+	err := within(ctx, d.n).SendNotification(form, m.Submission)
+	if errors.Is(err, ErrHeldBack) {
+		return heldBack(err, m)
+	}
+	return sent(err)
+}
+
+// heldBack is what came of an email of a step that can't go now: it is noted as owed where its
+// send says how.
+func heldBack(err error, m runs.Message) runs.Outcome {
+	out := runs.Outcome{Is: runs.NotYet, Said: "Whether it may be sent can't be said"}
+	var until *HeldBackFor
+	if errors.As(err, &until) {
+		out.After = func() { until.Owed(Waiting{ID: m.ID, Came: m.CreatedAt}) }
 	}
 	return out
 }
 
-func (t Telling) claim(w way, id string) (sub store.Submission, mine bool) {
-	sub, mine, err := t.Notes.ClaimMessage(id, w.of, t.now(), t.Tries)
+// sent is what came of an email of a step that was not held back, by what its send said.
+func sent(err error) runs.Outcome {
+	var left LeftOut
+	switch {
+	case errors.As(err, &left):
+		return runs.Outcome{Is: runs.LeftOut, Why: left.Reason, Said: left.Said}
+	case errors.Is(err, ErrLeftOut):
+		return runs.Outcome{Is: runs.LeftOut, Why: store.WhyPlan, Said: "Not sent"}
+	}
+	return runs.Result(err)
+}
+
+type chatDoer struct{ wh WebhookSender }
+
+func (d chatDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.Outcome {
+	return runs.Result(d.wh.Send(m.Form.SendingTo(run.Kind, run.Target), m.Submission))
+}
+
+// The email that gives what a form gives (design/phase-4-after-a-submit.md E29 to E33). Its run is
+// claimed as that of every step; what it says is put together here, as it is when it goes.
+
+// FreebieData is what the email of a freebie is made of.
+type FreebieData interface {
+	GiftMail(submissionID string) (store.Gift, store.Freebie, error)
+	EmailKey(submissionID string) (string, error)
+}
+
+// FreebieGate is a mailer of a plan. MayGive is nil where the plan has the freebie, and then brand
+// is whose name stands at the top of the email; else it is as a send that is not to be.
+type FreebieGate interface {
+	MayGive() (brand string, err error)
+}
+
+// BrandNamer says whose name stands at the top of an email, whether or not one may go out.
+type BrandNamer interface {
+	Brand() (string, error)
+}
+
+// SendsFreebies has a runner send the email of a freebie by mail, whose links are of the site at
+// site. Without a mailer the runner has nobody for it, as where there is no mail server.
+func SendsFreebies(r *runs.Runner, mail ConfirmationMailer, data FreebieData, site string, hosted bool) {
+	if !isNil(mail) {
+		r.Do[string(store.StepFreebie)] = freebieDoer{mail, data, site, hosted}
+	}
+}
+
+// FewADay is mail that an address somebody typed gets no more of in a day than count has room for:
+// the confirmations of sign-ups and the emails of a freebie together. One that was surely not handed
+// over is given back. It is the limit of an install; a plan's mailer has its own.
+func FewADay(mail ConfirmationMailer, count *ratelimit.Daily) ConfirmationMailer {
+	if isNil(mail) {
+		return mail
+	}
+	return fewADay{mail, count}
+}
+
+type fewADay struct {
+	mail  ConfirmationMailer
+	count *ratelimit.Daily
+}
+
+func (f fewADay) SendLetter(to, subject string, l letter.Letter) error {
+	back, ok := f.count.Try(sender.CountedBox(to))
+	if !ok {
+		return OutOfDay
+	}
+	err := f.mail.SendLetter(to, subject, l)
+	if err != nil && !Unsure(err) {
+		back()
+	}
+	return err
+}
+
+// OutOfDay is why an email is left out once its address has had those of the day.
+var OutOfDay = LeftOut{Reason: store.WhyDay, Said: "No more emails to this address today"}
+
+type freebieDoer struct {
+	mail   ConfirmationMailer
+	data   FreebieData
+	site   string
+	hosted bool
+}
+
+func (d freebieDoer) Do(ctx context.Context, _ store.Run, m runs.Message) runs.Outcome {
+	brand := m.Form.Name
+	if gate, is := d.mail.(FreebieGate); is {
+		name, err := gate.MayGive()
+		if errors.Is(err, ErrHeldBack) {
+			return heldBack(err, m)
+		}
+		if err != nil {
+			return sent(err)
+		}
+		brand = name
+	}
+	gift, freebie, err := d.data.GiftMail(m.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return runs.Outcome{Is: runs.LeftOut, Why: store.WhyGone, Said: "It is no longer given"}
+	case err != nil:
+		return runs.Outcome{Is: runs.NotYet, Said: "It could not be read", Err: err}
+	}
+	// What a stranger typed stands in the head of the email only where it is one address.
+	to, err := sender.OneAddress(gift.Email, !d.hosted)
 	if err != nil {
-		t.trouble(fmt.Errorf("claim the %s of submission %s: %w", w.called, id, err))
+		return runs.Outcome{Is: runs.LeftOut, Why: store.WhyNoAddress, Said: "No address"}
 	}
-	return sub, mine
-}
-
-// told notes that a way of a message is owed no more.
-func (t Telling) told(w way, id string) {
-	mark := t.Notes.MarkNotified
-	if w.of == store.ByChat {
-		mark = t.Notes.MarkChatTold
+	key, err := d.data.EmailKey(m.ID)
+	if err != nil {
+		return runs.Outcome{Is: runs.NotYet, Said: "It could not be read", Err: err}
 	}
-	t.trouble(mark(id))
-}
-
-// send claims one way of one message, hands it over and notes what became of it.
-func (t Telling) send(w way, form store.Form, id string) {
-	sub, mine := t.claim(w, id)
-	if !mine {
-		return
+	subject, l := letter.ForFreebie(brand, m.Form.Name, freebie.Subject, freebie.Text,
+		letter.Link{Text: giftButton(freebie), URL: letter.GiftAt(d.site, m.Form.ID, key)},
+		letter.Person{Name: gift.Name, Email: to})
+	err = lettersWithin(ctx, d.mail).SendLetter(to, subject, l)
+	if errors.Is(err, ErrHeldBack) {
+		return heldBack(err, m)
 	}
-	err := safe.Error(func() error { return w.send(form, sub) })
-	var broke *safe.Panic
-	switch {
-	case errors.As(err, &broke):
-		log.Printf("panic in the %s of submission %s: %s\n%s", w.called, id, broke.Words(t.Hosted), broke.Stack)
-	case err != nil && !cutOff(err) && !notGiven(err) && t.Log != "":
-		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
-	}
-	unclaim := func() error {
-		return HeldBack(err, Waiting{ID: id, Tried: t.Tries, Came: sub.CreatedAt}, func() error { return t.Notes.Unclaim(id, w.of) })
-	}
-	t.trouble(Answered(t.Work, w.kind, t.Count, err, unclaim,
-		func() error { t.told(w, id); return nil },
-		func() (int, error) {
-			if t.Hosted {
-				return t.Notes.SendFailed(id, w.of)
-			}
-			return 0, unclaim() // an install tries as often as it is asked
-		}))
-}
-
-// notGiven says that nothing was handed over, because of the plan.
-func notGiven(err error) bool { return errors.Is(err, ErrLeftOut) || errors.Is(err, ErrHeldBack) }
-
-func (t Telling) trouble(err error) {
-	switch {
-	case err == nil:
-	case t.Trouble != nil:
-		t.Trouble(err)
-	default:
-		log.Printf("note what was told: %v", err)
-	}
-}
-
-// Confirm sends the confirmation of a sign-up, in the words of its waitlist.
-func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, position int) error {
-	subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
-		letter.Person{Name: name, Email: email, Position: position})
-	return m.SendLetter(email, subject, l)
+	return sent(err)
 }

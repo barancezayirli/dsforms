@@ -83,23 +83,53 @@ var callsOf = map[string][]call{
 	"GET /admin/account/delete":    {{no: noID}},
 	"POST /admin/account/delete":   {{no: noID}},
 
-	"GET /admin/forms":                {{no: noID}},
-	"GET /admin/forms/new":            {{no: noID}},
-	"POST /admin/forms/new":           {{fields: fieldsWith("name", "zz-new"), no: noID}},
-	"GET /admin/forms/{id}":           {{path: "/admin/forms/<form>?page=1"}},
-	"GET /admin/forms/{id}/edit":      {{path: "/admin/forms/<form>/edit"}},
-	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new", "spam_threshold", "0")}},
-	"GET /admin/forms/{id}/export":    {{path: "/admin/forms/<form>/export"}},
-	"POST /admin/forms/{id}/delete":   {{path: "/admin/forms/<form>/delete"}},
-	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms":                       {{no: noID}},
+	"GET /admin/forms/new":                   {{no: noID}},
+	"POST /admin/forms/new":                  {{fields: fieldsWith("name", "zz-new"), no: noID}},
+	"GET /admin/forms/{id}":                  {{path: "/admin/forms/<form>?page=1"}},
+	"GET /admin/forms/{id}/edit":             {{path: "/admin/forms/<form>/edit"}},
+	"POST /admin/forms/{id}/edit":            {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new")}},
+	"GET /admin/forms/{id}/connect":          {{path: "/admin/forms/<form>/connect"}},
+	"GET /admin/forms/{id}/fields":           {{path: "/admin/forms/<form>/fields"}},
+	"POST /admin/forms/{id}/fields":          {{path: "/admin/forms/<form>/fields", fields: fieldsWith("accept", "list", "row", "1", "name-1", "zz-field", "kind-1", "text", "trap", "zz-trap")}},
+	"GET /admin/forms/{id}/spam":             {{path: "/admin/forms/<form>/spam"}},
+	"POST /admin/forms/{id}/spam":            {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
+	"GET /admin/forms/{id}/after":            {{path: "/admin/forms/<form>/after"}},
+	"GET /admin/forms/{id}/after/new":        {{path: "/admin/forms/<form>/after/new"}},
+	"GET /admin/forms/{id}/after/new/{kind}": {{path: "/admin/forms/<form>/after/new/webhook"}, {path: "/admin/forms/<form>/after/new/waitlist"}},
+	"POST /admin/forms/{id}/after/new/{kind}": {{path: "/admin/forms/<form>/after/new/webhook", fields: fieldsWith("target", "https://zz-new.example/x")},
+		{path: "/admin/forms/<form>/after/new/webhook", fields: fieldsWith("target", chatAddress, "do", "test"), still: "it sends one, and keeps nothing"},
+		{path: "/admin/forms/<form>/after/new/waitlist", fields: fieldsWith("target", "<waitlist>")}},
+	"GET /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>"}},
+	"POST /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", "https://zz-new.example/x")},
+		{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", chatAddress, "do", "test"), still: "it sends one, and keeps nothing"}},
+	"POST /admin/forms/{id}/after/{step}/on":                    {{path: "/admin/forms/<form2>/after/<step>/on", fields: fieldsWith("on", "false")}},
+	"POST /admin/forms/{id}/after/{step}/move":                  {{path: "/admin/forms/<form2>/after/<step>/move", fields: fieldsWith("do", "down")}},
+	"POST /admin/forms/{id}/after/{step}/remove":                {{path: "/admin/forms/<form2>/after/<step>/remove"}},
+	"POST /admin/forms/{id}/after/{step}/send-link":             {{path: "/admin/forms/<form2>/after/<step>/send-link", idle: "it is a webhook, which nobody is asked about"}},
+	"GET /admin/forms/{id}/export":                              {{path: "/admin/forms/<form>/export"}},
+	"POST /admin/forms/{id}/delete":                             {{path: "/admin/forms/<form>/delete"}},
+	"POST /admin/forms/{id}/read-all":                           {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms/{id}/freebie":                             {{path: "/admin/forms/<form2>/freebie"}},
+	"POST /admin/forms/{id}/freebie":                            {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example", "subject", "Yours", "text", "Here")}},
+	"POST /admin/forms/{id}/freebie/remove":                     {{path: "/admin/forms/<form2>/freebie/remove"}},
+	"GET /admin/forms/{id}/freebie/email":                       {{path: "/admin/forms/<form2>/freebie/email"}},
+	"GET /admin/forms/{id}/freebie/recipients":                  {{path: "/admin/forms/<form2>/freebie/recipients"}},
+	"POST /admin/forms/{id}/freebie/recipients/{message}/again": {{path: "/admin/forms/<form2>/freebie/recipients/<gift>/again"}},
+	"GET /admin/twenty":                                         {{no: noID}},
+	"POST /admin/twenty":                                        {{fields: fieldsWith("form", "<form>"), idle: "without a key nothing is connected, and the form is where that would lead"}},
+	"POST /admin/twenty/again":                                  {{no: noID}},
+	"POST /admin/twenty/disconnect":                             {{no: noID}},
+	"GET /admin/forms/{id}/ready":                               {{path: "/admin/forms/<form>/ready"}},
+	"POST /admin/forms/{id}/ready":                              {{path: "/admin/forms/<form>/ready", fields: fieldsWith("title", "zz-new", "button", "zz-new", "thanks", "zz-new", "colours", "dark")}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
-	"POST /admin/forms/{id}/test-webhook": {{path: "/admin/forms/<form>/test-webhook", still: "it sends one, and keeps nothing"}},
-	"POST /admin/forms/{id}/send-link":    {{path: "/admin/forms/<form>/send-link"}},
+	"POST /admin/forms/{id}/send-link": {{path: "/admin/forms/<form>/send-link"}},
 	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
 		{path: "/admin/forms/<form>/submissions/<held>"}},
-	"POST /admin/submissions/{id}/delete": {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
-	"GET /admin/search":                   {{path: "/admin/search?q=<word>"}},
+	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {{path: "/admin/forms/<form>/submissions/<message>/runs/<run>/again"}},
+	"POST /admin/submissions/{id}/delete":                               {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
+	"GET /admin/search":                                                 {{path: "/admin/search?q=<word>"}},
 
 	"GET /admin/quarantine": {{path: "/admin/quarantine?sel=<held2>"}, {path: "/admin/quarantine?focus=<held2>"}},
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
@@ -158,14 +188,27 @@ var callsOf = map[string][]call{
 	"GET /admin/organization/data/file":      {{no: noID}},
 	"GET /admin/organization/delete":         {{no: noID}},
 	"POST /admin/organization/delete":        {{fields: fieldsWith("name", "zz-new"), no: noID}}, // which is not its name
+	"GET /admin/settings/branding":           {{no: noID}},
+	"POST /admin/settings/branding":          {{fields: fieldsWith("show", "off"), no: noID}},
 	"GET /organization/deleted":              {{no: ofTheDoor}},
 
-	"* /f/{formID}":     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
-	"* /w/{waitlistID}": {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
-	"* /static/*":       {{path: "/static/app.css", no: "a file that everybody may have"}},
-	"GET /success":      {{no: ofVisitors}},
-	"GET /healthz":      {{no: noID}},
-	"* /mcp":            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
+	"* /f/{formID}":                    {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
+	"* /w/{waitlistID}":                {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
+	"GET /w/{waitlistID}/leave/{key}":  {{path: "/w/<own waitlist>/leave/<leave>"}},
+	"HEAD /w/{waitlistID}/leave/{key}": {{path: "/w/<own waitlist>/leave/<leave>", still: "it looks, as GET does"}},
+	"POST /w/{waitlistID}/leave/{key}": {{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("List-Unsubscribe", "One-Click")},
+		{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("do", "leave")},
+		{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("do", "join"), still: "they are on the list"}},
+	"* /w/{waitlistID}/leave/{key}":     {{path: "/w/<own waitlist>/leave/<leave>", idle: "it is refused, whoever's link it is"}},
+	"* /static/*":                       {{path: "/static/app.css", no: "a file that everybody may have"}},
+	"GET /success":                      {{no: ofVisitors}},
+	"GET /healthz":                      {{no: noID}},
+	"* /mcp":                            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
+	"GET /f/{formID}/form":              {{path: "/f/<own form>/form", no: ofVisitors}},
+	"GET /embed.js":                     {{no: "a file that everybody may have"}},
+	"GET /f/{formID}/thanks":            {{path: "/f/<own form>/thanks", no: ofVisitors}},
+	"GET /f/{formID}/thanks/{key}":      {{path: "/f/<own form>/thanks/zz", no: oneIsSecret}},
+	"GET /f/{formID}/thanks/{key}/file": {{path: "/f/<own form>/thanks/zz/file", no: oneIsSecret}},
 
 	"GET /signup":            {{no: ofTheDoor}},
 	"POST /signup":           {{no: ofTheDoor}},
@@ -192,6 +235,8 @@ var callsOf = map[string][]call{
 	"POST /address/{secret}": {{path: "/address/<invite>", idle: "an id is not the secret of a link"}},
 	"GET /notify/{secret}":   {{path: "/notify/<invite>", idle: "an id is not the secret of a link"}},
 	"POST /notify/{secret}":  {{path: "/notify/<invite>", idle: "an id is not the secret of a link"}},
+	"GET /notify/end/{key}":  {{path: "/notify/end/<invite>", idle: "an id is not the key of a link"}},
+	"POST /notify/end/{key}": {{path: "/notify/end/<invite>", idle: "an id is not the key of a link"}},
 	"GET /invite/{secret}":   {{path: "/invite/<invite>", idle: "an id is not the secret of a link"}},
 	"GET /invite":            {{path: "/invite?id=<invite>", idle: toWhom}},
 	"POST /invite": {{path: "/invite", fields: fieldsWith("do", "join", "id", "<invite>"), idle: toWhom},
@@ -207,12 +252,16 @@ var callsOf = map[string][]call{
 		{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<own organization>", "reach", "listed", "form_ids", "<form>")}},
 }
 
-// callsOfRoute are the ways to call a route by its name, of one that takes any method too.
+// callsOfRoute are the ways to call a route by its name, of one that takes any method too, and of a HEAD those of
+// its GET.
 func callsOfRoute(name string) []call {
 	if calls, ok := callsOf[name]; ok {
 		return calls
 	}
-	_, path, _ := strings.Cut(name, " ")
+	method, path, _ := strings.Cut(name, " ")
+	if calls, ok := callsOf["GET "+path]; ok && method == http.MethodHead { // which answers as GET does
+		return calls
+	}
 	return callsOf["* "+path]
 }
 
@@ -223,14 +272,14 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/email|/recipients(/.*)?)?|/ready|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
 	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
-	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan)\b`)},
+	{"people", regexp.MustCompile(`^/admin/(members|organizations?|plan|settings)\b`)},
 	{"tokens", regexp.MustCompile(`^/admin/tokens\b`)},
 	{"apps", regexp.MustCompile(`^/(oauth|\.well-known|mcp)\b`)},
 	{"the door", regexp.MustCompile(``)},
@@ -346,6 +395,11 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 			h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
 		}
 		h.addsForm(id, store.Form{ID: mark + "-g", Name: "Contact", WebhookURL: chatAddress, WebhookFormat: "slack"})
+		step := ""
+		h.in(id, func(s *store.Store) { // the first of two, so that it can go down; the other is off, and leads no visitor
+			step = value(t, s.DB(), "SELECT id FROM steps WHERE form_id = ?", mark+"-g")
+			ofSteps(t, s, mark+"-g", "-page /thanks")
+		})
 		_, invite, err := h.main.CreateInvite(service.Invite{Organization: id, Email: mark + "@people.example", Role: service.Member, By: h.mia.ID, Until: h.now().Add(time.Hour)})
 		if err != nil {
 			t.Fatal(err)
@@ -358,10 +412,18 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 		connects(t, h.main.For(id), asker.ID)
 		h.tokenNamed(asker, id, "Asker "+mark)
 		h.tokenNamed(colleague, id, "Colleague "+mark)
+		h.in(id, func(s *store.Store) { hasFailed(t, s, mark+"-1", mark+"-r1") })
 		one := func(query string, args ...any) string { return value(t, h.main.DB(), query, args...) }
+		var leave string // the key of the link by which the first of the waitlist leaves it
+		h.in(id, func(s *store.Store) {
+			leave, err = s.LeaveKey(mark+"-w", value(t, s.DB(), "SELECT email FROM waitlist_entries WHERE id = ?", mark+"-w-1"))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		w.ids[whose] = map[string]string{
-			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3",
-			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
+			"form": mark + "-f", "form2": mark + "-g", "step": step, "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3", "run": mark + "-r1", "gift": mark + "-gift",
+			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "leave": leave, "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
 			"token":      one("SELECT id FROM api_tokens WHERE name = ?", "Asker "+mark),
 			"theirtoken": one("SELECT id FROM api_tokens WHERE name = ?", "Colleague "+mark),
 			"app":        one("SELECT id FROM oauth_grants WHERE organization_id = ? AND user_id = ? ORDER BY id LIMIT 1", id, asker.ID),
@@ -690,7 +752,6 @@ func (w *twins) leaves(what string, out *outcome, aside *regexp.Regexp) {
 func withOpenCookies(a answer) answer {
 	a.header, a.cookies = a.header.Clone(), slices.Clone(a.cookies)
 	a.header.Del("Set-Cookie")
-	slices.Sort(a.header["Allow"]) // which the router takes from a map
 	for i, c := range a.cookies {
 		one := *c
 		if text, ok := flash.Unseal(strings.Repeat("a", 32), c.Value); ok {
@@ -710,7 +771,12 @@ var madeNow = regexp.MustCompile(`made=[\w-]+|code=[\w-]+|fwd_\w+|\b\d{10}\.[0-9
 // The other organization stands in the menu of whoever owns it too, whatever they ask for.
 func (w *twins) without(o outcome, ids []string) (out outcome) {
 	take := takesOut(ids, "Boxworks zz-box", "NAME", w.box, "ORGANIZATION", w.ids["never"]["organization"], "ORGANIZATION")
+	path, _, _ := strings.Cut(o.path, "?")
+	filledInOnce := strings.HasPrefix(path, "/f/") && strings.HasSuffix(path, "/form")
 	out = o.with(func(text string) string {
+		if filledInOnce { // the key of a ready-made form is a new one each time, and the one value its page has
+			text = keyOfAForm.ReplaceAllString(text, "KEY")
+		}
 		return aTime.ReplaceAllStringFunc(madeNow.ReplaceAllString(take.Replace(text), "MADE"), func(at string) string {
 			if when, err := time.Parse(time.RFC3339, at); err == nil && time.Since(when).Abs() < 10*time.Minute {
 				return "NOW"
@@ -719,8 +785,8 @@ func (w *twins) without(o outcome, ids []string) (out outcome) {
 		})
 	})
 	// In a row nothing stands between two values. In order once more without what is random.
-	rows := slices.Collect(strings.Lines(madeInARow.ReplaceAllStringFunc(out.rows, func(made string) string {
-		if when, err := time.Parse(aRowsTime, made); err == nil && time.Since(when).Abs() > 10*time.Minute {
+	rows := slices.Collect(strings.Lines(madeInARow.ReplaceAllStringFunc(aGiftKey.ReplaceAllString(out.rows, "${1}KEY${2}"), func(made string) string {
+		if when, err := time.Parse(aRowsTime, made); err == nil && time.Since(when).Abs() > 10*time.Minute && time.Until(when.Add(-store.GiftFor)).Abs() > 10*time.Minute {
 			return made
 		}
 		return "MADE"
@@ -730,6 +796,8 @@ func (w *twins) without(o outcome, ids []string) (out outcome) {
 	return out
 }
 
+var keyOfAForm = regexp.MustCompile(`value="[\w-]{16,}"`)
+
 var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 
 // aRowsTime is a time as dbfail writes one, and madeInARow that, an id, the hash of a secret, a
@@ -737,6 +805,9 @@ var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 const aRowsTime = "2006-01-02 15:04:05 -0700 MST"
 
 var madeInARow = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000 UTC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|-?\d{15,}|198\.18\.1\d\d\.1\d\d`)
+
+// aGiftKey is the key of a freebie in a row about who got one, before the next id or the time until which it works.
+var aGiftKey = regexp.MustCompile(`(?m)^([+-] gift.*?)[A-Za-z0-9_-]{22,43}?(zz-|[01]?20\d\d-)`)
 
 // takesOut takes these ids out of a text, however it writes them, after the pairs of others.
 func takesOut(ids []string, others ...string) *strings.Replacer {
@@ -840,7 +911,14 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 		for who, both := range map[string]bool{"of one": false, "of both": true} {
 			t.Run(share.name+" by an owner "+who, func(t *testing.T) {
 				t.Parallel()
-				w := twoApart(t, both)
+				w := twoApart(t, both, func(w *twins) { // the forms without messages give something
+					for whose, id := range map[string]string{"own": w.acme, "other's": w.box} {
+						w.in(id, func(s *store.Store) {
+							alreadyGives(t, s, w.ids[whose]["form2"])
+							lostItsEmail(t, s, w.ids[whose]["form2"], w.ids[whose]["gift"])
+						})
+					}
+				})
 				for _, name := range w.everyRoute() {
 					for _, c := range callsOfRoute(name) {
 						if shareOf(name, c) == share.name && !strings.HasPrefix(name, "CONNECT ") {

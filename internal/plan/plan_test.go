@@ -18,7 +18,7 @@ import (
 // The numbers here are made up: no plan of the service is in this repository (ORG-D5).
 var (
 	small = plan.Plan{Name: "Small", Forms: 2, Users: 4, Messages: 6, HeldDays: 8, Agents: true}
-	large = plan.Plan{Name: "Big", Forms: 30, Users: 40, Messages: 70, HeldDays: 21, Emails: 90, Agents: true}
+	large = plan.Plan{Name: "Big", Forms: 30, Users: 40, Messages: 70, HeldDays: 21, Emails: 90, Agents: true, Twenty: true, Freebie: true, OwnName: true}
 )
 
 func set[T any](v T) *T { return &v }
@@ -253,6 +253,9 @@ func TestAnExceptionChangesOnlyWhatItNames(t *testing.T) { // ORG-AC17, ORG-R10
 		{"more days", plan.Change{HeldDays: set(9)}, func(p *plan.Plan) { p.HeldDays = 9 }},
 		{"emails", plan.Change{Emails: set(9)}, func(p *plan.Plan) { p.Emails = 9 }},
 		{"no agents", plan.Change{Agents: set(false)}, func(p *plan.Plan) { p.Agents = false }},
+		{"Twenty", plan.Change{Twenty: set(true)}, func(p *plan.Plan) { p.Twenty = true }},
+		{"the freebie", plan.Change{Freebie: set(true)}, func(p *plan.Plan) { p.Freebie = true }},
+		{"their own name", plan.Change{OwnName: set(true)}, func(p *plan.Plan) { p.OwnName = true }},
 		{"fewer forms", plan.Change{Forms: set(1)}, func(p *plan.Plan) { p.Forms = 1 }},
 		{"no messages at all", plan.Change{Messages: set(0)}, func(p *plan.Plan) { p.Messages = 0 }},
 		{"a number and a switch", plan.Change{Users: set(5), Agents: set(false)}, func(p *plan.Plan) { p.Users, p.Agents = 5, false }},
@@ -519,7 +522,7 @@ func TestSelfHostedHasNoLimits(t *testing.T) { // ORG-AC17, ORG-R18
 	for _, n := range []int{0, 1, 1000000, math.MaxInt} {
 		for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held, plan.Emails} {
 			r := plan.NoLimits{}.Room(l, plan.Usage{Forms: n, Users: n, Messages: n, Held: n, Emails: n})
-			if !r.Unlimited() || r.Limit != l || r.Used != n {
+			if r.Limit != l || r.Used != n {
 				t.Errorf("%s with %d used: %+v, want no limit", l, n, r)
 			}
 			if r.Full() || r.Near() {
@@ -536,11 +539,11 @@ func TestABigNumberIsStillALimit(t *testing.T) { // ORG-AC17
 	t.Parallel()
 	p := plan.InForce{Plan: plan.Plan{Name: "Big", Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt, Emails: math.MaxInt}}
 	for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held, plan.Emails} {
-		if r := p.Room(l, plan.Usage{}); r.Unlimited() || r.Of != math.MaxInt || r.Full() {
+		if r := p.Room(l, plan.Usage{}); r.Of != math.MaxInt || r.Full() {
 			t.Errorf("%s: %+v, full %v; want a limit with room", l, r, r.Full())
 		}
 		r := p.Room(l, plan.Usage{Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt, Held: math.MaxInt, Emails: math.MaxInt})
-		if r.Unlimited() || !r.Full() || r.Fits(1) != 0 {
+		if !r.Full() || r.Fits(1) != 0 {
 			t.Errorf("%s, all used: %+v, full %v, %d of 1 fits; want full", l, r, r.Full(), r.Fits(1))
 		}
 	}
@@ -554,7 +557,7 @@ func TestNothingIsOpenByAccident(t *testing.T) { // ORG-AC17
 		"a limit the plan can't know": plan.InForce{Plan: large}.Room("rooms", plan.Usage{}),
 		"no limit named":              plan.InForce{Plan: large}.Room("", plan.Usage{}),
 	} {
-		if r.Unlimited() || !r.Full() || r.Near() || r.Fits(1) != 0 {
+		if !r.Full() || r.Near() || r.Fits(1) != 0 {
 			t.Errorf("%s: %+v, full %v, near %v, %d of 1 fits; want full", name, r, r.Full(), r.Near(), r.Fits(1))
 		}
 	}

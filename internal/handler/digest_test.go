@@ -20,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/savedform"
 )
 
 const quarantinePage = "https://forms.example.com/admin/quarantine"
@@ -279,7 +280,7 @@ func TestDigestShowsASendersNameAsTyped(t *testing.T) {
 	s, _, d := digestFixture(t)
 	for _, typed := range []string{"Ada", `<b>Jane</b> <img src="https://evil.example/x.png">`, `<a href="https://evil.example">here</a>`, "https://evil.example", "{{name}}", "Ada\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>x"} {
 		box := d.anew(t, s)
-		if err := s.UpdateForm(store.Form{ID: "f1", Name: "Contact " + typed}); err != nil {
+		if err := savedform.Save(s, store.Form{ID: "f1", Name: "Contact " + typed}); err != nil {
 			t.Fatal(err)
 		}
 		hold(t, s, "h1", map[string]string{"name": typed}, 6, time.Now().UTC(), "markup")

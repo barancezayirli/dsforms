@@ -1,13 +1,16 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -18,28 +21,42 @@ var beforeLimits = map[string]int{
 	"/admin":                9,
 	"/admin/account":        3,
 	"/admin/backups":        4,
-	"/admin/backups/export": 3,
+	"/admin/backups/export": 4, // one more since: how large the data is, before room for a copy is taken (ACT-AC39)
 	"/admin/forms":          7,
 	"/admin/forms/new":      3,
-	"/admin/forms/{formID}/submissions/{subID}": 7,
-	"/admin/forms/{id}":                         9,
+	"/admin/forms/{formID}/submissions/{subID}": 11, // four more since: what each step did, which steps are still on (ACT-AC11), whether its freebie had an address (ACT-AC35), and whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11)
+	"/admin/forms/{id}":                         10, // one more since: whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11), in one question for the whole list
 	"/admin/forms/{id}/edit":                    6,
+	"/admin/forms/{id}/connect":                 8, // T38: what an edit asked, the fields, and the last message
+	"/admin/forms/{id}/fields":                  8, // the same
+	"/admin/forms/{id}/spam":                    6,
+	"/admin/forms/{id}/after":                   8, // T34: the form, its steps, and how their runs ended
+	"/admin/forms/{id}/after/new":               7, // the steps, to know what can be added
+	"/admin/forms/{id}/after/new/{kind}":        7,
+	"/admin/forms/{id}/after/{step}":            9, // two more since for Twenty: the connection, and what the form's messages have (T36)
+	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
+	"/admin/forms/{id}/freebie?add":             7,
+	"/admin/forms/{id}/ready":                   6, // T39: as the others
+	"/admin/forms/{id}/freebie/email":           7, // T42: the form and what it gives
+	"/admin/forms/{id}/freebie/recipients":      7, // T42: the form, what it gives, and who got it
 	"/admin/forms/{id}/export":                  4,
-	"/admin/forms/{id}?page":                    9,
-	"/admin/quarantine":                         34,
-	"/admin/quarantine?page":                    34,
-	"/admin/quarantine?sel":                     34,
+	"/admin/forms/{id}?page":                    10, // the same
+	"/admin/quarantine":                         36, // two more since: the same of the listed ones, and whether there is one among all that are held, for "Empty quarantine"
+	"/admin/quarantine?page":                    36,
+	"/admin/quarantine?sel":                     36,
 	"/admin/rules":                              4,
 	"/admin/search":                             3,
+	"/admin/settings/branding":                  4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
 	"/admin/tokens":                             6,
 	"/admin/tokens/new":                         4,
+	"/admin/twenty":                             8, // T36: the connection, the forms with a step to it, and what was missed
 	"/admin/users":                              4,
 	"/admin/users/new":                          3,
 	"/admin/waitlists":                          4,
 	"/admin/waitlists/new":                      3,
 	"/admin/waitlists/{id}":                     7,
-	"/admin/waitlists/{id}/broadcast":           6,
-	"/admin/waitlists/{id}/edit":                6,
+	"/admin/waitlists/{id}/broadcast":           7, // one more since: how many left the list (ACT-AC42)
+	"/admin/waitlists/{id}/edit":                7, // T37: the forms that put people on it
 	"/admin/waitlists/{id}/export":              4,
 	"/admin?range":                              9,
 }
@@ -58,12 +75,66 @@ func kindOf(r chi.Routes, address string) string {
 	return kind
 }
 
+// TestWhatIsAskedDoesNotGrowWithWhatIsThere: the page of a message asks the same however many steps the
+// message has, that of a waitlist however many are on it and have left it, and "Who got it" however many
+// there have no email.
+func TestWhatIsAskedDoesNotGrowWithWhatIsThere(t *testing.T) { // ORG-AC29, ACT-AC11, ACT-AC42, ACT-AC38
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	for form, steps := range map[string]int{"few": 1, "many": 9} {
+		aForm(t, s, form, "Contact")
+		for n := range steps {
+			if _, err := s.AddStep(store.Step{FormID: form, Kind: store.StepWebhook, On: true, Target: fmt.Sprint("https://hooks.example/", n)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		accepted(t, s, form, form, time.Hour, map[string]string{"message": "About the boxes"})
+		if n := value(t, s.DB(), "SELECT count(*) FROM runs WHERE submission_id = ?", form); n != fmt.Sprint(steps) {
+			t.Fatalf("the message of %s has %s steps, want %d", form, n, steps)
+		}
+	}
+	aWaitlist(t, s, "few", "Few", 1)
+	aWaitlist(t, s, "many", "Many", 300)
+	if _, err := s.DB().Exec("UPDATE waitlist_entries SET left_at = '2027-01-02 03:04:05' WHERE waitlist_id = 'many' AND rowid % 2 = 0"); err != nil {
+		t.Fatal(err)
+	}
+	for form, people := range map[string]int{"few": 1, "many": 30} {
+		if err := s.SaveFreebie(store.Freebie{FormID: form, Link: "https://boxworks.example/guide", Name: "The box guide", Subject: "Your guide", Text: "Here it is"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		for n := range people {
+			id := form + fmt.Sprint("-", n)
+			accepted(t, s, form, id, time.Hour, map[string]string{"email": id + "@example.com"})
+		}
+		if _, err := s.DB().Exec("UPDATE runs SET state = 'failed', why = 'tries', tries = 5 WHERE step_id = ? AND submission_id LIKE ? || '-%'", store.StepFreebie, form); err != nil {
+			t.Fatal(err)
+		}
+		if page := v.get("/admin/forms/" + form + "/freebie/recipients").body; strings.Count(page, "Send again") < people {
+			t.Fatalf("on \"Who got it\" of %s %d of %d have \"Send again\", so this tests nothing", form, strings.Count(page, "Send again"), people)
+		}
+	}
+	q := watchQueries(t, s)
+	for _, at := range []string{"/admin/forms/%[1]s/submissions/%[1]s", "/admin/waitlists/%s", "/admin/forms/%s/freebie/recipients"} {
+		asks := map[string]int{}
+		for _, of := range []string{"few", "many"} {
+			page := fmt.Sprintf(at, of)
+			must(t, v.get(page), http.StatusOK) // the first time marks as seen
+			asks[of] = q.During(nil, func() { must(t, v.get(page), http.StatusOK) })
+		}
+		if asks["few"] != asks["many"] || asks["few"] == 0 {
+			t.Errorf("ORG-AC29 %s asks %d times with little there, and %d with much, want the same", at, asks["few"], asks["many"])
+		}
+	}
+}
+
 // TestAPageOfAnInstallAsksNoMoreThanItDid: nothing waits on an install and
 // nothing is full, so no page of it asks for that.
 func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	r, s := testRouterWith(t, func(d *serverDeps) { d.cfg.MCPEnabled, d.cfg.MCPOAuth = true, true })
 	fillWell(t, r, s)
+	missedTwenty(t, s, "f1")
 	v := admin(t, r)
 	one := map[string]string{} // an address of each kind
 	eachPageOf(t, v, func(path string) bool {
@@ -75,6 +146,9 @@ func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 		return true
 	}, func(string, string, answer) {})
 	one["/admin"] = "/admin"
+	// Only the freebie of a form that gives one leads there, and the first form gives none.
+	one["/admin/forms/{id}/freebie/recipients"] = "/admin/forms/f3/freebie/recipients"
+	one["/admin/forms/{id}/freebie/email"] = "/admin/forms/f3/freebie/email"
 
 	q := watchQueries(t, s)
 	for kind, path := range one {

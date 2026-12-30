@@ -277,16 +277,7 @@ func TestABackupThatIsCutOffPartWay(t *testing.T) {
 	newInstall(t)
 	temp, folder := ownTemp(t), t.TempDir()
 	t.Setenv("BACKUP_LOCAL_DIR", folder)
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
-	limit.Cur = 64 << 10
-	onAnotherFilesystem(t, func() {
-		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-			t.Error(err)
-		}
-	}, os.Rename)
+	onAnotherFilesystem(t, func() { limits(t, 64<<10) }, os.Rename)
 	failsAndLeavesNothing(t, temp, folder, "file too large")
 }
 

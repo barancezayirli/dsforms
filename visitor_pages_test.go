@@ -294,11 +294,11 @@ func TestWhoAsksForJSONGetsItAndEverybodyElseGetsAPage(t *testing.T) { // GRD-AC
 			// What is there answers as before: a program with JSON, a browser with the page
 			// that the form names, or its owner, and never with a page of ours.
 			for n, there := range []struct{ path, body, to, json string }{
-				{"/f/f1", "email=%s&message=hello", "/success", `{"success":true}`},
+				{"/f/f1", "email=%s&message=hello", "/f/f1/thanks", `{"success":true}`},
 				{"/f/f1", "email=%s&message=hello&_redirect=/thanks", "/thanks", `{"success":true}`},
 				{"/f/f2", "email=%s&message=hello", "https://shop.example/thanks", `{"success":true}`},
 				{"/f/f2", "email=%s&message=hello&_redirect=https://shop.example/other", "https://shop.example/other", `{"success":true}`},
-				{"/f/f1", "email=%s&message=hello&_honeypot=x", "/success", `{"success":true}`},
+				{"/f/f1", "email=%s&message=hello&_honeypot=x", "/f/f1/thanks", `{"success":true}`},
 				{"/w/w1", "email=%s", fmt.Sprint("/success?position=", i+1), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+1)},
 				{"/w/w1", "email=%s&_honeypot=x", fmt.Sprint("/success?position=", i+2), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+2)},
 			} {
@@ -564,12 +564,13 @@ func framed(t *testing.T, where string, a answer, may bool) {
 }
 
 // inAFrame is every page there is, and whether a website may show it in a frame: the
-// ones for its visitors alone, which hold no session and nothing to press. A new page
+// ones for its visitors alone, which hold no session, and nothing to press but a ready-made form's button. A new page
 // has to be put here.
 var inAFrame = map[string]bool{
-	"success.html": true, "form_gone.html": true,
+	"success.html": true, "form_gone.html": true, "public_form.html": true, "thanks.html": true,
 
 	"home.html": false, "dashboard.html": false, "form_new.html": false, "form_edit.html": false, "form_detail.html": false,
+	"form_step.html": false, "form_step_new.html": false, "form_step_twenty.html": false, "twenty.html": false, "recipients.html": false,
 	"submission_detail.html": false, "search.html": false, "quarantine.html": false, "rules.html": false, "waitlists.html": false,
 	"waitlist_new.html": false, "waitlist_edit.html": false, "waitlist_detail.html": false, "broadcast_new.html": false,
 	"broadcast_detail.html": false, "users.html": false, "users_new.html": false, "account.html": false, "tokens.html": false,
@@ -577,7 +578,7 @@ var inAFrame = map[string]bool{
 	"signup.html": false, "forgot.html": false, "reset.html": false, "account_state.html": false,
 	"organization.html": false, "organization_new.html": false, "members.html": false, "members_invite.html": false, "plan.html": false, "plan_choose.html": false, "plan_pay.html": false, "ask.html": false,
 	"plan_change.html": false, "plan_down.html": false, "plan_extra.html": false, "plan_billing.html": false, "plan_fix.html": false,
-	"organization_name.html": false, "invite.html": false,
+	"organization_name.html": false, "invite.html": false, "leave.html": false, "branding.html": false,
 }
 
 // TestOnlyThePagesForVisitorsMayBeFramed: the list by page is held by
@@ -587,7 +588,8 @@ func TestOnlyThePagesForVisitorsMayBeFramed(t *testing.T) { // T14-6
 	t.Parallel()
 	r, _ := oauthRouter(t, site, true)
 	owner := admin(t, r)
-	forVisitors := map[string]bool{"GET /success": true, "GET /f/{formID}": true, "GET /w/{waitlistID}": true, "POST /f/{formID}": true, "POST /w/{waitlistID}": true}
+	forVisitors := map[string]bool{"GET /success": true, "GET /f/{formID}/form": true, "GET /f/{formID}": true, "GET /w/{waitlistID}": true, "POST /f/{formID}": true, "POST /w/{waitlistID}": true,
+		"GET /f/{formID}/thanks": true, "GET /f/{formID}/thanks/{key}": true, "GET /f/{formID}/thanks/{key}/file": true}
 	var routes []string
 	if err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		routes = append(routes, method+" "+route)

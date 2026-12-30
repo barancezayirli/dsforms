@@ -22,6 +22,10 @@ const (
 	// minutes.
 	lastHours, nearTurn = 12 * time.Hour, 5*time.Minute - 45*time.Second
 	lastHour            = time.Hour
+	// So short before the month turns at Stripe, what was chosen is noted also where what waits
+	// for the bank can't be closed: else a month is charged that nobody wanted. It is longer than
+	// lastHours, so that a look comes inside it however often a row was put off (putOffChange).
+	unclosedHours = 24 * time.Hour
 )
 
 // youngUntil is how often the news that led to a failure still has it looked at, before the gaps

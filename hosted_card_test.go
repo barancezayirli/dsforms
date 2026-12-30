@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/stripepay"
@@ -365,8 +366,13 @@ func TestTheOneWhoPaysIsGone(t *testing.T) { // PAY-R11, PAY-R5, design E17
 				}
 			}
 			for _, path := range []string{back, file} {
-				if got := ada.get(path); got.status == http.StatusOK || strings.Contains(got.to, "invoice.example") || strings.Contains(got.body, "4242") {
+				got := ada.get(path)
+				if got.status == http.StatusOK || strings.Contains(got.to, "invoice.example") {
 					t.Errorf("design E17 who %s is answered %d at %s, to %q", what, got.status, path, got.to)
+				}
+				// Anywhere on the page, also where nobody sees it, but for the hash in the address of a stylesheet.
+				if ownprocess.Says(strings.ReplaceAll(got.body, assetVersion(), ""), "4242") {
+					t.Errorf("design E17 who %s has the card on the page at %s: %.600s", what, got.path, got.body)
 				}
 			}
 			if n := len(c.stripe.Asked()) - asked; n != 0 {

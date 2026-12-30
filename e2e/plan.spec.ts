@@ -1,9 +1,11 @@
 import type { Page } from '@playwright/test';
 import { contrast } from './support/drawn.ts';
-import { expect, navigations, notAsked, ofBilling, ofChanging, ofExtras, ofPaying, ofThePlan, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, ofBilling, ofChanging, ofExtras, ofPaying, ofThePlan, test as ofTheService, type Holds } from './support/hosted.ts';
+import { gives } from './support/made.ts';
 import { place } from './support/menu.ts';
 import { main, notices, says } from './support/parts.ts';
-import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
+import { notComeTo } from './support/seen.ts';
 
 // The page of the plan in a browser (ORG-R16): what each state says as it is drawn in planning/design/batch-2
 // (plan.usage.far, .near, .over, .exception). How each looks is every-service-page.spec.ts. What the numbers are, and who
@@ -129,6 +131,11 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
   await come(page, hosted.url, 2);
   await look();
   for (const path of ['/admin', '/admin/forms', '/admin/forms/acme-1', '/admin/forms/acme-1/edit', '/admin/quarantine', '/admin/rules', '/admin/tokens', '/admin/tokens/new', '/admin/waitlists/acme-list/broadcast']) await look(path); // while some wait
+  const freebie = '/admin/forms/acme-2/freebie'; // without emails in the plan
+  await gives(page, 'acme-2', { link: 'https://acme.example/prices', called: 'Prices' }, undefined, hosted.at('Acme', freebie));
+  await look(freebie);
+  hosted.allows({ ownName: false });
+  await look('/admin/settings/branding');
   hosted.excepts('Acme', { forms: 8, users: 9, heldDays: 30, emails: 50, agents: false }, 20);
   await look();
   await look('/admin/tokens');
@@ -141,16 +148,5 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
     await look();
   }
   seen += await wordsOn(await open(ada, 'Boxworks')); // where she is an admin
-  expect(notAsked(ofThePlan.pages, asked.filter((a) => a.method === 'GET').map((a) => a.path)), 'pages that nobody opened').toEqual([]);
-  const words = [
-    ...ofThePlan.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
-    ...Object.entries(ofThePlan.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
-    ['internal/hosted/plan.go', wordsOfTheService(ofThePlan.sentences)] as const,
-  ];
-  for (const [file, all] of words) {
-    expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen) && ![ofPaying, ofBilling, ofChanging, ofExtras].some((of) => of.partsOf['plan.html']!.says.includes(one))), `words of ${file} that were not seen`).toEqual([]);
-  }
-  const known = words.flatMap(([, all]) => all);
-  expect.soft(Object.keys(unseen).filter((one) => !known.includes(one)), 'on the list of what is not seen, and said nowhere').toEqual([]);
+  expect(notComeTo(ofThePlan, { asked, seen, unseen, besides: [ofPaying, ofBilling, ofChanging, ofExtras] })).toEqual([]);
 });

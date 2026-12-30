@@ -9,11 +9,17 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/steps"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -41,6 +47,59 @@ func asks(t *testing.T) (db *sql.DB, do func() []bool) {
 		}
 		return answered
 	}
+}
+
+// TestTheReadingsOfOneMomentAreCounted, for a test that says how many there may be: neither what is asked
+// one after another, nor a write, nor what is read within a transaction, nor the test's own.
+func TestTheReadingsOfOneMomentAreCounted(t *testing.T) { // E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		db, do := asks(t)
+		q := Watch(t, db)
+		atOnce := func(times int, one func()) {
+			var all sync.WaitGroup
+			for range times {
+				all.Go(one)
+			}
+			all.Wait()
+		}
+		within := func() {
+			tx, err := db.Begin()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var n int
+			if err := errors.Join(tx.QueryRow("SELECT COUNT(*) FROM a").Scan(&n), tx.Rollback()); err != nil {
+				t.Error(err)
+			}
+		}
+		writes := func() {
+			if _, err := db.Exec("INSERT INTO a VALUES (1)"); err != nil {
+				t.Error(err)
+			}
+		}
+		for _, tt := range []struct {
+			what  string
+			do    func()
+			most  int
+			takes time.Duration
+		}{
+			{"three after another", func() { do() }, 1, 3 * time.Second},
+			{"four times three beside each other", func() { atOnce(4, func() { do() }) }, 4, 3 * time.Second},
+			{"four beside each other, and then one alone", func() { atOnce(4, func() { do() }); do() }, 4, 6 * time.Second}, // the most there were, not the last
+			{"one after those", func() { do() }, 1, 3 * time.Second},
+			{"a write", writes, 0, 0},
+			{"two within transactions", func() { atOnce(2, within) }, 0, 0},
+			{"the test's own", func() { q.Unwatched(func() { do() }) }, 0, 0},
+		} {
+			most, from := q.Slowly(time.Second), time.Now()
+			tt.do()
+			if got, took := most(), time.Since(from); got != tt.most || took != tt.takes {
+				t.Errorf("E12 of %s it counts %d at one moment, in %v; want %d in %v", tt.what, got, took, tt.most, tt.takes)
+			}
+		}
+	})
 }
 
 // However many parts there are, together they refuse what Each does, and nothing twice.
@@ -362,6 +421,98 @@ func TestWhatGoesOnBesideARequestIsLeftOut(t *testing.T) {
 	}
 }
 
+// TestARoundIsNoneOfWhatIsAsked: a round goes by the clock, so that whatever is measured meets one
+// now and then. What a request leaves to the background is still counted.
+func TestARoundIsNoneOfWhatIsAsked(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	work := new(underway.Work)
+	var refused atomic.Int32
+	rounds := make(chan struct{}, 1000)
+	work.Whenever("", time.Millisecond, nil, func() {
+		if slices.Contains(do(), false) {
+			refused.Add(1)
+		}
+		select {
+		case rounds <- struct{}{}:
+		default:
+		}
+	})
+	defer func() { // before the database is closed
+		work.Stop()
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Errorf("under way are %v", left)
+		}
+	}()
+	meets := func() { // two that end: one of them began since
+		for len(rounds) > 0 {
+			<-rounds
+		}
+		for range 2 {
+			<-rounds
+		}
+	}
+	q := Watch(t, db)
+	all := func(int) bool { return true }
+	left := make(chan struct{})
+	n := q.During(all, func() {
+		meets()
+		do()
+		work.Go("", func() { defer close(left); do() })
+		<-left
+		meets()
+	})
+	if n != 6 || refused.Load() != 0 {
+		t.Errorf("%d queries are counted, and %d rounds refused; want the 6 of the request and what it left, and none", n, refused.Load())
+	}
+	if n := q.Each(t, func() { do(); meets() }, func(string) {}); n != 3 || refused.Load() != 0 {
+		t.Errorf("a sweep counts %d queries, and refuses %d rounds; want 3 and none", n, refused.Load())
+	}
+	q.WithWhatIsLeft()
+	if n := q.During(all, meets); n < 3 || refused.Load() == 0 {
+		t.Errorf("asked for, %d queries of rounds are counted, and %d rounds refused", n, refused.Load())
+	}
+}
+
+// aStep is the data of a message with one step, which asks as the step begins.
+type aStep struct {
+	steps.Data
+	claims func()
+}
+
+func (aStep) Runs(string) ([]store.Run, error) {
+	return []store.Run{{ID: "r", State: store.RunWaits, Kind: store.StepEmail}}, nil
+}
+
+func (a aStep) ClaimRun(string, time.Time) (run store.Run, sub store.Submission, mine bool, err error) {
+	a.claims()
+	return run, sub, false, nil
+}
+
+// TestTheStepsOfAMessageAreBesideTheRequest that let it in: a sweep of that refuses none of theirs.
+func TestTheStepsOfAMessageAreBesideTheRequest(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	var claimed, refused atomic.Int32
+	r := &steps.Runner{Work: new(underway.Work), Data: aStep{claims: func() {
+		claimed.Add(1)
+		if slices.Contains(do(), false) {
+			refused.Add(1)
+		}
+	}}}
+	n := q.Each(t, func() {
+		do()
+		r.Message("m")
+		if left := r.Work.Wait(t.Context()); len(left) > 0 {
+			t.Errorf("under way are %v", left)
+		}
+	}, func(string) {})
+	if n != 3 || claimed.Load() != 7 || refused.Load() != 0 {
+		t.Errorf("a sweep counts %d queries, and refuses those of %d of %d steps; want 3, and none of 7", n, refused.Load(), claimed.Load())
+	}
+}
+
 // TestItSaysWhoAsked: each query that was counted has its asker, and one that was not has none.
 func TestItSaysWhoAsked(t *testing.T) {
 	t.Parallel()
@@ -519,6 +670,7 @@ func TestASweepWithWhatIsLeftRefusesThatToo(t *testing.T) {
 	t.Parallel()
 	db, do := asks(t)
 	q := Watch(t, db)
+	q.OfTheRequestAlone() // as a helper that many use has it, and what a test says for itself holds
 	q.WithWhatIsLeft()
 	work := new(underway.Work)
 	var beside []bool
@@ -711,11 +863,21 @@ func TestADatabaseGoesBackPastItsOwnRules(t *testing.T) { // ORG-AC13
 // noted is a test that only notes what is wrong.
 type noted struct {
 	testing.TB
+	mu   sync.Mutex
 	said []string
 }
 
 func (n *noted) Errorf(format string, args ...any) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	n.said = append(n.said, fmt.Sprintf(format, args...))
+}
+
+// all is for a test beside which something else is looked at.
+func (n *noted) all() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.said)
 }
 
 // asker has methods that do well, and some that hide trouble.
@@ -764,6 +926,35 @@ func (a *asker) Read() error {
 
 func (a *asker) LeavesOut() error { _ = a.Read(); return nil }
 
+// Of a write that is tried once more: how it ends where it was refused twice, or the first time alone.
+func addsAgain(a *asker) error {
+	if a.Add() == nil {
+		return nil
+	}
+	return a.Add()
+}
+
+func addsAgainAndHidesIt(a *asker) error { _ = addsAgain(a); return nil }
+
+func addsAgainAndSaysTheFirst(a *asker) error {
+	first := a.Add()
+	if first != nil {
+		_ = a.Add()
+	}
+	return first
+}
+
+func isAdded(a *asker) error {
+	var n int
+	if err := a.db.QueryRow("SELECT count(*) FROM a, b WHERE a.n = 2 AND b.n = 2").Scan(&n); err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("it was added %d times", n)
+	}
+	return nil
+}
+
 // TestASweepNamesEachMethodThatHidesTrouble, and none of the others.
 func TestASweepNamesEachMethodThatHidesTrouble(t *testing.T) { // T15-AC2
 	t.Parallel()
@@ -781,6 +972,12 @@ func TestASweepNamesEachMethodThatHidesTrouble(t *testing.T) { // T15-AC2
 		"a write on the list of reads":      {refused, Method[*asker]{Ask: (*asker).Add}, "on the wrong list"},
 		"a read on the list of writes":      {refused, Method[*asker]{Ask: (*asker).Count, Writes: true}, "on the wrong list"},
 		"an answer that is another":         {refused, Method[*asker]{Ask: (*asker).Count, Says: errors.New("no")}, "tests something else"},
+		"a write that is tried again":       {refused, Method[*asker]{Ask: addsAgain, Writes: true, Again: isAdded}, ""},
+		"one that nobody said is":           {refused, Method[*asker]{Ask: addsAgain, Writes: true}, "want an error with the reason"},
+		"one that hides that it failed":     {refused, Method[*asker]{Ask: addsAgainAndHidesIt, Writes: true, Again: isAdded}, "answers nil, and it isn't there"},
+		"one that is there, and says no":    {refused, Method[*asker]{Ask: addsAgainAndSaysTheFirst, Writes: true, Again: isAdded}, "changes this"},
+		"one that is tried once":            {refused, Method[*asker]{Ask: (*asker).Add, Writes: true, Again: isAdded}, "is not tried again"},
+		"one that is there before":          {refused, Method[*asker]{Ask: addsAgain, Writes: true, Again: func(*asker) error { return nil }}, "is there before"},
 		"a write, half done":                {half, Method[*asker]{Ask: (*asker).Add, Writes: true}, ""},
 		"a write in two steps, half done":   {half, Method[*asker]{Ask: (*asker).AddInTwo, Writes: true}, "keeps this"},
 		"a value it can't read":             {unreadable, Method[*asker]{Ask: (*asker).Read}, ""},

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func TestTheSettingsSayThatEmailsAreNotInThePlan(t *testing.T) { // ORG-AC25, OR
 			t.Fatal(err)
 		}
 	}
-	run("UPDATE forms SET email_to = 'sales@example.com' WHERE id = 'f1'")
+	run(support.EmailTo("id = 'f1'", "sales@example.com"))
 	run("UPDATE waitlists SET confirm_subject = 'You are in', confirm_body = 'Thank you.' WHERE id = 'w1'")
 	p := &aPlan{now: time.Now(), forms: 5}
 	for _, role := range []roles.Role{roles.Owner, roles.Admin} {
@@ -111,7 +112,7 @@ func TestTheSettingsSayThatEmailsAreNotInThePlan(t *testing.T) { // ORG-AC25, OR
 	}
 
 	p.noEmails = true
-	if a := in.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {"help@example.com"}, "spam_threshold": {"6"}}); a.code != 302 {
+	if a := in.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {"help@example.com"}}); a.code != 302 {
 		t.Errorf("ORG-AC25 another address is answered %d, want it saved: %.300q", a.code, a.words)
 	}
 	if a := in.post("/admin/waitlists/w1/edit", url.Values{"name": {"Launch"}, "confirm_subject": {"Welcome"}, "confirm_body": {"Hi."}}); a.code != 302 {
@@ -326,7 +327,7 @@ func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC
 	t.Parallel()
 	in, _ := newFilled(t) // h1 is held in f2, which has no chat
 	in.quarantine.Notifier, in.quarantine.Webhook = toNobody{}, &noopWebhookSender{}
-	if _, err := in.s.DB().Exec("UPDATE forms SET email_to = 'sales@example.com' WHERE id = 'f2'"); err != nil {
+	if _, err := in.s.DB().Exec(support.EmailTo("id = 'f2'", "sales@example.com")); err != nil {
 		t.Fatal(err)
 	}
 	p := &aPlan{now: time.Now(), forms: 5}
@@ -343,7 +344,7 @@ func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC
 	if a := in.get("/admin/quarantine?sel=h1"); strings.Contains(a.words, sends) {
 		t.Errorf("ORG-AC25 without emails in the plan the open message says that it %s", sends)
 	}
-	if _, err := in.s.DB().Exec("UPDATE forms SET webhook_url = 'https://hooks.example/b', webhook_format = 'slack' WHERE id = 'f2'"); err != nil {
+	if _, err := in.s.DB().Exec(support.ChatTo("id = 'f2'", "slack", "https://hooks.example/b")); err != nil {
 		t.Fatal(err)
 	}
 	if a := in.get("/admin/quarantine?sel=h1"); !strings.Contains(a.words, sends) {
@@ -361,7 +362,7 @@ func (a answering) SendLetter(string, string, letter.Letter) error      { return
 func (in *inside) sends(m answering) {
 	in.t.Helper()
 	for _, change := range []string{
-		"UPDATE forms SET email_to = 'sales@example.com', webhook_url = 'https://hooks.example/a', webhook_format = 'slack' WHERE id = 'f1'",
+		support.EmailTo("id = 'f1'", "sales@example.com"), support.ChatTo("id = 'f1'", "slack", "https://hooks.example/a"),
 		"UPDATE waitlists SET confirm_subject = 'You are in', confirm_body = 'Thank you.' WHERE id = 'w1'",
 	} {
 		if _, err := in.s.DB().Exec(change); err != nil {
@@ -407,10 +408,21 @@ func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, 
 			t.Parallel()
 			in, _ := newFilled(t)
 			in.sends(answering{one.says})
+			// The messages with a step that waits, and the sign-ups that are owed.
+			chats := 0 // runs of a chat that wait
 			owed := func() (messages, entries []string) {
-				messages, _, err := in.s.OwedMessages(0)
+				chats = 0
+				runs, _, err := in.s.DueRuns(time.Now(), 0)
 				if err != nil {
 					t.Fatal(err)
+				}
+				for _, one := range runs {
+					if one.Kind != store.StepEmail {
+						chats++
+					}
+					if !slices.Contains(messages, one.SubmissionID) {
+						messages = append(messages, one.SubmissionID)
+					}
 				}
 				entries, _, err = in.s.OwedEntries(0)
 				if err != nil {
@@ -419,15 +431,14 @@ func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, 
 				return messages, entries
 			}
 			messages, entries := owed()
+			before := chats
 			in.writesOnce()
 			m, e := owed()
+			if chats != before {
+				t.Errorf("ORG-AC25 %s: the chat, which was told, is owed too", what)
+			}
 			if len(m)-len(messages) != one.owed || len(e)-len(entries) != one.owed {
 				t.Errorf("ORG-AC25 %s: %d messages and %d sign-ups more are to be told of, want %d of each", what, len(m)-len(messages), len(e)-len(entries), one.owed)
-			}
-			for _, id := range m[len(messages):] {
-				if _, mine, err := in.s.ClaimMessage(id, store.ByChat, time.Now(), 9); err != nil || mine {
-					t.Errorf("ORG-AC25 %s: the chat, which was told, is owed it too: %v (%v)", what, mine, err)
-				}
 			}
 		})
 	}

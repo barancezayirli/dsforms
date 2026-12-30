@@ -357,6 +357,7 @@ func (j *journey) acts(name string, do func(), m *mishap, meanwhile *deed) {
 	w.expects(m)
 	all := []<-chan struct{}{j.begins(do)}
 	for n := 0; ; n++ {
+		support.Passes(100 * time.Millisecond) // for whoever naps until a lock of SQLite is free: they wait for nothing that has to pass
 		if held := w.held(); held != nil {
 			j.done["meanwhile, "+meanwhile.name]++
 			j.says("  meanwhile %s", meanwhile.says)

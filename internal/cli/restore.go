@@ -75,6 +75,7 @@ type restoring struct {
 	name  string      // the organization's, as its owner typed it
 	file  string      // the copy that is meant by what was given
 	label store.Label // of the copy
+	done  func()      // gives back the room that was taken for it
 }
 
 func (r *restoring) run(given string) error {
@@ -112,6 +113,7 @@ func (r *restoring) run(given string) error {
 		return err
 	}
 	defer backup.Discard(staged)
+	defer r.done()
 	if !there {
 		return r.makeLost(staged)
 	}
@@ -165,6 +167,26 @@ func (c command) clearLeftovers(dir, backups string, databases time.Duration) {
 	c.removeOld(os.TempDir(), backup.StagedFolder, fs.ModeDir, backup.Abandoned)
 }
 
+// takeRoom has the room that putting in back takes on the disk of the databases, as the page of
+// an install asks for it, and refuses where it is not there. Where that can't be read nothing
+// is refused for it: the disk says so itself.
+func (r *restoring) takeRoom(in *os.File) (release func(), err error) {
+	of, err := in.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("how large the copy is: %w", err)
+	}
+	var rooms sqlfile.Rooms
+	release, short, err := rooms.Take(freeRoom, filepath.Join(r.dir, "orgs", "restore"), sqlfile.CopyTimes*of.Size())
+	switch {
+	case err != nil:
+		log.Printf("restore: %v", err)
+		return func() {}, nil
+	case short > 0:
+		return nil, refuse("%s Nothing was changed.", store.NoRoom(short))
+	}
+	return release, nil
+}
+
 // stage copies what is given to a place of its own, and refuses it when it is not a sound
 // copy of this organization.
 func (r *restoring) stage(given string) (staged string, err error) {
@@ -172,6 +194,12 @@ func (r *restoring) stage(given string) (staged string, err error) {
 	if err != nil {
 		return "", err
 	}
+	release, err := r.takeRoom(in)
+	if err != nil {
+		return "", errors.Join(err, in.Close())
+	}
+	// Until the command ends: what is put back takes its room after this.
+	r.done = release
 	copied, err := backup.Stage(in)
 	if err := errors.Join(err, in.Close()); err != nil {
 		return "", err
@@ -409,10 +437,8 @@ func (r *restoring) makeLost(staged string) (err error) {
 	}
 	building := filepath.Join(filepath.Dir(path), fmt.Sprintf("%s%d-%s.db", unfinished, os.Getpid(), r.organization))
 	defer func() {
-		for _, ending := range sqlfile.Files() {
-			if removeErr := os.Remove(building + ending); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-				log.Printf("organization %s: what was begun could not be removed: %v", r.organization, removeErr)
-			}
+		if removeErr := sqlfile.Remove(building); removeErr != nil {
+			log.Printf("organization %s: what was begun could not be removed: %v", r.organization, removeErr)
 		}
 	}()
 	var w *write
@@ -552,6 +578,10 @@ func (w *write) before() error {
 		return nil
 	}
 	if err := w.keep(); err != nil {
+		// The folder of the copies can be on a disk of its own, which has to be named.
+		if short, out := backup.OutOfRoom(err); out {
+			return refuse("what is there now could not be copied first. %s Nothing was changed.", store.NoRoomToCopy(w.backups, short))
+		}
 		return fmt.Errorf("what is there now could not be copied first: %w", err)
 	}
 	return nil
@@ -593,16 +623,15 @@ func (w *write) keep() (err error) {
 	}
 	name := replacedName + w.organization + "-" + now().Format(stamp)
 	unfinishedCopy := filepath.Join(w.backups, fmt.Sprintf("%s%d-%s.db", unfinished, os.Getpid(), name))
-	defer func() {
-		if err != nil {
-			if removeErr := os.Remove(unfinishedCopy); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-				err = errors.Join(err, removeErr)
-			}
-		}
-	}()
-	if err := backup.CopyTo(w.store.DB(), unfinishedCopy); err != nil {
+	// One that fails leaves nothing behind. What goes wrong after it is for here.
+	if err := backup.CopyTo(w.store.DB(), unfinishedCopy, backup.Disk{Free: freeRoom}); err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, sqlfile.Remove(unfinishedCopy))
+		}
+	}()
 	if err := store.SetLabel(unfinishedCopy, store.Label{Organization: w.organization, Made: now()}); err != nil {
 		return err
 	}

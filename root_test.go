@@ -182,6 +182,8 @@ func fillWell(t *testing.T, plain http.Handler, s *store.Store) (rule, token, gr
 		}
 	}
 	many(t, s, "f1", 60)
+	alreadyGives(t, s, "f3")
+	lostItsEmail(t, s, "f3", "f3-gift")
 	manyHeld(t, s, "f2", 60)
 	aWaitlist(t, s, "w1", "Launch", 60)
 	aWaitlist(t, s, "w2", "Later", 1)
@@ -238,7 +240,7 @@ func walkPart(address string) string {
 			return oddlyHeld
 		}
 		return quarantine
-	case strings.Contains(path, "/submissions/"):
+	case strings.Contains(path, "/forms/f1/submissions/"):
 		return inbox + cmp.Or(asked.Get("from"), "1")
 	}
 	return everyOther
@@ -300,6 +302,7 @@ func TestEveryAddressOnEveryPageKeepsTheOrganization(t *testing.T) { // ORG-AC10
 			t.Parallel()
 			front, plain, s := organizations(t, nil)
 			fillWell(t, plain, s)
+			missedTwenty(t, s, "f1")
 			var w walk
 			v := adminAt(t, front, acme)
 			mine := func(path string) bool {
@@ -342,6 +345,9 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 	front, plain, s := organizations(t, nil)
 	rule, token, grant, person := fillWell(t, plain, s)
 	v := adminAt(t, front, acme)
+	steps := ofSteps(t, s, "f1", "webhook https://hooks.example/zz1", "email last@example.com")
+	hasFailed(t, s, "f1-33", "r1")
+	missedTwenty(t, s, "f1")
 
 	type action struct {
 		route, path string // of the app: what stands after the root
@@ -349,13 +355,27 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		to          string // where it leads, after the root
 	}
 	actions := []action{
-		{"/admin/forms/new", "", url.Values{"name": {"Another"}}, "/admin/forms/" + id + "/edit"},
-		{"/admin/forms/{id}/edit", "/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "webhook_url": {"https://hooks.example/a"}}, "/admin/forms/f1/edit"},
-		{"/admin/forms/{id}/test-webhook", "/admin/forms/f1/test-webhook", nil, "/admin/forms/f1/edit"},
+		{"/admin/forms/new", "", url.Values{"name": {"Another"}}, "/admin/forms/" + id + "/connect"},
+		{"/admin/forms/{id}/edit", "/admin/forms/f1/edit", url.Values{"name": {"Contact"}}, "/admin/forms/f1/edit"},
+		{"/admin/forms/{id}/fields", "/admin/forms/f1/fields", typedFields(acceptsAny, "website"), "/admin/forms/f1/fields"},
+		{"/admin/forms/{id}/spam", "/admin/forms/f1/spam", url.Values{"spam_threshold": {"4"}}, "/admin/forms/f1/spam"},
+		{"/admin/forms/{id}/after/new/{kind}", "/admin/forms/f1/after/new/webhook", url.Values{"target": {"https://hooks.example/a"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}", "/admin/forms/f1/after/" + steps[0], url.Values{"target": {"https://hooks.example/b"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}/move", "/admin/forms/f1/after/" + steps[0] + "/move", url.Values{"do": {"down"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}/on", "/admin/forms/f1/after/" + steps[0] + "/on", url.Values{"on": {"false"}}, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/after/{step}/remove", "/admin/forms/f1/after/" + steps[0] + "/remove", nil, "/admin/forms/f1/after"},
+		{"/admin/forms/{id}/freebie", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://boxworks.example/guide"}, "subject": {"Yours"}, "text": {"Here"}}, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/freebie/remove", "/admin/forms/f1/freebie/remove", nil, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/ready", "/admin/forms/f1/ready", readyWords("Ask us", "Ask", "Thank you", asVisitor), "/admin/forms/f1/ready"},
+		{"/admin/forms/{id}/freebie/recipients/{message}/again", "/admin/forms/f3/freebie/recipients/f3-gift/again", nil, "/admin/forms/f3/freebie/recipients"},
+		{"/admin/settings/branding", "", url.Values{"show": {"off"}}, "/admin/settings/branding"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},
+		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
 		{"/admin/forms/{id}/read-all", "/admin/forms/f1/read-all", nil, "/admin/forms/f1"},
 		{"/admin/forms/{id}/delete", "/admin/forms/f3/delete", nil, "/admin/forms"},
+		{"/admin/twenty/again", "", nil, "/admin/twenty"},
+		{"/admin/twenty/disconnect", "", nil, "/admin/twenty"},
 		{"/admin/quarantine/{id}/restore", "/admin/quarantine/f2-1/restore", url.Values{"from": {"2"}, "focus": {"f2-30"}}, `/admin/quarantine\?.*`},
 		{"/admin/quarantine/{id}/report", "/admin/quarantine/f2-2/report", url.Values{"from": {"2"}}, `/admin/quarantine\?.*`},
 		{"/admin/quarantine/delete", "/admin/quarantine/delete?page=2", url.Values{"ids": {"f2-3"}}, `/admin/quarantine\?.*`},
@@ -378,7 +398,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/backups/import", "", nil, "/admin/backups"}, // no file
 		{"/admin/account/password", "", url.Values{"current_password": {"admin"}, "new_password": {"a long password"}, "confirm_password": {"a long password"}}, `/admin/(?:account|login\?password=changed)`},
 	}
-	pressed := map[string]bool{"/admin/login": true, "/admin/logout": true, "/admin/quarantine/empty": true} // below
+	pressed := map[string]bool{"/admin/login": true, "/admin/logout": true, "/admin/quarantine/empty": true, "/admin/twenty": true} // below
 	press := func(a action) answer {
 		t.Helper()
 		path := a.path
@@ -426,6 +446,12 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		t.Errorf("ORG-AC10 the quarantine of the organization has no button that goes to %s", empties)
 	} else {
 		press(action{"/admin/quarantine/empty", "/admin/quarantine/empty", filled(t, page, empties), "/admin/quarantine"})
+	}
+	// With no key typed the page says so itself.
+	typed := v.post(acme+"/admin/twenty", nil)
+	staysIn(t, "POST "+acme+"/admin/twenty", acme, typed)
+	if page := v.lands(typed); page.status != http.StatusOK || !strings.HasPrefix(page.path, acme+"/admin/twenty") {
+		t.Errorf("ORG-AC10 connecting without a key leads to %s, which answers %d", page.path, page.status)
 	}
 	if out := v.post(acme+"/admin/logout", nil); out.status != 302 || out.to != acme+"/admin/login" {
 		t.Errorf("ORG-AC10 signing out answers %d, to %q", out.status, out.to)
@@ -492,7 +518,9 @@ func TestWhatGoesWrongIsSaidInTheOrganization(t *testing.T) { // ORG-AC10
 			return v.sends(acme+"/admin/forms/new", "", "application/x-www-form-urlencoded", "name=%zz")
 		}, 400, "/admin"},
 		"a name that is missing": {func() answer { return v.post(acme+"/admin/forms/new", url.Values{"name": {""}}) }, 200, "/admin/forms/new"},
-		"a bug of the program":   {func() answer { return v.post(acme+"/admin/forms/f1/test-webhook", nil) }, 500, "/admin"},
+		"a bug of the program": {func() answer {
+			return v.post(acme+"/admin/forms/f1/after/new/webhook", url.Values{"target": {"https://hooks.example/x"}, "do": {"test"}})
+		}, 500, "/admin"},
 		"a page that breaks": {func() answer {
 			whole := maps.Clone(templates)
 			defer maps.Copy(templates, whole)
@@ -728,12 +756,19 @@ func TestWithoutAScriptEveryStepStaysInTheOrganization(t *testing.T) { // ORG-AC
 		}
 
 		// A chat address is tested.
-		before := len(service.sent)
-		tests := v.send(asBrowser("POST", root+"/admin/forms/f1/test-webhook"))
-		if tests.to != root+"/admin/forms/f1/edit" || len(service.sent) != before+1 {
-			t.Errorf("ORG-AC10 a chat address tested: %d, to %q, and %d messages sent", tests.status, tests.to, len(service.sent)-before)
-		} else if a := v.get(tests.to); !strings.Contains(notices(a), "Delivered.") {
-			t.Errorf("ORG-AC10 after the test %s says %q", a.path, notices(a))
+		before := len(service.got())
+		list := must(t, v.get(root+"/admin/forms/f1/after"), http.StatusOK)
+		for _, one := range listOf(list) {
+			if !strings.HasPrefix(one.at, root+"/admin/forms/f1/after/") {
+				t.Errorf("ORG-AC10 in %s a step leads to %q", root, one.at)
+			} else if page := must(t, v.get(one.at), http.StatusOK); page.buttonOf(sendATest) != nil && one.title != "Send me an email" {
+				if a := v.lands(v.press(page, sendATest, nil)); !strings.HasPrefix(a.path, root+"/") || len(service.got()) != before+1 || !strings.Contains(notices(a), cameThrough) {
+					t.Errorf("ORG-AC10 a chat address tested: %s says %q, and %d messages were sent", a.path, notices(a), len(service.got())-before)
+				}
+			}
+		}
+		if len(service.got()) == before {
+			t.Errorf("ORG-AC10 in %s no step was tested", root)
 		}
 	}
 }
@@ -863,7 +898,7 @@ func TestWhatIsPublicHasNoOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
 		return func(v *visitor) answer { return v.get(v.root + path) }
 	}
 	for want, ask := range map[string]func(*visitor) answer{
-		`action="https://example.com/f/f1"`: page("/admin/forms/f1/edit"),
+		`action="https://example.com/f/f1"`: page("/admin/forms/f1/connect"),
 		`action="https://example.com/w/w1"`: page("/admin/waitlists/w1/edit"),
 		"https://example.com/mcp": func(v *visitor) answer { // shown beside a new token
 			return v.get(v.post(v.root+"/admin/tokens", url.Values{"name": {"Another"}, "scopes": {"read"}, "reach": {"all"}}).to)
@@ -881,7 +916,7 @@ func TestWhatIsPublicHasNoOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
 	for path, status := range map[string]int{"/f/f1": 302, "/w/w1": 302, "/f/gone": 404, "/w/gone": 404} {
 		sent.Set("email", "ada"+strings.ReplaceAll(path, "/", "-")+"@example.com")
 		a := newVisitor(t, front).post(path, sent)
-		if a.status != status || status == 302 && !strings.HasPrefix(a.to, "/success") {
+		if a.status != status || status == 302 && !strings.HasPrefix(a.to, thanksAfter(path)) {
 			t.Errorf("ORG-AC10 POST %s: %d, to %q, want %d as on an install", path, a.status, a.to, status)
 		}
 		if strings.Contains(a.body+a.to, "acme") || strings.Contains(a.body, "/admin") {
@@ -907,7 +942,7 @@ func TestTheButtonOfAnEmailOpensTheMessageInItsOrganization(t *testing.T) { // O
 	}
 	must(t, newVisitor(t, front).post("/f/f1", url.Values{"name": {"Ada"}, "message": {"The one I mean"}}), 302)
 	e := box.Wait(t, 1)[0].Open(t)
-	for n, says := range []string{"The one I mean", "Notify"} {
+	for n, says := range []string{"The one I mean", "Send an email to"} {
 		links := e.Page.Links()
 		if len(links) != 2 || !strings.HasPrefix(links[n], site+acme+"/admin/forms/f1/") {
 			t.Fatalf("ORG-AC10 the email has the links %q, want both in %s", links, acme)

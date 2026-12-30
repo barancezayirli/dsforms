@@ -1,18 +1,20 @@
 package main
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -41,56 +43,70 @@ func hostedSender(t *testing.T) (*webhook.Sender, *ownnet.Net) {
 		}
 	})
 	t.Cleanup(func() { close(stop) }) // before the servers close, which wait for it
-	return webhook.NewGuardedSender(webhook.Guard{Own: []netip.Prefix{netip.MustParsePrefix(own + "/32")}, Lookup: n.Lookup, Connect: n.Connect}), n
+	return webhook.NewGuardedSender(reach.Guard{Own: []netip.Prefix{netip.MustParsePrefix(own + "/32")}, Lookup: n.Lookup, Connect: n.Connect}), n
 }
 
-// TestAHostedWebhookTestSaysOneSentenceForEveryFailure: whoever can press the button
-// chose the address, and would learn from two sentences what stands inside.
-func TestAHostedWebhookTestSaysOneSentenceForEveryFailure(t *testing.T) { // ORG-AC28, ORG-R17
+// TestAHostedTestSaysOneSentenceForAllButANumber: whoever can press the button chose the address,
+// and would learn from two sentences what stands inside. The number of an answer is told only where
+// the guard let the address through. An address that is inside by itself is refused at its field:
+// TestAnAddressInsideIsRefusedAtItsField.
+func TestAHostedTestSaysOneSentenceForAllButANumber(t *testing.T) { // ORG-AC28, ORG-R17, ACT-AC3, E14
 	t.Parallel()
-	sender, n := hostedSender(t)
-	patience := sender.Client.Timeout
-	r, s := routerWith(t, serverDeps{webhook: sender})
-	v := admin(t, r)
-	pages, scripts := map[string][]string{}, map[string][]string{}
+	const slow = "93.184.215.15"
+	_, n := hostedSender(t)
+	n.Name("slow.example", slow)
+	h := theService(t, func(d *hostedDeps) {
+		d.cfg.Hosted.Own, d.guard.Lookup = []netip.Prefix{netip.MustParsePrefix("116.203.10.20/32")}, n.Lookup
+		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
+		d.guard.Connect = func(with *net.Dialer, ctx context.Context, network, address string) (net.Conn, error) {
+			if strings.HasPrefix(address, slow+":") {
+				return nil, os.ErrDeadlineExceeded // as after the time that is given to an address
+			}
+			return n.Connect(with, ctx, network, address)
+		}
+	})
+	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact"})
+	v := h.as(h.ada, h.acme)
+	page := v.adds("f1", kindNamed(store.StepWebhook))
+	says := map[string][]string{}
+	tries := func(address string) string {
+		t.Helper()
+		a := plainly(v.lands(v.press(page, sendATest, typing{"Address": address})))
+		if got, _ := stands(t, a, "Address"); got != address || strings.Contains(beside(a, "target"), address) || strings.Contains(beside(a, "target"), "inside.example") {
+			t.Errorf("ORG-AC28 of %q the page shows %q in its field, or beside it", address, got)
+		}
+		return notices(a)
+	}
 	for what, address := range map[string]string{
-		"a private number": "http://10.0.0.5/", "a private name": "http://inside.example/", "the service's own": "http://forms.example/f/f1",
-		"sent on inside": "http://hook.example/inside", "a closed port": "http://hook.example:81/", "an unknown name": "http://nobody.example/",
-		"no answer in time": "http://hook.example/silent", "404": "http://hook.example/404",
+		"a name that leads inside": "http://inside.example/", "the service's own": "http://forms.example/f/f1", "sent on inside": "http://hook.example/inside",
+		"a closed port": "http://hook.example:81/", "an unknown name": "http://nobody.example/", "no answer in time": "http://slow.example/",
 	} {
-		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: address, WebhookFormat: "generic"}); err != nil {
-			t.Fatal(err)
+		told := tries(address)
+		if !strings.Contains(told, notArrived) || !strings.Contains(told, "could not be reached") || strings.Contains(told, cameThrough) {
+			t.Errorf("ORG-AC28 %s: the page says %q, want that it could not be reached", what, told)
 		}
-		sender.Client.Timeout = patience
-		if strings.HasSuffix(address, "/silent") {
-			sender.Client.Timeout = 50 * time.Millisecond
-		}
-		script := v.post("/admin/forms/f1/test-webhook", nil)
-		var told struct {
-			Success bool
-			Error   string
-		}
-		if err := json.Unmarshal([]byte(script.body), &told); err != nil || told.Success || told.Error == "" {
-			t.Errorf("ORG-AC28 %s: the script is told %.200q (%v), want a failure", what, script.body, err)
-		}
-		scripts[told.Error] = append(scripts[told.Error], what)
-
-		page := v.send(asBrowser("POST", "/admin/forms/f1/test-webhook"))
-		if page.to != "" {
-			page = must(t, v.get(page.to), 200)
-		}
-		_, why, failed := strings.Cut(page.words, "Failed: ")
-		if !failed || told.Error == "" || !strings.HasPrefix(why, told.Error) {
-			t.Errorf("ORG-AC28 %s: the page does not say \"Failed: \" and what the script is told, %q: %.200q", what, told.Error, why)
-		} else {
-			pages[told.Error] = append(pages[told.Error], what)
-		}
-		if err := s.DeleteForm("f1"); err != nil {
-			t.Fatal(err)
+		says[told] = append(says[told], what)
+	}
+	if len(says) != 1 {
+		t.Errorf("ORG-AC28 these can be told apart by what the page says: %q", says)
+	}
+	// Saved, what leads inside is refused at its field, before anything calls it.
+	for _, inside := range []string{"http://inside.example/", "http://forms.example/f/f1"} {
+		a := plainly(v.lands(v.press(page, saveAction, typing{"Address": inside})))
+		if got, wrong := stands(t, a, "Address"); got != inside || !wrong || reasonAt(a) == "" {
+			t.Errorf("ACT-AC49 %q is saved: in the field stands %q, marked as wrong: %v, with the reason %q", inside, got, wrong, reasonAt(a))
 		}
 	}
-	if len(scripts) != 1 || len(pages) != 1 {
-		t.Errorf("ORG-AC28 these can be told apart: the script is told %q, the page says %q", scripts, pages)
+	h.in(h.acme, func(s *store.Store) {
+		if got := flow(t, s, "f1"); got != "" {
+			t.Errorf("ACT-AC49 what leads inside is kept: %q", got)
+		}
+	})
+	if told := tries("http://hook.example/404"); !strings.Contains(told, notArrived) || !strings.Contains(told, "404") || strings.Contains(told, "could not be reached") {
+		t.Errorf("ACT-AC3 an answer of 404: the page says %q, want its number", told)
+	}
+	if told := tries("http://hook.example/taken"); !strings.Contains(told, cameThrough) || strings.Contains(told, notArrived) {
+		t.Errorf("ACT-AC3 an answer of 200: the page says %q", told)
 	}
 	if reached := n.Reached(); slices.ContainsFunc(reached, func(a string) bool { return !strings.HasPrefix(a, "93.184.215.14:") }) {
 		t.Errorf("ORG-AC28 connections were begun to %q, want the public server alone", reached)
@@ -108,7 +124,7 @@ func TestAVisitorIsThankedWhenTheWebhookIsRefused(t *testing.T) { // ORG-AC28
 	logged := ownprocess.LogOf(t)
 
 	thanks := must(t, newVisitor(t, r).post("/f/f1", url.Values{"name": {"Jane"}, "message": {"Hello there"}}), 302)
-	if !strings.HasSuffix(thanks.to, "/success") {
+	if !strings.HasSuffix(thanks.to, "/f/f1/thanks") {
 		t.Errorf("ORG-AC28 the visitor is sent to %q, want the page that thanks", thanks.to)
 	}
 	kept, err := s.ListSubmissions("f1")

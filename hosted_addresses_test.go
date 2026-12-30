@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -15,7 +17,9 @@ import (
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -109,6 +113,19 @@ func logNoAddress(t *testing.T, all []unsent) {
 	}
 }
 
+const triedForm = "0a0a0a0a-0a0a-4a0a-8a0a-0000000000aa" // as the program makes them, or no line names it
+
+// triesAnEmail has Ada send a test of the email of a form, which is to the desk.
+func triesAnEmail(b *breaking, begin func()) {
+	b.addsForm(b.acme, store.Form{ID: triedForm, Name: "Quotes", EmailTo: desk})
+	v := b.as(b.ada, b.acme)
+	page := v.opensStep(triedForm, 1)
+	begin()
+	if a := v.press(page, sendATest, nil); a.status == http.StatusNotFound || strings.Contains(notices(plainly(a)), "was sent") {
+		b.t.Errorf("a test email that does not go is answered %d: %.300s", a.status, a.reads())
+	}
+}
+
 // TestTheServiceLogsNoAddress of whom an email about a message, a sign-up or a waitlist is to, or
 // of who wrote, when it breaks and when it is just not sent.
 func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
@@ -136,6 +153,13 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 			begin()
 			writes(t, b, 1, "/w/w1", chrome, url.Values{"email": {vi}}.Encode())
 		}, idsInAcme("SELECT id FROM waitlist_entries WHERE waitlist_id = 'w1'")},
+		{"the confirmation of whom a step puts on a waitlist", []string{vi}, anyOfThese, func(t *testing.T, b *breaking, begin func()) { // T37, ACT-R11
+			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+			b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact"})
+			b.hosted.in(b.acme, func(s *store.Store) { ofSteps(t, s, "f1", "waitlist w1") })
+			begin()
+			thanked(t, "a message", writes(t, b, 1, "/f/f1", chrome, url.Values{"email": {vi}, "message": {"Hello"}}.Encode()))
+		}, idsInAcme("SELECT id FROM submissions WHERE form_id = 'f1'")},
 		{"the confirmation of a sign-up in other letters", []string{"zoë.vàn@bücher.example"}, []string{refused}, func(t *testing.T, b *breaking, begin func()) {
 			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
 			begin()
@@ -146,6 +170,12 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 			begin()
 			writes(t, b, 1, "/f/form-hers", chrome, "message=Hello")
 		}, idsInAcme("SELECT id FROM submissions WHERE form_id = 'form-hers'")},
+		{"a test email of a step", []string{desk}, []string{refused, noAnswer}, func(t *testing.T, b *breaking, begin func()) { // ACT-AC10
+			triesAnEmail(b, begin)
+		}, idsInAcme("SELECT '" + triedForm + "'")},
+		{"a test email of a step that breaks", []string{desk}, []string{itBreaks}, func(t *testing.T, b *breaking, begin func()) {
+			triesAnEmail(b, begin)
+		}, nil},
 		// One that is refused is on the page of the email, and in no line.
 		{"an email to a waitlist", []string{"p1@example.com", "p2@example.com"}, []string{itBreaks, noAnswer}, func(t *testing.T, b *breaking, begin func()) {
 			v := b.as(b.ada, b.acme)
@@ -185,6 +215,123 @@ func TestTheServiceLogsNoAddress(t *testing.T) { // ORG-AC34, decided for T13
 		})
 		b.saysWithout(t, []string{vi}, nil, dbfail.Word, "search")
 	})
+}
+
+// TestALookForStepsThatAreDueLogsNoAddress: whatever the mail server and the webhook answer to a
+// later try, and whichever question to a database fails meanwhile, the line about it is of the data
+// alone. What was answered is told by the run.
+func TestALookForStepsThatAreDueLogsNoAddress(t *testing.T) { // ORG-AC34, ACT-AC12
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	const later = "it is to come later"
+	whose := "<" + desk + ">, <" + vi + ">"
+	for _, way := range append([]string{later}, anyOfThese...) {
+		for _, of := range []string{"the organization's own database", "the main database"} {
+			t.Run(way+", "+of, func(t *testing.T) {
+				var is atomic.Value // the way of now
+				var tried, called atomic.Int32
+				is.Store("") // it takes all
+				chat := ownnet.New(t)
+				chat.Name("hook.example", "93.184.215.14")
+				chat.Serve("93.184.215.14:80", func(w http.ResponseWriter, r *http.Request) {
+					called.Add(1)
+					w.Header().Set("Location", "http://hook.example/for/"+vi)
+					status := http.StatusInternalServerError
+					if is.Load() == refused {
+						status = http.StatusFound
+					}
+					http.Error(w, "nobody here takes that of "+vi+" at "+r.URL.String(), status)
+				})
+				b := thatBreaksWith(t, func(d *hostedDeps) { d.guard.Lookup, d.guard.Connect = chat.Lookup, chat.Connect }, &postbox.Box{
+					Step: func(step string) string {
+						if step != "RCPT" || is.Load() == "" || is.Load() == noAnswer {
+							return ""
+						}
+						tried.Add(1)
+						if is.Load() == refused {
+							return "550 5.1.1 " + whose + ": " + rejected
+						}
+						return "451 4.2.1 " + whose + ": " + rejected
+					},
+					Answer: func(m postbox.Mail) string {
+						if is.Load() != noAnswer || strings.Contains(m.Raw, "News zz-") {
+							return ""
+						}
+						tried.Add(1)
+						return notAnAnswer + " " + whose
+					},
+				})
+				b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact", EmailTo: desk, WebhookURL: "http://hook.example/T0/zz-secret"})
+				b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
+				b.allows(plan.Change{Messages: number(1000)})
+				db := b.main.DB()
+				if of != "the main database" {
+					b.hosted.in(b.acme, func(s *store.Store) { db = s.DB() })
+				}
+				q := dbfail.Watch(t, db)
+				q.WithWhatIsLeft() // all of a look is beside whoever asks for it
+				n, said := 0, ""
+				q.EachAloneOf(t, 0, 1, func() {
+					q.Unwatched(func() {
+						n++
+						is.Store(later)
+						b.mail.Store(false)
+						b.hosted.in(b.acme, func(s *store.Store) { // each look has one message and one sign-up
+							if _, err := s.DB().Exec("DELETE FROM runs; UPDATE waitlist_entries SET confirm_owed = 0"); err != nil {
+								t.Fatal(err)
+							}
+						})
+						thanked(t, "a message", writes(t, b, n, "/f/f1", chrome, url.Values{"email": {vi}, "message": {"Hello"}}.Encode()))
+						b.hosted.in(b.acme, func(s *store.Store) {
+							one := store.WaitlistEntry{ID: fmt.Sprint("zz-entry-", n), WaitlistID: "w1", Email: fmt.Sprint(n, vi), RawData: "{}", CreatedAt: b.now()}
+							_, err := s.TakeEntry(one, store.NoLimit())
+							if err == nil {
+								err = s.OweConfirmation(one.ID)
+							}
+							if err != nil {
+								t.Fatal(err)
+							}
+						})
+						b.settled()
+						b.hosted.later(2 * time.Minute)
+						b.said.Reset()
+						tried.Store(0)
+						called.Store(0)
+						is.Store(way)
+						b.mail.Store(way == itBreaks)
+					})
+					b.behind.SendMail(context.Background())
+					b.settled()
+					said += b.said.String()
+				}, func(string) {})
+				// The last look had nothing refused: all of it was tried, and answered as above.
+				if way == itBreaks {
+					for _, one := range []string{"panic in the email of submission", "panic in the confirmation of sign-up"} {
+						if !strings.Contains(said, one) {
+							t.Errorf("no line begins with %q: it did not break, or that ended more than the one email; the log has %q", one, regexp.MustCompile(`panic in [^\n]*`).FindAllString(said, -1))
+						}
+					}
+				} else if called.Load() == 0 || tried.Load() < 2 {
+					t.Errorf("the last look tried %d emails and %d webhooks, want both emails and the webhook", tried.Load(), called.Load())
+				}
+				if !strings.Contains(said, "steps that are due: organization "+b.acme) || !strings.Contains(said, dbfail.Word) {
+					t.Errorf("no line is about steps that are due, so this tests nothing: %.300q", said)
+				}
+				for _, one := range []string{vi, desk, "hook.example", "zz-secret", rejected, notAnAnswer} {
+					for line := range strings.Lines(strings.ToLower(said)) {
+						if strings.Contains(line, "steps that are due") && strings.Contains(line, strings.ToLower(one)) {
+							t.Errorf("ORG-AC34 the line has %q: %.300q", one, line)
+						}
+					}
+					if one != rejected && one != notAnAnswer && strings.Contains(strings.ToLower(said), one) {
+						t.Errorf("ORG-AC34 the log of a look has %q", one)
+					}
+				}
+			})
+		}
+	}
 }
 
 // TestTheServiceLogsNoAddressOfAnAccount, or of who is invited.
@@ -322,6 +469,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		cleaned = "by ids; Accounts.mail takes the addresses out of the answer, which TestTheServiceLogsNoAddressOfAnAccount has"
 		data    = "what the data could not do: that names a table and a column, and nothing that is in them"
 		stripe  = "what Stripe did not do: of its answer the field and the code alone (stripepay/guard.go)"
+		twentys = "what Twenty did not do, in words of our own: of its answer the status and the code alone (twenty/answer.go), TestNothingOfARefusalIsSaidAnywhere"
 		toldOf  = "what the data could not do; why the email was not sent is said in warnings.go send"
 		beside  = "by ids, and of a panic its type; what a mail server answered is said where it was sent"
 	)
@@ -329,8 +477,18 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/broadcaster/broadcaster.go sendGuarded":      held,
 		"internal/broadcaster/broadcaster.go sendOne":          held,
 		"internal/handler/waitlist_submit.go sendConfirmation": held,
-		"internal/handler/submit.go deliveries":                held,
-		"internal/handler/owed.go send":                        held,
+		"internal/handler/owed.go Do":                          held,
+		"internal/handler/form_step_waitlist.go Do":            held,                                                                                  // T37
+		"internal/handler/form_step_waitlist.go handOver":      held,                                                                                  // T37
+		"internal/store/quarantine.go scanHeldExtra":           "by the id of the message, and what JSON says of its data; the step writes such data", // T37
+		"internal/handler/confirm_owed.go Send":                "the panic alone and its type, by the id of the sign-up",
+		"internal/handler/confirm_owed.go All":                 install + ", by the id of the sign-up and with what its mail server answered",
+		"internal/handler/form_step_edit.go tryMail":           "by the id of the form; the service takes the addresses out of the answer, TestTheServiceLogsNoAddress",
+		"internal/webhook/steps.go Do":                         held,
+		"internal/mail/steps.go Do":                            held,
+		"internal/steps/steps.go write":                        held,
+		"internal/steps/steps.go try":                          data,
+		"internal/steps/steps.go do":                           "the panic alone and its type on the service, by the id of the submission",
 		"internal/handler/search.go Page":                      held,
 		"internal/handler/oauth.go AuthorizeSubmit":            held + ", by loggedUser",
 		"internal/handler/tokens.go Create":                    held + ", by loggedUser, and the key by its id (TestTheLogOfTheServiceHasNoNameOfAKey)",
@@ -348,19 +506,19 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/notify.go Ask":                 "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
 		"internal/hosted/limit_mail.go tellOnce":        "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
 		"internal/hosted/limit_mail.go sendNoted":       "as tellOnce, which hands it what the data could not do",
-		"internal/hosted/export.go tell":                "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
+		"internal/hosted/export.go toTell":              "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
 		"internal/hosted/warnings.go send":              "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
 		"internal/hosted/seconds.go tellSecond":         toldOf,
 		"internal/hosted/nobody.go endForNobody":        toldOf,
 		"internal/hosted/till.go tellMistakes":          toldOf,
-		"internal/hosted/background.go confirm":         "the panic alone and its type, by the id of the sign-up",
 		"internal/hosted/background.go Round":           beside,
 		"internal/hosted/background.go say":             beside,
 		"internal/hosted/background.go tell":            beside,
+		"internal/hosted/background.go beginSteps":      data + ", by the ids of the organization and the submission; what was answered stays with the run (TestALookForStepsThatAreDueLogsNoAddress)",
 		"internal/hosted/background.go tellLook":        beside,
 		"internal/hosted/background.go tellWaiting":     beside,
 		"internal/hosted/plan_mail.go tellLater":        beside,
-		"internal/hosted/background.go lookAtChange":    "by the id of the organization, and of a panic its type (failures)",
+		"internal/hosted/background.go looked":          "by the id of the organization, and of a panic its type (failures)",
 		"internal/hosted/put_off.go dropPutOff":         "by the id of the organization, and of a panic its type (failures)",
 		"internal/hosted/export.go make":                "by the id of the organization, and of a panic its type",
 		"internal/hosted/plan_mail.go SendNotification": "what the data could not do, by the id of the organization; why it was not sent is given back, and goes to deliveries",
@@ -372,6 +530,14 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/failed_pages.go FixCard": stripe,
 		"internal/hosted/failed_pages.go Press":   stripe,
 		"internal/hosted/pay.go toPaymentPage":    stripe,
+
+		"internal/handler/twenty_page.go checkTwenty":   twentys,
+		"internal/handler/twenty_step.go askTwenty":     twentys,
+		"internal/handler/twenty_step.go testTwenty":    twentys + "; or " + data,
+		"internal/handler/twenty_step.go stepView":      data + ", by the id of the form; what Twenty did not do is said in askTwenty",
+		"internal/handler/twenty_page.go TwentyPage":    data,
+		"internal/handler/twenty_page.go ConnectTwenty": data + "; what Twenty did not do is said in checkTwenty",
+		"internal/twenty/steps.go save":                 data + "; what Twenty answered stays with the run",
 
 		"internal/handler/auth.go LoginSubmit":            data + ", neither the name nor the password",
 		"internal/handler/users.go CreateUser":            data,
@@ -390,9 +556,9 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/pressed.go provesInvited":        data,
 		"internal/hosted/reset.go reset":                  data,
 		"internal/hosted/reset.go usedAgain":              data,
-		"internal/handler/forms.go TestWebhook":           "that the browser has gone, or the id of the form",
 		"internal/handler/waitlist_people.go ExportCSV":   "that the download could not be written, by the id of the waitlist",
 		"internal/handler/submissions.go ExportCSV":       "that the download could not be written, by the id of the form",
+		"internal/handler/submit_chosen.go refuseFields":  "no line of a log: the answer to who sent the fields, of the labels that the owner gave them",
 		"internal/handler/submit.go Handle":               "what could not be read of a request or written to the data, by the id of the form",
 		"internal/handler/oauth.go Register":              "the id of an app, and the name that it gives itself",
 		"hosted.go apps":                                  "as Register, to which it hands how an app is kept",

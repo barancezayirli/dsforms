@@ -1,0 +1,7 @@
+AC14, clock of the browser tests. Kill -9 while a webhook was not answering; stop in order (TERM) the same; then 30 messages at once and kill -9 one second later.
+30 at once:
+at kill: {'/toggle/one': 8}
+30s after restart: {'/toggle/one': 30, '/ok/two': 30}
+after +10 min: missing [] ; steps handed over twice: 8 ; more than twice: 0
+headers that number a delivery: {()}
+Both calls of one step that went out twice carry the same header formward-run and the same body.

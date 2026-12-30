@@ -73,6 +73,12 @@ the first 1,000 characters of the message, a button that opens the message, and 
 link to the form's settings. A long name is cut in the title and kept whole
 among the fields.
 
+## "Made with Formward"
+
+On an install it is off. Under **Settings** in the menu, its switch puts "Made
+with Formward" on the thank-you page, on the ready-made form and at the end of the
+emails to your visitors. Emails to you and to your own people stay as they are.
+
 ## Spam filtering
 
 Submissions are scored, not silently dropped. Anything at or above the threshold
@@ -94,3 +100,23 @@ Set `DIGEST_TO` to get an email at 8:00 every day when something is waiting
 ([time zone](operations.md#the-daily-summary)). It says
 how many messages are waiting and lists the 50 newest, each with its sender,
 form, reasons and score. The text of a held message is never in it.
+
+## Ready-made form
+
+Every form has a ready-made form that one line puts into a page of any website. Copy the line
+from **Ready-made form** in the form's settings and paste it where the form should be:
+
+```html
+<script src="https://forms.example.com/embed.js" data-form="FORM_ID" async></script>
+```
+
+It shows a frame of your Formward with the form's fields. It asks no cookie and sets none.
+
+If your site sends a `Content-Security-Policy` header, it has to allow the script and the frame.
+With `https://forms.example.com` as the address of your Formward, add it to both:
+
+```
+script-src 'self' https://forms.example.com; frame-src 'self' https://forms.example.com
+```
+
+A site that forbids the frame shows nothing where the line stands.

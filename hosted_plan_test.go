@@ -166,8 +166,7 @@ func TestTheLastFormGoesToAColleague(t *testing.T) { // ORG-AC18, ORG-R11, form.
 	h.allows(plan.Change{Forms: number(2)})
 	ada := h.as(h.ada, h.acme)
 	open := ada.at("/forms/new")
-	typed := url.Values{"name": {"Söhne & \"Co\" <b>"}, "email_to": {"one@people.example"}, "redirect": {"https://site.example/thanks?a=1&b=2"},
-		"webhook_url": {"https://hooks.example/x"}, "webhook_format": {"discord"}}
+	typed := url.Values{"name": {"Söhne & \"Co\" <b>"}, "email_to": {"one@people.example"}, "start": {readyMade}}
 	at, form := ada.fills(open, "Create form", nil)
 	for name, value := range typed {
 		if _, there := form[name]; !there {
@@ -190,13 +189,14 @@ func TestTheLastFormGoesToAColleague(t *testing.T) { // ORG-AC18, ORG-R11, form.
 		t.Errorf("ORG-AC18 there are %d forms and %d addresses, want 2", here, there)
 	}
 	h.allows(plan.Change{Forms: number(3)})
-	id := madeID(ada.post(again, still))
-	if id == "" {
-		t.Fatal("ORG-AC18 with room again the same page makes no form")
+	made := ada.post(again, still)
+	id := madeID(made)
+	if id == "" || !strings.HasSuffix(made.to, "/ready") {
+		t.Fatalf("ORG-AC18 with room again the same page leads to %q, want the ready-made form of a new one", made.to)
 	}
 	h.in(h.acme, func(s *store.Store) {
 		f, err := s.GetForm(id)
-		if err != nil || f.Name != typed.Get("name") || f.EmailTo != typed.Get("email_to") || f.Redirect != typed.Get("redirect") || f.WebhookURL != typed.Get("webhook_url") || f.WebhookFormat != "discord" {
+		if err != nil || f.Name != typed.Get("name") || f.EmailTo != typed.Get("email_to") {
 			t.Errorf("ORG-AC18 the form is %+v, %v; want what was typed, %v", f, err, typed)
 		}
 	})
@@ -510,9 +510,10 @@ func TestAFormAsksForItsNewsAlone(t *testing.T) { // ORG-AC20
 		a.saysAll(t, "ORG-AC20", "1 message moved to your inbox. The email you missed is on its way.")
 		usual, _, _ := asks(forms) // who asks and what they may do, as on every page
 		usually := main.Who()
-		// Its own: the form, its messages, three counts, how many wait, the menu, and what came in.
-		if ofMain, ofOwn, _ := asks(form); ofMain != usual || ofOwn > 8 {
-			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 8 at most\nthe main database is asked by\n%s\nas usual by\n%s\nand its own by\n%s",
+		// Its own: the form, its messages, three counts, how many wait, the menu, whose link of a freebie
+		// works (E11), and what came in.
+		if ofMain, ofOwn, _ := asks(form); ofMain != usual || ofOwn > 9 {
+			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 9 at most\nthe main database is asked by\n%s\nas usual by\n%s\nand its own by\n%s",
 				ofMain, ofOwn, usual, strings.Join(main.Who(), "\n"), strings.Join(usually, "\n"), strings.Join(own.Who(), "\n"))
 		}
 	})

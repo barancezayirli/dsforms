@@ -82,7 +82,7 @@ func (o offices) in(t *testing.T, from, backups string, moment time.Time) *offic
 // fills makes what the folder holds.
 func (o *offices) fills() {
 	o.t.Helper()
-	works(o.t, "plan", "set", "small", "name=Small", "forms=999", "users=9", "messages=70", "held-days=9", "emails=999", "agents=yes")
+	works(o.t, "plan", "set", "small", "name=Small", "forms=999", "users=9", "messages=70", "held-days=9", "emails=999", "agents=yes", "twenty=yes", "freebie=yes", "own-name=yes")
 	person := func(name string) access.User {
 		u, err := o.CreateAccount(name+"@people.example", passphrase, "2027-01")
 		o.must(err)
@@ -152,10 +152,20 @@ func (h *hosted) puts(path, table string, rows ...record) {
 		values := make([]any, len(columns))
 		for i, c := range columns {
 			values[i] = r[c]
+			if table == "freebie_files" && c == "bytes" { // the one column that is no text
+				values[i] = []byte(r[c])
+			}
 		}
 		if _, err := db.Exec(fmt.Sprintf("INSERT INTO %s (%s) VALUES (?%s)", table, strings.Join(columns, ", "), strings.Repeat(", ?", len(columns)-1)), values...); err != nil {
 			h.t.Fatalf("%s: %v", table, err)
 		}
+	}
+	// A form written by its columns is one of before there were steps: it is given them, as
+	// every form of a file that is opened.
+	if table == "forms" {
+		s, err := store.OpenWork(path)
+		h.must(err)
+		h.must(s.Close())
 	}
 }
 

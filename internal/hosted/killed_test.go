@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
@@ -31,23 +32,27 @@ type left struct {
 
 // killedAtEach does something once, and has after go on with what a program leaves that is
 // killed at one of its steps: each before which something was written or sent, and the end. At
-// another it would leave the same as at the one before.
+// another it would leave the same as at the one before. The clock stands while it does, or the
+// second that the program waits for a note (Limits.StepsDue) would be over while a folder is copied.
 func killedAtEach(t *testing.T, f *folder, do func(r *running), after func(t *testing.T, f *left)) {
 	t.Helper()
-	r := f.copied(t).starts(setup{ends: -1})
 	var all []*left
-	leaves := func() {
-		c := r.copied(t)
-		c.told = r.asTold()
-		all = append(all, &left{c, r.life.at, r.life.sent, r.life.last})
-	}
-	r.life.each = func() {
-		if r.written() || r.life.sent == r.life.at-1 {
-			leaves()
+	steps, outlasts := 0, t
+	synctest.Test(t, func(t *testing.T) {
+		r := f.copied(t).starts(setup{ends: -1})
+		leaves := func() {
+			c := r.copied(outlasts)
+			c.told = r.asTold()
+			all = append(all, &left{c, r.life.at, r.life.sent, r.life.last})
 		}
-	}
-	steps := r.lives(func() { do(r) })
-	leaves()
+		r.life.each = func() {
+			if r.written() || r.life.sent == r.life.at-1 {
+				leaves()
+			}
+		}
+		steps = r.lives(func() { do(r) })
+		leaves()
+	})
 	t.Logf("of %d steps it is killed at %d", steps, len(all))
 	if len(all) < 5 {
 		t.Fatal("this tests little")
@@ -116,13 +121,13 @@ func lettingInKilled(t *testing.T, without string, do func(r *running), told ...
 
 func TestKilledAtEachStepOfTheRound(t *testing.T) { // ORG-AC20, ORG-AC27, ORG-AC23, E4
 	t.Parallel()
-	lettingInKilled(t, "UPDATE forms SET webhook_url = ''", func(r *running) { r.Round(context.Background()) },
+	lettingInKilled(t, support.NoChat, func(r *running) { r.Round(context.Background()) },
 		append(byEmail(0, "h1", "m1"), welcomed("s1")...)...)
 }
 
 func TestKilledAtEachStepAfterAChange(t *testing.T) { // ORG-AC20, ORG-AC23, E4
 	t.Parallel()
-	lettingInKilled(t, "UPDATE forms SET email_to = ''; UPDATE waitlists SET confirm_subject = ''",
+	lettingInKilled(t, support.NoEmail+"; UPDATE waitlists SET confirm_subject = ''",
 		func(r *running) { r.LookAtChanges(context.Background()) }, byChat(0, "h1", "m1")...)
 }
 

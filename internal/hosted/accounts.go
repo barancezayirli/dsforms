@@ -60,9 +60,12 @@ type Store interface {
 	LastUsed(userID string) (string, error)
 
 	NoticeAddress(organization, key string) (service.NoticeAddress, error)
+	NoticeAddresses(organization string, keys []string) (map[string]service.NoticeAddress, error)
 	NewNoticeLink(organization, key string, until time.Time, again bool, take func() (back func(), ok bool)) (service.NoticeLink, error)
 	LookAtNoticeLink(secret string) (service.NoticeQuestion, error)
 	SayYes(secret string) (organization, email string, err error)
+	LookAtNoticeEnd(key string) (service.NoticeEnd, error)
+	SayNo(key string) (service.NoticeEnd, error)
 
 	LookAtInvite(secret string) (service.Invite, error)
 	InvitesTo(userID string) ([]service.Invite, error)
@@ -260,6 +263,8 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open.Get(accountDeletedPath, a.accountDeletedPage)
 		open.Get("/notify/{secret}", a.noticePage)
 		sent.Post("/notify/{secret}", a.sayYes)
+		open.Get(noticeEndPath+"{key}", a.endPage)
+		sent.Post(noticeEndPath+"{key}", a.sayNo)
 		for _, at := range []string{"/verify/", "/verify/{secret}"} {
 			open.Get(at, a.confirmPage(service.VerifyEmail))
 			sent.Post(at, a.confirm(service.VerifyEmail))

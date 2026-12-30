@@ -37,10 +37,11 @@ Docker waits; a second signal ends it at once. On a very busy computer those 10
 may cut a stop short, so give it more (`stop_grace_period: 20s`, as
 `docker-compose.yml` does, or `docker stop -t 20`). What it could not finish is
 counted in one log line (`stopped before these were done: 2 emails, 1 webhook`):
-a message's email or webhook named there is not sent again, and a waitlist email
-goes on after the next start. A waitlist email that was with the mail server
-when the program ended, however it ended, is not sent again: the page lists it as
-one that may have arrived.
+what a message still had to do under [After a submit](after-a-submit.md) is done
+after the next start, and what the stop cut off may arrive twice. An email to
+everyone on a waitlist goes on after the next start. One that was with the mail
+server when the program ended, however it ended, is not sent again: the page
+lists it as one that may have arrived.
 
 ## The daily summary
 
@@ -68,6 +69,10 @@ on in the one you moved away, and what it stores there is missing in the new one
 ## Backups
 
 From the admin UI: **Backups** downloads a full snapshot, or restores from one.
+A snapshot is the whole database, so it holds the keys that the app holds, that of a
+connected Twenty among them. Keep it as you keep a password.
+A snapshot from before you disconnected brings that key back, so delete the key in
+Twenty as well.
 
 From the command line:
 
@@ -80,6 +85,9 @@ The snapshot is a standard SQLite file taken with `VACUUM INTO`, so it is safe
 to take while the server is running and it is compacted — expect it to be
 smaller than the figure the Backups page reports, which is the on-disk footprint
 including the write-ahead log.
+
+A snapshot has the keys that your forms work with: the webhook addresses, and
+the API key of Twenty when you connected it. Keep it as you keep those.
 
 Other accounts of the same machine can read the files that `backup create`
 writes. To keep them private, run the command with `umask 077`, or close the
@@ -134,8 +142,15 @@ into place is fine on this count — but a file you copied yourself from a live
 database, or one from a build before any of this existed, still carries its
 tokens and sessions, and putting it at `DB_PATH` by hand makes them work again.
 Restore that kind of file through the Backups page instead, which strips it on
-the way in. The upload is capped at 100MB and must be a SQLite database rather
-than an archive — there is no decompression on that path.
+the way in. The upload may have any size for which the disk has room: three
+times its size and 100 MB more have to be free beside the database, so that
+messages still find room. It must be a SQLite database rather than an archive —
+there is no decompression on that path.
+
+**Making a backup needs room too**, on the page and with the command: three times
+the size of the database, in the temporary folder of the server (`TMPDIR`, or
+`/tmp`). Files that you give away as [freebies](freebies.md) are in the database,
+so they count. The room is free again once the backup is made.
 
 One thing to know about where such a file came from: **`cp` is not a way to copy
 a running SQLite database.** It takes the main file without the `-wal` beside
@@ -175,6 +190,16 @@ then is on the email's page, marked as not sent, with that reason. Whoever
 should still get it needs a new email. This too is done by the Backups page: a
 file put at `DB_PATH` by hand is used as it is, and an email that waits in it
 goes out at the start.
+
+**Who left a waitlist stays out.** A restore carries over, from the data that is
+there, who left a waitlist by the link in their emails since the backup, and the
+links in the emails sent since. Who left a waitlist before the backup was made
+and joined again since is out after putting that backup back. A backup that is
+put into a new install has nothing to carry over: whoever left the waitlist after
+it was made is on it again.
+
+**An older version does not know who left.** If you go back to one, its emails to
+a waitlist also go to them.
 
 ## What happens if a restore fails
 

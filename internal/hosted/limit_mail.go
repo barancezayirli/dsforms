@@ -25,6 +25,7 @@ import (
 // one look at whether its owners are to be told of a limit, as each night is.
 func (b *Background) Limits(o *orgs.Org) *Limits {
 	l := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+	b.notesSteps(l)
 	if b.o.Accounts != nil {
 		l.counted = func() { b.lookAtLimits(o) }
 	}
@@ -64,13 +65,18 @@ func (b *Background) sendNoted(id string, err error) {
 		ctx := untilStop{context.Background(), b.o.Work}
 		// The turn is waited for before take, so that at most one sending of an organization
 		// waits: the looks that find something due meanwhile are one with it, however slow
-		// the mail server is.
-		if !b.notices.Take(b.o.Work.Stopping()) {
-			return
+		// the mail server is. What is due by now is read in that turn.
+		type both struct {
+			limits   []service.LimitEmail
+			payments []service.PaymentEmail
 		}
-		take()
-		b.notices.Give()
-		b.say("emails of limits", id, errors.Join(b.tellLimits(ctx, id, 0), b.tellPayments(ctx, id, 0)))
+		now, err := readInTurn(b, func() (now both, err error) {
+			take()
+			limits, limitsErr := b.o.Main.LimitsDue(id, 0)
+			payments, paymentsErr := b.o.Main.PaymentsDue(id, 0)
+			return both{limits, payments}, errors.Join(limitsErr, paymentsErr)
+		})
+		b.say("emails of limits", id, errors.Join(err, b.sendLimits(ctx, id, 0, now.limits), b.sendPayments(ctx, id, 0, now.payments)))
 	})
 }
 
@@ -166,10 +172,15 @@ func (b *Background) noteMessages(o *orgs.Org) error {
 // tellLimits sends the emails of the limits of an organization, of those that failed no
 // more than tried times, one after another and in turn with the notices.
 func (b *Background) tellLimits(ctx context.Context, id string, tried int) error {
-	due, err := b.o.Main.LimitsDue(id, tried)
+	due, err := readInTurn(b, func() ([]service.LimitEmail, error) { return b.o.Main.LimitsDue(id, tried) })
 	if err != nil {
 		return err
 	}
+	return b.sendLimits(ctx, id, tried, due)
+}
+
+// sendLimits sends those of due, as tellLimits does.
+func (b *Background) sendLimits(ctx context.Context, id string, tried int, due []service.LimitEmail) error {
 	return tellEach(ctx, b, id, due, func(o *orgs.Org, one service.LimitEmail) error { return b.tellLimit(o, one, tried) })
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Somebody deletes their account (T30 of phase 3), against the pages alone: what the question
@@ -95,7 +96,7 @@ func TestTheQuestionSaysWhatIsLeftInOneSentence(t *testing.T) { // PAY-AC38, ORG
 		one, err := o.main.CreateOrganization(name, jon.ID)
 		o.must(err)
 		o.must(joins(o.main.Main, one.ID, jon, o.mia))
-		_, err = o.main.DB().Exec("UPDATE members SET since = datetime('now', '+' || (SELECT count(*) FROM organizations) || ' days') WHERE organization_id = ?", one.ID)
+		_, err = o.main.DB().Exec("UPDATE members SET since = (SELECT datetime(max(since), '+1 day') FROM members) WHERE organization_id = ?", one.ID)
 		o.must(err)
 	}
 	says := func(want string) {
@@ -109,7 +110,7 @@ func TestTheQuestionSaysWhatIsLeftInOneSentence(t *testing.T) { // PAY-AC38, ORG
 	says("You leave Acme and Boxworks" + tokens + forms + noWayBack)
 	more("Harbour <b>", "jon")
 	says("You leave Acme, Boxworks and Harbour <b>" + tokens + forms + noWayBack)
-	_, err := o.forms.DB().Exec("UPDATE forms SET email_to = '' WHERE id = 'too'")
+	_, err := o.forms.DB().Exec(support.NoEmail + " AND form_id = 'too'")
 	o.must(err)
 	says("You leave Acme, Boxworks and Harbour <b>" + tokens + " Your address is taken off hers, which then sends no email. " + noWayBack)
 	_, err = o.main.DB().Exec("DELETE FROM members WHERE user_id = ?", o.mia.ID)

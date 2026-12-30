@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -23,21 +24,27 @@ const newMessagesTab = "New messages"
 // mayGet says whether an address gets a message that came at that moment. err is nil where it
 // does, handler.ErrLeftOut for one that says no yes or said it later, and handler.ErrHeldBack
 // where it can't be read, which the log says once; what names no one address is left to the
-// sender, which refuses it. outside says that whoever gets it is nobody in the organization.
-func (b *Background) mayGet(organization, address string, came time.Time) (outside bool, err error) {
+// sender, which refuses it. outside is the address, as it is kept, where whoever gets it is
+// nobody in the organization, and "" for a member. asked is what the log says was asked: each
+// look of one send has its own, or one that works would have the other's failure said anew.
+func (b *Background) mayGet(organization, address string, came time.Time, asked string) (outside string, err error) {
 	key, ok := service.Written(address)
 	if !ok {
-		return false, nil
+		return "", nil
 	}
 	stands, err := b.o.Main.NoticeAddress(organization, key)
-	b.say("may an address get the messages", organization, err)
+	b.say(asked, organization, err)
 	switch {
 	case err != nil:
-		return false, handler.ErrHeldBack
+		return "", handler.ErrHeldBack
+	case stands.SaidNo:
+		return "", handler.LeftOut{Reason: store.WhySaidNo, Said: "The address said no to these emails"}
 	case !stands.Gets(came):
-		return false, handler.ErrLeftOut
+		return "", handler.LeftOut{Reason: store.WhyNotAgreed, Said: "The address has not said yes"}
+	case stands.Own:
+		return "", nil
 	}
-	return !stands.Own, nil
+	return key, nil
 }
 
 // askable is an address that a link can be sent to: the one address of what was typed, and
@@ -88,7 +95,57 @@ func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
 	if err != nil {
 		return c, err
 	}
-	return handler.Consent{Address: to, Needed: stands.Needs(), LinkOut: stands.LinkOut || onItsWay, Failed: failed}, nil
+	return consentOf(to, stands, onItsWay, failed), nil
+}
+
+// consentOf is how an address stands, as a page says it.
+func consentOf(to string, stands service.NoticeAddress, onItsWay, failed bool) handler.Consent {
+	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed}
+}
+
+// EndedAmong is handler.AdminHandler.EndedAmong for one organization.
+func (a *Accounts) EndedAmong(b *Background, organization string) func([]string) (map[string]handler.Consent, error) {
+	return noticeAsks{a, b, organization}.ended
+}
+
+// ended is Of for each of these that ended the emails, by one question for all of them.
+func (n noticeAsks) ended(addresses []string) (map[string]handler.Consent, error) {
+	if _, err := n.b.mayMail(n.organization); err != nil {
+		if errors.Is(err, handler.ErrLeftOut) {
+			err = nil
+		}
+		return nil, err
+	}
+	type asked struct {
+		to, key  string
+		onItsWay bool
+	}
+	of := map[string]asked{}
+	var keys []string
+	for _, address := range addresses {
+		to, key, ok := askable(address)
+		if !ok {
+			continue
+		}
+		// As in Of, asked before the rows are read.
+		onItsWay, _ := n.a.howALinkGoes(noticeKey(n.organization, key))
+		of[address] = asked{to, key, onItsWay}
+		keys = append(keys, key)
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	kept, err := n.a.Store.NoticeAddresses(n.organization, keys)
+	if err != nil {
+		return nil, err
+	}
+	ended := map[string]handler.Consent{}
+	for address, one := range of {
+		if c := consentOf(one.to, kept[one.key], one.onItsWay, false); c.Ended() {
+			ended[address] = c
+		}
+	}
+	return ended, nil
 }
 
 // Gets says whether an address gets a message that came then, by the rule of mayGet.
@@ -150,7 +207,7 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 	stands, err := n.a.Store.NoticeAddress(n.organization, key)
 	var organization service.Organization
 	if err == nil {
-		if !stands.Needs() || !again && (stands.LinkOut || n.a.linkOnItsWay(sending)) {
+		if !stands.Needs() || !again && (stands.SaidNo || stands.LinkOut || n.a.linkOnItsWay(sending)) {
 			return handler.NoLink, ""
 		}
 		organization, err = n.a.Store.Organization(n.organization)

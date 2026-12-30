@@ -110,3 +110,31 @@ func TestALimitThatRunsForgetsWhoIsGone(t *testing.T) { // ORG-AC7
 		knows("when both are long gone", 0)
 	})
 }
+
+// TestALimitOfADayForgetsWhoIsGone: a day after somebody had one last, at the next sweep, and nobody before.
+func TestALimitOfADayForgetsWhoIsGone(t *testing.T) { // ORG-AC7, ACT-AC46
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		work := new(underway.Work)
+		defer work.Stop()
+		d := NewDaily(1, time.Now, work)
+		knows := func(when string, want int) {
+			t.Helper()
+			synctest.Wait()
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			if got := len(d.went); got != want {
+				t.Errorf("ORG-AC7 %s it knows %d addresses, want %d", when, got, want)
+			}
+		}
+		d.Try("a")
+		time.Sleep(12 * time.Hour)
+		d.Try("b")
+		time.Sleep(11*time.Hour + 59*time.Minute)
+		knows("a minute before a day", 2)
+		time.Sleep(12 * time.Minute) // a sweep each ten
+		knows("a day after the first", 1)
+		time.Sleep(12 * time.Hour)
+		knows("when both are long gone", 0)
+	})
+}

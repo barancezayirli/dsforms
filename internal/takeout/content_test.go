@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -18,6 +19,8 @@ func (o *office) someOfAll() {
 	s := o.own
 	o.must(s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "hello@acme.example", Redirect: "https://acme.example/thanks", WebhookURL: "https://hooks.example/zz-secret", WebhookFormat: "slack", SpamThreshold: 7}))
 	o.form(s, "f2", "Quotes")
+	o.must(s.SaveFields("f1", fields.Rules{List: []fields.Field{{Name: "name", Kind: fields.Text, Required: true}, {Name: "message", Kind: fields.Long}}}, "website"))
+	o.must(s.SaveFreebie(store.Freebie{FormID: "f1", Name: "list.pdf", Subject: "Your list", Since: noon}, strings.NewReader("a list")))
 	for i, name := range []string{"Jane", "Jim", "Joan"} {
 		o.accepts(s, "f1", fmt.Sprint("m", i+1), time.Duration(i+1)*time.Hour, map[string]string{"name": name, "message": "Hello from " + name})
 	}
@@ -54,6 +57,14 @@ func TestTheFileHasEverythingOfAnOrganization(t *testing.T) { // PAY-AC34, PAY-R
 	}
 	if got := forms.cell(forms.row("id", "f2"), "webhook"); got != "" {
 		t.Errorf("PAY-AC34 of a form without a webhook the file says %q", got)
+	}
+
+	quotes := forms.row("id", "f2")
+	if got := []string{forms.cell(one, "accepts"), forms.cell(one, "trap"), forms.cell(quotes, "accepts"), forms.cell(quotes, "trap")}; !slices.Equal(got, []string{"chosen fields", "website", "any field", "_honeypot"}) {
+		t.Errorf("ACT-R12 what the forms accept, and their traps, are %q", got)
+	}
+	if got := f.sheet("fields.csv").rows; fmt.Sprint(got) != "[[f1 Contact 1 name text true] [f1 Contact 2 message long false]]" {
+		t.Errorf("ACT-R12 the chosen fields are %q", got)
 	}
 
 	in := f.messages("f1")

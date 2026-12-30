@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
@@ -16,9 +18,10 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/safe"
-	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 )
 
@@ -31,8 +34,9 @@ type Outbox interface {
 // Emails is what such an email is put together and handed over by.
 type Emails interface {
 	Outbox
-	// SendNotificationOutside is SendNotification to whoever is nobody in the organization.
-	SendNotificationOutside(form store.Form, sub store.Submission, organization string) error
+	// SendNotificationOutside is SendNotification to whoever is nobody in the organization, with
+	// the whole address of the link that ends these emails.
+	SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error
 }
 
 // Nightly is something that is done of every organization once a night.
@@ -52,8 +56,13 @@ type BackgroundOptions struct {
 	// server is set.
 	Emails  func(organization string) Emails
 	Webhook handler.WebhookSender
+	// Turns is how the steps to Twenty call it. nil is one that reaches nobody.
+	Turns *twenty.Turns
+	// Until ends every step that is under way, as the program must end. nil never does.
+	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
+	Site     string // the service's own address, for the links to leave a waitlist and to end emails
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
@@ -110,8 +119,23 @@ type Background struct {
 	// one moment: they take turns, so that one with many holds up no other.
 	notices *broadcaster.Turns
 
+	// slowPlaces are the places of the runs of a slow kind (steps.Slow), few and apart from
+	// notices. slow are the organizations whose such runs are being done, each with one of
+	// the places at a time, under mu.
+	slowPlaces *broadcaster.Turns
+	slow       map[string]bool
+
 	// leaving has the forms of deleted accounts seen to one account at a time (Left).
 	leaving chan struct{}
+
+	// turnedAway are the organizations whose list was left for a later look, under mu: it is
+	// their turn that is looked for as soon as the place for what goes on long is free.
+	turnedAway map[string]bool
+	// freedSoFar counts how often the place came free, or its turn became another's: a list
+	// that was turned away while it was being tried missed that, and is tried again.
+	freedSoFar atomic.Int64
+	// Under mu: a look at those is going on, and another was asked for since it began.
+	lookGoes, lookAsked bool
 
 	// limitMail has one sending of the emails of limits wait for its turn for each
 	// organization.
@@ -124,19 +148,25 @@ type Background struct {
 	uncounted  map[string]*unsent // by organization, under mu
 
 	mu      sync.Mutex
-	looking map[string]bool                // that a look is telling now
-	senders map[string]*broadcaster.Worker // of the organizations that are open
-	sending map[string]bool                // that have emails to send now
-	failed  map[string]string              // what the log said last of each that fails
+	looking map[string]bool // that a look is telling now
+	// stepping are those whose steps are being done by a round, each with one of
+	// steppingPlaces. beginning says that a round is still at beginning them.
+	stepping       map[string]bool
+	steppingPlaces chan struct{}
+	beginning      bool
+	senders        map[string]*broadcaster.Worker // of the organizations that are open
+	sending        map[string]bool                // that have emails to send now
+	failed         map[string]string              // what the log said last of each that fails
 
 	// awaited is closed by the next look of an organization's sender, for whoever opened
 	// it for that look.
 	awaited map[string]chan struct{}
 	// welcomes counts the confirmations that each address has got, and welcomesOfOne those
 	// that it has got from one organization.
-	welcomes, welcomesOfOne *ratelimit.Limiter
-	// notes is what is known of the note of each organization's emails to waitlists.
-	notes map[string]*mailNote
+	welcomes, welcomesOfOne *ratelimit.Daily
+	// notes is what is known of the note of each organization's emails to waitlists, and
+	// stepNotes of that of its steps.
+	notes, stepNotes map[string]*dueNote
 	// till is what is known of Stripe (till.go).
 	till atTill
 	// deleting are the organizations whose deletion is being finished (removing.go).
@@ -145,41 +175,49 @@ type Background struct {
 	paying paying
 }
 
-// mailNote is what a Background knows of the note that the main database has of an
-// organization's emails.
-type mailNote struct {
-	// held is had while the note is read and while a call of Queue is counted, so that
-	// the two are seen as one: no note is taken whose email is still on its way into the
-	// queue, and none is said to be missing while one is being made. Both are of one
-	// organization, so none waits for another. It is a channel of one, and not a
-	// sync.Mutex: whoever holds it reads the database, which can sleep, and a test's clock
-	// goes on only past those who wait on a channel.
-	held     chan struct{}
-	queueing int // calls of Queue that are under way
-	// none says that the main database has no note. Only Queue makes one, so until
-	// the next of its calls there is nothing to ask.
+// dueNote is what a Background knows of a note that the main database has of an organization:
+// that of its emails to waitlists, or that of the steps of its messages.
+type dueNote struct {
+	// held is had while the note is read and while one that is coming is counted, so that
+	// the two are seen as one: no note is taken whose email or message is still on its way,
+	// and none is said to be missing while one is being made. Both are of one organization,
+	// so none waits for another. It is a channel of one, and not a sync.Mutex: whoever
+	// holds it reads the database, which can sleep, and a test's clock goes on only past
+	// those who wait on a channel.
+	held   chan struct{}
+	coming int // those that are noted and may not be written yet
+	// none says, of the emails, that the main database has no note: only Queue makes one, so
+	// until the next of its calls there is nothing to ask. Of the steps it says that the last
+	// look found nothing that waits, with nothing coming.
 	none bool
+	// writing counts the notes of steps that are being written.
+	writing int
+	// counted is how often something of the steps began or ended to be coming.
+	counted int
 }
 
-// noteOf is the mailNote of an organization, held: whoever asks for it lets go of it.
-func (b *Background) noteOf(organization string) *mailNote {
+// noteOf is the dueNote of an organization in notes, held: whoever asks for it lets go of it.
+func (b *Background) noteOf(notes map[string]*dueNote, organization string) *dueNote {
 	b.mu.Lock()
-	of := b.notes[organization]
+	of := notes[organization]
 	if of == nil {
-		of = &mailNote{held: make(chan struct{}, 1)}
-		b.notes[organization] = of
+		of = &dueNote{held: make(chan struct{}, 1)}
+		notes[organization] = of
 	}
 	b.mu.Unlock()
 	of.held <- struct{}{}
 	return of
 }
 
-func (n *mailNote) letGo() { <-n.held }
+func (n *dueNote) letGo() { <-n.held }
 
 // NewBackground begins nothing yet.
 func NewBackground(o BackgroundOptions) *Background {
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.Turns == nil {
+		o.Turns = &twenty.Turns{}
 	}
 	if o.AtOnce <= 0 {
 		o.AtOnce = usualAtOnce
@@ -189,12 +227,25 @@ func NewBackground(o BackgroundOptions) *Background {
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		leaving: make(chan struct{}, 1), told: make(chan struct{}, 1),
-		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
-		looking: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
+		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, turnedAway: map[string]bool{}, sending: map[string]bool{}, failed: map[string]string{},
+		looking: map[string]bool{}, stepping: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*dueNote{}, stepNotes: map[string]*dueNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
-		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
-		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
+		slow:          map[string]bool{},
+		slowPlaces:    broadcaster.NewTurns(min(slowTurns, max(1, o.Orgs.Limit()/2))),
+		welcomes:      ratelimit.NewDaily(welcomesToOne, o.Now, o.Work),
+		welcomesOfOne: ratelimit.NewDaily(welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
+	// A list that stands aside is come to as soon as the place is free.
+	o.Orgs.WhenPlaceToStayIsFree(func() {
+		b.freedSoFar.Add(1)
+		b.mu.Lock()
+		going := b.lookGoes
+		b.lookGoes, b.lookAsked = true, going
+		b.mu.Unlock()
+		if !going {
+			o.Work.Go("", func() { b.lookAtTurnedAway(context.Background()) })
+		}
+	})
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	b.till.nobody = make(chan struct{}, 1)
 	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
@@ -208,6 +259,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		}})
 	}
 	b.o = o
+	b.steppingPlaces = make(chan struct{}, b.mostSending())
 	return b
 }
 
@@ -312,13 +364,13 @@ func (b *Background) Round(ctx context.Context) {
 		}
 		clear(read)
 	}
-	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
+	one := func(o *orgs.Org, a *ahead) {
 		sum.organizations++
 		later := deletes && b.o.Till != nil
-		if later {
+		if later && (a == nil || a.err == nil) {
 			putOff = append(putOff, o.ID)
 		}
-		tells, err := b.night(ctx, o, deletes, later, sum, read)
+		tells, err := b.night(ctx, o, deletes, later, sum, read, a)
 		if len(read) >= talliesAtOnce {
 			copies()
 		}
@@ -346,7 +398,26 @@ func (b *Background) Round(ctx context.Context) {
 		case len(due) > 0 && b.o.Accounts != nil:
 			beside("emails of limits", func() error { return b.tellLimits(ctx, id, store.SendTries-1) })
 		}
+	}
+	// Those with somebody to let in are done once their notes are written, many at once.
+	var waiting []string
+	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
+		if b.toLetIn(o) {
+			waiting = append(waiting, o.ID)
+		} else {
+			one(o, nil)
+		}
 		return nil
+	})
+	b.noted(ctx, waiting, func(o *orgs.Org, a *ahead) error {
+		one(o, a)
+		return nil
+	}, func(id string, err error) {
+		if err != nil && ctx.Err() == nil {
+			sum.organizations++
+			failed[id] = true
+			log.Printf("night: %v", err)
+		}
 	})
 	copies() // also what was read before a stop
 	sum.failed += len(failed)
@@ -439,7 +510,7 @@ func (f *failures) err() error {
 // night is the round of one organization, but for what it has to tell, and says whether it
 // got so far that this may be told. The order matters: what has room is let in right before
 // anything is deleted. later says that what waits is not for now (dropPutOff).
-func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool, sum *night, read map[service.MonthOf]service.Tally) (tells bool, err error) {
+func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool, sum *night, read map[service.MonthOf]service.Tally, a *ahead) (tells bool, err error) {
 	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
 	now := b.now()
 	var f failures
@@ -453,8 +524,14 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool
 		if err := errors.Join(b.bringBack(o), b.takeBack(o)); err != nil {
 			return fmt.Errorf("addresses: %w", err)
 		}
+		// Without its note nobody is let in; the rest of the night needs none.
+		if a != nil && a.err != nil {
+			f.add("let in what waits", a.err)
+			later = true // what waits may have room: none of it is deleted
+			return nil
+		}
 		// Where the plan can't be read nothing is let in and nothing is deleted.
-		n, err := b.letIn(ctx, limits, func(month string) error { return limits.readInto(read, month) })
+		n, err := b.letIn(ctx, limits, func(month string) error { return limits.readInto(read, month) }, a)
 		sum.letIn += n
 		if err != nil {
 			return fmt.Errorf("let in what waits: %w", err)
@@ -497,20 +574,19 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool
 	}
 	// Only one that has something to tell is opened for that once more.
 	f.try("", func() (err error) {
-		tells, err = owes(o.Store)
+		tells, err = owes(o.Store, now)
 		return err
 	})
 	return tells && ctx.Err() == nil, f.err()
 }
 
 // owes says whether any message or sign-up is still to be told of.
-func owes(s *store.Store) (bool, error) {
-	for _, owed := range []func(int) ([]string, int, error){s.OwedMessages, s.OwedEntries} {
-		if ids, _, err := owed(0); err != nil || len(ids) > 0 {
-			return err == nil, err
-		}
+func owes(s *store.Store, now time.Time) (bool, error) {
+	if runs, _, err := s.DueRuns(now, 0); err != nil || len(runs) > 0 {
+		return err == nil, err
 	}
-	return false, nil
+	ids, _, err := s.OwedEntries(0)
+	return err == nil && len(ids) > 0, err
 }
 
 // bringBack gives a form or a waitlist that is there its address again, where that counts as
@@ -569,16 +645,28 @@ func (b *Background) takeBack(o *orgs.Org) error {
 }
 
 // letIn lets in what has room, a piece at a time, has counted copy the months it counted in,
-// and says how many went in. Each piece goes by what is in force right before it.
-func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error) (n int, err error) {
+// and says how many went in. Each piece goes by what is in force right before it. a says that
+// a round has seen to the note of steps already (noted); nil, as for a page, has it made here.
+func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error, a *ahead) (n int, err error) {
+	b.notesSteps(limits) // whatever lets in notes it, as a page does
 	months := map[string]bool{}
 	at := limits.now() // of all the pieces, which are one release
+	// The note of steps is held as a page holds it around a message.
+	around := func() (over func()) { return limits.Coming(limits.now().Add(time.Minute)) }
+	if a != nil {
+		if a.err != nil {
+			return 0, a.err // nobody is let in of whom nobody could know
+		}
+		around = func() (over func()) { return func() {} }
+	}
 	for ctx.Err() == nil {
 		may, err := b.o.Main.InForce(limits.id)
 		if err != nil {
 			return n, err
 		}
-		got, err := limits.store.ReleaseWaiting(limits.allows(at, may))
+		// Nobody tells of what is let in after a stop unless it is noted. Where nothing can be
+		// let in there is nothing to note.
+		got, err := limits.store.ReleaseWaiting(limits.allows(at, may).Around(around))
 		if err != nil {
 			return n, err
 		}
@@ -599,9 +687,9 @@ func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(mon
 	return n, nil
 }
 
-// tell sends what the messages and sign-ups of an organization are still owed, of those
-// that failed no more than tried times, one after another and in turn with the others. It
-// runs beside all else: the claim of each way keeps it from whoever else sends.
+// tell does the runs that are due and sends what the sign-ups of an organization are still
+// owed, in turn with the others. It runs beside all else: the claim of each keeps it from
+// whoever else sends. tried is how often a confirmation may have failed.
 func (b *Background) tell(ctx context.Context, id string, tried int, count *handler.Count) error {
 	var broken error // of one, which keeps no other from being told of
 	note := func(err error) {
@@ -620,18 +708,368 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 			}
 		})
 	}
-	err := each(in, (*store.Store).OwedMessages, func(o *orgs.Org, message string) error {
-		note(b.tellMessage(ctx, o, mail(), message, false, tried, count))
-		return nil
-	})
+	slow, err := b.doSteps(ctx, in, mail, count, note, tried > 0, false)
+	if slow {
+		b.slowBeside(ctx, id, tried > 0)
+	}
 	if err == nil {
-		err = each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
-			note(b.confirm(o, mail(), entry, tried, count))
-			return nil
-		})
+		err = b.welcome(in, mail, tried, count, note)
 	}
 	// Whatever ended the look, those that wait are told.
 	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
+}
+
+// welcome sends each confirmation of a sign-up that is owed and failed no more than tried
+// times. note hears what becomes of one that goes wrong.
+func (b *Background) welcome(in func(func(*orgs.Org) error) error, mail func() Outbox, tried int, count *handler.Count, note func(error)) error {
+	welcomed := false
+	err := each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
+		welcomed = true
+		note(b.confirm(o, mail(), entry, tried, count))
+		return nil
+	})
+	if err != nil || !welcomed {
+		return err
+	}
+	// The note that was kept for them goes, once what became of each is written.
+	return in(func(o *orgs.Org) error {
+		b.stepsOver(o.ID, o.Store)
+		return nil
+	})
+}
+
+// notesSteps has l hold the note of steps of its organization for what is coming, a message,
+// and for what is being written, the note itself. It has l take the note away once nothing
+// waits there.
+func (b *Background) notesSteps(l *Limits) {
+	id, data := l.id, l.store
+	// Counted by the whole service: a note of a try that waits for another's write holds no
+	// organization open.
+	l.notes = b.o.Work
+	holds := func(of func(*dueNote) *int) func() (over func()) {
+		return func() (over func()) { return b.holdNote(id, of) }
+	}
+	l.coming = holds(func(n *dueNote) *int { return &n.coming })
+	l.writing = holds(func(n *dueNote) *int { return &n.writing })
+	l.ran = func() { b.stepsOver(id, data) }
+	l.deleted = func() bool { return b.o.Orgs.Removing(id) }
+}
+
+// holdNote counts, by of, something that keeps the note of steps of an organization there,
+// until over is called.
+func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over func()) {
+	note := b.noteOf(b.stepNotes, organization)
+	defer note.letGo()
+	*of(note)++
+	note.counted++
+	note.none = false
+	return func() {
+		note := b.noteOf(b.stepNotes, organization)
+		defer note.letGo()
+		*of(note)--
+		// A look that read before this was stored is worth nothing either.
+		note.counted++
+		b.takeStepsNote(organization, note)
+	}
+}
+
+// onItsWay says that something of the steps is coming or being written: what was read of the
+// data may be from before it, so the note is neither taken away nor moved later. Earlier is
+// fine. of is held.
+func (of *dueNote) onItsWay() bool { return of.coming > 0 || of.writing > 0 }
+
+// stepsSeen is how often something of the steps of an organization has begun or ended to be
+// coming, for whoever looks at its data next.
+func (b *Background) stepsSeen(organization string) int {
+	of := b.noteOf(b.stepNotes, organization)
+	defer of.letGo()
+	return of.counted
+}
+
+// noteNext has the note that a look read say when the next step is due, as next says, and takes
+// it away for the zero time. seen is stepsSeen of before the look: where something was on its
+// way since, or is, it is moved only earlier (onItsWay).
+func (b *Background) noteNext(due service.DueNote, next time.Time, seen int) error {
+	of := b.noteOf(b.stepNotes, due.Organization)
+	stays := of.onItsWay() || of.counted != seen
+	of.letGo()
+	// One that is written after this has a number of its own, and keeps the earlier moment.
+	if stays && (next.IsZero() || next.After(due.Due)) {
+		return nil
+	}
+	return b.o.Main.StepsNext(due, next)
+}
+
+// stepsOver looks whether anything of the messages of an organization waits, and takes the
+// note of its steps away where nothing does, so that nobody opens it for nothing. It opens
+// none: the caller has it open. Where something was counted while it looked, the look is
+// worth nothing, and whoever counted it looks after.
+func (b *Background) stepsOver(organization string, s *store.Store) {
+	of := b.noteOf(b.stepNotes, organization)
+	counted := of.counted
+	of.letGo()
+	_, waits, err := s.NextRun()
+	if err != nil {
+		log.Printf("organization %s: %v", organization, err)
+		return
+	}
+	of = b.noteOf(b.stepNotes, organization)
+	defer of.letGo()
+	if of.counted == counted {
+		// One that is coming may be stored after this look.
+		of.none = !waits && of.coming == 0
+		b.takeStepsNote(organization, of)
+	}
+}
+
+// takeStepsNote takes the note away where the last look found nothing that waits and nothing
+// is coming. of is held, so a message that comes from then on makes another note, which stays.
+// The taking is done beside the caller, who may wait for no other's write.
+func (b *Background) takeStepsNote(organization string, of *dueNote) {
+	if !of.none || of.onItsWay() {
+		return
+	}
+	note, found, err := b.o.Main.StepsNote(organization)
+	if err != nil {
+		log.Printf("organization %s: %v", organization, err)
+	}
+	if found {
+		b.o.Work.Go("", func() {
+			if err := b.o.Main.StepsNext(note, time.Time{}); err != nil {
+				log.Printf("organization %s: %v", organization, err)
+			}
+		})
+	}
+}
+
+// runner is what does the steps of one message of an organization behind. Once ctx has ended
+// it begins no other. note hears what fails in its data.
+func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note func(error)) *steps.Runner {
+	// Counted by the whole service: a note of a try that waits for another's write holds no
+	// organization open.
+	limits := NewLimits(b.o.Main, o.ID, o.Store, b.o.Work, b.o.Now)
+	var notifier handler.Notifier
+	var confirms handler.ConfirmationMailer
+	if mail != nil {
+		notifier, confirms = mail, handler.Signed(mail, b.MadeWith(o).Sign)
+	}
+	var mu sync.Mutex // steps of one message can be under way beside each other
+	b.notesSteps(limits)
+	r := handler.NewStepRunner(notifier, b.o.Webhook, handler.Doing{
+		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site},
+		Twenty:    handler.TwentyDoer{Of: o.Store, Turns: b.o.Turns}}, o.Store, limits, o.Work, true)
+	handler.SendsFreebies(r, confirms, o.Store, b.o.Site, true)
+	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
+	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
+	r.Trouble = func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		note(err)
+	}
+	return r
+}
+
+// slowTurns is how many organizations have their slow runs done at one moment.
+const slowTurns = 4
+
+// slowBeside does the slow runs of an organization that are due, beside whoever asks.
+func (b *Background) slowBeside(ctx context.Context, id string, failed bool) {
+	b.o.Work.Go("", func() {
+		b.say("slow steps that are due", id, b.slowSteps(ctx, id, failed))
+	})
+}
+
+// slowSteps does them one message at a time, each in a place of its own (slowPlaces), and does
+// nothing where that is being done already. What it does not come to waits, and the note of the
+// steps has it looked at again.
+func (b *Background) slowSteps(ctx context.Context, id string, failed bool) error {
+	b.mu.Lock()
+	at := b.slow[id]
+	b.slow[id] = true
+	b.mu.Unlock()
+	if at {
+		return nil
+	}
+	defer func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		delete(b.slow, id)
+	}()
+	var broken error
+	// They go on long, so of the places of the work behind they have one between them, with
+	// whatever else stays (orgs.UseToStay): where it is another's, they wait in the line for their turn.
+	open := func(ctx context.Context, id string, do func(*orgs.Org) error) error {
+		return b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
+			if !o.WaitToStay(ctx) {
+				return nil
+			}
+			return do(o)
+		})
+	}
+	in := func(do func(*orgs.Org) error) error { return b.inPlace(ctx, b.slowPlaces, open, id, do) }
+	_, err := b.doSteps(ctx, in, func() Outbox { return nil }, new(handler.Count),
+		func(err error) { broken = errors.Join(broken, err) }, failed, true)
+	return errors.Join(err, broken)
+}
+
+// doSteps does what is due of an organization of the runs that are slow, or of those that are
+// not, one message in each call of in, as each does: with the others' turns between them. others
+// says that runs of the other sort are due too. Where failed is false, a step that failed before
+// is left to its own time, which the note of the steps and the night see to.
+func (b *Background) doSteps(ctx context.Context, in func(func(*orgs.Org) error) error, mail func() Outbox,
+	count *handler.Count, note func(error), failed, slow bool) (others bool, err error) {
+	due := func(s *store.Store, after int) (ids []string, last int, err error) {
+		// A piece of which none is for now is followed by the next, or each would end at it.
+		for last = after; len(ids) == 0; {
+			runs, to, err := s.DueRuns(b.now(), last)
+			if err != nil || len(runs) == 0 {
+				return nil, last, err
+			}
+			last = to
+			for _, one := range runs {
+				// One whose claim ran out was cut off, and did not fail.
+				if !failed && one.Tries > 0 && one.ClaimedUntil.IsZero() {
+					continue
+				}
+				if steps.Slow(one.Kind) != slow {
+					others = true
+					continue
+				}
+				if !slices.Contains(ids, one.SubmissionID) {
+					ids = append(ids, one.SubmissionID)
+				}
+			}
+		}
+		return ids, last, nil
+	}
+	err = each(in, due, func(o *orgs.Org, message string) error {
+		r := b.runner(ctx, o, mail(), note)
+		r.Takes = func(k store.StepKind) bool { return steps.Slow(k) == slow }
+		if slow {
+			r.Hurry() // it holds a place that others wait for
+		}
+		r.Run(message, counting(count))
+		return nil
+	})
+	return others, err
+}
+
+// counting counts what came of each run for the line of a night.
+func counting(count *handler.Count) steps.Noted {
+	return func(out steps.Outcome, gaveUp bool) {
+		switch {
+		case out.Is == steps.Done && out.Unsure:
+			count.Unsure.Add(1)
+		case out.Is == steps.Done && !out.Nothing:
+			count.Sent.Add(1)
+		case out.Is == steps.Failed || out.Is == steps.Refused:
+			count.Failed.Add(1)
+			if gaveUp {
+				count.GivenUp.Add(1)
+			}
+		}
+	}
+}
+
+// stepsToDo opens each organization that has a note of a step whose time has come, and does
+// what is due there, each beside the others. It returns at once. There can be thousands of
+// notes: no more are begun than may be open for work like this, the longest due first.
+func (b *Background) stepsToDo(ctx context.Context) {
+	due, err := b.o.Main.StepsToDo()
+	if err != nil {
+		log.Printf("steps that are due: %v", err)
+		return
+	}
+	if len(due) == 0 {
+		return
+	}
+	b.mu.Lock()
+	at := b.beginning
+	b.beginning = true
+	b.mu.Unlock()
+	if at {
+		return // the next look takes what this one does not come to
+	}
+	b.o.Work.Go("", func() {
+		defer func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.beginning = false
+		}()
+		b.beginSteps(ctx, due)
+	})
+}
+
+// beginSteps begins the steps of each note as there is a place for it.
+func (b *Background) beginSteps(ctx context.Context, due []service.DueNote) {
+	for _, note := range due {
+		id := note.Organization
+		select {
+		case b.steppingPlaces <- struct{}{}:
+		case <-b.o.Work.Stopping():
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		b.mu.Lock()
+		at := b.stepping[id]
+		b.stepping[id] = true
+		b.mu.Unlock()
+		if at {
+			<-b.steppingPlaces
+			continue
+		}
+		b.o.Work.Go("", func() {
+			defer func() {
+				<-b.steppingPlaces
+				b.mu.Lock()
+				defer b.mu.Unlock()
+				delete(b.stepping, id)
+			}()
+			b.say("steps that are due", id, b.stepsOf(ctx, note))
+		})
+	}
+}
+
+// stepsOf does what is due of one organization, and notes when it is to be opened next.
+func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
+	var broken error
+	var next time.Time
+	asked, seen := false, 0
+	in := func(do func(*orgs.Org) error) error { return b.inTurn(ctx, due.Organization, do) }
+	mail := func() Outbox {
+		return b.noting(due.Organization, func(one handler.Waiting) { b.tellCounted(due.Organization, one) })
+	}
+	note := func(err error) { broken = errors.Join(broken, err) }
+	slow, err := b.doSteps(ctx, in, mail, new(handler.Count), note, true, false)
+	if slow {
+		b.slowBeside(ctx, due.Organization, true)
+	}
+	// A sign-up that was let in and not yet welcomed is noted as a step is. Only those that
+	// never failed: the others are the night's.
+	if err == nil {
+		err = b.welcome(in, mail, 0, new(handler.Count), note)
+	}
+	if err == nil {
+		err = in(func(o *orgs.Org) error {
+			seen = b.stepsSeen(due.Organization)
+			at, waits, err := o.Store.NextRun()
+			if err == nil && !waits {
+				b.stepsOver(o.ID, o.Store)
+			}
+			// One that is due at once is for the next round, not for never.
+			if waits && at.Before(b.now()) {
+				at = b.now()
+			}
+			next, asked = at, err == nil
+			return err
+		})
+	}
+	// Where nothing waits the note is gone, or is kept for a message that is coming.
+	if err != nil || !asked || ctx.Err() != nil || next.IsZero() {
+		return errors.Join(err, broken)
+	}
+	return errors.Join(broken, b.noteNext(due, next, seen))
 }
 
 // noting is Mail for a look, which hears itself of what found no place to be counted.
@@ -671,7 +1109,9 @@ func (b *Background) tellWaiting(ctx context.Context, id string, waiting []handl
 			if one.Entry {
 				note(b.confirm(o, mail, one.ID, one.Tried, count))
 			} else {
-				note(b.tellMessage(ctx, o, mail, one.ID, true, one.Tried, count))
+				r := b.runner(ctx, o, mail, note)
+				r.Takes = func(k store.StepKind) bool { return k == store.StepEmail }
+				r.Run(one.ID, counting(count))
 			}
 			return nil
 		}))
@@ -687,11 +1127,17 @@ func (b *Background) tellWaiting(ctx context.Context, id string, waiting []handl
 // for a turn has nothing open: there are as many places for the work behind as there are
 // turns (orgs.Limits.Behind).
 func (b *Background) inTurn(ctx context.Context, id string, do func(*orgs.Org) error) error {
-	if !b.notices.Take(b.o.Work.Stopping()) {
+	return b.inPlace(ctx, b.notices, b.o.Orgs.UseBehind, id, do)
+}
+
+// inPlace is inTurn with these places, which has the organization opened by open.
+func (b *Background) inPlace(ctx context.Context, places *broadcaster.Turns,
+	open func(context.Context, string, func(*orgs.Org) error) error, id string, do func(*orgs.Org) error) error {
+	if !places.Take(b.o.Work.Stopping()) {
 		return nil
 	}
-	defer b.notices.Give()
-	return b.o.Orgs.UseBehind(ctx, id, func(o *orgs.Org) error {
+	defer places.Give()
+	return open(ctx, id, func(o *orgs.Org) error {
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -700,6 +1146,18 @@ func (b *Background) inTurn(ctx context.Context, id string, do func(*orgs.Org) e
 		}
 		return do(o)
 	})
+}
+
+// readInTurn reads of the main database in a turn, and gives the turn back: what is done with
+// it, such as an email, is done after. Each reading that goes on has a connection of its own,
+// with memory of its own, and hundreds may have waited for theirs (design E12). Nothing is read
+// once the work is told to stop.
+func readInTurn[T any](b *Background, read func() (T, error)) (what T, err error) {
+	if !b.notices.Take(b.o.Work.Stopping()) {
+		return what, nil
+	}
+	defer b.notices.Give()
+	return read()
 }
 
 // each does something with every id that page lists of an organization, one in each call of
@@ -741,69 +1199,12 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 	}
 }
 
-// tellMessage sends what one message is still owed, each way by itself. A plan without
-// emails sends none, and what it leaves out is not sent later: mail says so.
-func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Outbox, id string, emailAlone bool, tried int, count *handler.Count) error {
-	sub, err := o.Store.GetSubmission(id)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	form, err := o.Store.GetForm(sub.FormID)
-	if err != nil {
-		return err
-	}
-	var broken error
-	t := handler.NewTelling(b.now, handler.Telling{Work: o.Work, Webhook: b.o.Webhook, Notes: o.Store, Count: count,
-		Hosted: true, Tries: tried, Trouble: func(err error) { broken = errors.Join(broken, err) }})
-	if mail != nil {
-		t.Notifier = mail
-	}
-	if emailAlone {
-		sub.ChatOwed = false
-	}
-	for _, out := range t.Owed(form, sub) {
-		if ctx.Err() != nil {
-			break
-		}
-		done := o.Work.Begin(out.Kind)
-		out.Send()
-		done()
-	}
-	return broken
-}
-
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
-	entry, mine, err := o.Store.ClaimEntry(id, b.now(), tried)
-	if err != nil || !mine {
-		return err
-	}
-	list, err := o.Store.GetWaitlist(entry.WaitlistID)
-	if err != nil {
-		return err
-	}
-	if mail == nil || list.ConfirmSubject == "" {
-		return o.Store.EntrySent(entry.ID)
-	}
-	done := o.Work.Begin("email")
-	defer done()
-	err = safe.Error(func() error {
-		return handler.Confirm(mail, list, entry.Email, sender.NameTyped(entry.Data), entry.Position)
-	})
-	var broke *safe.Panic
-	if errors.As(err, &broke) {
-		log.Printf("panic in the confirmation of sign-up %s: %s\n%s", entry.ID, broke.Words(true), broke.Stack)
-	}
-	return handler.Answered(o.Work, "email", count, err,
-		func() error {
-			return handler.HeldBack(err, handler.Waiting{Entry: true, ID: entry.ID, Tried: tried, Came: entry.CreatedAt}, func() error { return o.Store.UnclaimEntry(entry.ID) })
-		},
-		func() error { return o.Store.EntrySent(entry.ID) },
-		func() (int, error) { return o.Store.EntryFailed(entry.ID) })
+	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Until: b.o.Until,
+		Halted: func() bool { return b.o.Orgs.Removing(o.ID) }}
+	return owed.Send(id, b.now, tried, count)
 }
 
 // LookAtChanges lets in what waits in the organizations that may do more, or less, since
@@ -821,23 +1222,50 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 		log.Printf("changes: %v", err)
 		return
 	}
+	// Those with somebody to let in are done once their notes are written, many at once.
+	var waiting []string
+	of := map[string]service.Look{}
 	for _, look := range looks {
 		if ctx.Err() != nil {
 			return
 		}
-		b.lookAtChange(ctx, look)
+		asked := false
+		err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
+			return safe.Error(func() error {
+				if asked = b.toLetIn(o); asked {
+					return nil
+				}
+				return b.letInAt(ctx, o, nil)
+			})
+		})
+		if asked && err == nil {
+			waiting, of[look.Organization] = append(waiting, look.Organization), look
+			continue
+		}
+		b.looked(ctx, look, err)
 	}
+	b.noted(ctx, waiting, func(o *orgs.Org, a *ahead) error {
+		return safe.Error(func() error { return b.letInAt(ctx, o, a) })
+	}, func(id string, err error) { b.looked(ctx, of[id], err) })
+}
+
+// letInAt lets in what has room in an organization that is open.
+func (b *Background) letInAt(ctx context.Context, o *orgs.Org, a *ahead) error {
+	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+	_, err := b.letIn(ctx, limits, limits.copyTally, a)
+	return err
 }
 
 // lookAtChange lets in what waits in one organization that may do more, or less.
 func (b *Background) lookAtChange(ctx context.Context, look service.Look) {
 	err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
-		return safe.Error(func() error {
-			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-			_, err := b.letIn(ctx, limits, limits.copyTally)
-			return err
-		})
+		return safe.Error(func() error { return b.letInAt(ctx, o, nil) })
 	})
+	b.looked(ctx, look, err)
+}
+
+// looked says how letting in went for one that was looked at, and has it told.
+func (b *Background) looked(ctx context.Context, look service.Look, err error) {
 	var f failures
 	f.add("", err)
 	b.say("changes", look.Organization, f.err())
@@ -965,44 +1393,139 @@ func (b *Background) SendMail(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	b.stepsToDo(ctx)
+	b.sendDue(ctx, func(string) bool { return true })
+}
+
+// sendTurnedAway is SendMail for the lists that were left for a later look, and no other: one
+// whose sender had its chance and did nothing with it waits for SendMail.
+func (b *Background) sendTurnedAway(ctx context.Context) {
+	done, ok := b.o.Work.Round("")
+	if !ok {
+		return
+	}
+	defer done()
+	b.mu.Lock()
+	of := maps.Clone(b.turnedAway)
+	b.mu.Unlock()
+	if len(of) > 0 {
+		b.sendDue(untilStop{ctx, b.o.Work}, func(id string) bool { return of[id] })
+	}
+}
+
+// lookAtTurnedAway is sendTurnedAway until nobody has asked since it began: what is asked
+// for while a look goes on is one look after it, however often that is.
+func (b *Background) lookAtTurnedAway(ctx context.Context) {
+	over := false
+	defer func() {
+		if !over { // it broke: the next to ask begins anew
+			b.mu.Lock()
+			b.lookGoes = false
+			b.mu.Unlock()
+		}
+	}()
+	for !over {
+		b.sendTurnedAway(ctx)
+		b.mu.Lock()
+		over = !b.lookAsked
+		b.lookAsked, b.lookGoes = false, !over
+		b.mu.Unlock()
+	}
+}
+
+// later keeps that the list of an organization was left for a later look.
+func (b *Background) later(organization string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.turnedAway[organization] = true
+	delete(b.sending, organization)
+}
+
+// noLongerDue takes out of the line for a place those that were turned away and have no
+// email to send by now.
+func (b *Background) noLongerDue(due []service.DueMail) {
+	is := map[string]bool{}
+	for _, note := range due {
+		is[note.Organization] = true
+	}
+	b.mu.Lock()
+	var gone []string
+	for id := range b.turnedAway {
+		if !is[id] {
+			gone = append(gone, id)
+			delete(b.turnedAway, id)
+		}
+	}
+	b.mu.Unlock()
+	for _, id := range gone {
+		b.o.Orgs.LeaveLine(id)
+	}
+}
+
+func (b *Background) sendDue(ctx context.Context, of func(string) bool) {
 	due, err := b.o.Main.MailToSend()
 	if err != nil {
 		log.Printf("emails that are due: %v", err)
 		return
 	}
+	b.noLongerDue(due)
 	for _, note := range due {
 		id := note.Organization
 		if ctx.Err() != nil {
 			return
 		}
+		if !of(id) {
+			continue
+		}
 		// One that may not send now is not opened: it would keep others from their place.
 		room, err := roomOf(b.o.Main, id, plan.Emails)
 		b.say("may an email go out", id, err)
 		if err != nil || room.Full() {
+			b.o.Orgs.LeaveLine(id) // it will not ask for the place
 			continue
 		}
-		b.mu.Lock()
-		has, full := b.sending[id], len(b.sending) >= b.mostSending()
-		if !has && !full {
-			b.sending[id] = true
-		}
-		b.mu.Unlock()
-		if full {
-			return // the next is opened when one of these has sent all it has
-		}
-		if has {
-			continue
-		}
-		err = b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
-			b.haveLook(o)
-			return nil
-		})
-		b.say("emails that are due", id, err)
-		if err != nil {
+		// A place that came free while the list was being tried was not said to it: then it
+		// is tried once more.
+		for again := true; again; {
+			freed := b.freedSoFar.Load()
 			b.mu.Lock()
-			delete(b.sending, id)
+			has, full := b.sending[id], len(b.sending) >= b.mostSending()
+			if !has && !full {
+				b.sending[id] = true
+				delete(b.turnedAway, id)
+			}
+			b.mu.Unlock()
+			if full {
+				return // the next is opened when one of these has sent all it has
+			}
+			if has {
+				break
+			}
+			b.try(ctx, id)
+			b.mu.Lock()
+			again = b.turnedAway[id] && b.freedSoFar.Load() != freed
 			b.mu.Unlock()
 		}
+	}
+}
+
+// try has the sender of an organization look. It waits for no place: the round has
+// everybody's due steps to come back to, and a list that finds none has its turn kept for a
+// later look.
+func (b *Background) try(ctx context.Context, id string) {
+	err := b.o.Orgs.TryToStay(ctx, id, func(o *orgs.Org) error {
+		b.haveLook(o)
+		return nil
+	})
+	if errors.Is(err, orgs.ErrNoPlace) {
+		b.later(id)
+		return
+	}
+	b.say("emails that are due", id, err)
+	if err != nil {
+		b.mu.Lock()
+		delete(b.sending, id)
+		b.mu.Unlock()
 	}
 }
 
@@ -1048,6 +1571,7 @@ func (b *Background) wake(organization string) {
 func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	id := o.ID
 	w.Turns, w.Store = b.turns, noting{w.Store, b, o}
+	w.Mailer = handler.Signed(w.Mailer, b.MadeWith(o).Sign)
 	o.WhenUsual(w.Notify)
 	// Of the one email that May let through: one goroutine sends, one after another.
 	var went func(handed bool)
@@ -1070,7 +1594,7 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	b.senders[id] = w
 	b.mu.Unlock()
 	// A newly started one asks once, whatever was known before.
-	of := b.noteOf(id)
+	of := b.noteOf(b.notes, id)
 	of.none = false
 	of.letGo()
 	o.Work.AtStop("", func() {
@@ -1082,6 +1606,17 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 		}
 	})
 	w.Start()
+}
+
+// MadeWith is whether the visitors of o see our name: by its switch, and by its plan, which
+// says who may switch it off.
+func (b *Background) MadeWith(o *orgs.Org) handler.MadeWith {
+	return handler.MadeWith{Kept: o.Store,
+		InForce: func() (plan.InForce, error) { return b.o.Main.InForce(o.ID) },
+		Of: func() (string, error) {
+			of, err := b.o.Main.Organization(o.ID)
+			return of.Name, err
+		}}
 }
 
 // noting is the store of a sender, which tells the main database when there is nothing
@@ -1108,10 +1643,18 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 	// where it may not stay there is nothing to send, and the note stays for SendMail. Whoever
 	// waits for a place among those sending is not told: SendMail would come right back.
 	if !n.org.Stays() {
-		n.b.mu.Lock()
-		delete(n.b.sending, id)
-		n.b.mu.Unlock()
+		n.b.later(id)
 		return nil, nil
+	}
+	// In the one place of the work behind, a list has a piece and then lets whoever else
+	// wants the place have it. The note stays, and SendMail comes to it again.
+	one, aside := n.org.Piece()
+	if aside {
+		n.b.later(id)
+		return nil, nil
+	}
+	if one {
+		limit = 1
 	}
 	note, noted := n.b.readNote(id)
 	all, err := n.Store.NextPendingDeliveries(limit)
@@ -1127,6 +1670,7 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 		n.b.mu.Unlock()
 	default:
 		n.b.nothingLeft(id, note, noted)
+		n.org.Leave()
 	}
 	return all, err
 }
@@ -1134,7 +1678,7 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 // readNote is the note of an organization, where there is one that may be taken. The main
 // database is not asked where it is known to have none.
 func (b *Background) readNote(organization string) (note service.DueMail, mayTake bool) {
-	of := b.noteOf(organization)
+	of := b.noteOf(b.notes, organization)
 	defer of.letGo()
 	if of.none {
 		return note, false
@@ -1144,8 +1688,8 @@ func (b *Background) readNote(organization string) (note service.DueMail, mayTak
 		log.Printf("organization %s: %v", organization, err)
 		return note, false
 	}
-	of.none = !found && of.queueing == 0
-	return note, found && of.queueing == 0
+	of.none = !found && of.coming == 0
+	return note, found && of.coming == 0
 }
 
 // nothingLeft takes the note of an organization that has sent all it had, where there is
@@ -1165,7 +1709,9 @@ func (b *Background) release(organization string) {
 	b.mu.Lock()
 	had := b.sending[organization]
 	delete(b.sending, organization)
+	delete(b.turnedAway, organization)
 	b.mu.Unlock()
+	b.o.Orgs.LeaveLine(organization)
 	if had {
 		select {
 		case b.freed <- struct{}{}:
@@ -1179,9 +1725,9 @@ func (b *Background) release(organization string) {
 // open. Without the note nothing is put there. The error is why it is not queued.
 func (b *Background) Queue(organization string, queue func() error) error {
 	count := func(under int) {
-		of := b.noteOf(organization)
+		of := b.noteOf(b.notes, organization)
 		defer of.letGo()
-		of.queueing += under
+		of.coming += under
 		of.none = false
 	}
 	count(1)

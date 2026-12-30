@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // An extra is added to any plan, for a price of its own (T25 of phase 3): what its page names is
@@ -393,7 +394,7 @@ func TestEmailGoesOutFromTheMomentItIsPaid(t *testing.T) { // PAY-AC16, PAY-AC17
 	box := postbox.Open(t)
 	c := aCounter(t, aMarchDay, func(d *hostedDeps) { d.sendsTo(box) })
 	c.in(c.acme, func(s *store.Store) {
-		_, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE id = 'zz-acme-f'", c.ada.Username)
+		_, err := s.DB().Exec(support.EmailTo("id = 'zz-acme-f'", c.ada.Username))
 		c.must(err)
 	})
 	ada, n := c.owner(), 0

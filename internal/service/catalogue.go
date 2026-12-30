@@ -42,7 +42,8 @@ func scanExtra(sc dbconn.RowScanner) (x Extra, err error) {
 
 // asPlan is a plan of Stripe as one that is kept here.
 func asPlan(p pay.Plan) plan.Plan {
-	return plan.Plan{Name: p.Name, Forms: p.Forms, Users: p.Users, Messages: p.Submissions, HeldDays: p.HeldDays, Emails: p.Emails, Agents: p.Agents}
+	return plan.Plan{Name: p.Name, Forms: p.Forms, Users: p.Users, Messages: p.Submissions, HeldDays: p.HeldDays, Emails: p.Emails, Agents: p.Agents,
+		Twenty: p.Twenty, Freebie: p.Freebie, OwnName: p.OwnName}
 }
 
 func asExtra(x pay.Extra) plan.Extra {
@@ -235,18 +236,18 @@ func takePlan(tx *sql.Tx, p pay.Plan) (string, error) {
 		return "", err
 	}
 	n := asPlan(p)
-	if _, err := tx.Exec("INSERT INTO plans (id, product, name, forms, users, messages, held_days, emails, agents) "+
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
-		id, p.Product, n.Name, n.Forms, n.Users, n.Messages, n.HeldDays, n.Emails, n.Agents); err != nil {
+	if _, err := tx.Exec("INSERT INTO plans (id, product, name, forms, users, messages, held_days, emails, agents, twenty, freebie, own_name) "+
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+		id, p.Product, n.Name, n.Forms, n.Users, n.Messages, n.HeldDays, n.Emails, n.Agents, n.Twenty, n.Freebie, n.OwnName); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec("UPDATE plans SET name = ?, price = ?, cents = IIF(?, ?, cents), currency = IIF(?, ?, currency), place = ?, on_sale = ? WHERE id = ?",
 		n.Name, p.Price, sumGiven(p.Offer), p.Sum.Amount, sumGiven(p.Offer), p.Sum.Currency, p.Place, p.OnSale, id); err != nil {
 		return "", err
 	}
-	_, err = tx.Exec("UPDATE plans SET forms = ?1, users = ?2, messages = ?3, held_days = ?4, agents = ?5, emails = ?6 "+
-		"WHERE id = ?7 AND (forms, users, messages, held_days, agents, emails) IS NOT (?1, ?2, ?3, ?4, ?5, ?6)",
-		n.Forms, n.Users, n.Messages, n.HeldDays, n.Agents, n.Emails, id)
+	_, err = tx.Exec("UPDATE plans SET forms = ?1, users = ?2, messages = ?3, held_days = ?4, agents = ?5, emails = ?6, twenty = ?7, freebie = ?8, own_name = ?9 "+
+		"WHERE id = ?10 AND (forms, users, messages, held_days, agents, emails, twenty, freebie, own_name) IS NOT (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+		n.Forms, n.Users, n.Messages, n.HeldDays, n.Agents, n.Emails, n.Twenty, n.Freebie, n.OwnName, id)
 	return id, err
 }
 

@@ -257,11 +257,13 @@ func must(t *testing.T, a answer, status int) answer {
 
 // fill puts something on every page, through the pages themselves: more
 // messages than fit on one page, held ones, a waitlist with an email sent to
-// it, a rule, a token, a second person and an app that is connected.
+// it, a rule, a token, a second person, an app that is connected, and a freebie
+// that everybody who wrote got, by an email that failed for one of them.
 func fill(t *testing.T, v *visitor, s *store.Store) {
 	t.Helper()
-	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/edit$`)
+	form := newID(t, v.post("/admin/forms/new", url.Values{"name": {"Contact"}}), `^/admin/forms/([^/]+)/connect$`)
 	must(t, v.post("/admin/forms/new", url.Values{"name": {"Quiet"}}), 302)
+	givesFile(t, s, form, "list.pdf", priceList)
 	stranger := newVisitor(t, v.r)
 	write := func(n int, message string) {
 		req := httptest.NewRequest("POST", site+"/f/"+form, strings.NewReader(url.Values{
@@ -275,6 +277,13 @@ func fill(t *testing.T, v *visitor, s *store.Store) {
 	}
 	for n := range 2 {
 		write(100+n, `<a href="http://example.com/offer">look</a>`)
+	}
+	theEmailIs(t, s.DB(), "done", "")
+	if n := value(t, s.DB(), "UPDATE runs SET state = 'failed', why = 'tries' WHERE kind = 'freebie' AND submission_id = (SELECT submission_id FROM gifts WHERE email = 'jane13@example.com') RETURNING 1"); n != "1" {
+		t.Fatalf("%q emails failed, want one", n)
+	}
+	if _, err := s.AddStep(store.Step{FormID: form, Kind: store.StepWebhook, Target: "https://hooks.example/a"}); err != nil { // off: nothing is called
+		t.Fatal(err)
 	}
 	list := newID(t, v.post("/admin/waitlists/new", url.Values{"name": {"Launch"}}), `^/admin/waitlists/([^/]+)/edit$`)
 	must(t, stranger.post("/w/"+list, url.Values{"email": {"signup@example.com"}}), 302)
@@ -305,11 +314,15 @@ func askForAccess(t *testing.T, v *visitor) string {
 }
 
 // later is what no page may show yet (GRD-R15).
-var later = regexp.MustCompile(`(?i)\b(?:tags?|what happened next|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account|made with)\b`)
+var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account)\b`)
 
 // menuPlaces are the places of the menu, in its order (GRD-AC39).
 var menuPlaces = []string{"Home /admin", "Forms /admin/forms", "Waitlists /admin/waitlists", "Quarantine /admin/quarantine",
-	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Backups /admin/backups"}
+	"Filter rules /admin/rules", "Users /admin/users", "API tokens /admin/tokens", "Settings /admin/settings/branding", "Backups /admin/backups"}
+
+// asAVisitorGetsIt are the pages that show the owner what a visitor gets, and nothing beside it: the
+// page of thanks with a freebie, and its email.
+var asAVisitorGetsIt = regexp.MustCompile(`^/admin/forms/[^/]+/freebie(?:\?see=1|/email)$`)
 
 // menu returns the places in the first <nav> of a page as "name address", and
 // the number beside each that has one, by its name.
@@ -431,6 +444,7 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
 	fill(t, v, s)
+	missedTwenty(t, s, value(t, s.DB(), "SELECT form_id FROM submissions WHERE is_held = 0 LIMIT 1"))
 
 	opened := map[string]bool{} // the routes that were
 	pages := eachPage(t, v, func(path, from string, a answer) {
@@ -464,8 +478,12 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 			t.Errorf("GRD-R15 %s says %q, which is not built yet", path, word)
 		}
 		if strings.HasPrefix(path, "/admin") && !strings.HasPrefix(path, "/admin/login") {
-			if places, _ := menu(a); !slices.Equal(places, menuPlaces) {
-				t.Errorf("GRD-AC39 the menu of %s is %q\nwant %q", path, places, menuPlaces)
+			want := menuPlaces
+			if asAVisitorGetsIt.MatchString(path) {
+				want = nil
+			}
+			if places, _ := menu(a); !slices.Equal(places, want) {
+				t.Errorf("GRD-AC39 the menu of %s is %q\nwant %q", path, places, want)
 			}
 		}
 	})
@@ -617,9 +635,17 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	const id = `[0-9a-f-]{36}`
 	message := find("/admin/search?q=order+13", `/admin/forms/`+id+`/submissions/`+id)
 	form, _, _ := strings.Cut(message, "/submissions/")
+	step := find(form+"/after", form+`/after/`+id)
 	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
+	missedTwenty(t, s, strings.TrimPrefix(form, "/admin/forms/"))
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
+	onList := strings.TrimPrefix(list, "/admin/waitlists/")
+	people, err := s.ListEntries(onList)
+	if err != nil || len(people) == 0 {
+		t.Fatalf("on the waitlist are %d people, %v", len(people), err)
+	}
+	leaves := leaveLink(t, s, onList, people[0].Email)
 
 	// The pages that only the hosted service has are asked of one, by somebody there.
 	// One of them has a Stripe, as the pages of paying need.
@@ -668,6 +694,11 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"form_new.html":          {page("/admin/forms/new"), sent("/admin/forms/new", url.Values{"name": {""}})},
 		"form_edit.html":         {page(form + "/edit"), sent(form+"/edit", url.Values{"name": {""}})},
 		"form_detail.html":       {page(form)},
+		"form_step.html":         {page(step), sent(form+"/after/new/email", url.Values{"target": {""}})},
+		"form_step_new.html":     {page(form + "/after/new")},
+		"recipients.html":        {page(form + "/freebie/recipients")},
+		"form_step_twenty.html":  {page(value(t, s.DB(), "SELECT '/admin/forms/' || form_id || '/after/' || id FROM steps WHERE kind = 'twenty'"))},
+		"twenty.html":            {page("/admin/twenty")},
 		"submission_detail.html": {page(message), piece(message)},
 		"search.html":            {page("/admin/search?q=order")},
 		"quarantine.html":        {page("/admin/quarantine"), piece(held)},
@@ -688,13 +719,17 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
+		"thanks.html":            {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/thanks")},
+		"public_form.html":       {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/form"), page("/f/gone/form")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
+		"leave.html":             {page(leaves)},
 		"signup.html":            {page(service + "/signup")},
 		"forgot.html":            {page(service + "/forgot")},
 		"reset.html":             {page(service + reset)},
 		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
+		"branding.html":          {page("/admin/settings/branding")},
 		"organization.html":      of("/admin/organization"),
 		"organization_new.html":  of("/admin/organizations/new"),
 		"members.html":           of("/admin/members"),
@@ -736,6 +771,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 				status, words = http.StatusNotFound, "Page not found"
 			case "form_gone.html": // the page for it names the product
 				status, words = http.StatusNotFound, "not sent"
+			case "public_form.html": // the same, in the frame of a website
+				words = notShownNow
 			case "500.html":
 				templates["home.html"], words = broken("home.html"), "internal error"
 			}
@@ -761,7 +798,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			maps.Copy(templates, whole)
 
 			where := fmt.Sprintf("GRD-AC25 %s broken, %s %s (a piece: %v)", p.File, method, one.path, one.piece)
-			framed(t, where, a, p.File == "form_gone.html") // the page for what went wrong is ours
+			framed(t, where, a, p.File == "form_gone.html" || p.File == "public_form.html") // the page for what went wrong is ours
 			if a.status != status {
 				t.Errorf("%s: status %d, want %d", where, a.status, status)
 			}
@@ -777,9 +814,31 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 				t.Errorf("%s: the log does not say why: %q", where, logged.String())
 			}
 			if p.File != "500.html" { // nothing shows that one when nothing is broken
-				framed(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), ask(), may)
+				shown := ask()
+				framed(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), shown, may)
+				eachIDOnce(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), shown)
 			}
 		}
+	}
+}
+
+// eachIDOnce fails when two things on a page have the same id: a label, an icon or a link then leads to the
+// first of them, whichever was meant.
+func eachIDOnce(t *testing.T, where string, a answer) {
+	t.Helper()
+	had := map[string]string{}
+	for _, el := range a.elements {
+		id := el.attr("id")
+		if id == "" {
+			continue
+		}
+		if first, twice := had[id]; twice {
+			t.Errorf("D9 %s: the id %q is there twice, of a %s and a %s", where, id, first, el.name)
+		}
+		had[id] = el.name
+	}
+	if a.status == http.StatusOK && len(a.elements) == 0 {
+		t.Errorf("D9 %s: nothing was read, so this looks at no id", where)
 	}
 }
 

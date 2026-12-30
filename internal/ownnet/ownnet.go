@@ -119,11 +119,22 @@ func (n *Net) Serve(address string, h http.HandlerFunc) {
 // ServeTLS is Serve, with a certificate for example.com that nobody trusts. told is
 // called with the name that each caller asks for.
 func (n *Net) ServeTLS(address string, told func(name string), h http.HandlerFunc) {
+	n.t.Helper()
+	n.serveTLS(address, nil, told, h)
+}
+
+// ServeWith is ServeTLS with a certificate of the test's own, which it can trust.
+func (n *Net) ServeWith(cert tls.Certificate, address string, h http.HandlerFunc) {
+	n.t.Helper()
+	n.serveTLS(address, []tls.Certificate{cert}, func(string) {}, h)
+}
+
+func (n *Net) serveTLS(address string, certs []tls.Certificate, told func(name string), h http.HandlerFunc) {
 	srv, l := Server(n.t, netip.MustParseAddrPort(address).String(), h)
 	n.mu.Lock()
 	n.servers[l.address] = l
 	n.mu.Unlock()
-	srv.TLS = &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+	srv.TLS = &tls.Config{Certificates: certs, GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		told(hello.ServerName)
 		return nil, nil
 	}}
@@ -164,6 +175,20 @@ func (n *Net) Name(name string, answers ...string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.names[plain(name)], n.asked[plain(name)] = all, 0
+}
+
+// Cards are the addresses of a computer as net.InterfaceAddrs gives them: each with the
+// length of the network it is in.
+func Cards(addresses ...string) []net.Addr {
+	var all []net.Addr
+	for _, a := range addresses {
+		ip, network, err := net.ParseCIDR(a)
+		if err != nil {
+			panic(err)
+		}
+		all = append(all, &net.IPNet{IP: ip, Mask: network.Mask})
+	}
+	return all
 }
 
 // Land has every connection end at this address, whatever address was asked for.

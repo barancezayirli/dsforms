@@ -180,15 +180,15 @@ func posts(t *testing.T, s *store.Store) []post {
 	}
 	const messages, people = "submissions", "waitlist_entries"
 	return []post{
-		{name: "a message", path: "/f/contact", table: messages, to: "/success",
+		{name: "a message", path: "/f/contact", table: messages, to: "/f/contact/thanks",
 			form: url.Values{"name": {"Jane Doe"}, "email": {"jane@example.com"}, "message": {"Please call me about the order"}}},
 		{name: "a message by a script", path: "/f/contact", table: messages, json: true, body: `{"success":true}`,
 			form: url.Values{"name": {"John Roe"}, "email": {"john@example.com"}, "message": {"When do you open"}}},
-		{name: "a message that is held", path: "/f/contact", table: messages, to: "/success",
+		{name: "a message that is held", path: "/f/contact", table: messages, to: "/f/contact/thanks",
 			form: url.Values{"message": {"[url=http://example.com/a]buy[/url] [url=http://example.com/b]now[/url]"}}},
-		{name: "a message a rule holds", path: "/f/contact", table: messages, to: "/success",
+		{name: "a message a rule holds", path: "/f/contact", table: messages, to: "/f/contact/thanks",
 			form: url.Values{"email": {"blocked@example.com"}, "message": {"Hello"}}},
-		{name: "a message a rule lets through", path: "/f/contact", table: messages, to: "/success",
+		{name: "a message a rule lets through", path: "/f/contact", table: messages, to: "/f/contact/thanks",
 			form: url.Values{"email": {"friend@example.com"}, "message": {"[url=http://example.com/a]look[/url] [url=http://example.com/b]here[/url]"}}},
 		{name: "a name for a waitlist", path: "/w/launch", table: people, json: true, body: `{"already_joined":false,"position":1,"success":true}`,
 			form: url.Values{"email": {"first@example.com"}}},

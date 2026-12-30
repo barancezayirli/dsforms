@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -48,6 +49,45 @@ func (w *Whole) Forms() ([]Form, error) {
 	out, err := formRows(w.tx, "")
 	if err != nil {
 		return nil, fmt.Errorf("forms: %w", err)
+	}
+	return out, nil
+}
+
+// Freebies is what each form gives, by the form's id.
+func (w *Whole) Freebies() (map[string]Freebie, error) {
+	all, err := dbconn.All(w.tx, scanFreebie, "SELECT "+freebieColumns+" FROM freebies")
+	if err != nil {
+		return nil, fmt.Errorf("freebies: %w", err)
+	}
+	of := make(map[string]Freebie, len(all))
+	for _, one := range all {
+		of[one.FormID] = one
+	}
+	return of, nil
+}
+
+// FreebieFile writes the file of one of them into into, piece by piece.
+func (w *Whole) FreebieFile(f Freebie, into io.Writer) error { return copyFile(w.tx, f, into) }
+
+// Gifts does do with who got a freebie, of each form in the order they got it.
+func (w *Whole) Gifts(do func(Gift) error) error {
+	return dbconn.Each(w.tx, scanGift, do, "SELECT "+giftColumns+" FROM gifts ORDER BY form_id, rowid")
+}
+
+// Steps is the steps of a form from top to bottom, those that are off too.
+func (w *Whole) Steps(formID string) ([]Step, error) {
+	out, err := stepsOf(w.tx, formID)
+	if err != nil {
+		return nil, fmt.Errorf("steps: %w", err)
+	}
+	return out, nil
+}
+
+// Runs is what each step did of a message, from top to bottom.
+func (w *Whole) Runs(messageID string) ([]Run, error) {
+	out, err := runsOf(w.tx, messageID)
+	if err != nil {
+		return nil, fmt.Errorf("runs: %w", err)
 	}
 	return out, nil
 }
@@ -161,7 +201,7 @@ func (w *Whole) SignUps(waitlistID string, do func(WaitlistEntry) error) error {
 			continue
 		}
 		if err := dbconn.Each(w.tx, scanEntry, do,
-			"SELECT id, waitlist_id, email, data, ip, created_at, ? FROM waitlist_entries WHERE id = ?", i+1, e.id); err != nil {
+			"SELECT id, waitlist_id, email, data, ip, created_at, CAST(left_at AS TEXT), ? FROM waitlist_entries WHERE id = ?", i+1, e.id); err != nil {
 			return err
 		}
 	}
@@ -171,7 +211,7 @@ func (w *Whole) SignUps(waitlistID string, do func(WaitlistEntry) error) error {
 // SignUpsAsTheyCome is SignUps in no order and without their positions.
 func (w *Whole) SignUpsAsTheyCome(waitlistID string, do func(WaitlistEntry) error) error {
 	return dbconn.Each(w.tx, scanEntry, do,
-		"SELECT id, waitlist_id, email, data, ip, created_at, 0 FROM waitlist_entries WHERE waitlist_id = ? AND "+onList, waitlistID)
+		"SELECT id, waitlist_id, email, data, ip, created_at, CAST(left_at AS TEXT), 0 FROM waitlist_entries WHERE waitlist_id = ? AND "+onList, waitlistID)
 }
 
 // Sent does do with each email that was sent to a waitlist, the first first.
@@ -198,7 +238,7 @@ func (w *Whole) Recipients(do func(SentTo) error) error {
 
 // Size is how many bytes the database takes, with what its log still holds.
 func Size(s *Store) (size int64, err error) {
-	if err := s.db.QueryRow("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()").Scan(&size); err != nil {
+	if size, err = dbconn.Size(s.db); err != nil {
 		return 0, fmt.Errorf("size of the database: %w", err)
 	}
 	return size, nil

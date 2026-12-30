@@ -1,0 +1,19 @@
+AC48. Hosted, the plan without Twenty, freebie, own name (the exception that gave them was removed). The made-up Twenty connection was written into the database (a real one needs a public address).
+A message then: Twenty 'Not in your plan', freebie 'Not in your plan', no freebie email (AC48-message.png).
+in plan, switched off. thanks page: "Thanks, that came through\n\nYou can close this page."
+plan without it. thanks page: "Thanks, that came through\n\nYou can close this page.\n\nMade with Formward"
+branding page switch checked=true
+plan with it again. thanks page: "Thanks, that came through\n\nYou can close this page." switch=false
+freebie link kept: https://example.com/guide.pdf
+Rows before:
+steps 6
+connections 1
+forms 1
+submissions 4
+[('freebies',), ('sqlite_autoindex_freebies_1',), ('sqlite_autoindex_freebies_2',), ('freebie_files',), ('sqlite_autoindex_freebie_files_1',), ('gifts',), ('sqlite_autoindex_gifts_1',), ('sqlite_autoindex_gifts_2',), ('idx_gifts_person',), ('gift_keys',), ('sqlite_autoindex_gift_keys_1',), ('idx_gift_keys_gift',)]
+Rows after:
+steps 6
+connections 1
+forms 1
+submissions 5
+freebies 1

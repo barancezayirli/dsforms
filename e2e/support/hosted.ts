@@ -36,10 +36,10 @@ export interface Holds {
   limits?: Partial<typeof plenty>;
 }
 
-const plenty = { forms: 100, users: 100, messages: 10_000, heldDays: 14, emails: 20_000, agents: true };
+const plenty = { forms: 100, users: 100, messages: 10_000, heldDays: 14, emails: 20_000, agents: true, twenty: true, freebie: true, ownName: true };
 
 /** The columns of the main database that hold them. */
-const columns = { forms: 'forms', users: 'users', messages: 'messages', heldDays: 'held_days', emails: 'emails', agents: 'agents' } satisfies Record<keyof typeof plenty, string>;
+const columns = { forms: 'forms', users: 'users', messages: 'messages', heldDays: 'held_days', emails: 'emails', agents: 'agents', twenty: 'twenty', freebie: 'freebie', ownName: 'own_name' } satisfies Record<keyof typeof plenty, string>;
 
 /** Everybody's. */
 export const passphrase = 'a long passphrase';
@@ -198,7 +198,7 @@ export const two: Holds = {
   alone: ['jon@example.com'],
 };
 
-interface OnlyThere {
+export interface OnlyThere {
   pages: string[];
   posts: string[];
   templates: string[];
@@ -230,7 +230,7 @@ export const ofOrganizations: OnlyThere = {
     '/admin/members/invites/{id}/again', '/admin/members/invites/{id}/back', '/invite',
   ],
   templates: ['organization.html', 'organization_new.html', 'organization_name.html', 'members.html', 'members_invite.html', 'invite.html', 'ask.html'],
-  partsOf: { 'base.html': { says: ['Organization', 'Members', 'invite', 'New organization', 'Plan'] } },
+  partsOf: { 'base.html': { says: ['Organization', 'Members', 'invite', 'New organization', 'Plan'] }, 'parts.html': { says: ['General', 'Data'] } },
   sentences: (file) => /(people|invite|organization|member)s?\.go$/.test(file),
 };
 
@@ -244,6 +244,8 @@ export const ofThePlan: OnlyThere = {
   templates: ['plan.html'],
   partsOf: { 'form_detail.html': { says: ['Came on', 'How many', 'Kept until'] }, 'dashboard.html': { says: ['waiting'] },
     'rules.html': { says: ['Submissions scoring at or above this are held. The default is', ', and each form can set its own in its settings.'] },
+    'form_edit.html': { says: ['Email is not in your plan, so the freebie shows only on the thank-you page.'] },
+    'branding.html': { says: ['Taking the name off is not in your plan'] },
     'broadcast_new.html': { says: ['It goes on after you leave this page.', '· stopped'] },
     'broadcast_detail.html': { says: ['It goes on.'] },
   },
@@ -255,7 +257,9 @@ export const ofPaying: OnlyThere = {
   pages: ['/admin/plan/choose', '/admin/plan/choose/{plan}'],
   posts: ['/admin/plan/choose/{plan}'],
   templates: ['plan_choose.html', 'plan_pay.html'],
-  partsOf: { 'plan.html': { says: ['See plans', 'Change plan', 'Next payment on', 'Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.', 'Your payment is still being confirmed. This goes on by itself, and you can leave this page.'] } },
+  partsOf: { 'plan.html': { says: ['See plans', 'Change plan', 'Next payment on', 'Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.', 'Your payment is still being confirmed. This goes on by itself, and you can leave this page.'] },
+    // What two pages say of the card is written once.
+    'parts.html': { says: ['You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.'] } },
   sentences: (file) => /\/pay\w*\.go$/.test(file),
 };
 
@@ -265,7 +269,7 @@ export const ofBilling: OnlyThere = {
   posts: ['/admin/plan/card', '/admin/plan/receipts', '/admin/plan/cancel', '/admin/plan/keep'],
   templates: ['plan_billing.html'],
   partsOf: { 'plan.html': { says: ['Payment and invoices'] } },
-  sentences: (file) => /\/billing\w*\.go$/.test(file),
+  sentences: (file) => /\/(billing\w*|features)\.go$/.test(file), // the question about cancelling names each feature that stops
 };
 
 /** Of a payment that failed: failed.spec.ts comes to each. Its notice is on every page of the organization, in the words of the code. */
@@ -282,7 +286,8 @@ export const ofChanging: OnlyThere = {
   pages: [],
   posts: ['/admin/plan/choose/{plan}/card'],
   templates: ['plan_change.html', 'plan_down.html'],
-  partsOf: { 'plan.html': { says: ['Keep my plan'] }, 'base.html': { says: ['Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
+  partsOf: { 'plan.html': { says: ['Keep my plan'] }, 'base.html': { says: ['Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] },
+    'parts.html': { says: ['We cannot say what it costs right now. Try again in a few minutes.'] } }, // two pages say it
   sentences: (file) => /\/(change\w*|press|keep)\.go$/.test(file),
 };
 
@@ -295,8 +300,11 @@ export const ofExtras: OnlyThere = {
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 
-/** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
-const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
+/**
+ * Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each, and
+ * steps.spec.ts sends the link of an action again, with a script and without one.
+ */
+const ofNotices = { pages: ['/notify/{secret}', '/notify/done', '/notify/end/{key}'], posts: ['/notify/{secret}', '/notify/end/{key}', '/admin/forms/{id}/send-link', '/admin/forms/{id}/after/{step}/send-link'] };
 
 /** Of deleting one's account: account-delete.spec.ts goes the ways, and the states of every-service-page.spec.ts come to each. */
 export const ofDeleting = {

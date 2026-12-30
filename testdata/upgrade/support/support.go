@@ -18,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
 	"runtime/pprof"
 	"strings"
 	"time"
@@ -413,6 +414,21 @@ func StandsIn(label string, functions ...string) bool {
 	return false
 }
 
+// CalledBy says whether whoever asks was called by a function with this in its name, however many
+// others are between the two.
+func CalledBy(function string) bool {
+	var at [40]uintptr
+	for frames := runtime.CallersFrames(at[:runtime.Callers(2, at[:])]); ; {
+		frame, more := frames.Next()
+		if strings.Contains(frame.Function, function) {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
+}
+
 // SurelyLost is the second look at an address that the test knows to lead nowhere.
 func SurelyLost() (bool, error) { return true, nil }
 
@@ -470,6 +486,25 @@ func SwitchedOn(c plan.Change) plan.Change {
 		}
 	}
 	return c
+}
+
+// Switch is c with one feature on or off. It is found by its name, own_name in OwnName, so that a
+// test which asks plan.AllFeatures needs no line for one that is added later.
+func Switch(c plan.Change, f plan.Feature, on bool) plan.Change {
+	name := strings.ReplaceAll(string(f), "_", "")
+	reflect.ValueOf(&c).Elem().FieldByNameFunc(func(field string) bool { return strings.EqualFold(field, name) }).Set(reflect.ValueOf(&on))
+	return c
+}
+
+// Features are those that has says yes to, in one line: "agents own_name".
+func Features(has func(plan.Feature) bool) string {
+	var all []string
+	for _, f := range plan.AllFeatures {
+		if has(f) {
+			all = append(all, string(f))
+		}
+	}
+	return strings.Join(all, " ")
 }
 
 // Plenty is a number of emails a month that no test uses up which is not about it.

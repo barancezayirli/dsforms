@@ -37,7 +37,8 @@ func render(t *testing.T, l letter.Letter) postbox.Email {
 
 // filled is a letter with something in every field there is, also in one that is
 // added later: say gives the words of the nth. Every list has two of its kind.
-// It returns how many there are, without the two addresses.
+// It returns how many there are, without the two addresses. The one to leave a
+// waitlist by is no words, and has its tests in leave_test.go.
 func filled(say func(n int) string) (letter.Letter, int) {
 	var l letter.Letter
 	n := 0
@@ -64,8 +65,9 @@ func filled(say func(n int) string) (letter.Letter, int) {
 		}
 	}
 	fill(reflect.ValueOf(&l).Elem())
-	l.Button.URL, l.FootLink.URL = button, change
-	return l, n - 2
+	l.Button.URL, l.FootLink.URL, l.Leave = button, change, ""
+	l.Sender = "" // the sender's name, which stands in the head and in neither version
+	return l, n - 4
 }
 
 var marker = regexp.MustCompile(`word\d{3}`)
@@ -245,7 +247,7 @@ func TestAnAddressWithABlankInItIsNoLink(t *testing.T) {
 			for _, p := range []letter.Person{
 				{Name: "ada", Email: "ada@example.com", Position: 7},
 				{Email: "ada@example.com"}, // the blank is left empty, and was there all the same
-				{Name: "<b>ada</b>", Email: "ada@example.com", Position: 7},
+				{Name: "<b>ada", Email: "ada@example.com", Position: 7},
 			} {
 				// T10-S5: an empty name has no blank before it.
 				said := strings.NewReplacer(" {{name}}", strings.TrimRight(" "+p.Name, " "), "{{name}}", p.Name, "{{email}}", p.Email, "{{position}}", map[int]string{7: "7"}[p.Position])

@@ -77,17 +77,18 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest"}
+var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest"}
 
 // importsForTests names each Go file under base that is no test and imports a
-// package of forTests, under whatever name. The Stripe of the browser tests is a program of
-// its own, and since it is a main no other one can import it. Those packages may use each other:
+// package of forTests, under whatever name. The Stripe and the Twenty of the browser tests are
+// programs of their own, and since each is a main no other one can import it. Those packages may use each other:
 // none of them can be linked in without a file that is named here.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
 	return slices.DeleteFunc(whoImports(t, base, forTests), func(one string) bool {
 		file, _, _ := strings.Cut(one, " ")
-		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" || slices.Contains(forTests, path.Dir(file))
+		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" ||
+			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" || slices.Contains(forTests, path.Dir(file))
 	})
 }
 
@@ -159,13 +160,13 @@ func TestOnlyTestsImportWhatIsMadeForTests(t *testing.T) { // GRD-R2
 }
 
 // notListed names each package that has the package testing in a file that is no test, and that forTests
-// lacks. internal/access asks it whether it runs in a test, and the Stripe of the browser tests is a main.
+// lacks. internal/access asks it whether it runs in a test, and the Stripe and the Twenty of the browser tests are mains.
 func notListed(t *testing.T, base string) (out []string) {
 	t.Helper()
 	for _, one := range allImports(t, base) {
 		of := path.Dir(one.file)
 		if one.pkg == "testing" && !strings.HasSuffix(one.file, "_test.go") && !slices.Contains(forTests, of) &&
-			one.file != "internal/access/users.go" && one.file != "e2e/support/stripe/main.go" {
+			one.file != "internal/access/users.go" && one.file != "e2e/support/stripe/main.go" && one.file != "e2e/support/twenty/main.go" {
 			out = append(out, of)
 		}
 	}
@@ -226,10 +227,11 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
 		"planning/progress/same.go":   "package main\n\nimport " + old + "\n",
 		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t" + old + "\n)\n",
+		"e2e/support/twenty/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/twenty/twentytest\"\n\t" + old + "\n)\n",
 	}
-	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
+	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
-	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest"} {
+	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest", "twenty/twentytest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"
 		want = append(want, "internal/z/"+pkg+".go imports internal/"+pkg)
 	}
@@ -314,7 +316,7 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 			t.Errorf("this lets %s import it", not)
 		}
 	}
-	known := []string{"internal/access", "internal/dbconn", "internal/pay", "internal/plan", "internal/roles", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
+	known := []string{"internal/access", "internal/dbconn", "internal/pay", "internal/plan", "internal/roles", "internal/safe", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
 	for _, dep := range ourImports(t, ".", "internal/service") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("ORG-AC29 internal/service imports %s, and may import only %q: it knows of no message", dep, known)
@@ -390,14 +392,13 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 						return false
 					}
 					pkg, ok := sel.X.(*ast.Ident)
-					return ok && from[pkg.Name] && strings.HasPrefix(sel.Sel.Name, "New")
+					return ok && from[pkg.Name] && strings.HasPrefix(sel.Sel.Name, "New") && !sweepsItself(sel)
 				}
 				ast.Inspect(d, func(n ast.Node) bool {
 					if n != nil && isLimit(n) {
 						limits++
 					}
-					// Running is swept by the one that makes it, and is a limit all the same.
-					if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Running" {
+					if sel, ok := n.(*ast.SelectorExpr); ok && sweepsItself(sel) {
 						if pkg, ok := sel.X.(*ast.Ident); ok && from[pkg.Name] {
 							made++
 						}
@@ -435,6 +436,7 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 			"one that is swept": limitsMade + "func f() { l := ratelimit.NewLimiter(1, 1, now); l.StartCleanup(w, d, d) }",
 			"one within a func": limitsMade + "func f() { limit := func() any { l := ratelimit.NewLimiter(1, 1, now); l.StartCleanup(w, d, d); return l } }",
 			"none":              limitsMade + "func f(l *ratelimit.Limiter) { l.Allow(ip) }",
+			"one of a day":      limitsMade + "func f() { h.Confirmed = ratelimit.NewDaily(3, now, work) }",
 		},
 	}
 	forgotten.Verify(t)
@@ -453,6 +455,12 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 	if made < 5 {
 		t.Errorf("only %d limits were found, so this looks for the wrong thing", made)
 	}
+}
+
+// sweepsItself says that a limit is swept by the one that makes it, which is given the work that goes on. It is a
+// limit all the same.
+func sweepsItself(made *ast.SelectorExpr) bool {
+	return made.Sel.Name == "Running" || made.Sel.Name == "NewDaily"
 }
 
 const limitsMade = "package p\nimport \"github.com/barancezayirli/formward/internal/ratelimit\"\n"
@@ -481,15 +489,52 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	// Why something is wrong in Stripe has the same name, and is written into its sentence there.
 	// Of an exception internal/pay knows nothing: TestOnePackageKnowsStripe says what it imports.
 	const ofAMistake = "internal/pay/catalogue.go"
+	// And why a field of a form is refused, which its visitor is told.
+	ofAField := []string{"internal/handler/submit_chosen.go", "internal/handler/submit_refused.go"}
+	// Why a run of a step was left out, or failed, has the same name too.
+	// It is put into words in one place, internal/steps/told.go: the others hand it on, or go by which it is.
+	ofARun := []string{"internal/handler/form_people.go", "internal/handler/happened.go", "internal/handler/owed.go", "internal/handler/submit_thanks.go", "internal/steps/steps.go", "internal/steps/told.go",
+		"internal/store/freebie_mail.go", "internal/store/happened.go", "internal/store/runs.go",
+		"internal/takeout/steps.go"} // the file with everything has what came of each step (P10)
+	// And why a kind of step can't be added, which its card says.
+	ofAKind := []string{"internal/handler/form_step_edit.go"}
 	met := false
-	for _, file := range whereFound(t, reads) {
+	found := whereFound(t, reads)
+	for _, file := range found {
 		met = met || file == ofAMistake
-		if file != ofAMistake && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+		if file != ofAMistake && !slices.Contains(ofAKind, file) && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
 	if !met {
 		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAMistake)
+	}
+	for _, file := range slices.Concat(ofARun, ofAField, ofAKind) {
+		if !slices.Contains(found, file) {
+			t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", file)
+		}
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, of := range []string{"internal/service", "internal/hosted"} { // where the reason of an exception could come from
+			if strings.Contains(string(source), ownModule+of) {
+				t.Errorf("ORG-AC17 %s knows %s, so its reasons may be those of an exception", file, of)
+			}
+		}
+	}
+	// internal/plan has the numbers of an exception and not its reason, so whoever knows it alone can't give one.
+	_, files := astcheck.Package(t, "internal/plan")
+	if len(files) == 0 {
+		t.Error("ORG-AC17 internal/plan has no files, so this looks at nothing")
+	}
+	for name, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if is, ok := n.(*ast.Ident); ok && is.Name == "Why" {
+				t.Errorf("ORG-AC17 %s has a reason, which may be that of an exception", name)
+			}
+			return true
+		})
 	}
 }
 
@@ -908,5 +953,55 @@ func TestThePageCheckFindsEveryPlaceThatRunsATemplate(t *testing.T) { // GRD-AC2
 	})
 	if got, want := pageMakers(t, base, "p"), []string{"a.go:4", "a.go:6", "b.go:6"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestTheRulesSayWhatEachPackageImports (review H6 of T35 of phase 4): the list in AGENTS.md §3 is what
+// somebody reads before an import is added, and it was wrong whenever nobody ran the command beside it.
+func TestTheRulesSayWhatEachPackageImports(t *testing.T) { // AGENTS.md §3
+	t.Parallel()
+	rules, err := os.ReadFile("AGENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, found := strings.Cut(string(rules), "\nVerified with `go list")
+	list, _, ended := strings.Cut(list, "\n**Rules that follow:**")
+	if !found || !ended {
+		t.Fatal("AGENTS.md has no list of what each package imports where this looks for it")
+	}
+	is := map[string][]string{}
+	for _, one := range allImports(t, ".") {
+		dir, isOurs := strings.CutPrefix(path.Dir(one.file), "internal/")
+		pkg, ours := strings.CutPrefix(one.pkg, ownModule+"internal/")
+		if !isOurs || !ours || strings.HasSuffix(one.file, "_test.go") || slices.Contains(forTests, "internal/"+dir) {
+			continue
+		}
+		// What is inside of a package is a part of it.
+		dir, _, _ = strings.Cut(dir, "/")
+		if pkg, _, _ = strings.Cut(pkg, "/"); pkg != dir {
+			is[dir] = append(is[dir], pkg)
+		}
+	}
+	said := 0
+	for _, item := range strings.Split(list, "\n- ")[1:] {
+		item, _, _ = strings.Cut(item, "\n\n")
+		for _, one := range strings.Split(strings.Join(strings.Fields(item), " "), " · ") {
+			from, to, ok := strings.Cut(one, " → ")
+			if !ok {
+				continue // one that imports nothing of ours, in a sentence
+			}
+			pkg, _, _ := strings.Cut(strings.TrimPrefix(from, "`"), "`")
+			to = regexp.MustCompile(`[.(]`).Split(to, 2)[0] // what it is for stands after it
+			want := strings.Split(strings.TrimSpace(to), ", ")
+			got := slices.Compact(slices.Sorted(slices.Values(is[pkg])))
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("AGENTS.md §3 says that %s imports %q, and it imports %q", pkg, want, got)
+			}
+			said++
+		}
+	}
+	if said < 20 {
+		t.Errorf("AGENTS.md §3 says of %d packages what they import, so this looks for the wrong thing", said)
 	}
 }

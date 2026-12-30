@@ -141,7 +141,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports steps_due stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts watched_purchases")
 )
 
@@ -180,6 +180,7 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	keeps("an invite", invite, err)
 	o.must(o.RoundDone(then.Add(-24 * hour)))
 	o.must(o.MailDue(o.box, then))
+	o.must(o.StepsDue(o.box, then))
 	o.must(o.NoteLimit(service.LimitEmail{Organization: o.box, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{o.ada.ID}, false))
 	o.must(o.NotePayment(o.box, then, []string{o.ada.ID}))
 	_, err = o.DB().Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
@@ -518,6 +519,20 @@ func (o *offices) isWhole(folder string, ids []string) {
 	}
 }
 
+// hasOnly says so where a copy has more or less than the databases of these: a part of one that could
+// not be copied, or what SQLite kept beside it.
+func (o *offices) hasOnly(folder string, ids ...string) {
+	o.t.Helper()
+	var want []string
+	for _, id := range ids {
+		want = append(want, id+".db")
+	}
+	slices.Sort(want)
+	if got := namesIn(o.t, filepath.Join(folder, "orgs")); !slices.Equal(got, want) {
+		o.t.Errorf("ORG-AC31 the copy has %q for the organizations, want %q", got, want)
+	}
+}
+
 // TestACopyWaitsForNobodyWhoWrites: a visitor's message that is being written holds it up as
 // little as a copy of an install is held up.
 func TestACopyWaitsForNobodyWhoWrites(t *testing.T) { // ORG-AC31, ORG-AC29
@@ -601,9 +616,7 @@ func TestAnOrganizationThatCanNotBeReadIsNamed(t *testing.T) { // ORG-AC31
 			}
 			folder := filepath.Join(o.backups, left[0])
 			o.isWhole(folder, []string{o.acme, o.pub})
-			if _, err := os.Lstat(filepath.Join(folder, "orgs", o.box+".db")); !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("ORG-AC31 a part of the one that could not be copied is in it: %v", err)
-			}
+			o.hasOnly(folder, o.acme, o.pub)
 			// It was told to the owner, so it stays until they take it away.
 			old := time.Now().Add(-48 * time.Hour)
 			o.must(os.Chtimes(folder, old, old))
@@ -861,14 +874,7 @@ func TestACopyThatCanNotBeWritten(t *testing.T) { // ORG-AC31
 // limits is how large a file may be from now on, as on a full disk.
 func limits(t *testing.T, bytes uint64) {
 	t.Helper()
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
-	limit.Cur = bytes
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
+	ownprocess.FilesUpTo(t, bytes)
 }
 
 // TestTwoCopiesOfOneSecond: neither is lost, and neither is changed by the other.

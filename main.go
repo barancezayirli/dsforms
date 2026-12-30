@@ -19,9 +19,12 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/webhook"
 )
@@ -40,6 +43,11 @@ var (
 	_ broadcaster.Mailer         = (*mail.Mailer)(nil)
 
 	_ handler.WebhookSender     = (*webhook.Sender)(nil)
+	_ runs.Data                 = (*store.Store)(nil)
+	_ runs.Doer                 = (*mail.Mailer)(nil)
+	_ runs.Doer                 = (*webhook.Sender)(nil)
+	_ runs.Doer                 = (*twenty.Doer)(nil)
+	_ twenty.Connections        = (*store.Store)(nil)
 	_ handler.Limits            = handler.NoLimits{}
 	_ handler.BroadcastNotifier = (*broadcaster.Worker)(nil)
 	_ auth.SessionStore         = (*store.Store)(nil)
@@ -126,6 +134,10 @@ func main() {
 
 	cfg := loadConfig()
 	if cfg.Hosted.Dir != "" {
+		// What a program that was killed had put aside beside an organization's database.
+		if _, err := backup.SweepStagedUploads(filepath.Join(cfg.Hosted.Dir, "orgs")); err != nil {
+			log.Printf("startup: %v", err)
+		}
 		serveHosted(cfg)
 		return
 	}
@@ -232,11 +244,14 @@ func main() {
 		mailer:     mailer,
 		sendMailer: sendMailer,
 		webhook:    webhookSender,
-		worker:     worker,
-		work:       work,
-		root:       root,
-		everyone:   roles.Everything(),
-		limits:     handler.NoLimits{},
+		// Twenty of an install may be on its own network (design E14).
+		guard:    reach.Guard{Open: true},
+		worker:   worker,
+		sending:  sending,
+		work:     work,
+		root:     root,
+		everyone: roles.Everything(),
+		limits:   handler.NoLimits{},
 	})
 
 	listenAndServe(cfg.ListenAddr, r, work, stopping, cutSending)
@@ -292,6 +307,13 @@ func newMailer(cfg config.Config, until context.Context, root string) *mail.Mail
 	}
 }
 
+// An install's emails are sent by the mail server's sender, which the time limit of a send
+// must reach.
+var _ handler.SendEnder = (*mail.Mailer)(nil)
+
+// The store keeps what was chosen about our name, which newWorker goes by.
+var _ handler.NameKept = (*store.Store)(nil)
+
 // startWorker is newWorker, started.
 func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
 	worker := newWorker(cfg, s, work, mailer)
@@ -303,6 +325,7 @@ func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, ma
 // marks them failed.
 func newWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
 	worker := &broadcaster.Worker{
+		Site:        cfg.BaseURL,
 		Store:       s,
 		Work:        work,
 		BatchSize:   50,
@@ -311,6 +334,11 @@ func newWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mail
 	}
 	if mailer != nil {
 		worker.Mailer = mailer
+		// What goes to a waitlist goes to visitors, and names us as the switch stands when it
+		// is sent. An organization's goes by its plan too: hosted.Background.StartSender.
+		if kept, ok := s.(handler.NameKept); ok {
+			worker.Mailer = handler.Signed(mailer, handler.MadeWith{Kept: kept}.Sign)
+		}
 	}
 	return worker
 }

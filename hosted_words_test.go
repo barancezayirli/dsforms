@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"runtime"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,12 +17,14 @@ import (
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -48,6 +50,66 @@ func (b breakingMail) Deadline() (time.Time, bool) {
 		panic(theBug)
 	}
 	return b.Context.Deadline()
+}
+
+// everyWayToSend is each way that the mail server's sender has to send an email.
+var everyWayToSend = map[string]func(m *mail.Mailer) error{
+	"SendLetter":       func(m *mail.Mailer) error { return m.SendLetter(theirForm.EmailTo, "News", aLetter) },
+	"SendNotification": func(m *mail.Mailer) error { return m.SendNotification(theirForm, theirMessage) },
+	"SendNotificationOutside": func(m *mail.Mailer) error {
+		return m.SendNotificationOutside(theirForm, theirMessage, "Boxworks", site+"/zz-ends")
+	},
+	"SendingLetter": func(m *mail.Mailer) error {
+		return m.SendingLetter(context.Background())(theirForm.EmailTo, "News", aLetter)
+	},
+	"Sending": func(m *mail.Mailer) error { return m.Sending(context.Background())(theirForm, theirMessage) },
+	"SendingOutside": func(m *mail.Mailer) error {
+		return m.SendingOutside(context.Background())(theirForm, theirMessage, "Boxworks", site+"/zz-ends")
+	},
+	"Do": func(m *mail.Mailer) error {
+		return m.Do(context.Background(), store.Run{Target: theirForm.EmailTo}, runs.Message{Form: theirForm, Submission: theirMessage}).Err
+	},
+}
+
+var (
+	theirForm    = store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}
+	theirMessage = store.Submission{ID: "m1", FormID: "f1", RawData: `{"message":"Hello"}`, Data: map[string]string{"message": "Hello"}}
+	aLetter      = letter.Letter{Title: "News"}
+)
+
+// waysOfTheSender names all that the mail server's sender can be asked for from outside.
+func waysOfTheSender() (names []string) {
+	of := reflect.TypeFor[*mail.Mailer]()
+	for i := range of.NumMethod() {
+		names = append(names, of.Method(i).Name)
+	}
+	return names
+}
+
+// TestAnEmailBreaksWhicheverWayItIsSent, so that no test of what breaks is passed by. A way that the
+// sender is given later fails here until it is named above.
+func TestAnEmailBreaksWhicheverWayItIsSent(t *testing.T) { // ORG-AC34
+	t.Parallel()
+	for _, way := range waysOfTheSender() {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			send, on, box := everyWayToSend[way], new(atomic.Bool), postbox.Open(t)
+			if send == nil {
+				t.Fatal("nobody says how this way is gone: name it in everyWayToSend")
+			}
+			m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site, Until: breakingMail{context.Background(), on}}
+			if err := send(m); err != nil || len(box.Got()) != 1 {
+				t.Fatalf("with nothing that breaks %d emails went out, and it said %v; want one", len(box.Got()), err)
+			}
+			on.Store(true)
+			defer func() {
+				if broke := recover(); broke != theBug || len(box.Got()) != 1 {
+					t.Errorf("it ended with %v, and %d emails had gone out; want %v, and one", broke, len(box.Got()), theBug)
+				}
+			}()
+			_ = send(m)
+		})
+	}
 }
 
 // breakingChat is a chat service whose every message is a bug.
@@ -88,23 +150,20 @@ type breaking struct {
 
 func (b *breaking) clock(now func() time.Time) func() time.Time {
 	return func() time.Time {
-		if in, _ := b.in.Load().(string); in != "" {
-			var at [40]uintptr
-			for frames := runtime.CallersFrames(at[:runtime.Callers(2, at[:])]); ; {
-				frame, more := frames.Next()
-				if strings.Contains(frame.Function, in) {
-					panic(theBug)
-				}
-				if !more {
-					break
-				}
-			}
+		if in, _ := b.in.Load().(string); in != "" && support.CalledBy(in) {
+			panic(theBug)
 		}
 		return now()
 	}
 }
 
 func thatBreaks(t *testing.T, as ...*postbox.Box) *breaking {
+	t.Helper()
+	return thatBreaksWith(t, func(*hostedDeps) {}, as...)
+}
+
+// thatBreaksWith is thatBreaks with something else changed too.
+func thatBreaksWith(t *testing.T, change func(*hostedDeps), as ...*postbox.Box) *breaking {
 	t.Helper()
 	b := &breaking{said: ownprocess.LogOf(t), box: postbox.Open(t, as...)}
 	sending, stop := context.WithCancel(context.Background())
@@ -116,6 +175,7 @@ func thatBreaks(t *testing.T, as ...*postbox.Box) *breaking {
 		d.guard.Lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
 			return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 		}
+		change(d)
 	})
 	t.Cleanup(stop)
 	b.hosted.in(b.acme, func(*store.Store) {}) // open, and with nothing more to send

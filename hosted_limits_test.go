@@ -34,9 +34,9 @@ import (
 var aboutLimits = regexp.MustCompile(`(?i)\b(waits?|waiting|hidden|over the limit|your plan)\b`)
 
 // withoutUnread is what stands on a page but for what it says of the unread ones: that they
-// are waiting for you.
+// are waiting for you; and for the words over a new form, of which only the name is needed (form.new).
 func withoutUnread(a answer) string {
-	return strings.ReplaceAll(mainOf(a).words, "waiting for you", "")
+	return strings.NewReplacer("waiting for you", "", "The rest can wait.", "").Replace(mainOf(a).words)
 }
 
 func number(n int) *int { return &n }
@@ -115,10 +115,19 @@ func writes(t *testing.T, r http.Handler, n int, path, accept, fields string) an
 	return newVisitor(t, r).sendsFrom(fmt.Sprintf("2001:db8:9::%x", n+1), path, accept, urlencoded, strings.NewReader(fields))
 }
 
+// thanksAfter is our page after a post to an address: that of its form, and one for all waitlists.
+func thanksAfter(path string) string {
+	if of := regexp.MustCompile(`^/f/[^/?]+`).FindString(path); of != "" {
+		return of + "/thanks"
+	}
+	return "/success"
+}
+
 // thanked fails when a visitor of a form was not sent on as whoever is thanked.
 func thanked(t *testing.T, what string, a answer) {
 	t.Helper()
-	if a.status != http.StatusFound || !strings.HasSuffix(strings.Split(a.to, "?")[0], "/success") {
+	to, _, _ := strings.Cut(a.to, "?")
+	if a.status != http.StatusFound || !strings.HasSuffix(to, thanksAfter(a.path)) {
 		t.Errorf("ORG-AC19 %s: the visitor is answered %d, to %q; want thanks", what, a.status, a.to)
 	}
 }

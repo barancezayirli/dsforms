@@ -1,0 +1,28 @@
+Tab -> INPUT name=name label="Name" aria-invalid=null described=""
+Tab -> INPUT name=email label="Email" aria-invalid=null described=""
+Tab -> TEXTAREA name=message label="Message" aria-invalid=null described=""
+Tab -> BUTTON name= label="Send" aria-invalid=null described=""
+Enter on Send, everything empty
+focus -> INPUT name=name label="Name" aria-invalid=true described="This is needed."
+live regions: ["status:","status:"]
+- main:
+  - text: Name
+  - textbox "Name" [invalid] [required]
+  - text: This is needed. Email
+  - textbox "Email" [invalid] [required]
+  - text: This is needed. Message
+  - textbox "Message" [invalid] [required]
+  - text: This is needed.
+  - button "Send"
+  - status
+focus before send -> BUTTON name= label="Send" aria-invalid=null described=""
+wrong address: focus -> INPUT name=email label="Email" aria-invalid=true described="This is not an email address."
+live regions: ["status:","status:"]
+focus -> BUTTON name= label="Send" aria-invalid=null described=""
+after send: focus -> DIV name= label="Thanks, that came through
+
+Your message has arrived." aria-invalid=null described=""
+- main:
+  - status
+  - heading "Thanks, that came through" [level=1]
+  - paragraph: Your message has arrived.

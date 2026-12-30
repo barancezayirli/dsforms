@@ -19,8 +19,55 @@ CREATE TABLE IF NOT EXISTS forms (
     -- Per-form spam sensitivity. 0 means inherit the instance default, not a
     -- literal threshold of zero, which would hold every submission.
     spam_threshold INTEGER NOT NULL DEFAULT 0,
+    -- 1 once the three settings above were made steps. Only that reads them; whoever saves
+    -- steps still writes them, for the version before (docs/upgrading.md).
+    steps_made     INTEGER NOT NULL DEFAULT 0,
     -- What waited and was let in, and who was told of it (came_in.go). Empty on an install.
-    came_in        TEXT NOT NULL DEFAULT ''
+    came_in        TEXT NOT NULL DEFAULT '',
+    chosen_fields  INTEGER NOT NULL DEFAULT 0,
+    trap           TEXT NOT NULL DEFAULT '_honeypot',
+    -- The words and colours of the ready-made form. Empty is the usual ones.
+    ready_title    TEXT NOT NULL DEFAULT '',
+    ready_button   TEXT NOT NULL DEFAULT '',
+    ready_thanks   TEXT NOT NULL DEFAULT '',
+    ready_colours  TEXT NOT NULL DEFAULT ''
+);
+
+-- The fields chosen for a form, in the owner's order. Kept also while any field is accepted:
+-- forms.chosen_fields is 1 where only these are (fields.go). forms.trap is the name of the field
+-- that people don't see.
+CREATE TABLE IF NOT EXISTS form_fields (
+    form_id  TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    place    INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    kind     TEXT NOT NULL CHECK(kind IN ('text','email','number','long')),
+    required INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(form_id, place)
+);
+
+-- What happens after a submit, from top to bottom (steps.go). kind has no CHECK, because
+-- a later version has more of them.
+CREATE TABLE IF NOT EXISTS steps (
+    id      TEXT PRIMARY KEY,
+    form_id TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    place   INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    is_on   INTEGER NOT NULL DEFAULT 1,
+    target  TEXT NOT NULL DEFAULT '',
+    fields  TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_steps_form_id ON steps(form_id, place);
+
+-- What a step of one kind is connected with, one for each kind (connections.go). lost_at is ''
+-- while it holds.
+CREATE TABLE IF NOT EXISTS connections (
+    kind      TEXT PRIMARY KEY,
+    address   TEXT NOT NULL,
+    api_key   TEXT NOT NULL,
+    key_until DATETIME NOT NULL DEFAULT '',
+    since     DATETIME NOT NULL DEFAULT '',
+    lost_at   DATETIME NOT NULL DEFAULT '',
+    lost_why  TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS submissions (
@@ -56,7 +103,93 @@ CREATE TABLE IF NOT EXISTS submissions (
     sending_until  DATETIME NOT NULL DEFAULT '',
     -- The same two for the chat.
     chat_tries     INTEGER NOT NULL DEFAULT 0,
-    chat_until     DATETIME NOT NULL DEFAULT ''
+    chat_until     DATETIME NOT NULL DEFAULT '',
+    -- The digest of the key of a filled-in ready-made form, "" for any other message.
+    sent_key       TEXT NOT NULL DEFAULT ''
+);
+
+-- One step of one message (runs.go). It stays when its step is removed, so step_id refers
+-- to nothing.
+CREATE TABLE IF NOT EXISTS runs (
+    id            TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    step_id       TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    place         INTEGER NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'waits' CHECK(state IN ('waits','done','failed','left_out')),
+    why           TEXT NOT NULL DEFAULT '',
+    tries         INTEGER NOT NULL DEFAULT 0,
+    not_before    DATETIME NOT NULL DEFAULT '',
+    claimed_until DATETIME NOT NULL DEFAULT '',
+    said          TEXT NOT NULL DEFAULT '',
+    ended_at      DATETIME NOT NULL DEFAULT '',
+    UNIQUE(submission_id, step_id)
+);
+CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
+CREATE INDEX IF NOT EXISTS idx_runs_step ON runs(step_id, state, ended_at);
+
+-- What the owner of this data chose about how it is shown to visitors (settings.go). A name
+-- that is not here was never chosen.
+CREATE TABLE IF NOT EXISTS settings (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- What a form gives to whoever fills it in (freebies.go): a file, or a link where that is not ''.
+-- The id stays when it is replaced. One that is given after another was removed has a new one.
+CREATE TABLE IF NOT EXISTS freebies (
+    form_id TEXT PRIMARY KEY REFERENCES forms(id) ON DELETE CASCADE,
+    id      TEXT NOT NULL UNIQUE,
+    link    TEXT NOT NULL DEFAULT '',
+    name    TEXT NOT NULL DEFAULT '',
+    size    INTEGER NOT NULL DEFAULT 0,
+    file    TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    body    TEXT NOT NULL DEFAULT '',
+    since   DATETIME NOT NULL DEFAULT ''
+);
+
+-- The bytes of the file, in pieces from 1. Every file that is saved has a number of its own, so
+-- that whoever is reading one never gets pieces of the next.
+CREATE TABLE IF NOT EXISTS freebie_files (
+    freebie_id TEXT NOT NULL REFERENCES freebies(id) ON DELETE CASCADE,
+    file       TEXT NOT NULL,
+    piece      INTEGER NOT NULL,
+    bytes      BLOB NOT NULL,
+    PRIMARY KEY (freebie_id, file, piece)
+);
+
+-- Who got a freebie: one for each message that was let in. It stays when the freebie is removed,
+-- so freebie_id refers to nothing. key opens the page with it until until, and on_page says that
+-- the visitor was led there.
+CREATE TABLE IF NOT EXISTS gifts (
+    submission_id TEXT PRIMARY KEY REFERENCES submissions(id) ON DELETE CASCADE,
+    form_id       TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    freebie_id    TEXT NOT NULL,
+    name          TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    key           TEXT NOT NULL UNIQUE,
+    on_page       INTEGER NOT NULL DEFAULT 0,
+    until         DATETIME NOT NULL,
+    person        TEXT NOT NULL DEFAULT '' -- everything that reaches email's box, in one spelling
+);
+CREATE INDEX IF NOT EXISTS idx_gifts_person ON gifts(form_id, person);
+
+-- The keys of the emails of a freebie (freebie_mail.go), each with its own end: whoever is sent it
+-- again keeps the one before. No page and no file of an organization tells them.
+CREATE TABLE IF NOT EXISTS gift_keys (
+    key           TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES gifts(submission_id) ON DELETE CASCADE,
+    until         DATETIME NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gift_keys_gift ON gift_keys(submission_id);
+
+-- runs_taken_off notes that the person a run's step put on a waitlist was taken off it by
+-- whoever owns the list. It is written in the write that takes them off.
+CREATE TABLE IF NOT EXISTS runs_taken_off (
+    run_id      TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    waitlist_id TEXT NOT NULL,
+    PRIMARY KEY (run_id, waitlist_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
@@ -125,12 +258,24 @@ CREATE TABLE IF NOT EXISTS waitlist_entries (
     confirm_owed  INTEGER NOT NULL DEFAULT 0,
     send_tries    INTEGER NOT NULL DEFAULT 0,
     sending_until DATETIME NOT NULL DEFAULT '',
+    -- When they left by their link, empty for who gets the emails, and the key of that
+    -- link, empty until the first email to them (leaving.go).
+    left_at   DATETIME NOT NULL DEFAULT '',
+    leave_key TEXT NOT NULL DEFAULT '',
     UNIQUE(waitlist_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waitlist_id ON waitlist_entries(waitlist_id);
 -- Who is there already, in other capitals too. Not unique: a list can hold both
 -- spellings.
 CREATE INDEX IF NOT EXISTS idx_waitlist_entries_email ON waitlist_entries(waitlist_id, email COLLATE NOCASE);
+
+-- Who left and was removed since: a hash of the address, and nothing else of them.
+CREATE TABLE IF NOT EXISTS waitlist_left (
+    waitlist_id TEXT NOT NULL REFERENCES waitlists(id) ON DELETE CASCADE,
+    person      TEXT NOT NULL,
+    left_at     DATETIME NOT NULL DEFAULT '',
+    PRIMARY KEY (waitlist_id, person)
+);
 
 CREATE TABLE IF NOT EXISTS broadcasts (
     id          TEXT PRIMARY KEY,
@@ -153,6 +298,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_deliveries_status ON deliveries(status);
 CREATE INDEX IF NOT EXISTS idx_deliveries_broadcast_id ON deliveries(broadcast_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_next ON deliveries(status, attempts);
 
 CREATE TABLE IF NOT EXISTS tally (
     month    TEXT PRIMARY KEY,
@@ -204,6 +350,16 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE waitlist_entries ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE waitlists ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE waitlist_entries ADD COLUMN left_at DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE waitlist_entries ADD COLUMN leave_key TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN steps_made INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE forms ADD COLUMN chosen_fields INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE forms ADD COLUMN trap TEXT NOT NULL DEFAULT '_honeypot'",
+		"ALTER TABLE forms ADD COLUMN ready_title TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_button TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_thanks TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_colours TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN sent_key TEXT NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on
@@ -214,6 +370,9 @@ func runAlterMigrations(db *sql.DB) error {
 		// The oldest that wait, month by month (waiting_next.go).
 		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_owed ON waitlist_entries(confirm_owed) WHERE confirm_owed = 1",
+		// A look at a link reads its row alone, whatever the list holds.
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_leave_key ON waitlist_entries(waitlist_id, leave_key) WHERE leave_key <> ''",
 	}
 	return dbconn.Alter(db, alters, indexes)
 }

@@ -90,7 +90,7 @@ func disputeRuns(s Subscription, asked time.Time) (out dispute) {
 		if n+1 < len(open) && day(open[n+1]).Equal(day(i)) {
 			continue // the rest of the day
 		}
-		if after := Due(then, asked); !samePrices(has, after) {
+		if after := Due(then, asked); !SamePrices(has, after) {
 			// The clock is that of the last of the day, so that nothing is told anew as the
 			// others run out; the payment that is named is that of the first.
 			return dispute{since: s.Payments[i].DisputedAt, paid: s.Payments[first].At, alone: true, without: after}

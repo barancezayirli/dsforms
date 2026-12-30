@@ -13,6 +13,12 @@
   // What counts as nothing where something is needed: the program's own list
   // (IsBlank in internal/sender).
   var BLANK = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$/;
+  function withoutBlankEnds(text) {
+    var from = 0, to = text.length;
+    while (from < to && BLANK.test(text.charAt(from))) from++;
+    while (to > from && BLANK.test(text.charAt(to - 1))) to--;
+    return text.slice(from, to);
+  }
   // The characters that change the direction of what comes after them.
   var TURNS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
@@ -46,7 +52,7 @@
   // two buttons and from Escape, never from "close": the browser tells of a
   // closing late, when the box may already be asking the next question. Each
   // question replaces the handlers of the one before.
-  function ask(box, title, text, name, other, yes) {
+  function ask(box, title, text, name, other, yes, rows) {
     var ok = $('[data-question-ok]', box);
     var no = $('[value="cancel"]', box);
     function answer(said) {
@@ -59,6 +65,11 @@
     breakable(heading, title || '');
     heading.hidden = !title;
     breakable($('p', box), text);
+    var shown = $('[data-question-more]', box);
+    if (shown) shown.remove();
+    if (rows) $('p', box).after(rows.content.cloneNode(true));
+    // The box is announced with the rows while they are there.
+    box.setAttribute('aria-labelledby', 'question-title question-text' + (rows ? ' question-rows' : ''));
     words(ok, name || 'Confirm');
     words(no, other || 'Cancel');
     ok.removeAttribute('title');
@@ -145,42 +156,5 @@
         unasked(false);
         answered = null;
       }
-    });
-  });
-
-  /* — trying a chat address —————————————————————————————————————————————
-     Without the script the form is sent and the answer is a page; with it the
-     result is said beside the button. The server words the result. The button
-     tries the saved address, so it goes while the field shows another. */
-  // The page came with the saved address in the field. A browser can put another
-  // one there without an "input": on Back, or a reload.
-  function matchSaved() {
-    var form = $('[data-test-webhook]');
-    var field = $('#webhook_url');
-    if (!form || !field) return;
-    var other = field.value !== field.defaultValue;
-    if (other && !form.hidden) $('[data-test-result]').textContent = '';
-    form.hidden = other;
-  }
-  document.addEventListener('input', function (e) { if (e.target.id === 'webhook_url') matchSaved(); });
-  window.addEventListener('pageshow', matchSaved);
-
-  document.addEventListener('submit', function (e) {
-    var form = e.target;
-    if (!form.matches || !form.matches('[data-test-webhook]')) return;
-    e.preventDefault();
-    var button = $('button', form);
-    var out = $('[data-test-result]');
-    button.disabled = true;
-    out.textContent = 'Sending…';
-    fetch(form.getAttribute('action'), { method: 'POST', credentials: 'same-origin' })
-      .then(function (r) {
-        // Sent to another page: the sign-in has ended.
-        if (r.redirected) { window.location.assign(r.url); return; }
-        return r.json().then(function (d) {
-          out.textContent = d.success ? d.message : 'Failed: ' + (d.error || 'unknown error');
-        });
-      })
-      .catch(function (err) { out.textContent = 'Failed: ' + err.message; })
-      .finally(function () { button.disabled = false; });
+    }, $('[data-question-rows]', form));
   });

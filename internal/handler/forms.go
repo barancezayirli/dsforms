@@ -1,24 +1,20 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
-	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -75,6 +71,8 @@ type option struct {
 
 // formNewData holds the data passed to form_new.html.
 type formNewData struct {
+	// Start is the way to the form that is chosen.
+	Start string
 	PageData
 	mistakes
 	Form    store.Form
@@ -104,81 +102,6 @@ func addressType(stored string, install bool) string {
 		return "text"
 	}
 	return "email"
-}
-
-// formEditData holds the data passed to form_edit.html.
-type formEditData struct {
-	PageData
-	mistakes
-	// Form is what the fields show.
-	Form store.Form
-	// Saved is the form as it is stored, when the fields show something else:
-	// after a mistake, or a save that failed.
-	Saved *store.Form
-	// AddressType is that of the field of the notify address.
-	AddressType string
-	BaseURL     string
-	Formats     []option
-	Strictness  []option
-	unsaved
-	// Count is how many submissions the form has, held ones too, and Waiting how many
-	// more wait for room in the plan.
-	Count     figure
-	Waiting   int
-	Addresses Addresses
-	// MailBox says that the plan has no emails of messages, nil where it has them.
-	MailBox map[string]any
-	// AsksYes says that the address gets none yet, nil where nothing is to be said.
-	AsksYes map[string]any
-}
-
-// Kept is the form as stored. The heading, the address and the code to copy
-// come from it, never from what was typed and not saved.
-func (d formEditData) Kept() store.Form {
-	if d.Saved != nil {
-		return *d.Saved
-	}
-	return d.Form
-}
-
-// Address is the line that says where the form posts to.
-func (d formEditData) Address() string { return "POST " + d.BaseURL + "/f/" + d.Kept().ID }
-
-// CanTest says whether "Test webhook" is offered: it tries the saved address, so
-// only while the page shows that one.
-func (d formEditData) CanTest() bool { return d.Saved == nil && d.Form.WebhookURL != "" }
-
-// DeleteTitle heads the question before the form is deleted.
-func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "form") }
-
-// DeleteQuestion says what goes with the form.
-func (d formEditData) DeleteQuestion() string {
-	// An address that is not this form's goes on, for somebody else.
-	last, stops := "The address stops working. This cannot be undone.", " and the address stops working. This cannot be undone."
-	if !d.Addresses.Has(d.Kept().ID) {
-		last, stops = "This cannot be undone.", " and this cannot be undone."
-	}
-	if d.Waiting > 0 && d.Count != unknownFigure {
-		return d.goesWithWaiting() + ". " + last
-	}
-	return whatGoes(d.Count, last, "Its submissions go with it,"+stops,
-		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
-}
-
-// goesWithWaiting names what is read and what waits, which both go with the form.
-func (d formEditData) goesWithWaiting() string {
-	waits := " that wait"
-	if d.Waiting == 1 {
-		waits = " that waits"
-	}
-	if d.Count == 0 {
-		goes := " go with it"
-		if d.Waiting == 1 {
-			goes = " goes with it"
-		}
-		return "Its " + Counted(d.Waiting, "submission", "submissions") + waits + goes
-	}
-	return "Its " + Counted(int(d.Count), "submission", "submissions") + ", and " + sender.Count(d.Waiting) + waits + ", go with it"
 }
 
 // The question before something with a name is deleted, and what goes with it.
@@ -297,10 +220,25 @@ func (h *AdminHandler) formNew(w http.ResponseWriter, r *http.Request, f store.F
 		Form:     f,
 		Formats:  formats(f.WebhookFormat),
 		mistakes: wrong,
+		Start:    chosenStart(r.PostFormValue("start")),
 	}
 	box, degraded := h.noEmailOr(r, noNoticeEmails, noticesAdded)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	return data
+}
+
+// The two ways to a form that a new one is chosen with.
+const (
+	startOwnHTML = "html"
+	startReady   = "ready"
+)
+
+// chosenStart is the way that was chosen: one's own HTML where nothing or something unknown was.
+func chosenStart(picked string) string {
+	if picked == startReady {
+		return startReady
+	}
+	return startOwnHTML
 }
 
 // webhookFormats are the formats of a chat address, as the settings name them.
@@ -325,7 +263,7 @@ func strictness(picked int) []option {
 	levels := []struct {
 		score int
 		label string
-	}{{0, "Instance default"}, {9, "Lenient · 9"}, {6, "Balanced · 6"}, {4, "Strict · 4"}}
+	}{{0, "As for every form"}, {9, "Lenient · 9"}, {6, "Balanced · 6"}, {4, "Strict · 4"}}
 	var out []option
 	known := false
 	for _, l := range levels {
@@ -378,15 +316,33 @@ func checkAddress(typed string, install bool, old func() (string, error)) (to st
 // checkForm gives the form as it is stored, and everything that stops it from being saved.
 // install and old are those of checkAddress, whose error leaves the address unjudged.
 func checkForm(f store.Form, install bool, old func() (string, error)) (store.Form, mistakes, error) {
+	f, wrong, err := checkBasics(f, install, old)
+	f, more := checkAfter(f)
+	return f, append(wrong, more...), err
+}
+
+// checkBasics is checkForm for the name and the notify address.
+func checkBasics(f store.Form, install bool, old func() (string, error)) (store.Form, mistakes, error) {
 	var wrong mistakes
 	if sender.Blank(f.Name) {
-		wrong = append(wrong, mistake{"name", "Form name is required."})
+		wrong = append(wrong, mistake{"name", "Type a name, so you can tell your forms apart."})
 	}
 	to, none, err := checkAddress(f.EmailTo, install, old)
 	f.EmailTo = to
 	if none {
-		wrong = append(wrong, mistake{"email_to", "Type one email address."})
+		// Several were typed where there is a list of them, or more than one "@".
+		says := string(fields.NotEmail)
+		if strings.Count(f.EmailTo, "@") > 1 || strings.ContainsAny(f.EmailTo, ",;") {
+			says = "Type one email address."
+		}
+		wrong = append(wrong, mistake{"email_to", says})
 	}
+	return f, wrong, err
+}
+
+// checkAfter is checkForm for where a visitor is led and which chat is told.
+func checkAfter(f store.Form) (store.Form, mistakes) {
+	var wrong mistakes
 	// A stored redirect is also the allowlist for _redirect on this form, so a
 	// typo here fails twice and silently: the redirect stops working, and every
 	// _redirect that named that origin starts falling back with no visible
@@ -404,13 +360,17 @@ func checkForm(f store.Form, install bool, old func() (string, error)) (store.Fo
 	case f.WebhookFormat != "generic" && f.WebhookFormat != "slack" && f.WebhookFormat != "discord":
 		f.WebhookFormat = "generic"
 	}
-	return f, wrong, err
+	return f, wrong
 }
 
 // CreateForm handles POST to create a new form.
 func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	typed := typedForm(r)
 	f, wrong, _ := checkForm(typed, !h.Hosted, nil) // nothing is read for a new one
+	// The service calls no address inside a network, so it keeps none.
+	if h.Judge != nil && f.WebhookURL != "" && wrong.At("webhook_url") == "" && errors.Is(h.Judge(f.WebhookURL, true), reach.ErrRefused) {
+		wrong = append(wrong, mistake{"webhook_url", insideAddress})
+	}
 	if len(wrong) > 0 {
 		h.newForm(w, r, typed, wrong)
 		return
@@ -431,115 +391,11 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.tellSaved(w, r, "Form created.", f.EmailTo)
-	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+"/edit", http.StatusFound)
-}
-
-// EditFormPage renders the form edit page.
-func (h *AdminHandler) EditFormPage(w http.ResponseWriter, r *http.Request) {
-	if f, ok := h.readForm(w, r, chi.URLParam(r, "id")); ok {
-		h.Render(w, "form_edit.html", h.settings(w, r, f, nil))
+	section := connectSection
+	if chosenStart(r.PostFormValue("start")) == startReady {
+		section = readySection
 	}
-}
-
-// settings is what a form's settings show: typed in the fields, under the
-// heading and beside the code of saved. A nil saved means they are the same.
-func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed store.Form, saved *store.Form) formEditData {
-	data := formEditData{
-		Form:       typed,
-		Saved:      saved,
-		BaseURL:    h.BaseURL,
-		Formats:    formats(typed.WebhookFormat),
-		Strictness: strictness(typed.SpamThreshold),
-		Count:      unknownFigure,
-	}
-	if h.Hosted {
-		// Nobody there can change it, so it is named by the number in force.
-		data.Strictness[0].Label = "Default · " + itoa(screen.ClampThreshold(h.DefaultThreshold))
-	}
-	data.AddressType = addressType(data.Kept().EmailTo, !h.Hosted)
-	title := data.Kept().Name
-	if title == "" {
-		title = "Form settings"
-	}
-	data.PageData = h.Shell(w, r, title, "forms")
-	box, degraded := h.noEmailOr(r, noNoticeEmails, noticesAdded)
-	data.MailBox, data.Degraded = box, data.Degraded || degraded
-	if box == nil {
-		data.AsksYes, degraded = h.yesBox(typed.ID, data.Kept().EmailTo)
-		data.Degraded = data.Degraded || degraded
-	}
-	data.Addresses = h.addresses()
-	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{typed.ID}))
-	switch {
-	case err != nil:
-		log.Printf("form settings: count %s: %v", typed.ID, err)
-		data.Degraded = true
-	case len(stats) == 1:
-		data.Count = figure(stats[0].Received + stats[0].Held)
-	}
-	days, err := h.Store.Waiting(access.OnlyForms([]string{typed.ID}))
-	if err != nil {
-		// No number stands there without those that wait.
-		log.Printf("form settings: waiting for %s: %v", typed.ID, err)
-		data.Count, data.Degraded = unknownFigure, true
-	}
-	data.Waiting = waitingOf(days, typed.ID, "")
-	return data
-}
-
-// refuse answers a save of a form that was refused or failed.
-func (h *AdminHandler) refuse(w http.ResponseWriter, r *http.Request, typed store.Form, wrong mistakes, failed string) {
-	refused(&h.Base, w, r, "form_edit.html", failed,
-		func() (store.Form, error) { return h.Store.GetForm(typed.ID) }, store.Form{ID: typed.ID},
-		func(saved store.Form, not unsaved) any {
-			data := h.settings(w, r, typed, &saved)
-			data.mistakes, data.unsaved = wrong, not
-			data.Degraded = data.Degraded || not.Unread
-			return data
-		})
-}
-
-// EditForm handles POST to update a form.
-func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	typed := typedForm(r)
-	typed.ID = id
-	// 0 means "inherit the instance default", which is also what an unparseable
-	// or out-of-range value falls back to — never a literal threshold of zero,
-	// which would hold every submission the form ever received.
-	if v, err := strconv.Atoi(r.FormValue("spam_threshold")); err == nil && v >= screen.MinThreshold && v <= screen.MaxThreshold {
-		typed.SpamThreshold = v
-	}
-
-	f, wrong, err := checkForm(typed, !h.Hosted, func() (string, error) {
-		saved, err := h.Store.GetForm(id)
-		return saved.EmailTo, err
-	})
-	switch {
-	case len(wrong) > 0:
-		h.refuse(w, r, typed, wrong, "")
-		return
-	case errors.Is(err, store.ErrNotFound):
-		h.NotFound(w, r)
-		return
-	case err != nil:
-		// Whether the address was changed is not known, so nobody is told that it is wrong.
-		log.Printf("edit form: the address of %s: %v", logline.ID(id), err)
-		h.refuse(w, r, typed, nil, notSaved)
-		return
-	}
-
-	switch err := h.Store.UpdateForm(f); {
-	case errors.Is(err, store.ErrNotFound):
-		h.NotFound(w, r)
-	case err != nil:
-		// Nothing was stored, and what was typed stays on the page.
-		log.Printf("edit form: update %s: %v", logline.ID(id), err)
-		h.refuse(w, r, typed, nil, notSaved)
-	default:
-		h.tellSaved(w, r, "Saved.", f.EmailTo)
-		http.Redirect(w, r, h.Root+"/admin/forms/"+id+"/edit", http.StatusFound)
-	}
+	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+section, http.StatusFound)
 }
 
 // DeleteForm handles POST to delete a form and its submissions.
@@ -554,116 +410,4 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 		h.tell(w, "success", "Form deleted.")
 		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
 	}
-}
-
-// TestWebhook handles POST to try a form's chat address. A browser, which asks
-// for a page, is sent back to the settings with how it went; a script gets JSON.
-func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	page := strings.Contains(r.Header.Get("Accept"), "text/html")
-	answer := func(status int, ok bool, message string) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		body := map[string]any{"success": ok, "message": message}
-		if !ok {
-			body = map[string]any{"success": false, "error": message}
-		}
-		if err := json.NewEncoder(w).Encode(body); err != nil {
-			log.Printf("test webhook: answer: %v", err) // the browser has gone
-		}
-	}
-
-	form, err := h.Store.GetForm(id)
-	switch {
-	case errors.Is(err, store.ErrNotFound) && page:
-		h.NotFound(w, r)
-		return
-	case errors.Is(err, store.ErrNotFound):
-		answer(http.StatusNotFound, false, "form not found")
-		return
-	case err != nil && page:
-		h.Broke(w, fmt.Errorf("test webhook: %w", err))
-		return
-	case err != nil:
-		log.Printf("test webhook: get form %s: %v", logline.ID(id), err)
-		if dbconn.Busy(err) {
-			w.Header().Set("Retry-After", auth.RetryAfter)
-			answer(http.StatusServiceUnavailable, false, "busy, try again")
-			return
-		}
-		answer(http.StatusInternalServerError, false, "internal error")
-		return
-	}
-
-	if h.MayTest != nil {
-		if refusal := h.MayTest(); refusal != "" {
-			if page {
-				h.tell(w, "error", refusal)
-				http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
-				return
-			}
-			answer(http.StatusTooManyRequests, false, refusal)
-			return
-		}
-	}
-
-	reason, sentOn := h.tryWebhook(form)
-	ok := reason == ""
-	message := "Failed: " + reason
-	switch {
-	case ok && sentOn:
-		message = "Delivered. The address answered by sending us on, so check that the message arrived."
-	case ok:
-		message = "Delivered."
-	}
-	if !page {
-		if !ok {
-			message = reason
-		}
-		answer(http.StatusOK, ok, message)
-		return
-	}
-	kind := "success"
-	if !ok {
-		kind = "error"
-	}
-	h.tell(w, kind, message)
-	http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
-}
-
-// trier is a sender that also says when a delivery is uncertain.
-type trier interface {
-	Try(form store.Form, sub store.Submission) (sentOn bool, err error)
-}
-
-// tryWebhook sends a test message to a form's chat address. It says why it did
-// not arrive, or nothing when it did, and whether the address sent us on.
-func (h *AdminHandler) tryWebhook(form store.Form) (reason string, sentOn bool) {
-	if form.WebhookURL == "" {
-		return "No webhook configured", false
-	}
-	if h.Webhook == nil {
-		return "webhook sender not configured", false
-	}
-	sub := store.Submission{
-		ID:        "test",
-		FormID:    form.ID,
-		CreatedAt: time.Now().UTC(),
-		Data: map[string]string{
-			"name":    "Test User",
-			"email":   "test@example.com",
-			"message": "This is a test from Formward",
-		},
-		IP: "127.0.0.1",
-	}
-	var err error
-	if t, ok := h.Webhook.(trier); ok {
-		sentOn, err = t.Try(form, sub)
-	} else {
-		err = h.Webhook.Send(form, sub)
-	}
-	if err != nil {
-		return err.Error(), false
-	}
-	return "", sentOn
 }

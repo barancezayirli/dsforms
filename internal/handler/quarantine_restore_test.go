@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -66,8 +67,8 @@ func TestQuarantineRestoreAlsoFiresTheWebhook(t *testing.T) {
 	}
 	f.WebhookURL = "https://hooks.example.com/abc"
 	f.WebhookFormat = "generic"
-	if err := s.UpdateForm(f); err != nil {
-		t.Fatalf("UpdateForm: %v", err)
+	if err := savedform.Save(s, f); err != nil {
+		t.Fatalf("saving the form: %v", err)
 	}
 	seedHeld(t, s, "h1", 6, nil)
 
@@ -116,8 +117,8 @@ func TestQuarantineRestoreFiresTheWebhookEvenWhenEmailFails(t *testing.T) {
 	}
 	f.WebhookURL = "https://hooks.example.com/abc"
 	f.WebhookFormat = "generic"
-	if err := s.UpdateForm(f); err != nil {
-		t.Fatalf("UpdateForm: %v", err)
+	if err := savedform.Save(s, f); err != nil {
+		t.Fatalf("saving the form: %v", err)
 	}
 	seedHeld(t, s, "h1", 6, nil)
 

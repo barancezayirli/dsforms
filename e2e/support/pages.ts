@@ -3,12 +3,17 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
+import { comes } from './comes.ts';
 import { everywhere, type Full } from './full.ts';
+import { aHook, beside, emailsEnded, fiveSteps, happened, notSoon, saysAllFive, sendsAgain, steps as whatHappened } from './happened.ts';
+import { addStep, choose, deletesWaitlist, type Freebie, getsOne, gives, newForm, newWaitlist, type Row, showsName, stepsOf, write } from './made.ts';
+import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
-import { field, fills, main, rows, says } from './parts.ts';
+import { button, field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { signsIn } from './signin.ts';
 import { expect, type Allows } from './test.ts';
+import { connects, savesPeople, startTwenty, type AtTwenty } from './twenty.ts';
 
 export interface PageEntry {
   /** The page and its state, as a test's title says it. */
@@ -51,6 +56,7 @@ export const pages: PageEntry[] = [
   { name: 'new user', route: '/admin/users/new', path: '/admin/users/new', ...empty },
   { name: 'new token', route: '/admin/tokens/new', path: '/admin/tokens/new', ...empty },
   { name: 'account', route: '/admin/account', path: '/admin/account', ...empty },
+  { name: 'the name before visitors', route: '/admin/settings/branding', path: '/admin/settings/branding', ...empty },
   { name: 'backups', route: '/admin/backups', path: '/admin/backups', ...empty },
   { name: 'consent, app not registered', route: '/oauth/authorize', path: '/oauth/authorize?client_id=nobody', ...on('empty', true, 400) },
 
@@ -59,6 +65,19 @@ export const pages: PageEntry[] = [
   { name: 'form', route: '/admin/forms/{id}', path: (d) => `/admin/forms/${d.form.id}`, shows: (d) => d.message.text, ...seeded },
   { name: 'form, no messages', route: '/admin/forms/{id}', path: (d) => `/admin/forms/${d.emptyForm.id}`, shows: (d) => d.emptyForm.name, ...seeded },
   { name: 'form settings', route: '/admin/forms/{id}/edit', path: (d) => `/admin/forms/${d.form.id}/edit`, shows: (d) => d.form.name, ...seeded },
+  { name: 'form connect', route: '/admin/forms/{id}/connect', path: (d) => `/admin/forms/${d.form.id}/connect`, shows: (d) => d.form.name, ...seeded },
+  { name: 'form fields', route: '/admin/forms/{id}/fields', path: (d) => `/admin/forms/${d.form.id}/fields`, shows: (d) => d.form.name, ...seeded },
+  { name: 'form spam', route: '/admin/forms/{id}/spam', path: (d) => `/admin/forms/${d.form.id}/spam`, shows: (d) => d.form.name, ...seeded },
+  { name: 'form after a submit', route: '/admin/forms/{id}/after', path: (d) => `/admin/forms/${d.form.id}/after`, shows: (d) => d.form.name, ...seeded },
+  { name: 'form freebie', route: '/admin/forms/{id}/freebie', path: (d) => `/admin/forms/${d.form.id}/freebie`, shows: (d) => d.form.name, ...seeded },
+  { name: 'who got the freebie', route: '/admin/forms/{id}/freebie/recipients', path: (d) => `/admin/forms/${d.form.id}/freebie/recipients`, shows: (d) => d.form.name, ...seeded },
+  { name: 'thanks of a form', route: '/f/{formID}/thanks', path: (d) => `/f/${d.form.id}/thanks`, ...on('seeded', false) },
+  { name: 'thanks of a form, a key that nobody has', route: '/f/{formID}/thanks/{key}', path: (d) => `/f/${d.form.id}/thanks/nobody`, ...on('seeded', false) },
+  { name: 'a new action, its kinds', route: '/admin/forms/{id}/after/new', path: (d) => `/admin/forms/${d.form.id}/after/new`, ...seeded },
+  { name: 'a new action, a webhook', route: '/admin/forms/{id}/after/new/{kind}', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, ...seeded },
+  { name: 'an action', route: '/admin/forms/{id}/after/{step}', path: (d) => `/admin/forms/${d.emptyForm.id}/after/${d.step.id}`, ...seeded },
+  { name: 'Twenty, not connected', route: '/admin/twenty', path: '/admin/twenty', ...seeded },
+  { name: 'form ready-made', route: '/admin/forms/{id}/ready', path: (d) => `/admin/forms/${d.form.id}/ready`, shows: (d) => d.form.name, ...seeded },
   { name: 'message', route: '/admin/forms/{formID}/submissions/{subID}', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, shows: (d) => d.message.text, ...seeded },
   { name: 'search', route: '/admin/search', path: (d) => `/admin/search?q=${encodeURIComponent(d.message.text)}`, shows: (d) => d.form.name, ...seeded },
   { name: 'search, nothing found', route: '/admin/search', path: '/admin/search?q=zzqxnothing', ...seeded },
@@ -84,15 +103,19 @@ export const templates: Record<string, string> = {
   '/admin/login': 'login.html', '/success': 'success.html', '404': '404.html', '/oauth/authorize': 'oauth_consent.html',
   '/admin': 'home.html', '/admin/search': 'search.html', '/admin/quarantine': 'quarantine.html', '/admin/rules': 'rules.html',
   '/admin/forms': 'dashboard.html', '/admin/forms/new': 'form_new.html', '/admin/forms/{id}': 'form_detail.html', '/admin/forms/{id}/edit': 'form_edit.html',
+  '/admin/forms/{id}/connect': 'form_edit.html', '/admin/forms/{id}/fields': 'form_edit.html', '/admin/forms/{id}/spam': 'form_edit.html', '/admin/forms/{id}/after': 'form_edit.html',
+  '/admin/forms/{id}/freebie': 'form_edit.html', '/admin/forms/{id}/freebie/recipients': 'recipients.html', '/f/{formID}/thanks': 'thanks.html', '/f/{formID}/thanks/{key}': 'thanks.html',
+  '/admin/forms/{id}/ready': 'form_edit.html',
+  '/admin/forms/{id}/after/new': 'form_step_new.html', '/admin/forms/{id}/after/new/{kind}': 'form_step.html', '/admin/forms/{id}/after/{step}': 'form_step.html',
   '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
   '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html',
-  '/admin/account': 'account.html', '/admin/backups': 'backups.html',
+  '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html', '/admin/twenty': 'twenty.html',
 };
 
 /** What a state has to work with. `d` is what `fill` made, or in an app of its own what `seed` did. */
-export interface At extends Allows {
+export interface At extends Pick<Allows, 'allowStatus'> {
   page: Page;
   app: App;
   d: Full;
@@ -122,6 +145,8 @@ export interface State {
   widths?: number[];
   /** The menu and the head of the page are looked at too, and not only what is inside them. */
   frame?: true;
+  /** The colours of a ready-made form, which are its owner's choice and not those of the app. */
+  look?: 'light' | 'dark' | 'visitor';
   /** Another width ends what `act` did, so it is done again there. */
   again?: true;
 }
@@ -137,7 +162,103 @@ const send = (fields: Record<string, string>, button: string, words: string | Re
   await says(page, words);
 };
 /** Every field of a form that can be wrong, and is. A browser would send this address, whose mailbox has a sign too many. */
-const formMistakes = { Name: '   ', 'Notify address': `${'a'.repeat(65)}@shop.example`, 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' };
+const wrongAddress = `${'a'.repeat(65)}@shop.example`;
+const formMistakes = { Name: '   ', 'Send an email to': wrongAddress };
+/** Has a form accept only fields of its owner's choice, sets its ready-made form up, and opens that as a visitor. */
+const readyMade = (words: Words, after?: (at: At) => Promise<unknown>) => async (at: At) => {
+  await choose(at.page, at.d.form.id, drawnFields);
+  await setUp(at.page, at.d.form.id, words);
+  await at.page.context().clearCookies();
+  await at.page.goto(`/f/${at.d.form.id}/form`);
+  await after?.(at);
+};
+/** What the page shows for a moment alone from now on, "Copied" or "Sending…", stays: nothing that waits a second or more ends it. */
+const stays = (page: Page) => page.evaluate(() => {
+  const real = window.setTimeout.bind(window);
+  window.setTimeout = ((then: () => void, ms = 0) => (ms < 1000 ? real(then, ms) : 0)) as typeof window.setTimeout;
+});
+/** Has a form accept only fields of its owner's choice, with names of any length, and opens where they are chosen. */
+const accepts = (rows: Row[], trap = '_honeypot') => async ({ page, d }: Pick<At, 'page' | 'd'>) => {
+  await choose(page, d.form.id, rows, trap);
+  await page.goto(`/admin/forms/${d.form.id}/fields`);
+  await expect(fieldNames(page)).toHaveCount(rows.length);
+};
+const someFields: Row[] = [['name', 'text', true], ['w'.repeat(60), 'email', true], ['quantity', 'number', false], ['message', 'long', false]];
+/** As it is drawn, with a name that is as long as names are. */
+const aFile: Freebie = { name: `Price list 2027 for ${'Donaudampfschifffahrt'.repeat(3)}.pdf`, content: Buffer.alloc(1800 * 1024, 'a line of the price list\n') };
+const aLink: Freebie = { link: 'https://boxworks.example/guide', called: 'The box guide' };
+/** Has a form give this, and opens where that is chosen. */
+const givesOne = (what: Freebie, words: string | RegExp) => async ({ page, d }: Pick<At, 'page' | 'd'>) => {
+  await gives(page, d.form.id, what);
+  await page.goto(`/admin/forms/${d.form.id}/freebie`);
+  await says(page, words);
+};
+const removes = async (page: Page, form: string) => {
+  const removed = await page.request.post(`/admin/forms/${form}/freebie/remove`, { maxRedirects: 0 });
+  expect(removed.status(), 'it is removed').toBe(302);
+};
+/** Has it give this to somebody, and opens the page of thanks that they come to, after what is done meanwhile. */
+const thanks = (what: Freebie, words: string | RegExp, meanwhile?: (at: At) => Promise<unknown>) => async (at: At) => {
+  await gives(at.page, at.d.form.id, what);
+  const to = await getsOne(at.page, at.d.form.id);
+  await meanwhile?.(at);
+  await at.page.goto(to);
+  await expect(at.page.getByText(words).filter({ visible: true }).first()).toBeVisible();
+};
+/** Has it give this to these, whose emails are over, some failed, and opens who got it. */
+const gotIt = (who: Record<string, string>[], failed: string[], words: string | RegExp) => async ({ page, app, d }: Pick<At, 'page' | 'app' | 'd'>) => {
+  await gives(page, d.form.id, aFile);
+  for (const typed of who) await getsOne(page, d.form.id, typed);
+  await emailsEnded(page, join(app.folder, 'app.db'), `/admin/forms/${d.form.id}/freebie/recipients`, failed, words);
+};
+/** As they are drawn, with a name and an address as long as they may be, and one who left none. */
+const people: Record<string, string>[] = [
+  { name: 'Jane Doe', email: 'jane@example.com' }, { name: 'Priya Nair', email: 'priya@example.com' }, { name: 'Marc' },
+  { name: 'Wolfeschlegelsteinhausenbergerdorff'.repeat(2).slice(0, 60), email: `${'elif'.repeat(15)}@${'boxworks'.repeat(7)}.example.com` },
+];
+/** Nobody listens there: what waits to be sent goes on waiting. */
+const withEmail = { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com', BROADCAST_MAX_ATTEMPTS: '100000' };
+/** Has the form lead its visitors to a page of its owner. */
+const landsElsewhere = async ({ page, d }: Pick<At, 'page' | 'd'>) => {
+  await addStep(page, d.form.id, 'page', 'https://boxworks.example/thanks');
+};
+/** A form of ten actions, whose addresses have no place to break: its id. */
+const tenActions = async ({ page }: Pick<At, 'page'>) => {
+  const id = await newForm(page, { name: 'Contact' });
+  for (let n = 0; n < 7; n++) await addStep(page, id, 'webhook', `https://${'w'.repeat(60)}.example.com/${'x'.repeat(200)}${n}`);
+  await addStep(page, id, 'email', `${'n'.repeat(60)}@example.com`);
+  await addStep(page, id, 'slack', 'https://hooks.slack.example/services/T0/9f3k');
+  await addStep(page, id, 'page', `https://shop.example/${'t'.repeat(200)}`);
+  return id;
+};
+/** Has the newest runs of a step fail: only a day of tries does that by itself. */
+const fails = (app: App, form: string, step: string, times: number) => {
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  try {
+    for (let n = 0; n < times; n++) {
+      db.prepare("INSERT INTO submissions (id, form_id, data) VALUES (?, ?, '{}')").run(`failed-${n}`, form);
+      db.prepare("INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries, ended_at) VALUES (?, ?, ?, 'webhook', 1, 'failed', 'tries', 5, datetime('now'))").run(`failed-run-${n}`, `failed-${n}`, step);
+    }
+  } finally {
+    db.close();
+  }
+};
+/** A Twenty that is connected, and a form that saves there who writes. It ends with the worker. */
+const inTwenty = async ({ page, d }: Pick<At, 'page' | 'd'>, more?: (twenty: AtTwenty) => Promise<void>): Promise<AtTwenty> => {
+  const twenty = await startTwenty();
+  await more?.(twenty);
+  await connects(page, twenty);
+  await savesPeople(page, d.form.id);
+  return twenty;
+};
+/** The same once the key has ended, which the page of a step finds out. */
+const lostTwenty = async (at: Pick<At, 'page' | 'd'>): Promise<AtTwenty> => {
+  const twenty = await inTwenty(at);
+  await twenty.endsKey(twenty.key);
+  await write(at.page, at.d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }]);
+  await comes(at.page, button(at.page, 'Connect again'), { at: '/admin/twenty' });
+  return twenty;
+};
 /** Presses something that is asked about first, and leaves the question open. */
 const asks = (button: string | RegExp) => async ({ page }: At) => {
   await main(page).getByRole('button', { name: button }).first().click();
@@ -153,12 +274,34 @@ const submits = (path: string, fields: Record<string, string>, status: number) =
   await page.waitForURL(`**${path}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 };
+type Leaving = Pick<At, 'page' | 'app'> & { d: Pick<Seeded, 'waitlist'> };
+/** Opens the link by which the one person of the waitlist leaves it, with the key that an email would have made. */
+const leaves = async ({ page, app, d }: Leaving, everyone = false) => {
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  const { changes } = db.prepare('UPDATE waitlist_entries SET leave_key = ? WHERE waitlist_id = ? AND email = ?').run('zz-key-of-one-person-00', d.waitlist.id, d.waitlist.email);
+  db.close();
+  expect(changes, 'the person is on the waitlist').toBe(1);
+  // Somebody else is there too, unless everyone is to leave.
+  if (!everyone) await page.request.post(`/w/${d.waitlist.id}`, { form: { email: 'stays@example.com', name: 'Stays' }, headers: { 'x-forwarded-for': '2001:db8:2::1' }, maxRedirects: 0 });
+  await page.goto(`/w/${d.waitlist.id}/leave/zz-key-of-one-person-00`);
+  await says(page, `You get no more emails about ${d.waitlist.name}.`);
+};
+/** The same, and presses the button. */
+export const hasLeft = async (at: Leaving, everyone = false) => {
+  await leaves(at, everyone);
+  await main(at.page).getByRole('button', { name: 'Leave the list' }).click();
+  await says(at.page, `${at.d.waitlist.email} gets no more emails about ${at.d.waitlist.name}.`);
+};
 /** Takes a table away from under the app, as a data file does that is damaged. */
-const breaks = (table: string, status = 200) => async ({ page, app, allowStatus }: At) => {
-  if (status >= 400) allowStatus(status);
+export const takeAway = (app: App, table: string) => {
   const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
   db.exec(`PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; ALTER TABLE ${table} RENAME TO ${table}_away`);
   db.close();
+};
+/** The same, and what the open page answers then. */
+const breaks = (table: string, status = 200) => async ({ page, app, allowStatus }: At) => {
+  if (status >= 400) allowStatus(status);
+  takeAway(app, table);
   expect((await page.reload())?.status()).toBe(status);
 };
 
@@ -194,9 +337,99 @@ export const states: State[] = [
     await says(page, 'Everything is back as it was when the copy was made.');
   } },
   { name: 'a form that is gone', template: 'form_gone.html', path: '/success', data: 'full', signedOut: true, act: submits('/f/gone', { message: 'Hello' }, 404) },
+  { name: 'a message without what is needed', template: 'form_gone.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts(someFields)(at);
+    await at.page.context().clearCookies(); // a visitor
+    await at.page.goto('/success');
+    await submits(`/f/${at.d.form.id}`, { quantity: 'many' }, 422)(at);
+  } },
   { name: 'a waitlist that does not take an address', template: 'form_gone.html', path: '/success', data: 'full', signedOut: true, act: async (at) => submits(`/w/${at.d.crowd.id}`, { email: 'nobody' }, 400)(at) },
+  { name: 'a ready-made form, as it is made', template: 'public_form.html', path: (d) => `/f/${d.form.id}/form`, data: 'seeded', signedOut: true, look: 'light' },
+  { name: 'a ready-made form, dark', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'dark', act: readyMade({ ...drawn, colours: 'dark' }) },
+  { name: 'a ready-made form, with errors', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page, allowStatus }) => {
+    allowStatus(422);
+    await fillIn(page, { ...typed, Name: '', Email: 'kenji@' });
+    await press(page).click();
+    await expect(page.getByText(isMissing, { exact: true })).toBeVisible();
+    await expect(page.getByText(isNoAddress, { exact: true })).toBeVisible();
+  }) },
+  { name: 'a ready-made form that was not sent', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page, app, allowStatus }) => {
+    allowStatus(500);
+    const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+    db.exec("CREATE TRIGGER takes_nothing BEFORE INSERT ON submissions BEGIN SELECT RAISE(ABORT, 'full'); END");
+    db.close();
+    await fillIn(page);
+    await press(page).click();
+    await expect(page.getByText('It was not sent.')).toBeVisible();
+  }) },
+  { name: 'a ready-made form, on its way', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page, d }) => {
+    await page.route(`**/f/${d.form.id}`, () => {}); // it is never answered
+    await fillIn(page);
+    await stays(page);
+    await press(page).click();
+    await expect(page.getByRole('button', { name: 'Sending…', exact: true })).toBeDisabled();
+  }) },
+  { name: 'a ready-made form, sent', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page }) => {
+    await fillIn(page);
+    await press(page).click();
+    await thanked(page);
+  }) },
+  { name: 'a ready-made form that is closed', template: 'public_form.html', path: '/f/gone/form', data: 'full', signedOut: true, status: 404, look: 'visitor' },
+  { name: 'a ready-made form that can not be read', template: 'public_form.html', path: (d) => `/f/${d.form.id}/form`, data: 'own', look: 'visitor', act: breaks('form_fields', 500) },
   { name: 'the address of a form, opened', template: 'form_gone.html', path: '/f/gone', data: 'full', signedOut: true, status: 405 },
+  { name: 'leave a waitlist', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: (at) => leaves(at) },
+  { name: 'leave a waitlist, done', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: (at) => hasLeft(at) },
+  { name: 'leave a waitlist, and back on it', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: async (at) => {
+    await hasLeft(at);
+    await main(at.page).getByRole('button', { name: 'Join again' }).click();
+    await says(at.page, 'You are back on the list');
+  } },
+  { name: 'leave a waitlist, by a link that is not valid', template: 'leave.html', path: '/w/gone/leave/nobody', data: 'full', signedOut: true, status: 404 },
   { name: 'something went wrong', template: '500.html', path: '/admin/rules', data: 'own', act: breaks('filter_rules', 500) },
+
+  // What a form gives, where its visitor comes to.
+  { name: 'thanks, with a file', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, 'Here is your freebie.') },
+  { name: 'thanks, with a file that goes by email too', template: 'thanks.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
+    await thanks(aFile, 'Here is your freebie.')(at);
+    await expect(at.page.getByText('We also send it to elif@example.com.')).toBeVisible();
+  } },
+  { name: 'thanks, with a link', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aLink, 'The box guide') },
+  { name: 'thanks, after the 30 days', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, /fill in the form again/i, async ({ app, allowStatus }) => {
+    [404, 410].forEach(allowStatus);
+    const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+    db.exec("UPDATE gifts SET until = '2020-01-01 00:00:00'");
+    db.close();
+  }) },
+  { name: 'thanks, what was given is removed', template: 'thanks.html', path: '/admin/forms', data: 'own', act: thanks(aFile, 'This is no longer given', async ({ page, d, allowStatus }) => {
+    [404, 410].forEach(allowStatus);
+    await removes(page, d.form.id);
+  }) },
+
+  // The same with "Made with Formward" under it (T44), and where that is switched.
+  { name: 'the name before visitors, shown', template: 'branding.html', path: '/admin/settings/branding', data: 'own', act: async ({ page }) => {
+    await main(page).getByRole('switch', { name: /Made with Formward/ }).click();
+    await expect(main(page).getByRole('switch', { name: /Made with Formward/ })).toHaveAttribute('aria-checked', 'true');
+  } },
+  { name: 'thanks of a form, with our name', template: 'thanks.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await showsName(page, true);
+    await page.goto(`/f/${d.form.id}/thanks`);
+    await expect(page.getByText('Made with Formward')).toBeVisible();
+  } },
+  { name: 'thanks, with a file and our name', template: 'thanks.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await showsName(at.page, true);
+    await thanks(aFile, 'Made with Formward')(at);
+  } },
+  { name: 'the ready-made form, with our name', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'light', act: async ({ page, d }) => {
+    await showsName(page, true);
+    await page.goto(`/f/${d.form.id}/form`);
+    await expect(page.getByText('Made with Formward')).toBeVisible();
+  } },
+  { name: 'leave a waitlist, with our name', template: 'leave.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await showsName(at.page, true);
+    await leaves(at);
+    await expect(at.page).toHaveTitle('Unsubscribe — Formward');
+    await expect(main(at.page).getByText('Formward', { exact: true })).toBeVisible();
+  } },
 
   // The frame.
   { name: 'the frame', template: 'base.html', path: '/admin/users', data: 'full', frame: true },
@@ -223,12 +456,290 @@ export const states: State[] = [
     await says(page, 'No forms yet.');
   } },
   { name: 'forms, a busy one', template: 'dashboard.html', path: '/admin/forms', data: 'full' },
-  { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send(formMistakes, 'Create form', 'Form name is required.') },
-  { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send(formMistakes, 'Save changes', 'Form name is required.') },
-  { name: 'form settings, a chat address that was tried', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: async ({ page }) => {
-    await main(page).getByRole('button', { name: 'Test webhook' }).click();
-    await says(page, /^Failed: /);
+  { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send(formMistakes, 'Create form', 'Type a name, so you can tell your forms apart.') },
+  { name: 'new form, sent from a page of before an update', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: async (at) => {
+    // That page had two fields more, and what stands in them is not dropped without a word.
+    await main(at.page).locator('form').evaluate((form) => {
+      for (const [name, value] of [['redirect', 'shop.example/thanks'], ['webhook_url', 'ftp://hooks.example/x']]) form.append(Object.assign(document.createElement('input'), { type: 'hidden', name, value }));
+    });
+    await send({ Name: 'Contact' }, 'Create form', 'Webhook URL must use http or https.')(at);
+    await says(at.page, 'Redirect must be a full http(s) URL');
   } },
+  { name: 'form settings, no messages', template: 'form_edit.html', path: (d) => `/admin/forms/${d.emptyForm.id}/edit`, data: 'seeded' },
+  { name: 'form connect, with a landing page', template: 'form_edit.html', path: (d) => `${inbox(d)}/connect`, data: 'full' },
+  { name: 'form settings, one message', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await write(page, d.emptyForm.id, [{ name: 'Ada', message: 'A question' }]);
+    await page.goto(`/admin/forms/${d.emptyForm.id}/edit`);
+    await says(page, 'Its 1 message goes with it, and the address stops working.');
+  } },
+  { name: 'form ready-made, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/ready`, data: 'full', act: send({ Title: 'x'.repeat(201), Button: 'y'.repeat(201), 'Thank-you text': 'z'.repeat(201) }, 'Save changes', 'At most 200 characters.') },
+  { name: 'form ready-made, in dark', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await choose(page, d.form.id, drawnFields);
+    await setUp(page, d.form.id, { ...drawn, colours: 'dark' });
+    await page.goto(`/admin/forms/${d.form.id}/ready`);
+    await expect(main(page).getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+    await expect(page.frameLocator('iframe[title=Preview]').locator('body'), 'the preview').toHaveCSS('background-color', 'rgb(18, 35, 46)');
+  } },
+  { name: 'form ready-made, with our name', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await showsName(page, true);
+    await choose(page, d.form.id, drawnFields);
+    await setUp(page, d.form.id, drawn);
+    await page.goto(`/admin/forms/${d.form.id}/ready`);
+    await expect(page.frameLocator('iframe[title=Preview]').getByText('Made with Formward')).toBeVisible();
+  } },
+  { name: 'form ready-made, its code copied', template: 'form_edit.html', path: (d) => `${inbox(d)}/ready`, data: 'full', act: async ({ page, app }) => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url });
+    await stays(page);
+    await button(page, 'Copy the code').click();
+    await expect(button(page, 'Copied')).toBeVisible();
+  } },
+  { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Send an email to': wrongAddress }, 'Save changes', 'Type a name, so you can tell your forms apart.') },
+  { name: 'form after a submit, several', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full', act: ({ page }) => expect(steps(page), 'an email, a chat and a page').toHaveCount(3) },
+  { name: 'form after a submit, ten with one off and one failing', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    const id = await tenActions(at);
+    const [first, , third] = await stepsOf(at.page, id);
+    await at.page.request.post(`/admin/forms/${id}/after/${first}/on`, { form: { on: 'false' }, maxRedirects: 0 });
+    fails(at.app, id, third!, 3);
+    await at.page.goto(`/admin/forms/${id}/after`);
+    await says(at.page, 'failing');
+    await says(at.page, 'off');
+  } },
+  { name: 'form after a submit, an action that is gone', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/after`, data: 'own', act: async ({ page, d }) => {
+    const id = await addStep(page, d.form.id, 'webhook', `https://crm.example/${'w'.repeat(200)}`);
+    await page.goto(`/admin/forms/${d.form.id}/after`);
+    await page.request.post(`/admin/forms/${d.form.id}/after/${id}/remove`, { maxRedirects: 0 });
+    await main(page).getByRole('button', { name: /^Move up/ }).first().click();
+    await says(page, 'This action is no longer there');
+  } },
+  { name: 'form after a submit, the list can\'t be read', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/after`, data: 'own', act: async (at) => {
+    await addStep(at.page, at.d.form.id, 'webhook', 'https://crm.example/hook');
+    const db = new DatabaseSync(join(at.app.folder, 'app.db'), { timeout: 5_000 });
+    db.exec("UPDATE steps SET place = 'zz'"); // without the table the form itself can't be read
+    db.close();
+    await at.page.reload();
+    await says(at.page, "The actions can't be read right now. Try again.");
+  } },
+  { name: 'a new action, with a page in the list', template: 'form_step_new.html', path: (d) => `${inbox(d)}/after/new`, data: 'full', act: ({ page }) => says(page, 'Already in the list') },
+  { name: 'a new action, ten in the list', template: 'form_step_new.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await at.page.goto(`/admin/forms/${await tenActions(at)}/after/new`);
+    await expect(main(at.page).getByRole('link', { name: 'Send an email' })).toHaveCount(0);
+  } },
+  ...(['email', 'slack', 'discord', 'waitlist', 'page'] as const).map((kind): State => ({ name: `a new action, ${kind}`, template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/${kind}`, data: 'seeded' })),
+  { name: 'a new action, waitlist, with none yet', template: 'form_step.html', path: '/admin/forms', data: 'new', act: async ({ page }) => {
+    await page.goto(`/admin/forms/${await newForm(page, { name: 'Contact' })}/after/new/waitlist`);
+    await expect(main(page).locator('a[href="/admin/waitlists/new"]')).toBeVisible();
+    await expect(main(page).getByRole('button', { name: 'Save action' })).toHaveCount(0);
+  } },
+  { name: 'an action, waitlist, with a long name', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    const id = await addStep(page, d.form.id, 'waitlist', await newWaitlist(page, { name: 'w'.repeat(200) }));
+    await page.goto(`/admin/forms/${d.form.id}/after/${id}`);
+    await expect(field(page, 'Waitlist').locator('option:checked')).toHaveText('w'.repeat(200));
+  } },
+  { name: 'an action, its waitlist is gone', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    const id = await addStep(page, d.form.id, 'waitlist', d.emptyWaitlist.id);
+    await deletesWaitlist(page, d.emptyWaitlist.id);
+    await page.goto(`/admin/forms/${d.form.id}/after/${id}`);
+    await says(page, 'This waitlist is gone. Choose another');
+  } },
+  { name: 'an action, waitlist, one that went meanwhile', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/waitlist`, data: 'own', act: async ({ page, d }) => {
+    await field(page, 'Waitlist').selectOption(d.emptyWaitlist.id);
+    await deletesWaitlist(page, d.emptyWaitlist.id);
+    await main(page).getByRole('button', { name: 'Save action' }).click();
+    await expect(field(page, 'Waitlist')).toHaveAttribute('aria-invalid', 'true');
+  } },
+  { name: 'form after a submit, with waitlists', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await addStep(page, d.form.id, 'waitlist', await newWaitlist(page, { name: 'w'.repeat(200) }));
+    await addStep(page, d.form.id, 'waitlist', d.emptyWaitlist.id);
+    await deletesWaitlist(page, d.emptyWaitlist.id);
+    await page.goto(`/admin/forms/${d.form.id}/after`);
+    await expect(main(page).locator('li.step').filter({ hasText: 'Add to a waitlist' })).toHaveCount(2);
+    await says(page, 'waitlist is gone');
+    await expect(steps(page).filter({ hasText: 'waitlist is gone' }), 'S9 of the QA round: it looks like one that fails').toContainText('failing');
+  } },
+  { name: 'an action, with a mistake', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/slack`, data: 'seeded', act: send({ 'Webhook address': `hooks.example.com/${'w'.repeat(200)}` }, 'Save action', /Start the address with https:\/\//) },
+  { name: 'an action, tested and not saved', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: send({ Address: `http://127.0.0.1:9/${'w'.repeat(200)}` }, 'Send a test', /The test did not arrive\./) },
+  { name: 'an action, tested, and it arrived', template: 'form_step.html', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, data: 'seeded', act: async (at) => {
+    const hook = await aHook();
+    try {
+      await send({ Address: `${hook.url}/${'w'.repeat(200)}` }, 'Send a test', /The test arrived\. The address answered in \d+\.\d seconds?\./)(at);
+    } finally {
+      await hook.stop();
+    }
+  } },
+  { name: 'Twenty, with an address that is none', template: 'twenty.html', path: '/admin/twenty', data: 'seeded', act: send({ 'Address of your Twenty': `crm.example.com/${'w'.repeat(200)}`, 'API key': 'zz' }, 'Connect', /Start the address with https:\/\//) },
+  { name: 'Twenty, with a key that it does not take', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => send({ 'Address of your Twenty': (await startTwenty()).at, 'API key': 'zz-other.key.typed' }, 'Connect', 'Connect Twenty')(at) },
+  { name: 'Twenty, connected', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await startTwenty();
+    await connects(at.page, twenty, await twenty.keyUntil('2099-01-02T00:00:00Z'));
+    await savesPeople(at.page, at.d.form.id);
+    await at.page.goto('/admin/twenty');
+    await says(at.page, /January 2/);
+  } },
+  { name: 'Twenty, a question before it is disconnected', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    await inTwenty(at);
+    await at.page.goto('/admin/twenty');
+    await asks('Disconnect')(at);
+  } },
+  { name: 'Twenty, the key does not hold any more', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => { await lostTwenty(at); } },
+  { name: 'Twenty, connected again with one that was missed', template: 'twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await lostTwenty(at);
+    await field(at.page, 'API key').fill(await twenty.newKey());
+    await button(at.page, 'Connect again').click();
+    await says(at.page, 'Connected to Twenty.');
+    await comes(at.page, button(at.page, /^Try .*1.* again$/), { at: '/admin/twenty' });
+  } },
+  { name: 'form after a submit, Twenty lost', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await lostTwenty(at);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after`);
+    await says(at.page, /Twenty no longer accepts the API key/);
+  } },
+  { name: 'a new action, what goes where in Twenty', template: 'form_step_twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await startTwenty();
+    await twenty.addsField('budget', 'Budget'.repeat(20));
+    await choose(at.page, at.d.form.id, someFields);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/new/twenty`);
+    await field(at.page, 'Address of your Twenty').fill(twenty.at);
+    await field(at.page, 'API key').fill(twenty.key);
+    await button(at.page, 'Connect').click();
+    await says(at.page, 'What goes where');
+  } },
+  { name: 'an action, a field that is gone from Twenty', template: 'form_step_twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    const twenty = await inTwenty(at, (one) => one.addsField('budget', 'Budget'));
+    const [step] = (await stepsOf(at.page, at.d.form.id)).slice(-1);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${step}`);
+    await main(at.page).getByRole('combobox').nth(5).selectOption({ label: 'Budget' });
+    await button(at.page, 'Save action').click();
+    await says(at.page, 'Saved.');
+    await twenty.removesField('budget');
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${step}`);
+    await says(at.page, /Budget/);
+  } },
+  { name: 'an action, one place in Twenty chosen twice', template: 'form_step_twenty.html', path: '/admin/twenty', data: 'own', act: async (at) => {
+    await inTwenty(at);
+    const [step] = (await stepsOf(at.page, at.d.form.id)).slice(-1);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${step}`);
+    await main(at.page).getByRole('combobox').nth(1).selectOption({ label: 'Email' });
+    await button(at.page, 'Save action').click();
+    await expect(main(at.page).locator('select[aria-invalid="true"]').first()).toBeVisible();
+  } },
+  { name: 'an action, a question before it is removed', template: 'form_step.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    const id = await addStep(at.page, at.d.form.id, 'webhook', 'https://crm.example/hook');
+    await at.page.goto(`/admin/forms/${at.d.form.id}/after/${id}`);
+    await asks('Remove')(at);
+  } },
+  { name: 'form fields, chosen', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: accepts(someFields) },
+  { name: 'form fields, an address that is not named so', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts([['name', 'text', true], ['work_email', 'email', true], ['message', 'long', false]])(at);
+    await says(at.page, 'Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.');
+  } },
+  { name: 'form fields, with mistakes', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts(someFields)(at);
+    await fieldNames(at.page).nth(2).fill('name');
+    await send({ 'Name of the trap field': 'message' }, 'Save changes', 'There is already a field with this name.')(at);
+    await says(at.page, 'This is the name of the trap field.');
+  } },
+  { name: 'form fields, none of them named', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/fields`, data: 'own', act: async (at) => {
+    await main(at.page).getByText('Only the fields I choose', { exact: true }).click();
+    await send({}, 'Save changes', 'Choose at least one field.')(at);
+  } },
+  { name: 'form fields, a trap that messages have filled in', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/fields`, data: 'own', act: send({ 'Name of the trap field': 'message' }, 'Save changes', 'Real messages have a field with this name.') },
+  { name: 'form fields, one that the last message did not have', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts([['w'.repeat(60), 'text', true]])(at);
+    await says(at.page, /last message/i);
+  } },
+  { name: 'form fields, the list can\'t be read', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/fields`, data: 'own', act: async (at) => {
+    await breaks('form_fields')(at);
+    await says(at.page, "The fields can't be read right now.");
+  } },
+  { name: 'form freebie, one to add', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await page.goto(`/admin/forms/${d.form.id}/freebie`);
+    await main(page).getByRole('link', { name: 'Add a freebie' }).click();
+    await says(page, 'Drop a file here, or choose one');
+  } },
+  { name: 'form freebie, a file', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: givesOne(aFile, 'The visitor gets it on the thank-you page and by email.') },
+  { name: 'form freebie, a link', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: givesOne(aLink, 'The visitor gets it on the thank-you page and by email.') },
+  { name: 'form freebie, a file that is too big', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    await main(at.page).locator('input[type=file]').setInputFiles({ name: 'Catalogue.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) });
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await says(at.page, 'Catalogue.pdf is 10.1 MB. Choose a file up to 10 MB, or give a link.');
+  } },
+  { name: 'form freebie, a link that is none', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aLink, 'The freebie')(at);
+    await field(at.page, 'Link').fill('boxworks.example/guide');
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(field(at.page, 'Link')).toHaveAttribute('aria-invalid', 'true');
+  } },
+  { name: 'form freebie, a program, and words that are too long', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    await main(at.page).locator('input[type=file]').setInputFiles({ name: 'Setup.exe', mimeType: 'application/pdf', buffer: Buffer.from('x') });
+    await field(at.page, 'Subject').fill('w'.repeat(201));
+    await field(at.page, 'Text').fill('w'.repeat(10_001));
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await says(at.page, 'Setup.exe is a program or a script');
+  } },
+  { name: 'form freebie, a name of a link that is too long', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aLink, 'The freebie')(at);
+    await main(at.page).locator('input[name=link_name]').fill('w'.repeat(201));
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await says(at.page, 'That name is too long.');
+  } },
+  { name: 'form freebie, no subject and no text', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    for (const name of ['Subject', 'Text']) await field(at.page, name).fill(' ');
+    await button(at.page, 'Save changes').click();
+    await expect(main(at.page).locator('.field-error')).toHaveCount(2);
+  } },
+  { name: 'form freebie, without email', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: givesOne(aFile, 'Email is not set up on this server') },
+  { name: 'form freebie, by email alone', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
+    await landsElsewhere(at);
+    await givesOne(aFile, /only by email|by email (only|alone)/i)(at);
+  } },
+  { name: 'form freebie, that nobody gets', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await landsElsewhere(at);
+    await givesOne(aFile, /nobody gets/i)(at);
+  } },
+  // Who got it, and how (T42).
+  { name: 'who got the freebie, on the page and by email', template: 'recipients.html', path: '/admin/forms', data: 'own', env: withEmail, act: gotIt(people, [], /page\s+email[^]*Priya/) },
+  { name: 'who got the freebie, an email that failed', template: 'recipients.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
+    await gotIt([...people, { name: 'Hannah Lee', email: 'hannah@example.cmo' }], ['hannah@example.cmo', people[3]!.email!], /email failed/)(at);
+    await expect(button(at.page, /^Send again/)).toHaveCount(2);
+  } },
+  { name: 'who got the freebie, an email that waits for its turn', template: 'recipients.html', path: '/admin/forms', data: 'own', env: withEmail, act: async ({ page, d }) => {
+    await gives(page, d.form.id, aFile);
+    await getsOne(page, d.form.id);
+    await page.goto(`/admin/forms/${d.form.id}/freebie/recipients`);
+    await says(page, 'Elif Demir');
+    await expect(button(page, /^Send again/)).toHaveCount(0);
+  } },
+  { name: 'who got the freebie, sent again without a mail server', template: 'recipients.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await gotIt(people, ['priya@example.com'], /email failed/)(at);
+    await sendsAgain(at.page, /no mail server|email is not set up/i);
+  } },
+  { name: 'who got the freebie, the second page', template: 'recipients.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await gives(page, d.form.id, aFile);
+    for (let n = 0; n <= 100; n++) await getsOne(page, d.form.id, { name: `Visitor ${n}`, email: `visitor-${n}@example.com`, message: `Question ${n} about boxes` });
+    await page.goto(`/admin/forms/${d.form.id}/freebie/recipients?page=2`);
+    await says(page, /^Visitor \d+$/);
+  } },
+  { name: 'form freebie, removed, and somebody got it', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
+    await gives(page, d.form.id, aFile);
+    await getsOne(page, d.form.id);
+    await removes(page, d.form.id);
+    await page.goto(`/admin/forms/${d.form.id}/freebie`);
+    await expect(main(page).getByRole('link', { name: 'Add a freebie' })).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Who got it' })).toBeVisible();
+  } },
+  { name: 'form freebie, the question before it is removed', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    await asks('Remove')(at);
+  } },
+  { name: 'form connect, with chosen fields', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts(someFields)(at);
+    await at.page.goto(`/admin/forms/${at.d.form.id}/connect`);
+    await says(at.page, 'Only the fields you chose are kept.');
+  } },
+  { name: 'form connect, nothing came yet', template: 'form_edit.html', path: (d) => `/admin/forms/${d.emptyForm.id}/connect`, data: 'seeded' },
   { name: 'form settings, a question with a title', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: asks('Delete form') },
 
   // Messages.
@@ -262,6 +773,26 @@ export const states: State[] = [
     await breaks('spam_signals')(at);
     await says(at.page, 'The reason this was held could not be read.');
   } },
+  { name: 'message, what each of its steps did', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async ({ page, app, d }) => {
+    fiveSteps(join(app.folder, 'app.db'), d.form.id, d.message.id);
+    await page.reload();
+    await saysAllFive(page);
+  } },
+  { name: 'message, on its way to Twenty, which asked for a pause', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async ({ page, app, d }) => {
+    // As the program notes a pause (RunFailed), and one of six hours.
+    beside(join(app.folder, 'app.db'), (db) => {
+      db.prepare('DELETE FROM runs WHERE submission_id = ?').run(d.message.id);
+      db.prepare("INSERT INTO steps (id, form_id, place, kind, is_on, target) VALUES ('zz-twenty', ?, 9, 'twenty', 1, '')").run(d.form.id);
+      db.prepare("INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, not_before, ended_at) VALUES ('zz-put-off', ?, 'zz-twenty', 'twenty', 9, 'waits', 'put_off', ?, datetime('now'))").run(d.message.id, notSoon());
+    });
+    await page.reload();
+    await expect(whatHappened(page)).toContainText(/On its way to Twenty/);
+    await expect(whatHappened(page)).toContainText('Twenty asked us to wait. We go on by ourselves.');
+  } },
+  { name: 'message, what its steps did can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
+    await breaks('runs')(at);
+    await expect(happened(at.page)).toContainText(/(could not|can't|can’t) be read/i);
+  } },
   { name: 'message, from nobody', template: 'submission_detail.html', path: letter('nobody'), data: 'full' },
   { name: 'search, more than it shows', template: 'search.html', path: `/admin/search?q=${everywhere}`, data: 'full' },
   { name: 'search, 200 letters', template: 'search.html', path: `/admin/search?q=${'m'.repeat(200)}`, data: 'full' },
@@ -288,8 +819,29 @@ export const states: State[] = [
   // The waitlists.
   { name: 'waitlists, a busy one', template: 'waitlists.html', path: '/admin/waitlists', data: 'full' },
   { name: 'waitlist, a page in the middle', template: 'waitlist_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}?page=2`, data: 'full' },
+  { name: 'waitlist, somebody left', template: 'waitlist_detail.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await hasLeft(at);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}`);
+    await expect(rows(at.page).getByText('unsubscribed', { exact: true })).toHaveCount(1);
+  } },
+  { name: 'new email, somebody left', template: 'broadcast_new.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await hasLeft(at);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcast`);
+    await says(at.page, '1 person unsubscribed and gets nothing.');
+  } },
+  { name: 'new email, everyone left', template: 'broadcast_new.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await hasLeft(at, true);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcast`);
+    await says(at.page, 'Everyone on this list has unsubscribed.');
+  } },
   { name: 'new waitlist, with mistakes', template: 'waitlist_new.html', path: '/admin/waitlists/new', data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Create waitlist', 'Type a name.') },
   { name: 'waitlist settings, with mistakes', template: 'waitlist_edit.html', path: (d) => `/admin/waitlists/${d.crowd.id}/edit`, data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Save changes', 'Type a name.') },
+  { name: 'waitlist settings, a question before it is deleted, forms use it', template: 'waitlist_edit.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await addStep(at.page, at.d.form.id, 'waitlist', at.d.waitlist.id);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/edit`);
+    await asks('Delete waitlist')(at);
+    await expect(at.page.getByRole('dialog')).toContainText(at.d.form.name);
+  } },
   { name: 'new email, with mistakes, after others', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcast`, data: 'full', act: send({ Subject: '   ', Text: '   ' }, 'Send to 54 people', 'Type a text.') },
   { name: 'new email, nobody to get it', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.emptyWaitlist.id}/broadcast`, data: 'full' },
   { name: 'new email, the people can not be counted', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {

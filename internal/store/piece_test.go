@@ -238,7 +238,40 @@ func TestHowManyWaitIsReadByAnIndex(t *testing.T) { // ORG-AC20, ORG-AC29, ORG-A
 	b.want("ORG-AC29 the indexes of the two tables", value(t, b.Store, `SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_master
 		WHERE type = 'index' AND tbl_name IN ('submissions', 'waitlist_entries') AND name NOT LIKE 'sqlite_%' ORDER BY name)`),
 		"idx_submissions_created_at idx_submissions_form_held idx_submissions_form_id idx_submissions_held idx_submissions_read idx_submissions_waiting "+
-			"idx_waitlist_entries_email idx_waitlist_entries_waiting idx_waitlist_entries_waitlist_id")
+			"idx_waitlist_entries_email idx_waitlist_entries_leave_key idx_waitlist_entries_owed idx_waitlist_entries_waiting idx_waitlist_entries_waitlist_id")
+}
+
+// TestWhatIsOwedToSignUpsIsReadByAnIndex: when the next is due is asked again and again, so that costs
+// what the owed ones do, however many are on the lists.
+func TestWhatIsOwedToSignUpsIsReadByAnIndex(t *testing.T) { // E58, ORG-AC30
+	t.Parallel()
+	b, path := inFile(t)
+	b.must(second(b.TakeEntry(b.person("s", "w1"), b.limits(5, 0))))
+	for what, ask := range map[string]func(*box) error{
+		"when the next is due": func(w *box) error { _, _, err := w.NextRun(); return err },
+		"which are owed":       func(w *box) error { _, _, err := w.OwedEntries(0); return err },
+		"is one claimed":       func(w *box) error { return second(w.Claimed(b.now)) },
+	} {
+		w, asks := b.working(path)
+		b.must(ask(w))
+		read := 0
+		for _, q := range asks.asked {
+			for _, step := range b.steps(q) {
+				if strings.Contains(step, " waitlist_entries") {
+					read++
+					if !strings.Contains(step, " INDEX idx_waitlist_entries_owed") {
+						t.Errorf("E58 %s: %q goes through more than what is owed", what, step)
+					}
+				}
+				if strings.HasPrefix(step, "USE TEMP B-TREE") {
+					t.Errorf("E58 %s: it sorts them (%s)", what, step)
+				}
+			}
+		}
+		if read == 0 {
+			t.Errorf("%s: no sign-up was read, so this looks at nothing", what)
+		}
+	}
 }
 
 // clones makes so many more of one row, a second later each.

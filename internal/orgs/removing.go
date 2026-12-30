@@ -47,7 +47,10 @@ func (a *Orgs) Remove(id string) error {
 	}
 	r := &removal{done: make(chan struct{}), err: errors.New("the organization could not be removed")}
 	a.removing[id] = r
-	a.mu.Unlock()
+	// It asks for no place any more, and whoever waits for one in it stops.
+	a.needsNone(id)
+	a.free()
+	a.unlock()
 	defer func() {
 		a.mu.Lock()
 		delete(a.removing, id)
@@ -60,6 +63,14 @@ func (a *Orgs) Remove(id string) error {
 		r.err = fmt.Errorf("organization %s: %w", id, r.err)
 	}
 	return r.err
+}
+
+// Removing says whether the organization is being removed: what is under way in it is waited
+// for, and nothing more should be begun.
+func (a *Orgs) Removing(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.removing[id] != nil
 }
 
 // closeForGood returns once the database of an organization that is being removed is not open

@@ -33,7 +33,7 @@ func TestTheChatIsToldOnceHoweverOftenAMessageIsGivenBack(t *testing.T) { // ORG
 			h, box, said := goesOut(t, 9)
 			if withoutEmail {
 				h.in(h.acme, func(s *store.Store) {
-					if _, err := s.DB().Exec("UPDATE forms SET email_to = '' WHERE id = 'f1'"); err != nil {
+					if _, err := s.DB().Exec(support.NoEmail + " AND form_id = 'f1'"); err != nil {
 						t.Fatal(err)
 					}
 				})

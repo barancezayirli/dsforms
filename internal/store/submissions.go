@@ -27,6 +27,10 @@ func (s Submission) QuarantinedSince() time.Time {
 
 // Submission represents a form submission.
 type Submission struct {
+	// SentKey is the digest of the key of a filled-in ready-made form, "" for any other message.
+	// It is written, and read by the taking of a message alone.
+	SentKey string
+
 	ID        string
 	FormID    string
 	Data      map[string]string
@@ -34,6 +38,10 @@ type Submission struct {
 	IP        string
 	Read      bool
 	CreatedAt time.Time
+
+	// LandsElsewhere says, of one that arrives, that its visitor lands on a page of the owner's
+	// own: what the form gives is then for its email alone. No read fills it in.
+	LandsElsewhere bool
 
 	// Quarantine state. Always populated *on a read*: every read path selects
 	// heldColumns and scans through scanHeld, so these mean the same thing

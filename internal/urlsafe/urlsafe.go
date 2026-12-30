@@ -114,6 +114,31 @@ func Root(id string) (root string, ok bool) {
 	return "/o/" + id, true
 }
 
+// Below is what stands behind the root of an organization in a path, "/admin/forms" for
+// "/o/acme/admin/forms". A path that is below none stays as it is.
+func Below(path string) string {
+	rest, below := strings.CutPrefix(path, "/o/")
+	if !below {
+		return path
+	}
+	id, after, cut := strings.Cut(rest, "/")
+	if _, ok := Root(id); !ok || !cut {
+		return path
+	}
+	return "/" + after
+}
+
+// Admins says whether address, as it was typed, is one of the admin's own: "/", /admin and
+// below. service says that the admin of an organization stands below /o/{org}, whatever is
+// typed for the organization; an install has no such address.
+func Admins(address string, service bool) bool {
+	if rest, below := strings.CutPrefix(address, "/o/"); below && service {
+		_, rest, _ = strings.Cut(rest, "/")
+		address = "/" + rest
+	}
+	return address == "/" || address == "/admin" || strings.HasPrefix(address, "/admin/")
+}
+
 // plainID is what stands in an address, a page and a cookie as it is.
 var plainID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
