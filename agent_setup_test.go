@@ -799,6 +799,60 @@ func TestNoWordsOfAnAgentLeadAnywhere(t *testing.T) { // TAG-AC10, E12, E21
 	})
 }
 
+// TestANameOfAFormThatIsTooLongIsRefusedOnThePageAndToAnAgent, where it is new. A form that has one from before can
+// still be saved, and gets no other long one.
+func TestANameOfAFormThatIsTooLongIsRefusedOnThePageAndToAnAgent(t *testing.T) { // TAG-R13, TAG-R5, E15
+	t.Parallel()
+	atBoth(t, func(t *testing.T, b *builds) {
+		most, long := strings.Repeat("ü", 200), strings.Repeat("ü", 201)
+		_, wrong := b.rules().Form(store.Form{Name: long})
+		if len(wrong) == 0 {
+			t.Fatal("TAG-R13 the rules take a name of 201 letters")
+		}
+		says, forms := wrong[0].Text, func() string { return b.value("SELECT count(*) FROM forms") }
+		posts := func(path, name string) answer {
+			at := b.v.root + "/admin/forms/" + path
+			form := filled(t, must(t, b.v.get(at), http.StatusOK), at)
+			form.Set("name", name)
+			return b.v.post(at, form)
+		}
+		was := forms()
+		if a := posts("new", long); a.status != http.StatusOK || !strings.Contains(a.reads(), says) || forms() != was {
+			t.Errorf("TAG-R13 the page of a new form is answered %d, without %q: %.400q", a.status, says, a.reads())
+		}
+		// Whatever else is wrong, the name is what an agent is told of first.
+		b.says("E15", b.asks("create_form", map[string]any{"name": long}), says)
+		if said := b.asks("create_form", map[string]any{"name": long, "title": strings.Repeat("a", 201), "colours": "zz"}); !strings.HasPrefix(strings.TrimPrefix(plainText(said.refused), "[map[text:"), says) {
+			t.Errorf("E15 with more mistakes the agent is told %.400s, want %q first", said.refused, says)
+		}
+		if forms() != was {
+			t.Errorf("E15 there are %s forms, want %s", forms(), was)
+		}
+		b.form("f1")
+		b.says("TAG-R13", b.asks("change_form", map[string]any{"form_id": "f1", "name": long}), says)
+		if a := posts("f1/edit", long); a.status != http.StatusOK || !strings.Contains(a.reads(), says) || !strings.HasPrefix(b.theirs("f1"), "Form f1|") {
+			t.Errorf("TAG-R13 the settings are answered %d, without %q, and the form is %.60s", a.status, says, b.theirs("f1"))
+		}
+		must(t, posts("f1/edit", most), http.StatusFound)
+		b.does("create_form", map[string]any{"name": most})
+
+		old := strings.Repeat("ö", 300)
+		b.in(func(s *store.Store) {
+			if _, err := s.DB().Exec("UPDATE forms SET name = ? WHERE id = 'f1'", old); err != nil {
+				t.Fatal(err)
+			}
+		})
+		must(t, posts("f1/edit", old), http.StatusFound)
+		b.does("change_form", map[string]any{"form_id": "f1", "title": "Ask us"})
+		if a := posts("f1/edit", old+"ö"); a.status != http.StatusOK || !strings.Contains(a.reads(), says) {
+			t.Errorf("TAG-R13 another long name in place of a long one is answered %d", a.status)
+		}
+		if !strings.HasPrefix(b.theirs("f1"), old+"|Ask us|") {
+			t.Errorf("TAG-R13 a form with a long name from before is now %.700s", b.theirs("f1"))
+		}
+	})
+}
+
 // TestAnAgentIsRefusedInTheWordsOfThePages: a tool judges nothing by itself. Each of these is refused by the rules
 // that the pages ask, so the sentence is the same, and nothing is changed.
 func TestAnAgentIsRefusedInTheWordsOfThePages(t *testing.T) { // TAG-R5, TAG-R13, E6

@@ -37,6 +37,14 @@ var leadsSomewhere = map[string][]string{
 		"zz-new.com", "ZZ-NEW.COM", "Zz-New.Com", "Pay at zz-new.com.", "(zz-new.com)", "\u201czz-new.com\u201d", "zz-new.com, now", "zz-new.example/pay", "zz-new.\u0440\u0444", "\u043c\u0430\u0433\u0430\u0437\u0438\u043d.\u0440\u0444",
 		"zz-new.\u4e2d\u56fd", "\u05d7\u05e0\u05d5\u05ea.\u05e7\u05d5\u05dd", "zz-new.\u2665", "\u2764.ws", "i\u2764\ufe0f.ws", "zz-new\u0301.com", "zz_new.com", "1zz.com", "50%.com",
 	},
+	"what the review sent": {
+		"evil.भारत", "evil.कॉम", "हिन्दी.com", "i❤.ws", "пример。рф", "müü。com", "evil\u2024com", "evil\ufe52com", "mallory@localhost", "sms:zz", "skype:zz", "whatsapp:zz", "Write to whatsapp:+4915550100", "Pay at zz-new.{{name}}com first", "evil{{name}}.com/x",
+	},
+	"a full stop of Japanese or Chinese that may be a dot": {
+		"例え。みんな", "例え｡みんな", "evil。中国", "例。中国/x", "例え。comありがとうございました", "お店は例え。みんな です", "例え。みんな、どうぞ", "ありがとうございます。例え。みんな", "例え。ありがとうございます。みんな", "例え。ありがとうございますありがとう。com",
+		"evil。ありがとうございますありがとう", "例え。ありがとうございますありがとうcom", "例え。ありがとうございますありがとう1", "例え。ありがとうございますありがとう/x", "例え。ありがとうございますありがとう:80", "例え。ありがとうございますありがとうрф", "例え.ありがとうございますありがとう", "例え．ありがとうございますありがとう",
+		"例え。{{name}}みんな", "例え。みん\u200bなありがとうございます", "1。ありがとうございますありがとう",
+	},
 	"numbers of a server": {"185.12.4.9", "Pay at 185.12.4.9/pay", "185\uff0e12\uff0e4\uff0e9", "1.2.3.4.5", "\u0967.\u0968.\u0969.\u096a"},
 	"an at sign":          {"boss@zz-new", "boss@zz-new.example", "me@zz", "boss\uff20zz-new", "boss\ufe6bzz-new", "\u05d3@zz"},
 	"a scheme": {"sms:5550100", "SMS:5550100", "skype:boss?call", "tel:+495550100", "mailto:boss", "javascript:alert(1)", "whatsapp:zz", "x-zz:zz", "sms\uff1a5550100", "https:zz-new", "http://zz", "http:// zz", "ftp://zz-new",
@@ -53,6 +61,9 @@ var ordinary = map[string][]string{
 	"Spanish": {"\u00a1Hola {{name}}! Aqu\u00ed est\u00e1.", "\u00bfTe gusta? \u00a1Gracias!", "Abierto de 9:30 a 17:00."},
 	"Hebrew":  {"\u05e9\u05dc\u05d5\u05dd {{name}}, \u05d4\u05e0\u05d4 \u05d4\u05de\u05d7\u05d9\u05e8\u05d5\u05df.", "\u05e4\u05ea\u05d5\u05d7 9:30 \u05e2\u05d3 17:00."},
 	"Persian": {"\u0645\u0646 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645."},
+	"Japanese": {"サービスをご利用いただきありがとうございます。メニューはこちらでご覧になれます。スタッフ一同お待ちしております。", "{{name}} 様\n\nこちらが価格表です。ご確認のほどよろしくお願いいたします。ご不明な点がございましたらお気軽にお問い合わせください！",
+		"ありがとうございます｡メニューはこちらでご覧になれます｡", "営業時間は 9:30 から 17:00 です。"},
+	"Chinese": {"感谢您填写我们的表格。我们会在一个工作日内回复您。如有任何问题请随时与我们联系。", "謝謝您的來信，我們已經收到。我們的同事會盡快與您取得聯絡，請稍候。期待很快與您再次見面並提供協助。"},
 	"signs":   {"Thank you \u2764\ufe0f", "\U0001F468\u200d\U0001F469\u200d\U0001F467 boxes", "Tea \u2665 boxes", "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F", ""},
 }
 
@@ -106,6 +117,24 @@ func TestAnOrdinaryTextOfAnAgentIsTaken(t *testing.T) { // TAG-R5, TAG-AC10
 	for text, instead := range refusedThoughHonest {
 		if said := setup.NoAddresses(instead); len(said) > 0 {
 			t.Errorf("TAG-R5 %q, written for %q, is refused: %s", instead, text, said[0].Text)
+		}
+	}
+}
+
+// TestTheRunBehindAFullStopOfJapaneseOrChinese is what tells a sentence from an address: no ending of an address has
+// more than ten letters of these scripts.
+func TestTheRunBehindAFullStopOfJapaneseOrChinese(t *testing.T) { // TAG-AC10, E21
+	t.Parallel()
+	for _, dot := range []string{"\u3002", "\uff61"} {
+		for _, letter := range []string{"あ", "ア", "字", "国"} {
+			for _, behind := range []string{"", " x", dot, "、", "！", "\n"} {
+				for n := 1; n <= 14; n++ {
+					text := "例え" + dot + strings.Repeat(letter, n) + behind
+					if refused := len(setup.NoAddresses(text)) > 0; refused != (n <= 10) {
+						t.Errorf("TAG-AC10 %q, with %d letters behind the full stop, is refused: %v", text, n, refused)
+					}
+				}
+			}
 		}
 	}
 }
