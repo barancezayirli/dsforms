@@ -59,3 +59,22 @@ for (const scripts of [true, false]) {
     await expect(page.getByText(/try again|went wrong/i)).toHaveCount(0);
   });
 }
+
+test('org.suspended: the card, its buttons and the line at its foot are as wide and as far apart as drawn', async ({ hosted, browserOf, allowStatus }) => {
+  allowStatus(403);
+  hosted.suspends(first);
+  const page = await (await browserOf(people.owner)).newPage();
+  const box = async (name: string | RegExp, role: 'link' | 'button' = 'link') => (await page.getByRole(role, { name }).boundingBox())!;
+  for (const width of [768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(hosted.at(first, '/admin'));
+    expect((await page.locator('.bare .card').boundingBox())!.width, `the card at ${width}`).toBe(430);
+    const [writes, takes] = [await box('Write to us'), await box('Export everything')];
+    expect(takes.y - writes.y - writes.height, `between the buttons at ${width}`).toBeCloseTo(18, 0);
+    const foot = { change: page.getByRole('link', { name: 'Change organization' }), out: page.getByRole('button', { name: 'Sign out' }) };
+    for (const [name, one] of Object.entries(foot)) {
+      await expect(one, `${name} at ${width}`).toHaveCSS('font-size', '13px');
+      await expect(one, `${name} at ${width}`).toHaveCSS('font-weight', '400');
+    }
+  }
+});

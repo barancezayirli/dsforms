@@ -526,6 +526,26 @@ func TestWhoIsToldOfADeedIsSettledAtTheDeed(t *testing.T) { // LCH-R11, design E
 	r.stops()
 }
 
+// TestWhoIsNoOwnerAnyMoreIsNotTold of a deed whose email waited for the mail server, and whoever still is, is.
+func TestWhoIsNoOwnerAnyMoreIsNotTold(t *testing.T) { // LCH-R11, design E9
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.tells = true
+	f.joins(0, "zz-ben", service.Owner)
+	f.answers(func(string) error { return errors.New("451 later") })
+	r := f.starts(setup{})
+	f.suspends(0)
+	r.turn()
+	f.becomes(0, "zz-ben", service.Admin)
+	f.answers(nil)
+	for range 6 {
+		f.later(f.now().Add(30 * time.Minute))
+		r.turn()
+	}
+	f.is("design E9 with Ben an admin these are told", strings.Join(f.ofDeeds(), ", "), "zz-ada: suspended")
+	r.stops()
+}
+
 // TestADeedIsToldOnceWhereverItStandsInTheLog: an email that went has its name by its deed, and not by how many lines
 // are before it.
 func TestADeedIsToldOnceWhereverItStandsInTheLog(t *testing.T) { // LCH-R11, design E9

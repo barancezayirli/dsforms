@@ -483,7 +483,8 @@ func (v *visitor) hasNoMenu(what string, a answer, name string) {
 	back, menu := false, []string{}
 	for _, el := range a.elements {
 		class, to := " "+el.attr("class")+" ", el.attr("href")
-		if el.name == "nav" || el.name == "aside" || el.attr("role") == "search" {
+		legal := strings.Contains(class, " legal-links ") // to the terms and the privacy page
+		if el.name == "nav" && !legal || el.name == "aside" || el.attr("role") == "search" {
 			menu = append(menu, "<"+el.name+class+">")
 		}
 		if el.name == "a" && strings.HasPrefix(to, v.root+"/admin") && isSuspendedPage(v.get(to), name) {
@@ -497,7 +498,7 @@ func (v *visitor) hasNoMenu(what string, a answer, name string) {
 	if len(menu) > 0 {
 		v.t.Errorf("design E6 %s has these of the menu, or that are closed: %q", what, menu)
 	}
-	if strings.HasPrefix(what, "organization/") && (!back || !strings.Contains(saidBy(a), name+" is suspended")) {
+	if (strings.HasPrefix(what, "organization/") || what == "account") && (!back || !strings.Contains(saidBy(a), name+" is suspended")) {
 		v.t.Errorf("design E6 %s should say that %s is suspended, and lead back to that page (%v): %.300q", what, name, back, saidBy(a))
 	}
 }
@@ -515,6 +516,7 @@ func TestWhatGoesOnOfASuspendedOrganizationStandsByItself(t *testing.T) { // LCH
 		"organization/delete":                  must(t, ada.get(ada.root+removePage), http.StatusOK),
 		"organization/delete, a name mistyped": must(t, ada.lands(ada.post(ada.typesName(plainly(ada.get(ada.root+removePage)), "zz"))), http.StatusOK),
 	}
+	pages["account"] = must(t, ada.get(ada.root+"/admin/account"), http.StatusOK)
 	first := ada.get(ada.root + "/admin")
 	pages["Change organization, with no other"] = must(t, ada.get(first.link(t, "Change organization")), http.StatusOK)
 	for what, a := range pages {
@@ -571,4 +573,50 @@ func TestAnAnswerToAnEmailOfOursReachesUs(t *testing.T) { // LCH-R11, email.serv
 	if others == 0 {
 		t.Error("no email of an organization went out, so this doesn't tell the two apart")
 	}
+}
+
+// TestThePagesOfPayingAreClosedWhileItIsSuspended: they are there with Stripe alone, so the lists above can't have them.
+// Nothing is begun or changed at Stripe by them, whose news are heard as ever. "Choose this" on the website leads its owner
+// to the closed page, and to the plan once it is restored.
+func TestThePagesOfPayingAreClosedWhileItIsSuspended(t *testing.T) { // LCH-R14, LCH-AC11, LCH-R2, design E6
+	t.Parallel()
+	c := aCounter(t, aMarchDay)
+	ada, name, ways := c.owner(), c.nameOf(c.acme), c.waysToPay()
+	choose := must(t, c.browser().get(thePrices), http.StatusOK).cardOf(t, "Small").link(t, "Choose this")
+	c.suspends(c.acme)
+	asked := len(c.stripe.Asked())
+	for route := range c.addressesOfPaying() { // with those that are added later
+		if strings.HasSuffix(route, "/*") {
+			ways[route] = "/admin/plan/never"
+		}
+		path := ways[route]
+		if path == "" {
+			t.Errorf("LCH-AC11 nobody said how %s is called: add it to waysToPay", route)
+			continue
+		}
+		a := answer{}
+		if strings.HasPrefix(route, "POST ") {
+			a = ada.post(ada.root+path, url.Values{})
+		} else {
+			a = ada.get(ada.root + path)
+		}
+		if !isSuspendedPage(a, name) {
+			t.Errorf("LCH-AC11 %s is answered %d, to %q: %.200q; want 403 and that it is suspended", route, a.status, a.to, saidBy(a))
+		}
+	}
+	if a := ada.lands(ada.get(choose)); !isSuspendedPage(a, name) {
+		t.Errorf("LCH-AC11 \"Choose this\" is answered %d: %.200q; want 403 and that it is suspended", a.status, saidBy(a))
+	}
+	for _, one := range c.stripe.Asked()[asked:] {
+		if one.Method != http.MethodGet {
+			t.Errorf("LCH-R14 Stripe is asked for %s %s", one.Method, one.Path)
+		}
+	}
+	c.alsoSells("huge", "Huge", 9900, ofBig)
+	if len(c.stripe.News()) == 0 {
+		t.Error("Stripe has no news, so this doesn't show that they are heard")
+	}
+	c.hearsFrom(c.stripe)() // each is answered 200
+	c.restores(c.acme)
+	c.before("LCH-R2 restored", plainly(must(t, ada.lands(ada.get(choose)), http.StatusOK)), c.acme, "small")
 }
