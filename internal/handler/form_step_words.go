@@ -25,7 +25,7 @@ const (
 
 	addressChanged = "This address was changed in the meantime. "                         // not drawn; only of a page that said what it showed
 	addressAgain   = "Nothing was saved. Press Save changes again to use what you typed." // not drawn
-	addressNow     = "It is %s now. "                                                     // not drawn
+	addressNow     = "It is %s now."                                                      // not drawn
 	addressGone    = "It is empty now. "                                                  // not drawn
 
 	noHTTPS       = setup.NoHTTPS

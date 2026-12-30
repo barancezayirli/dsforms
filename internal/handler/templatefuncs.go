@@ -58,6 +58,7 @@ func TemplateFuncs() template.FuncMap {
 		"unmarked":         unmarked,
 		"breakBeforeAt":    breakBeforeAt,
 		"breakAddress":     breakAddress,
+		"readableEmail":    readableEmail,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,

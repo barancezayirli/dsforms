@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // An address that somebody else chose, as it is read by whoever is asked about it: as it is
@@ -18,19 +19,23 @@ import (
 // as one, its path and query are escaped as they are sent, and no sign turns a text round or
 // takes no room.
 
-// readableAddress is a web or email address as it is shown. Nothing is sent to what it gives.
+// readableAddress is a web address as it is shown. Nothing is sent to what it gives.
 func readableAddress(address string) string {
-	before, rest, web := strings.Cut(address, "://")
-	switch {
-	case web:
-		end := strings.IndexAny(rest, "/?#\\")
-		if end < 0 {
-			end = len(rest)
-		}
-		at := strings.LastIndex(rest[:end], "@") + 1
-		return before + "://" + escaped(rest[:at]) + asciiHost(unescapedHost(rest[at:end])) + escaped(rest[end:])
-	case strings.Contains(address, "@"):
-		at := strings.LastIndex(address, "@") + 1
+	before, rest, whole := strings.Cut(address, "://")
+	if !whole { // a path
+		return escaped(address)
+	}
+	end := strings.IndexAny(rest, "/?#\\")
+	if end < 0 {
+		end = len(rest)
+	}
+	at := strings.LastIndex(rest[:end], "@") + 1
+	return before + "://" + escaped(rest[:at]) + asciiHost(unescapedHost(rest[at:end])) + escaped(rest[end:])
+}
+
+// readableEmail is that of an email address, whatever stands before its "@".
+func readableEmail(address string) string {
+	if at := strings.LastIndex(address, "@") + 1; at > 0 {
 		end := strings.IndexAny(address[at:], "> ")
 		if end < 0 {
 			end = len(address) - at
@@ -43,6 +48,14 @@ func readableAddress(address string) string {
 		}
 		return r
 	}, address)
+}
+
+// readableTarget is where a step leads, by its kind.
+func readableTarget(step store.Step) string {
+	if step.Kind == store.StepEmail {
+		return readableEmail(step.Target)
+	}
+	return readableAddress(step.Target)
 }
 
 // unescapedHost is the name of a server as whoever calls a web address reads it: with its "%"
@@ -78,7 +91,7 @@ const mostLetters = 5
 // sign can pass for another, or for none.
 func otherLetters(address string) string {
 	at := strings.LastIndex(address, "@")
-	if at < 0 || strings.Contains(address, "://") {
+	if at < 0 {
 		return ""
 	}
 	var found []string
@@ -100,7 +113,7 @@ func otherLetters(address string) string {
 	return hasOtherLetters + strings.Join(found, ", ")
 }
 
-// withLetters is a sentence about an address, with that line after it.
+// withLetters is a sentence about an email address, with that line after it.
 func withLetters(said, address string) string {
 	if line := otherLetters(address); line != "" {
 		return said + " " + line + "."
