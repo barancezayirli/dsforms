@@ -38,10 +38,16 @@ func scanMembership(sc dbconn.RowScanner) (m Membership, err error) {
 
 // Role is what somebody is in an organization now. Ask it at each request, and never keep it.
 // It is ErrNotFound for anybody who is no member, and where there is no such organization.
-func (m *Main) Role(organization, userID string) (Role, error) {
-	role, err := roleIn(m.db.QueryRow, organization, userID)
-	if err != nil {
+// suspended, where one is given, says whether the organization is.
+func (m *Main) Role(organization, userID string, suspended ...*bool) (Role, error) {
+	var role Role
+	var shut bool
+	if err := m.db.QueryRow("SELECT m.role, "+isSuspended+" FROM members m LEFT JOIN organizations o ON o.id = m.organization_id "+
+		"WHERE m.organization_id = ? AND m.user_id = ?", organization, userID).Scan(&role, &shut); err != nil {
 		return "", fmt.Errorf("role: %w", err)
+	}
+	for _, one := range suspended {
+		*one = shut
 	}
 	return role, nil
 }

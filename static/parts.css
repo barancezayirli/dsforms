@@ -426,6 +426,7 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare { min-height: 100vh; display: grid; place-items: center; padding: 28px 16px; }
 /* Whatever a person or an app chose wraps where it stands. */
 .bare-box { width: min(380px, 100%); min-width: 0; overflow-wrap: anywhere; }
+.bare-box-mid { width: min(430px, 100%); }
 .bare-box-wide { width: min(520px, 100%); }
 .bare-brand { justify-content: center; gap: 10px; margin-bottom: 2px; }
 .bare-brand .brand-mark { width: 30px; height: 30px; }
@@ -437,13 +438,12 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 /* Between two of them in the foot: room for the ring of the focus. */
 .bare-dot { margin-inline: 6px 2px; }
 /* What else a page offers, under its main button. */
-.bare-more { margin-top: 8px; }
-@media (min-width: 768px) {
-  .bare-more { margin-top: 18px; }
-}
-/* The page of a suspended organization: a wider card, and two links at its foot, 12 apart with the
-   dot between them. Their height is a button's, so that a finger still hits them. */
-.bare-box:has(> form.bare-foot) { width: min(430px, 100%); }
+.bare-more { margin-top: 18px; }
+/* The way back from a page that stands by itself is as high as a finger. */
+.bare-back { display: inline-flex; align-items: center; min-height: 44px; }
+/* The page of a suspended organization: an address stands whole where it fits a line, and two links at its
+   foot are 12 apart with the dot between them. Their height is a button's, so that a finger still hits them. */
+.bare-box-mid .empty p strong { display: inline-block; max-width: 100%; }
 form.bare-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 4px; }
 form.bare-foot .btn.link { margin: 0; padding-inline: 0; font-size: 13px; font-weight: 400; }
 form.bare-foot .bare-dot { margin: 0; }

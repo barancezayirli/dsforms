@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -98,14 +99,18 @@ type Base struct {
 	// the hosted service with payments sets it.
 	Owed func(root string) (map[string]any, error)
 
-	// Closed is the name of the organization while it is suspended, "" while it is not. Its pages that
-	// are still answered stand by themselves then. Only the hosted service sets it.
-	Closed func() (string, error)
-
 	// Everyone is what everybody who signs in may do, whatever their role:
 	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
 	// the role that the front door read for the request decides.
 	Everyone roles.Who
+}
+
+type suspendedKey struct{}
+
+// WithSuspended says of a request that it is for a page of a suspended organization, which has this name:
+// its pages that are still answered stand by themselves. Only the hosted service's front door says it.
+func WithSuspended(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, suspendedKey{}, name)
 }
 
 // Switching is where somebody can go from the organization they are in.
@@ -301,17 +306,10 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		data.Degraded = data.Degraded || !whole
 	}
 
-	if b.Closed != nil {
-		name, err := b.Closed()
-		if err != nil {
-			log.Printf("page: whether it is suspended: %v", err)
-			data.Degraded = true
-		}
-		// What else the pages of an organization have leads to what is closed.
-		if name != "" {
-			data.ByItself, data.Shut = true, name
-			return data
-		}
+	// What else the pages of an organization have leads to what is closed while it is suspended.
+	if name, _ := r.Context().Value(suspendedKey{}).(string); name != "" {
+		data.ByItself, data.Shut = true, name
+		return data
 	}
 
 	// The page that puts it right says it all itself.

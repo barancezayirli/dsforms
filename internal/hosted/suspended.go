@@ -38,15 +38,6 @@ func IsSuspended(main *service.Main, organization string) (bool, error) {
 	return !is.At.IsZero(), nil
 }
 
-// SuspendedName is the name of a suspended organization, "" of any other.
-func SuspendedName(main *service.Main, organization string) (string, error) {
-	if is, err := IsSuspended(main, organization); err != nil || !is {
-		return "", err
-	}
-	of, err := main.Organization(organization)
-	return of.Name, err
-}
-
 // ShutPage answers for any page of a suspended organization (org.suspended, design E6): nothing of it is
 // shown or done. An owner can write to us and take everything along, anybody else is told whom to ask, and
 // the reason, which went by email, is on neither.

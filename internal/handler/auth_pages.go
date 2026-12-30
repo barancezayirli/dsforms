@@ -88,5 +88,5 @@ type DeleteQuestion struct {
 }
 
 // OwnedAlone is an organization that somebody is the only owner of, its people, and the question
-// before deleting it.
+// before deleting it. Members is "" where its page is closed, as nobody else can be made an owner then.
 type OwnedAlone struct{ Name, Members, Delete string }
