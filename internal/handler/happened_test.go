@@ -71,6 +71,7 @@ func TestTryAgainIsAnsweredByWhatIsSoAsItIsNoted(t *testing.T) { // ACT-AC13, E7
 		"removed":           {"DELETE FROM steps", "error", "This step was removed. Nothing was sent.", ""},
 		"done by another":   {"UPDATE runs SET state = 'done', why = '', said = 'Sent'", "success", "It was sent before.", ""},
 		"asked by another":  {"UPDATE runs SET state = 'waits', why = '', said = '', ended_at = ''", "success", "It is being sent already.", ""},
+		"its tag is gone":   {"UPDATE steps SET only_tag = 'sales lead', on_for_tag = 1, is_on = 0; UPDATE runs SET for_tag = 1", "error", "Nothing was sent.", ""},
 		"marked as spam":    {"", "", "", ""},
 		"deleted meanwhile": {"DELETE FROM submissions", "", "", ""},
 		"tried by another, and failed": {"UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', tries = 5", "error", "It was tried just now and failed.",

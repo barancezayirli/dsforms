@@ -23,20 +23,29 @@ import (
 //	/admin/forms/{form}/freebie/turn-down   takes the link that waits away, and nothing else
 
 const (
-	oldGuide = "https://boxworks.example/old-guide"
-	newGuide = "https://files.example.net/lists/2027?of=boxes&for=you#prices"
-	untilYou = "until you turn it on"
-	dropIt   = "Remove this link" // beside the "Remove" of what is given now
-	turnOn   = itsFreebie + "/turn-on"
-	turnDown = itsFreebie + "/turn-down"
+	oldGuide  = "https://boxworks.example/old-guide"
+	newGuide  = "https://files.example.net/lists/2027?of=boxes&for=you#prices"
+	untilYou  = "until you turn it on"
+	dropIt    = "Remove this link" // beside the "Remove" of what is given now
+	boxPrices = "Box prices"       // which visitors read for the new one
+	itsHour   = "Dec 3, 10:15"     // when it was set
+	goesToo   = "The link that waits is taken away too."
+	turnOn    = itsFreebie + "/turn-on"
+	turnDown  = itsFreebie + "/turn-down"
 )
 
 // linkWaits has an agent set a link for a form, which can give nothing yet.
 func linkWaits(t *testing.T, s *store.Store, form, link string) {
 	t.Helper()
-	if _, err := s.DB().Exec(`INSERT INTO freebies (form_id, id, link, name, subject, body, since, link_waits, link_by)
-		VALUES (?, ? || '-gift', '', '', 'Yours', 'Here', '2026-12-02 09:00:00', ?, ?)
-		ON CONFLICT (form_id) DO UPDATE SET link_waits = excluded.link_waits, link_by = excluded.link_by`, form, form, link, formBuilder); err != nil {
+	linkWaitsAs(t, s, form, link, boxPrices)
+}
+
+// linkWaitsAs is that with the name that visitors are to read, "" for none.
+func linkWaitsAs(t *testing.T, s *store.Store, form, link, name string) {
+	t.Helper()
+	if _, err := s.DB().Exec(`INSERT INTO freebies (form_id, id, link, name, subject, body, since, link_waits, link_name, link_by, link_at)
+		VALUES (?, ? || '-gift', '', '', 'Yours', 'Here', '2026-12-02 09:00:00', ?, ?, ?, '2026-12-03 10:15:00')
+		ON CONFLICT (form_id) DO UPDATE SET link_waits = excluded.link_waits, link_name = excluded.link_name, link_by = excluded.link_by, link_at = excluded.link_at`, form, form, link, name, formBuilder); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -68,7 +77,7 @@ func TestThePageOfTheFreebieHasTheLinkThatWaits(t *testing.T) { // TAG-R6, E9, E
 			plainly(v.get(itsFreebie)).saysNone(t, "TAG-R6", untilYou, turnItOn)
 			linkWaits(t, s, "f1", newGuide)
 			page := plainly(must(t, v.get(itsFreebie), http.StatusOK))
-			page.saysAll(t, "E12 "+what, newGuide, "Added by "+formBuilder, untilYou)
+			page.saysAll(t, "E12 "+what, newGuide, "Name on the page "+boxPrices, "Added by "+formBuilder, "When "+itsHour, untilYou)
 			for name, to := range map[string]string{turnItOn: turnOn, dropIt: turnDown} {
 				if on := page.buttonOf(name); on == nil || on.action != to || !strings.EqualFold(on.method, "post") {
 					t.Errorf("E12 %q sends %+v, want a post to %s; the buttons are %q", name, on, to, buttonsOf(mainOf(page)))
@@ -94,6 +103,77 @@ func TestThePageOfTheFreebieHasTheLinkThatWaits(t *testing.T) { // TAG-R6, E9, E
 	}
 }
 
+// TestALinkWithoutANameSaysSo: visitors read its address then, and not the name of what is given now. A file from
+// elsewhere can lack the time as well.
+func TestALinkWithoutANameSaysSo(t *testing.T) { // TAG-R6, E9, E12
+	t.Parallel()
+	for what, gives := range givesFirst {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			r, s := testRouter(t)
+			v := admin(t, r)
+			aForm(t, s, "f1", "Quote request")
+			gives(t, s)
+			linkWaitsAs(t, s, "f1", newGuide, "")
+			if _, err := s.DB().Exec("UPDATE freebies SET link_at = ''"); err != nil {
+				t.Fatal(err)
+			}
+			page := plainly(must(t, v.get(itsFreebie), http.StatusOK))
+			page.saysAll(t, "E12 "+what, newGuide, "Added by "+formBuilder)
+			for _, never := range []string{"Name on the page The guide", "Name on the page Price list", "Jan 1, 00:00", "When Added", "When Turn"} {
+				if strings.Contains(page.reads(), never) {
+					t.Errorf("E12 a link without a name says %q: %.500q", never, mainOf(page).reads())
+				}
+			}
+			v.lands(v.press(page, turnItOn, nil))
+			if f, err := s.Freebie("f1"); err != nil || f.Link != newGuide || f.Name != "" {
+				t.Errorf("E12 it gives %+v, %v; want the link, called by its address", f, err)
+			}
+			if _, _, at := isGiven(t, r, 1, "f1", "name=Ada&message=boxes"); strings.Contains(at.words, "The guide") || strings.Contains(at.words, "Price list") || !slices.Contains(hrefsOf(at), newGuide) {
+				t.Errorf("E12 a visitor reads the name of what was given before: %q", at.words)
+			}
+		})
+	}
+}
+
+// TestRemovingAFreebieTakesTheLinkThatWaits, and says so before.
+func TestRemovingAFreebieTakesTheLinkThatWaits(t *testing.T) { // TAG-R6, E12
+	t.Parallel()
+	for what, gives := range givesFirst {
+		if what == "nothing" { // which can't be removed
+			continue
+		}
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			r, s := testRouter(t)
+			v := admin(t, r)
+			aForm(t, s, "f1", "Quote request")
+			gives(t, s)
+			asked := func() (page answer, text string) {
+				page = v.get(itsFreebie)
+				remove := page.buttonOf("Remove")
+				if remove == nil {
+					t.Fatalf("ACT-AC34 the page has the buttons %q", buttonsOf(mainOf(page)))
+				}
+				_, text = questionBefore(page, remove.action)
+				return page, text
+			}
+			if _, text := asked(); strings.Contains(text, "waits") || !strings.Contains(text, "no longer get it") {
+				t.Errorf("E12 with none that waits it is asked %q", text)
+			}
+			linkWaits(t, s, "f1", newGuide)
+			page, text := asked()
+			if !strings.Contains(text, "no longer get it") || strings.Count(text, goesToo) != 1 {
+				t.Errorf("E12 it is asked %q, want %q in it", text, goesToo)
+			}
+			v.lands(v.press(page, "Remove", nil))
+			if now := plainly(v.get(itsFreebie)); givenBy(t, s, "f1") != "none" || waitsAt(t, s, "f1") != "" || now.buttonOf(turnItOn) != nil {
+				t.Errorf("E12 removed, the form gives %.100q, and %q waits", givenBy(t, s, "f1"), waitsAt(t, s, "f1"))
+			}
+		})
+	}
+}
+
 // TestAFalseLinkIsReadAsOne, as the address of a step is.
 func TestAFalseLinkIsReadAsOne(t *testing.T) { // TAG-AC9, E9
 	t.Parallel()
@@ -103,9 +183,11 @@ func TestAFalseLinkIsReadAsOne(t *testing.T) { // TAG-AC9, E9
 	for _, tc := range foreign {
 		if _, link, _ := strings.Cut(tc.step, " "); tc.host != "" {
 			linkWaits(t, s, "f1", link)
-			if page := plainly(v.get(itsFreebie)); !strings.Contains(page.reads(), tc.reads) {
+			page := plainly(v.get(itsFreebie))
+			if !strings.Contains(page.reads(), tc.reads) {
 				t.Errorf("E9 the page does not say %q: %.600q", tc.reads, mainOf(page).reads())
 			}
+			saysNoneOf(t, "the page", link, mainOf(page))
 		}
 	}
 }
@@ -149,8 +231,8 @@ func TestVisitorsGetTheOldOneUntilTheClick(t *testing.T) { // TAG-R6, E12
 				t.Errorf("TAG-R6 turned on, %s says %q, and %q waits", done.path, notices(done), waitsAt(t, s, "f1"))
 			}
 			_, _, at := isGiven(t, r, 2, "f1", typed)
-			if !slices.Contains(hrefsOf(at), newGuide) {
-				t.Errorf("TAG-R6 turned on, a visitor gets %q", hrefsOf(at))
+			if !slices.Contains(hrefsOf(at), newGuide) || !strings.Contains(at.words, boxPrices) || strings.Contains(at.words, "The guide") {
+				t.Errorf("TAG-R6 turned on, a visitor gets %q, and reads %q", hrefsOf(at), at.words)
 			}
 			if first != nil { // as whenever a freebie is replaced
 				if again := first.get(kept); !slices.Contains(hrefsOf(again), newGuide) || slices.Contains(hrefsOf(again), oldGuide) {
@@ -211,11 +293,31 @@ func TestOnlyTheLinkThatWasShownIsGiven(t *testing.T) { // TAG-R6, E9, E12
 	stays("the page is saved", v.get(itsFreebie))
 
 	v.lands(v.press(a, turnItOn, nil))
-	if f, err := s.Freebie("f1"); err != nil || f.Link != newer || f.Name != "The guide" || f.Subject != "Your freebie" {
+	if f, err := s.Freebie("f1"); err != nil || f.Link != newer || f.Name != boxPrices || f.Subject != "Your freebie" {
 		t.Errorf("TAG-R6 pressed on the page that shows it, the form gives %+v, %v", f, err)
 	}
 	if waitsAt(t, s, "f2") == "" {
 		t.Error("TAG-R6 the link of another form waits no more")
+	}
+}
+
+// TestALinkWithAnotherNameIsShownFirst: the name is what visitors are to believe of it.
+func TestALinkWithAnotherNameIsShownFirst(t *testing.T) { // TAG-R6, E9
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	aForm(t, s, "f1", "Quote request")
+	givesLink(t, s, "f1", oldGuide, "The guide")
+	linkWaits(t, s, "f1", newGuide)
+	page, was := v.get(itsFreebie), givenBy(t, s, "f1")
+	linkWaitsAs(t, s, "f1", newGuide, "Your bank")
+	a := plainly(v.lands(v.press(page, turnItOn, nil)))
+	if givenBy(t, s, "f1") != was || !saysChanged.MatchString(notices(a)) || !strings.Contains(a.reads(), "Name on the page Your bank") {
+		t.Errorf("TAG-R6 with another name since, the page says %q, and the form gives %q: %.400q", notices(a), givenBy(t, s, "f1"), mainOf(a).reads())
+	}
+	v.lands(v.press(a, turnItOn, nil))
+	if f, err := s.Freebie("f1"); err != nil || f.Link != newGuide || f.Name != "Your bank" {
+		t.Errorf("TAG-R6 pressed on the page that shows it, the form gives %+v, %v", f, err)
 	}
 }
 
@@ -297,6 +399,17 @@ func TestAPersonSaysNoToALink(t *testing.T) { // TAG-R6, E9, E12
 			linkWaits(t, s, "f1", newGuide)
 			page := v.get(itsFreebie)
 			a := v.press(page, dropIt, nil)
+			// Where nothing is given nothing stays, and the question does not say that something does.
+			_, box := questionBefore(page, turnDown)
+			stays, says := "What the form gives now stays.", "The form gives nothing until you add a freebie."
+			if what == "nothing" {
+				stays, says = says, stays
+			}
+			for where, text := range map[string]string{"the box": box, "the page that asks": mainOf(plainly(a)).reads()} {
+				if !strings.Contains(text, stays) || strings.Contains(text, says) {
+					t.Errorf("E12 %s says %q, want %q in it", where, text, stays)
+				}
+			}
 			if a.to == "" { // it may ask first
 				yes := buttonsOf(mainOf(a))
 				if len(yes) != 1 {

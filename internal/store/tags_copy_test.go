@@ -31,6 +31,9 @@ func (b *box) withTags() {
 	b.tags("spam", "sales lead")
 	b.marked("spam")
 	b.must(b.RunDone(b.claims("m1", StepEmail).ID, "Sent", b.now))
+	if given, err := b.Freebie("f1"); err != nil || given.LinkName != "The new guide" || given.LinkAt.IsZero() {
+		b.t.Fatalf("TAG-R6 the link that waits is %+v, %v; want its name and its time", given, err)
+	}
 }
 
 // all that is new, as the store says it.

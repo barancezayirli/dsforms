@@ -248,10 +248,14 @@ func TestAnIDOfWhatWaitsIsNone(t *testing.T) { // ORG-AC19, E7
 			continue
 		}
 		routes++
-		compare(name, says(method, path, nil))
+		var sent url.Values
+		if strings.HasSuffix(route, "/tag") {
+			sent = url.Values{"add": {"sales lead"}} // or it is refused for that
+		}
+		compare(name, says(method, path, sent))
 	}
-	if routes != 6 {
-		t.Errorf("%d routes take the id of a message or a person, want 6: a new one needs its place in this test", routes)
+	if routes != 7 {
+		t.Errorf("%d routes take the id of a message or a person, want 7: a new one needs its place in this test", routes)
 	}
 	ticked := url.Values{"ids": {"{ID}"}}
 	for name, ask := range map[string]func(id string) string{

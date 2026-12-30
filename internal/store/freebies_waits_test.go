@@ -16,6 +16,8 @@ import (
 const (
 	oldLink = "https://boxworks.example/old"
 	newLink = "https://files.example.net/lists/2027?of=boxes#prices"
+	// priceName is what visitors read for the new one.
+	priceName = "Box prices"
 )
 
 // givesBefore are the things a form can give while a link waits.
@@ -36,9 +38,12 @@ func (b *box) givesLink(form, link string) {
 // linkWaits has an agent set a link for a form that has a row for it, and gives what a page shows.
 func (b *box) linkWaits(form, link string) Freebie {
 	b.t.Helper()
-	b.must(second(b.DB().Exec("UPDATE freebies SET link_waits = ?, link_by = ? WHERE form_id = ?", link, anAgent, form)))
+	b.must(second(b.DB().Exec("UPDATE freebies SET link_waits = ?, link_name = ?, link_by = ?, link_at = ? WHERE form_id = ?", link, priceName, anAgent, stamp(b.now), form)))
 	f, err := b.Freebie(form)
 	b.must(err)
+	if f.LinkName != priceName || !f.LinkAt.Equal(b.now) {
+		b.t.Errorf("TAG-R6 the link that waits is called %q, from %v; want %q, from %v", f.LinkName, f.LinkAt, priceName, b.now)
+	}
 	return f
 }
 
@@ -54,7 +59,7 @@ func TestALinkThatWaitsIsGivenOnceAPersonTurnsItOn(t *testing.T) { // TAG-R6, E1
 			shown := b.linkWaits("f1", newLink)
 			b.comes("m1", 9)
 			b.must(b.SaveFreebie(Freebie{FormID: "f2", Name: "theirs.pdf", Subject: "S", Text: "T"}, strings.NewReader("theirs, again")))
-			if f, err := b.Freebie("f2"); err != nil || f.LinkWaits == "" || f.LinkBy != anAgent {
+			if f, err := b.Freebie("f2"); err != nil || f.LinkWaits == "" || f.LinkBy != anAgent || f.LinkName != priceName || f.LinkAt.IsZero() || f.Name != "theirs.pdf" {
 				t.Errorf("TAG-R6 a person saves a file while one waits: %+v, %v; want it to wait still", f, err)
 			}
 			theirs := b.holds("f2")
@@ -64,11 +69,11 @@ func TestALinkThatWaitsIsGivenOnceAPersonTurnsItOn(t *testing.T) { // TAG-R6, E1
 			}
 			now, err := b.Freebie("f1")
 			b.must(err)
-			if now.Link != newLink || now.LinkWaits != "" || now.LinkBy != "" || now.ID != shown.ID || now.Size != 0 || now.Subject != shown.Subject || now.Text != shown.Text {
+			if now.Link != newLink || now.LinkWaits != "" || now.LinkBy != "" || now.LinkName != "" || !now.LinkAt.IsZero() || now.ID != shown.ID || now.Size != 0 || now.Subject != shown.Subject || now.Text != shown.Text {
 				t.Errorf("TAG-R6 turned on it is %+v; want the link that waited, and the rest of %+v", now, shown)
 			}
-			if name := map[string]string{"nothing": "", "a link": "The guide", "a file": ""}[before]; now.Name != name {
-				t.Errorf("E12 the link is called %q, want %q", now.Name, name)
+			if now.Name != priceName {
+				t.Errorf("E12 the link is called %q, want %q, which was given for it", now.Name, priceName)
 			}
 			b.nothingIsLeft("once the link is given")
 			b.want("TAG-R6 the other form", b.holds("f2"), theirs)
@@ -101,8 +106,10 @@ func TestOnlyTheLinkThatWasShownIsTurnedOn(t *testing.T) { // TAG-R6, E9, E12
 			for what, one := range map[string]Freebie{
 				"the one from before":         shown,
 				"none":                        {FormID: "f1"},
-				"the one that is given":       {FormID: "f1", LinkWaits: oldLink},
-				"it, in capitals of the path": {FormID: "f1", LinkWaits: strings.Replace(newLink, "/lists", "/LISTS", 1) + "x"},
+				"the one that is given":       {FormID: "f1", LinkWaits: oldLink, LinkName: priceName},
+				"it, in capitals of the path": {FormID: "f1", LinkWaits: strings.Replace(newLink, "/lists", "/LISTS", 1) + "x", LinkName: priceName},
+				"it, with another name":       {FormID: "f1", LinkWaits: newLink + "x", LinkName: "The guide"},
+				"it, with no name":            {FormID: "f1", LinkWaits: newLink + "x"},
 			} {
 				if turned, err := b.TurnOnLink(one); turned || !errors.Is(err, ErrLinkChanged) {
 					t.Errorf("TAG-R6 %s was shown: %v, %v; want that it was changed", what, turned, err)

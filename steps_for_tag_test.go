@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -32,10 +33,7 @@ const (
 // theStepOf is a step as the store has it.
 func theStepOf(t *testing.T, s *store.Store, form, id string) store.Step {
 	t.Helper()
-	all, err := s.Steps(form)
-	if err != nil {
-		t.Fatal(err)
-	}
+	all := theStepsOf(t, s, form)
 	at := slices.IndexFunc(all, func(o store.Step) bool { return o.ID == id })
 	if at < 0 {
 		t.Fatalf("%s has no step %s, but %+v", form, id, all)
@@ -50,6 +48,16 @@ func goesTo(s *store.Store, id, target string) error {
 		return err
 	}
 	return s.ChangeStep(store.Step{ID: id, Target: target, OnlyTag: tag})
+}
+
+// theStepsOf are all steps of a form.
+func theStepsOf(t *testing.T, s *store.Store, form string) []store.Step {
+	t.Helper()
+	all, err := s.Steps(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
 }
 
 // forTag gives a form a step for a tag alone, as "slack https://…".
@@ -411,5 +419,72 @@ func TestSavingInTwentyForATag(t *testing.T) { // TAG-AC4, form.action.tag, form
 	c.v.lands(c.v.post(sends(fresh, saveAction, onlyTagged, "Sales lead")))
 	if all, err := c.s.Steps("zz-new"); err != nil || len(all) != 1 || all[0].OnlyTag != "sales lead" || !all[0].On {
 		t.Errorf("TAG-AC4 a new one in Twenty for a tag is %+v, %v", all, err)
+	}
+}
+
+// TestTryAgainIsOfferedWhereItIsDone: of a step that failed for a tag as long as the message has that tag, and of one
+// that failed as one for every message whatever tag the step has since. A page that is still open is told that nothing was sent.
+func TestTryAgainIsOfferedWhereItIsDone(t *testing.T) { // TAG-R3, ACT-AC13, E3, E9
+	t.Parallel()
+	changes := func(s *store.Store, id, tag string) error {
+		var target string
+		if err := s.DB().QueryRow("SELECT target FROM steps WHERE id = ?", id).Scan(&target); err != nil {
+			return err
+		}
+		return s.ChangeStep(store.Step{ID: id, Target: target, OnlyTag: tag})
+	}
+	untags := func(s *store.Store, message, tag string) error {
+		_, err := s.Untag(message, tag, time.Now())
+		return err
+	}
+	for where, begins := range oldPages {
+		for what, tc := range map[string]struct {
+			tag   string // of the step at first
+			since func(s *store.Store, message, step string) error
+			done  bool
+		}{
+			"for a tag that it has":      {"sales lead", func(*store.Store, string, string) error { return nil }, true},
+			"for a tag that it lost":     {"sales lead", func(s *store.Store, m, _ string) error { return untags(s, m, "sales lead") }, false},
+			"for another tag since":      {"sales lead", func(s *store.Store, _, id string) error { return changes(s, id, "big order") }, false},
+			"for every message":          {"", func(*store.Store, string, string) error { return nil }, true},
+			"for every message at first": {"", func(s *store.Store, _, id string) error { return changes(s, id, "sales lead") }, true},
+			"for every message at first, and its tag came and went": {"", func(s *store.Store, m, id string) error {
+				_, err := s.Tag(m, "sales lead", false, time.Now())
+				return errors.Join(changes(s, id, "sales lead"), err, untags(s, m, "sales lead"), changes(s, id, "big order"))
+			}, true},
+		} {
+			t.Run(where+", "+what, func(t *testing.T) {
+				t.Parallel()
+				p := begins(t)
+				p.form("zz-form")
+				var step string
+				p.in(func(s *store.Store) {
+					step = forTag(t, s, "zz-form", tc.tag, "slack "+p.at+"/zz")
+					tagged(t, s, "zz-form", "m1", slices.DeleteFunc([]string{tc.tag}, func(one string) bool { return one == "" })...)
+					if n := value(t, s.DB(), "UPDATE runs SET state = 'failed', why = 'refused', tries = 1, said = 'It was not taken', ended_at = '2026-12-21 04:20:00' WHERE submission_id = 'm1' RETURNING 'one'"); n != "one" {
+						t.Fatalf("the message has %q runs", n)
+					}
+				})
+				old := p.opens(t, "zz-form", "m1")
+				if old.again == nil {
+					t.Fatalf("ACT-AC13 one that failed has no button: %q", old.words)
+				}
+				p.in(func(s *store.Store) {
+					if err := tc.since(s, "m1", step); err != nil {
+						t.Fatal(err)
+					}
+				})
+				if now := p.opens(t, "zz-form", "m1"); (now.again != nil) != tc.done || !strings.Contains(now.words, "It was not taken") {
+					t.Errorf("TAG-R3 the line reads %q, with a button: %v; want one: %v", now.words, now.again != nil, tc.done)
+				}
+				done := p.v.lands(p.v.post(old.again.action, old.again.values))
+				if says := notices(done); tc.done != strings.Contains(says, itIsTried) || !tc.done && !strings.Contains(says, nothingSent) || strings.Contains(says, "just now") {
+					t.Errorf("ACT-AC13 pressed on the page of before, it says %q; want it tried: %v", says, tc.done)
+				}
+				if !tc.done && p.times("/zz") != 0 {
+					t.Errorf("TAG-R3 it went out all the same")
+				}
+			})
+		}
 	}
 }
