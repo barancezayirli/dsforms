@@ -1,1 +1,32 @@
-<p>todo: the page "Hosted, or on your own server"</p>
+{{template "web-start" (dict "AssetVer" .AssetVer "Site" .Site "Path" "/self-hosting" "Title" "Hosted or your own server" "Description" "Hosted, or on your own server: it is the same product, and the same open source code.")}}
+<section class="web-top">
+  <h1>Hosted, or on your own server</h1>
+  <p>It is the same product, and the same open source code.</p>
+</section>
+<section class="web-sec web-sec-near">
+  <div class="card">
+    <table class="web-cmp">
+      <thead><tr><td></td><th scope="col">Hosted</th><th scope="col">Your own server</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Features</th><td data-label="Hosted">Decided by your plan</td><td data-label="Your own server">All of them</td></tr>
+        <tr><th scope="row">Limits</th><td data-label="Hosted">Decided by your plan</td><td data-label="Your own server">None</td></tr>
+        <tr><th scope="row">Who looks after it</th><td data-label="Hosted">We do: updates, backups, email</td><td data-label="Your own server">You do</td></tr>
+        <tr><th scope="row">Where the messages are</th><td data-label="Hosted">On our servers</td><td data-label="Your own server">On yours, in one file</td></tr>
+        <tr><th scope="row">People</th><td data-label="Hosted">Organizations, with owner, admin and member</td><td data-label="Your own server">Users who can all do everything</td></tr>
+        <tr><th scope="row">Email</th><td data-label="Hosted">Set up for you</td><td data-label="Your own server">Your own mail server</td></tr>
+        <tr><th scope="row">Cost</th><td data-label="Hosted">Free to start</td><td data-label="Your own server">Your server</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="web-sec web-split">
+  <div>
+    <h2>Install it with one command</h2>
+    <p>One small image and one data file. No database to set up. Open it on port 8080 and sign in with <strong>admin</strong> and <strong>admin</strong>. It asks you to change the password.</p>
+  </div>
+  {{template "code" (dict "Wrap" true "Text" `docker run -d --name formward -p 8080:8080 \
+  -e SECRET_KEY="$(openssl rand -base64 32)" \
+  -v dsforms_data:/data \
+  ghcr.io/barancezayirli/formward:latest`)}}
+</section>
+{{template "web-end" (dict "CTA" true)}}

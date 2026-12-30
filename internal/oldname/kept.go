@@ -57,6 +57,7 @@ var List = []Kept{
 	{Place: "docs/deployment.md", Text: "\n  dsforms:", Reason: "the service keeps its name (GRD-D12)"},
 	{Place: "docs/deployment.md", Text: "dsforms_data:", Reason: "another volume name would start an install empty (GRD-D12)"},
 	{Place: "README.md", Text: "dsforms_data:/data", Reason: "another volume name would start an install empty (GRD-D12)"},
+	{Place: "templates/web_selfhost.html", Text: "dsforms_data:/data", Reason: "the website shows the command of the README, and another volume name would start an install empty (GRD-D12)"},
 	{Place: ".env.example", Text: "docker compose exec dsforms", Reason: "the service keeps its name (GRD-D12)"},
 	{Place: "docs/mcp.md", Text: "docker compose exec dsforms", Reason: "the service keeps its name (GRD-D12)"},
 	{Place: "docs/operations.md", Text: "docker compose exec dsforms", Reason: "the service keeps its name (GRD-D12)"},

@@ -40,6 +40,7 @@ import (
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/internal/website"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 )
@@ -442,7 +443,15 @@ func newDoor(d hostedDeps) *door {
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
 	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
-	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), paying, true) })
+	// At "/" whoever is not signed in gets the website, and whoever is the app.
+	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL}
+	site.Routes(r)
+	r.Group(func(r chi.Router) {
+		gate := h.gate(h.leadOn)
+		gate.home = h.websiteOr(site.Home, gate.home)
+		handler.Open(r, signingIn).Head("/", gate.home)
+		appRoutes(r, gate, paying, true)
+	})
 	r.Route("/o/{org}", func(r chi.Router) {
 		r.Use(h.members)
 		appRoutes(r, h.gate(h.notThere), paying, true)
@@ -857,6 +866,27 @@ func (h *hosting) gate(beyond http.HandlerFunc) signInGate {
 		signedIn: each(func(r *http.Request, _ http.Handler) http.Handler {
 			return requireSignIn(h.main, rootOf(r), at(r).Base)(beyond)
 		}),
+	}
+}
+
+// websiteOr answers with the website for whoever is not signed in, and with app for whoever
+// is. A sign-in that can't be checked is neither.
+func (h *hosting) websiteOr(website, app http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := auth.GetSessionToken(r)
+		if !ok {
+			website(w, r)
+			return
+		}
+		switch _, err := h.main.GetSession(token); {
+		case errors.Is(err, service.ErrNotFound):
+			website(w, r)
+		case err != nil:
+			log.Printf("front door: can't check who is asking: %v", err)
+			h.trouble(w)
+		default:
+			app(w, r)
+		}
 	}
 }
 
