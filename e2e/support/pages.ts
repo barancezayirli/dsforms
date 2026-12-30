@@ -628,9 +628,9 @@ export const states: State[] = [
     await asks('Remove')(at);
   } },
   { name: 'form fields, chosen', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: accepts(someFields) },
-  { name: 'form fields, an address that is not named so', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
-    await accepts([['name', 'text', true], ['work_email', 'email', true], ['message', 'long', false]])(at);
-    await says(at.page, 'Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.');
+  { name: 'form fields, an address that is not theirs', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await accepts([['name', 'text', true], ['work_email', 'email', true], ['home_email', 'email', false], ['message', 'long', false]])(at);
+    await says(at.page, 'Name it "email" if it is the address to reply to. Otherwise that is the first field of the kind Email.');
   } },
   { name: 'form fields, with mistakes', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await accepts(someFields)(at);
