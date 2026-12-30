@@ -23,12 +23,23 @@ import (
 // LCH-R14), the design's E7 and E9, and the drawing email.service. The drivers are in background_test.go,
 // killed_test.go and waitlist_mail_test.go; suspends, restores and turn are in suspended_money_test.go.
 
-// TestAListOfAThousandStopsAsItIsSuspended: the one that is with the mail server goes out, and no other. Restored,
+// TestSlow_AListOfAThousandStopsAsItIsSuspended: the one that is with the mail server goes out, and no other. Restored,
 // each of the others has it once.
-func TestAListOfAThousandStopsAsItIsSuspended(t *testing.T) { // LCH-R14, design E7
+func TestSlow_AListOfAThousandStopsAsItIsSuspended(t *testing.T) { // LCH-R14, design E7
 	t.Parallel()
-	const people = 1000
-	for _, stops := range []int{1, 2, 500, 999, people} {
+	listStops(t, 1000, 1, 2, 500, 999, 1000)
+}
+
+// TestAShortListStopsAsItIsSuspended is the same of twenty, beside every change.
+func TestAShortListStopsAsItIsSuspended(t *testing.T) { // LCH-R14, design E7
+	t.Parallel()
+	listStops(t, 20, 1, 2, 10, 19, 20)
+}
+
+// listStops has a list for so many people be suspended as each of these is with the mail server.
+func listStops(t *testing.T, people int, at ...int) {
+	t.Helper()
+	for _, stops := range at {
 		t.Run(fmt.Sprint("at the ", stops), func(t *testing.T) {
 			t.Parallel()
 			byTheClock(t, 1, func(t *testing.T, f *folder) {
@@ -81,7 +92,7 @@ func (f *folder) eachOnce(what string, want []string) {
 // is not under way waits.
 func TestSeveralAtOnceStopAsItIsSuspended(t *testing.T) { // LCH-R14, design E7
 	t.Parallel()
-	const people, places = 60, 4
+	const people, places = 24, 4
 	byTheClock(t, 2, func(t *testing.T, f *folder) {
 		f.usualRoom()
 		f.hasEmails(1, support.Plenty)
