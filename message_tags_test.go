@@ -326,24 +326,47 @@ func TestATagThatIsNotKeptIsNotSaidToBe(t *testing.T) { // TAG-R1, GRD-AC49, E1
 		{"a tag put on", url.Values{"add": {"big order"}}, "", "big order"},
 		{"a tag taken off", url.Values{"remove": {"big order"}}, "big order", ""},
 	} {
-		failed := 0
-		for n := 1; tagsOn(t, s, "a") == tt.before; n++ {
-			if n > 50 {
-				t.Fatalf("TAG-R1 %s is not kept with 50 queries left alone", tt.what)
+		// Pressed once with nothing refused, which says how many queries there are to refuse.
+		press := func() (a answer) { return v.post("/admin/submissions/a/tag", tt.form) }
+		var a answer
+		asks := q.During(nil, func() { a = press() })
+		if a.status != http.StatusSeeOther || tagsOn(t, s, "a") != tt.now {
+			t.Fatalf("TAG-R1 %s: %d, and the tags are %q", tt.what, a.status, tagsOn(t, s, "a"))
+		}
+		if steps := slices.ContainsFunc(q.Who(), func(one string) bool { return strings.Contains(one, ".runsOf ") }); steps != (tt.now != "") {
+			t.Errorf("TAG-AC5 %s: the steps that wait are asked for: %v; only a tag that is put on has any wait\n%s", tt.what, steps, strings.Join(q.Who(), "\n"))
+		}
+		back := func() {
+			var err error
+			if tt.before == "" {
+				_, err = s.Untag("a", tt.now, time.Now())
+			} else {
+				_, err = s.Tag("a", tt.before, false, time.Now())
 			}
-			var a answer
-			q.During(func(at int) bool { return at >= n }, func() { a = v.post("/admin/submissions/a/tag", tt.form) })
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		q.Unwatched(back)
+		failed := 0
+		for n := 1; n <= asks; n++ {
+			q.During(func(at int) bool { return at >= n }, func() { a = press() })
+			where := fmt.Sprintf("GRD-AC49 %s, all from query %d of %d on refused", tt.what, n, asks)
+			kept := tagsOn(t, s, "a") == tt.now
+			if kept {
+				q.Unwatched(back)
+			}
 			if v.uncheckedSignIn(a) {
 				continue
 			}
-			where := fmt.Sprintf("GRD-AC49 %s, all from query %d on refused", tt.what, n)
-			if tagsOn(t, s, "a") != tt.now {
+			if !kept {
 				failed++
 				inTheLook(t, where, a, http.StatusInternalServerError, "Something went wrong")
 			} else if a.status != http.StatusSeeOther {
 				t.Errorf("%s: it is kept, and the answer is %d", where, a.status)
 			}
 		}
+		press() // the next one begins where this one ends
 		if failed == 0 {
 			t.Errorf("GRD-AC49 %s: it never failed, so this tests nothing", tt.what)
 		}

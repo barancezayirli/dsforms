@@ -54,7 +54,7 @@ export async function expectAccessible(page: Page, { except, contrast = true }: 
  * is left out, as a selector.
  */
 export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 6, except }: { more?: string[]; atLeast?: number; except?: string } = {}): Promise<void> {
-  const { small, looked } = await part.evaluate((el, { more, except }) => {
+  const { small, looked } = await part.evaluate((el, { more, except, slides }) => {
     // A choice is pressed on its label, which is drawn in its place. A link within a sentence is as high as its line.
     const inSentence = (el: HTMLElement) => el.tagName === 'A' && getComputedStyle(el).display === 'inline' && el.parentElement!.textContent!.trim() !== el.textContent!.trim();
     const all = [...el.querySelectorAll<HTMLElement>(['a[href]', 'button', 'summary', 'label:has(input)', ...more].join())]
@@ -63,9 +63,9 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
     const around = Array.from({ length: 16 }, (_, i) => [21.5 * Math.cos((i * Math.PI) / 8), 21.5 * Math.sin((i * Math.PI) / 8)] as const);
     for (const what of all) {
       let box = what.getBoundingClientRect();
-      const scrolled = [...function* () { for (let p = what.parentElement; p; p = p.parentElement) yield [p, p.scrollTop] as const; }()];
-      if (box.top < 0 || box.bottom > innerHeight) {
-        what.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const scrolled = [...function* () { for (let p = what.parentElement; p; p = p.parentElement) yield [p, p.scrollTop, p.scrollLeft] as const; }()];
+      if (box.top < 0 || box.bottom > innerHeight || what.closest(slides)) {
+        what.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         box = what.getBoundingClientRect();
       }
       const hits = (x: number, y: number) => {
@@ -81,10 +81,10 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
         for (let y = box.top; y < box.bottom; y += 1) if (hits(middle.x, y + 0.5)) [up, down] = [up || y, y + 1];
         small.push(`"${(what.getAttribute('aria-label') || what.textContent!.trim() || what.querySelector('input')?.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 60)}": ${Math.round(box.width)} by ${Math.round(box.height)}, and in its middle a press hits ${Math.round(down - up)} of the height`);
       }
-      for (const [p, top] of scrolled) if (p.scrollTop !== top) p.scrollTo({ top, behavior: 'instant' });
+      for (const [p, top, left] of scrolled) if (p.scrollTop !== top || p.scrollLeft !== left) p.scrollTo({ top, left, behavior: 'instant' });
     }
     return { looked: all.length, small };
-  }, { more, except });
+  }, { more, except, slides });
   expect(looked, 'links and buttons found').toBeGreaterThanOrEqual(atLeast);
   expect(small).toEqual([]);
 }
@@ -100,15 +100,21 @@ export const headApart = (page: Page) =>
       return rows.size > 1 && needs <= actions.clientWidth ? [`${buttons.map(({ name, box }) => `"${name}" at ${Math.round(box.top)}`).join(', ')}: ${Math.round(needs)} px of ${actions.clientWidth}`] : [];
     }));
 
+/**
+ * The one line that may be longer than the page, and is scrolled within itself: the tags over an inbox on a phone (T51,
+ * as drawn). It has to scroll, not to be cut. That each tag can be reached is in tags.spec.ts.
+ */
+export const slides = 'nav[aria-label="Filter by tag"]';
+
 /** What scrolls sideways inside a part of the page, or is cut at its edge without "…". A field moves its own text along. */
 export const pushedSideways = (part: Locator) =>
-  part.evaluate((el) =>
+  part.evaluate((el, slides) =>
     [el, ...el.querySelectorAll<HTMLElement>('*')]
       .filter((e) => {
         const s = getComputedStyle(e);
-        return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.tagName !== 'INPUT' && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
+        return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.tagName !== 'INPUT' && !(e.matches(slides) && ['auto', 'scroll'].includes(s.overflowX)) && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
       })
-      .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`));
+      .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`), slides);
 
 /** The words of a part of the page that stick out of the cell, card, button, tag or notice they stand in. */
 export const stickOut = (part: Locator) =>

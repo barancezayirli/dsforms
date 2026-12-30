@@ -1,7 +1,10 @@
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { expectNoSidewaysScroll, phone, slides, wide } from './support/expect.ts';
+import { beside } from './support/happened.ts';
 import { newForm, tag, write } from './support/made.ts';
 import { afterOneMore } from './support/open.ts';
-import { drawer, main, rowOf, rows, senders } from './support/parts.ts';
+import { button, drawer, field, main, rowOf, rows, says, senders } from './support/parts.ts';
 import { focused, readPage, tabTo } from './support/read.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -141,4 +144,111 @@ test('TAG-AC1: a tag that is answered late does not come into the message opened
   await afterOneMore(page, path);
   await expect(drawer(page).getByText('A question from Kenji')).toBeVisible();
   await expect(drawer(page).getByRole('button', { name: /^Remove tag / })).toHaveCount(0);
+});
+
+const refusedTag = "A tag has only letters, digits, blanks and - _ / & . ' in it.";
+
+test('TAG-R1: what is half typed for a new tag stays when another is taken off', async ({ page }) => {
+  const { ids } = await inbox(page, ['Ada']);
+  await tag(page, ids['Ada']!, 'big order', 'urgent');
+  await page.reload();
+  await rowOf(page, 'Ada').getByRole('link', { name: 'Ada' }).click();
+  await drawer(page).getByLabel('New tag', { exact: true }).fill('sales le');
+  await drawer(page).getByRole('button', { name: 'Remove tag big order', exact: true }).click();
+  await expect(drawer(page).getByRole('button', { name: /^Remove tag / })).toHaveCount(1);
+  await expect(drawer(page).getByLabel('New tag', { exact: true })).toHaveValue('sales le');
+  await drawer(page).getByLabel('New tag', { exact: true }).press('End');
+  await page.keyboard.type('ad');
+  await page.keyboard.press('Enter');
+  await expect(drawer(page).getByRole('button', { name: 'Remove tag sales lead', exact: true })).toBeVisible();
+  await expect(drawer(page).getByLabel('New tag', { exact: true }), 'it was put on, and the field is free').toHaveValue('');
+});
+
+for (const scripts of [true, false]) {
+  test.describe(`on the message's own page, JavaScript ${scripts ? 'on' : 'off'}`, () => {
+    test.use({ javaScriptEnabled: scripts });
+    test('TAG-R1, TAG-R2: a tag that is refused stays in the field as it was typed', async ({ page }) => {
+      const { path, ids } = await inbox(page, ['Ada']);
+      await page.goto(`${path}/submissions/${ids['Ada']}`);
+      for (const typed of ['https://shop.example/?a=1&b=2#c', '"><img src=x>']) {
+        await field(page, 'New tag').fill(typed);
+        await button(page, 'Add').click();
+        await says(page, refusedTag);
+        await expect(field(page, 'New tag')).toHaveValue(typed);
+      }
+      await field(page, 'New tag').fill('sales lead');
+      await button(page, 'Add').click();
+      await expect(button(page, 'Remove tag sales lead')).toBeVisible();
+      await expect(field(page, 'New tag'), 'it was put on, and the field is free').toHaveValue('');
+    });
+  });
+}
+
+test('GRD-R12: the buttons over a message stay at the top as it is read, but where the head of the page stays there', async ({ page }) => {
+  await signIn(page);
+  const form = await newForm(page, { name: 'Contact' });
+  await write(page, form, [{ name: 'Ada', message: 'A long question. '.repeat(600) }]);
+  await page.goto(`/admin/forms/${form}`);
+  await page.goto((await rowOf(page, 'Ada').getByRole('link', { name: 'Ada' }).getAttribute('href'))!);
+  const seen = { head: 0, buttons: 0 };
+  for (const width of [320, 390, 640, 700, 768, 900, 1000, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate(() => window.scrollTo({ top: 1500, behavior: 'instant' }));
+    const at = await page.evaluate(() => {
+      const box = (what: string) => { const { top, bottom } = document.querySelector(what)!.getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom) }; };
+      return { scrolled: Math.round(scrollY), head: box('header.header'), buttons: box('.drawer-toolbar') };
+    });
+    expect(at.scrolled, `${width} px: it is scrolled`).toBe(1500);
+    const headStays = at.head.bottom > 0;
+    seen[headStays ? 'head' : 'buttons']++;
+    if (headStays) expect.soft(at.buttons.bottom, `${width} px: the head stays, and they are not under it`).toBeLessThanOrEqual(0);
+    else expect.soft(at.buttons.top, `${width} px: they stay at the top`).toBe(0);
+  }
+  expect(seen.head, 'widths at which the head stays').toBeGreaterThan(0);
+  expect(seen.buttons, 'widths at which it does not').toBeGreaterThan(0);
+});
+
+test.describe('L1: more tags than there is room for', () => {
+  const many = 36;
+  const name = (n: number) => `tag number ${String(n).padStart(2, '0')}`;
+  /** The links of the line, and the box they are scrolled in. */
+  const measured = (page: Page) => main(page).locator(slides).evaluate((nav) => {
+    const box = nav.getBoundingClientRect();
+    const links = [...nav.querySelectorAll('a')].map((a) => {
+      const { left, right, top, bottom } = a.getBoundingClientRect();
+      return { name: a.textContent!.replace(/\s+/g, ' ').trim(), chosen: a.hasAttribute('aria-current'), top: Math.round(top), inSight: left >= Math.max(0, box.left) - 1 && right <= Math.min(innerWidth, box.right) + 1 && top >= box.top - 1 && bottom <= box.bottom + 1 };
+    });
+    return { links, across: nav.scrollWidth - nav.clientWidth, down: nav.scrollHeight - nav.clientHeight };
+  });
+  for (const [size, lines] of [[phone, 1], [wide, 3]] as const) {
+    test(`TAG-AC1, GRD-AC31: at ${size.width} px they take ${lines} line${lines > 1 ? 's' : ''}, the chosen one is in sight, and Tab reaches each`, async ({ page, ownApp }) => {
+      await page.setViewportSize(size);
+      const { path, ids } = await inbox(page, ['Ada', 'Kenji']);
+      beside(join(ownApp.folder, 'app.db'), (db) => {
+        const put = db.prepare('INSERT INTO tags (submission_id, form_id, key, name) VALUES (?, ?, ?, ?)');
+        // The last ones have one message each, so they stand at the end of the line.
+        for (let n = 1; n <= many; n++) for (const id of n > many - 2 ? [ids['Ada']!] : Object.values(ids)) put.run(id, path.split('/').at(-1)!, name(n), name(n));
+      });
+      for (const chosen of [undefined, name(many), name(20), name(1)]) {
+        await page.goto(chosen ? `${path}?tag=${encodeURIComponent(chosen)}` : path);
+        const when = `${chosen ?? 'All'} is chosen`;
+        await expectNoSidewaysScroll(page);
+        await expect.poll(async () => (await measured(page)).links.filter((a) => a.chosen), when).toEqual([expect.objectContaining({ name: expect.stringContaining(chosen ?? 'All'), inSight: true })]);
+        const now = await measured(page);
+        expect(now.links, 'all of them are there').toHaveLength(many + 1);
+        expect(new Set(now.links.filter((a) => a.inSight).map((a) => a.top)).size, `${when}: lines in sight`).toBe(lines);
+        if (lines === 1) expect(new Set(now.links.map((a) => a.top)).size, `${when}: lines in all`).toBe(1);
+        expect(lines === 1 ? now.across : now.down, `${when}: the rest is scrolled within`).toBeGreaterThan(0);
+        expect(lines === 1 ? now.down : now.across, `${when}: and the other way nothing is`).toBeLessThanOrEqual(1);
+      }
+      await page.goto(path);
+      await line(page).first().focus();
+      for (let n = 0; n <= many; n++) {
+        if (n) await page.keyboard.press('Tab');
+        await expect(line(page).nth(n), `after ${n} times Tab`).toBeFocused();
+        await expect.poll(async () => { const { links } = await measured(page); return links[n]!.inSight && (await focused(page)).shown; }, `tag ${n} has the focus, and is in sight`).toBe(true);
+      }
+      await expectNoSidewaysScroll(page);
+    });
+  }
 });
