@@ -163,7 +163,7 @@ Builder: adapter-builder · strict review
 - [x] LCH-AC9
 
 ### T67 · Every night: what was paid, beside what is there
-Status: to-do
+Status: done
 Covers: LCH-R15, LCH-AC14
 Depends on: T62
 Touches: internal/hosted (compare, till), internal/service, internal/pay
@@ -176,7 +176,7 @@ Builder: adapter-builder · strict review
 - LCH-R15: 5,000 that pay, Stripe slow or away → within what Stripe allows; goes on where it stopped (default)
 
 #### Criteria
-- [ ] LCH-AC14
+- [x] LCH-AC14
 
 ### T68 · Deleting needs a person
 Status: to-do
