@@ -169,6 +169,7 @@
 <div class="pager split">
   {{if .Rows}}
   <form method="GET" action="{{.Rows}}" class="cluster">
+    {{- with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
     <label for="rows">Rows</label>
     <select id="rows" name="size" data-autosubmit>
       {{$size := .Pager.PageSize}}{{range .Pager.Sizes}}<option value="{{.}}" {{if eq . $size}}selected{{end}}>{{.}}</option>{{end}}

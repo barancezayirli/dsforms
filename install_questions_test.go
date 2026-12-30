@@ -25,41 +25,43 @@ var beforeLimits = map[string]int{
 	"/admin/backups/export": 4, // one more since: how large the data is, before room for a copy is taken (ACT-AC39)
 	"/admin/forms":          7,
 	"/admin/forms/new":      3,
-	"/admin/forms/{formID}/submissions/{subID}": 11, // four more since: what each step did, which steps are still on (ACT-AC11), whether its freebie had an address (ACT-AC35), and whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11)
-	"/admin/forms/{id}":                         10, // one more since: whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11), in one question for the whole list
-	"/admin/forms/{id}/edit":                    6,
-	"/admin/forms/{id}/connect":                 8, // T38: what an edit asked, the fields, and the last message
-	"/admin/forms/{id}/fields":                  8, // the same
-	"/admin/forms/{id}/spam":                    6,
-	"/admin/forms/{id}/after":                   8, // T34: the form, its steps, and how their runs ended
-	"/admin/forms/{id}/after/new":               7, // the steps, to know what can be added
-	"/admin/forms/{id}/after/new/{kind}":        7,
-	"/admin/forms/{id}/after/{step}":            9, // two more since for Twenty: the connection, and what the form's messages have (T36)
-	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
-	"/admin/forms/{id}/freebie?add":             7,
-	"/admin/forms/{id}/ready":                   6, // T39: as the others
-	"/admin/forms/{id}/freebie/email":           7, // T42: the form and what it gives
-	"/admin/forms/{id}/freebie/recipients":      7, // T42: the form, what it gives, and who got it
-	"/admin/forms/{id}/export":                  4,
-	"/admin/forms/{id}?page":                    10, // the same
-	"/admin/quarantine":                         37, // three more since: the same of the listed ones, whether there is one among all that are held, for "Empty quarantine", and the fields of the forms of the listed ones, for whose address each has (T50), in one question for all of them
-	"/admin/quarantine?page":                    37,
-	"/admin/quarantine?sel":                     37,
-	"/admin/rules":                              4,
-	"/admin/search":                             3,
-	"/admin/settings/branding":                  4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
-	"/admin/tokens":                             6,
-	"/admin/tokens/new":                         4,
-	"/admin/twenty":                             8, // T36: the connection, the forms with a step to it, and what was missed
-	"/admin/users":                              4,
-	"/admin/users/new":                          3,
-	"/admin/waitlists":                          4,
-	"/admin/waitlists/new":                      3,
-	"/admin/waitlists/{id}":                     7,
-	"/admin/waitlists/{id}/broadcast":           7, // one more since: how many left the list (ACT-AC42)
-	"/admin/waitlists/{id}/edit":                7, // T37: the forms that put people on it
-	"/admin/waitlists/{id}/export":              4,
-	"/admin?range":                              10, // the same as without it
+	"/admin/forms/{formID}/submissions/{subID}":     12, // one more since: its tags (TAG-AC1); four more since: what each step did, which steps are still on (ACT-AC11), whether its freebie had an address (ACT-AC35), and whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11)
+	"/admin/forms/{id}":                             12, // two more since: the tags of the listed messages, in one question, and how many have each (TAG-AC2); one more since: whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11), in one question for the whole list
+	"/admin/forms/{id}/edit":                        6,
+	"/admin/forms/{id}/connect":                     8, // T38: what an edit asked, the fields, and the last message
+	"/admin/forms/{id}/fields":                      8, // the same
+	"/admin/forms/{id}/spam":                        6,
+	"/admin/forms/{id}/after":                       8, // T34: the form, its steps, and how their runs ended
+	"/admin/forms/{id}/after/new":                   7, // the steps, to know what can be added
+	"/admin/forms/{id}/after/new/{kind}":            7,
+	"/admin/forms/{id}/after/{step}":                9, // two more since for Twenty: the connection, and what the form's messages have (T36)
+	"/admin/forms/{id}/freebie":                     7, // T41: what an edit asks, and the freebie
+	"/admin/forms/{id}/freebie?add":                 7,
+	"/admin/forms/{id}/ready":                       6,  // T39: as the others
+	"/admin/forms/{id}/freebie/email":               7,  // T42: the form and what it gives
+	"/admin/forms/{id}/freebie/recipients":          7,  // T42: the form, what it gives, and who got it
+	"/admin/forms/{id}/export":                      5,  // one more since: the tags of all its messages (TAG-AC3)
+	"/admin/forms/{id}?page":                        12, // the same
+	"/admin/forms/{id}?tag":                         12, // the same: how many have the tag is in the counts
+	"/admin/forms/{formID}/submissions/{subID}?tag": 12, // as without a filter
+	"/admin/quarantine":                             37, // three more since: the same of the listed ones, whether there is one among all that are held, for "Empty quarantine", and the fields of the forms of the listed ones, for whose address each has (T50), in one question for all of them
+	"/admin/quarantine?page":                        37,
+	"/admin/quarantine?sel":                         37,
+	"/admin/rules":                                  4,
+	"/admin/search":                                 3,
+	"/admin/settings/branding":                      4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
+	"/admin/tokens":                                 6,
+	"/admin/tokens/new":                             4,
+	"/admin/twenty":                                 8, // T36: the connection, the forms with a step to it, and what was missed
+	"/admin/users":                                  4,
+	"/admin/users/new":                              3,
+	"/admin/waitlists":                              4,
+	"/admin/waitlists/new":                          3,
+	"/admin/waitlists/{id}":                         7,
+	"/admin/waitlists/{id}/broadcast":               7, // one more since: how many left the list (ACT-AC42)
+	"/admin/waitlists/{id}/edit":                    7, // T37: the forms that put people on it
+	"/admin/waitlists/{id}/export":                  4,
+	"/admin?range":                                  10, // the same as without it
 }
 
 // kindOf is an address without what differs between two of one page: the route that answers it,

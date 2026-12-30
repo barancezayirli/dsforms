@@ -124,6 +124,9 @@ type submissionDetailData struct {
 	LinkPlace string
 	// At is the same page of the list, for a form that sends it as fields.
 	At Place
+	// Tags are those on the message, and TagsUnread says that they could not be read.
+	Tags       []store.Tagged
+	TagsUnread bool
 }
 
 // readSubmission reads one message, and answers when there is none.
@@ -162,6 +165,12 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	filter, _, ok := filterOf(r)
+	if !ok {
+		h.NotFound(w, r)
+		return
+	}
+
 	// Auto-mark read. The in-memory flag follows the write, not the intent: it
 	// used to be set unconditionally, so a failed MarkRead rendered the
 	// submission as read while the database still said unread — the sidebar
@@ -194,7 +203,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	}
 	// A failed Neighbours renders the drawer counter as "0 of 0" — a hard
 	// numeric claim manufactured from a query that did not run.
-	newer, older, position, total, neighboursErr := h.Store.Neighbours(formID, subID, store.AnyTag())
+	newer, older, position, total, neighboursErr := h.Store.Neighbours(formID, subID, filter)
 	if neighboursErr != nil {
 		log.Printf("submission detail: neighbours for %s: %v", subID, neighboursErr)
 	}
@@ -227,6 +236,9 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		PositionKnown: neighboursErr == nil && position > 0,
 		Fragment:      fragment,
 	}
+	tagged, tagsErr := h.Store.TagsOf([]string{subID})
+	data.Tags, data.TagsUnread = tagged[subID], tagsErr != nil
+	data.Degraded = logged("submission detail: the tags of "+subID, tagsErr) || data.Degraded
 	at := placeOf(r, fromPage)
 	data.Place, data.LinkPlace, data.At = at.Query("page"), at.Query(fromPage), at
 	data.Happened = h.happened(r, subID)

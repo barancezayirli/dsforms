@@ -281,11 +281,7 @@ func (s *Store) CountAllSubmissions(forms access.FormScope) (int, error) {
 
 // MarkAllRead marks all submissions for a form as read.
 func (s *Store) MarkAllRead(formID string) error {
-	_, err := s.conn().Exec("UPDATE submissions SET read = 1 WHERE form_id = ? AND is_held = 0", formID)
-	if err != nil {
-		return fmt.Errorf("mark all read: %w", err)
-	}
-	return nil
+	return s.MarkFilteredRead(formID, AnyTag())
 }
 
 // DeleteSubmission deletes a submission. ErrNotFound says there was none to
@@ -344,12 +340,7 @@ func (s *Store) ListSubmissionsPaged(formID string, limit, offset int) ([]Submis
 
 // CountSubmissions returns the total number of submissions for a form.
 func (s *Store) CountSubmissions(formID string) (int, error) {
-	var count int
-	err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE form_id = ? AND is_held = 0", formID).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("count submissions: %w", err)
-	}
-	return count, nil
+	return s.CountFiltered(formID, AnyTag())
 }
 
 // UnreadCount returns the number of unread submissions for a form.

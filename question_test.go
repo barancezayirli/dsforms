@@ -40,6 +40,8 @@ var needNoQuestion = map[string]string{
 	"/admin/twenty/again":                       "tries once more what had failed, and loses nothing",
 	"/admin/forms/*/submissions/*/runs/*/again": "tries once more what had failed, and loses nothing",
 	"/admin/forms/*/read-all":                   "marks messages as read, and loses none",
+	"/admin/submissions/*/tag":                  "puts a label on a message, which its cross takes off",
+	"/admin/submissions/*/tag remove=*":         "takes a label off a message, which can be typed again",
 	"/admin/waitlists/new":                      "adds a waitlist, which can be deleted",
 	"/admin/waitlists/*/edit":                   "saves what was typed, which can be typed again",
 	"/admin/waitlists/*/broadcast":              "with nobody on the waitlist it sends nothing; else it asks (TestItIsOnlyAskedWhatWillHappen)",

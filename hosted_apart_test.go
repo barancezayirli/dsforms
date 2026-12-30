@@ -129,7 +129,10 @@ var callsOf = map[string][]call{
 		{path: "/admin/forms/<form>/submissions/<held>"}},
 	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {{path: "/admin/forms/<form>/submissions/<message>/runs/<run>/again"}},
 	"POST /admin/submissions/{id}/delete":                               {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
-	"GET /admin/search":                                                 {{path: "/admin/search?q=<word>"}},
+	"POST /admin/submissions/{id}/tag": {{path: "/admin/submissions/<message>/tag", fields: fieldsWith("add", "zz-new")},
+		{path: "/admin/submissions/<message>/tag", fields: fieldsWith("remove", "zz-none"), idle: "it has no such tag"},
+		{path: "/admin/submissions/<held>/tag", fields: fieldsWith("add", "zz-new"), idle: "it is held, and takes no tag"}},
+	"GET /admin/search": {{path: "/admin/search?q=<word>"}},
 
 	"GET /admin/quarantine": {{path: "/admin/quarantine?sel=<held2>"}, {path: "/admin/quarantine?focus=<held2>"}},
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
