@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,6 +136,34 @@ func logOfFailure(t *testing.T, dir string, packages ...string) string {
 	}
 	said, _ := script(t, dir, "scripts/test-log.sh", file)
 	return said
+}
+
+// TestTheLogSaysWhatRaced: go test -json has the race detector's words under the test that wrote last, which here
+// passes, while whichever test runs at that moment fails for it.
+func TestTheLogSaysWhatRaced(t *testing.T) { // T2-AC2, F5
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "saved.jsonl")
+	line := func(action, test, words string) string {
+		one, err := json.Marshal(map[string]string{"Action": action, "Package": "shop.example/app/internal/vault", "Test": test, "Output": words})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(one) + "\n"
+	}
+	lines := line("run", "TestDark", "") + line("run", "TestLit", "")
+	for _, words := range []string{"zz-before\n", "==================\n", "WARNING: DATA RACE\n", "Write at 0x00c0 by goroutine 7:\n", "  vault.Lit()\n", "\n", "==================\n", "zz-after\n"} {
+		lines += line("output", "TestLit", words)
+	}
+	lines += line("pass", "TestLit", "") + line("output", "TestDark", "    testing.go:1: race detected during execution of test\n") + line("fail", "TestDark", "")
+	if err := os.WriteFile(file, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	said, _ := script(t, ".", "scripts/test-log.sh", file)
+	for words, want := range map[string]bool{"race detected during execution": true, "WARNING: DATA RACE\nWrite at 0x00c0 by goroutine 7:\n  vault.Lit()": true, "zz-before": false, "zz-after": false} {
+		if strings.Contains(said, words) != want {
+			t.Errorf("F5 it says %q: %v, want %v:\n%s", words, !want, want, said)
+		}
+	}
 }
 
 // TestTheLogSaysWhatBrokeAPackageOff: go test -json has a panic under the test that wrote last, which here has passed. The
