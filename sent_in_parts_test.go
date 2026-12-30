@@ -68,24 +68,20 @@ func inParts(fields ...entry) (kind, body string) {
 	return inPartsType, b.String() + "--" + boundary + "--\r\n"
 }
 
-// lineBreaksInNames writes them as a newer Go does by itself. The writer of Go 1.25
-// puts them into the head of the part as they are, and that is no form any more.
-var lineBreaksInNames = strings.NewReplacer("\r", "%0D", "\n", "%0A")
-
-// byAProgram is how Go's own writer sends it, which puts a "\" before a quote.
+// byAProgram is how Go's own writer sends it, which puts a "\" before a quote and before a "\", and
+// writes a line break in a name as a browser does.
 func byAProgram(fields ...entry) (kind, body string) {
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
 	for _, f := range fields {
-		name := lineBreaksInNames.Replace(f.name)
 		var part io.Writer
 		var err error
 		if f.file {
-			if part, err = w.CreateFormFile(name, lineBreaksInNames.Replace(f.value)); err == nil {
+			if part, err = w.CreateFormFile(f.name, f.value); err == nil {
 				_, err = io.WriteString(part, f.holds)
 			}
 		} else {
-			err = w.WriteField(name, f.value)
+			err = w.WriteField(f.name, f.value)
 		}
 		if err != nil {
 			panic(err) // a buffer takes everything
@@ -437,6 +433,9 @@ func TestAPostMeansTheSameHoweverItIsSent(t *testing.T) { // GRD-AC50, GRD-R22, 
 		{"only what is for us", "/f/f2", []entry{text("_redirect", "/other"), text("_subject", "x"), text("_honeypot", "")}, nothing, "no form data\n", nil},
 		{"only a field in the address", "/f/f2?message=hello", nil, nothing, "no form data\n", nil},
 		{"an address that is none", "/f/f2", []entry{text("email", "ada"), hello}, address, "invalid email\n", nil},
+		// A server by its number: one of IPv6 is written with that word before it (RFC 5321, 4.1.3).
+		{"an address at a number without its word", "/f/f2", []entry{text("email", "ada@[2001:db8::5]"), hello}, address, "invalid email\n", nil},
+		{"an address at a number with it", "/f/f2", []entry{text("email", "ada@[IPv6:2001:db8::5]"), hello}, "/f/f2/thanks", "", &row{fields: fields{"email": "ada@[IPv6:2001:db8::5]", "message": "hello"}}},
 		{"two addresses", "/f/f2", []entry{text("email", "ada@example.org"), text("Email", "eve@example.org")}, address, "invalid email\n", nil},
 		{"an address twice", "/f/f2", []entry{text("email", "ada@example.org"), hello, text("email", "ada@example.org")}, "/f/f2/thanks", "", &row{fields: fields{"email": "ada@example.org", "message": "hello"}}},
 		{"an address behind an empty one", "/f/f2", []entry{text("email", ""), text("email", "ada@example.org"), text("email", " "), hello}, "/f/f2/thanks", "", &row{fields: fields{"email": "ada@example.org", "message": "hello"}}},
