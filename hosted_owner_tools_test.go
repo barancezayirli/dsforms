@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -773,6 +774,77 @@ func TestAnAddressThatRefusesAnEmailIsCountedWhateverWroteToIt(t *testing.T) { /
 	}
 }
 
+// TestAnAddressThatRefusesWhatAWaitlistsOwnPageSendsIsCounted, whether its email went out at once or was owed for a while,
+// each address once. No step of a message failed there, and a mail server that is only busy refused nobody.
+func TestAnAddressThatRefusesWhatAWaitlistsOwnPageSendsIsCounted(t *testing.T) { // LCH-R10
+	t.Parallel()
+	var busy atomic.Bool
+	busy.Store(true)
+	box := postbox.Open(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+		switch to := strings.Join(m.To, " "); {
+		case strings.Contains(to, "owed") && busy.Load():
+			return "451 4.3.0 try again later"
+		case strings.Contains(to, "gone"):
+			return "550 5.1.1 no such mailbox"
+		}
+		return ""
+	}})
+	h := theService(t, func(d *hostedDeps) { withOwner(d); withContact(d); d.sendsTo(box) })
+	for _, id := range []string{"w1", "w2"} {
+		h.addsWaitlist(h.acme, store.Waitlist{ID: id, Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Hi."})
+	}
+	g := h.run()
+	counted := func(what string, want int) {
+		t.Helper()
+		h.settled()
+		var m mayMisuse
+		var s howItIs
+		g.uses("look_for_misuse", nil, &m)
+		g.uses("service_status", nil, &s)
+		refused := 0
+		for _, one := range m.Refused {
+			if one.ID != h.acme {
+				t.Fatalf("LCH-R10 after %s %q is said to write to those who refuse", what, one.ID)
+			}
+			refused = one.Addresses
+		}
+		if refused != want || s.Today.FailedSteps != 0 {
+			t.Errorf("LCH-R10 after %s %d addresses refused and %d steps failed, want %d and none", what, refused, s.Today.FailedSteps, want)
+		}
+	}
+	signsUp := func(n int, list, email string) {
+		t.Helper()
+		thanked(t, "a sign-up", writes(t, h, n, "/w/"+list, chrome, url.Values{"email": {email}}.Encode()))
+		h.settled()
+	}
+	owed := func() (n int) {
+		h.in(h.acme, func(s *store.Store) {
+			h.must(s.DB().QueryRow("SELECT count(*) FROM waitlist_entries WHERE confirm_owed = 1").Scan(&n))
+		})
+		return n
+	}
+	signsUp(1, "w1", "jane@people.example")
+	counted("one that arrived", 0)
+	signsUp(2, "w1", "gone-owed@people.example")
+	if owed() != 1 {
+		t.Fatal("the confirmation that the busy mail server did not take is not owed, so this tests nothing")
+	}
+	counted("a mail server that is busy", 0)
+	signsUp(3, "w1", "gone-once@people.example")
+	counted("a refusal at once", 1)
+	signsUp(4, "w2", "gone-once@people.example")
+	counted("a refusal of the same address on another list", 1)
+
+	busy.Store(false)
+	h.later(30 * time.Minute) // while the agent's token is good
+	h.behind.Round(t.Context())
+	h.settled()
+	if owed() != 0 {
+		t.Fatal("the confirmation that was owed was not tried again, so this tests nothing")
+	}
+	counted("a refusal of one that was owed", 2)
+}
+
 // TestTheMarkOfAnAddressThatRefusedGoesAfter30Days, as the privacy page says, also where nothing else happens. The
 // numbers beside it stay for longer.
 func TestTheMarkOfAnAddressThatRefusedGoesAfter30Days(t *testing.T) { // LCH-R10, LCH-R3
@@ -808,6 +880,30 @@ func TestTheMarkOfAnAddressThatRefusedGoesAfter30Days(t *testing.T) { // LCH-R10
 		night()
 		if got, steps := has("refused"), has("failed_step"); got != "" || steps != first+" "+second {
 			t.Errorf("LCH-R10 another day later the marks are of %q, and the failed steps of %q; want no marks, and both steps", got, steps)
+		}
+	})
+}
+
+// TestTheNumbersOfADayGoAfter62DaysWhereNothingNewIsCounted: the daily work removes them, and not only the next number
+// that comes.
+func TestTheNumbersOfADayGoAfter62DaysWhereNothingNewIsCounted(t *testing.T) { // LCH-R10
+	t.Parallel()
+	const day = 24 * time.Hour
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withOwner)
+		h.must(h.main.CountFailedStep(h.acme, "gone@people.example"))
+		for _, on := range []struct {
+			later time.Duration
+			days  int
+			want  string
+		}{{62 * day, 62, "1 failed_step, 4 sign_up"}, {day, 63, ""}} {
+			h.later(on.later)
+			time.Sleep(time.Hour + time.Minute) // or what is done every hour
+			h.behind.Round(t.Context())
+			h.settled()
+			if got := value(t, h.main.DB(), "SELECT coalesce(group_concat(n || ' ' || what, ', '), '') FROM (SELECT * FROM daily ORDER BY what)"); got != on.want {
+				t.Errorf("LCH-R10 E12 %d days later, and nothing new since, the tally has %q, want %q", on.days, got, on.want)
+			}
 		}
 	})
 }
