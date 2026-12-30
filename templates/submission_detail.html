@@ -94,7 +94,7 @@
       {{- end}}
       <form method="POST" action="{{$.Root}}/admin/submissions/{{.Submission.ID}}/tag" class="tag-add" data-stays-in-panel>
         {{- template "list-place" .At}}
-        <input class="input" name="add" value="{{.Retype}}" placeholder="New tag" aria-label="New tag" autocomplete="off">
+        <input class="input" name="add" value="{{.Retype}}" placeholder="New tag" aria-label="New tag" autocomplete="off"{{if .AtTags}} autofocus{{end}}>
         <button class="btn btn-quiet" type="submit">Add</button>
       </form>
     </div>

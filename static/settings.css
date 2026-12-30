@@ -10,8 +10,7 @@
 .dropzone input { max-width: 100%; }
 /* With the script the zone says what was chosen, and the field lies over all of it, unseen. */
 .dropzone-live input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-/* — the freebie: a file or a link, and only what is chosen is asked for — */
-.give:has(input[name="give"][value="file"]:checked) .give-link, .give:has(input[name="give"][value="link"]:checked) .give-file { display: none; }
+/* — the freebie — */
 .gift { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; font-size: 14.5px; }
 .give-file .connection { margin-bottom: 0; }
 .gift > span:nth-child(2) { flex: 1 1 12ch; min-width: 0; overflow-wrap: anywhere; }
