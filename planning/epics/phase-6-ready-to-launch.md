@@ -231,7 +231,7 @@ Builder: adapter-builder · strict review
 - [ ] LCH-AC8
 
 ### T72 · The postal address in emails to a waitlist
-Status: to-do
+Status: done
 Covers: LCH-R17, LCH-AC16
 Depends on: T62
 Touches: internal/broadcaster, internal/letter, internal/service, internal/handler (waitlist), templates
@@ -244,7 +244,7 @@ Builder: screen-builder · strict review
 - LCH-R17: an agent has no tool that writes to a waitlist → whoever comes later is refused by the store without an address (NeedsPostal, `postal_guard_test.go`)
 
 #### Criteria
-- [ ] LCH-AC16
+- [x] LCH-AC16
 
 ### T71 · The real thing, whole
 Status: to-do
