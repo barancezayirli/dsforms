@@ -188,16 +188,9 @@ func (m *maker) settings(db string) []string {
 
 // serves waits until the program answers, or has ended and said something, which it returns.
 func (in *install) serves(ended func() string) (said string) {
-	check(support.Until(in.addr+"/healthz to answer 200", func() (bool, string, error) {
-		if said = ended(); said != "" {
-			return true, "", nil
-		}
-		resp, err := http.Get("http://" + in.addr + "/healthz")
-		if err != nil {
-			return false, err.Error(), nil
-		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK, resp.Status, nil
+	check(support.UntilServes("http://"+in.addr, func() bool {
+		said = ended()
+		return said != ""
 	}))
 	return said
 }
