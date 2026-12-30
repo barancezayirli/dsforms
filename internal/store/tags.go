@@ -132,8 +132,8 @@ func (s *Store) Tag(submissionID, name string, byAgent bool, now time.Time) (add
 // those made after the message came. A run that was left out as the tag was taken off waits
 // again, and one that is under way is no longer marked. None is written twice.
 func addTagRuns(tx *sql.Tx, submissionID, key string) error {
-	if _, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place) "+
-		"SELECT "+newRunID+", m.id, s.id, s.kind, s.place FROM submissions m JOIN steps s ON s.form_id = m.form_id "+
+	if _, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place, for_tag) "+
+		"SELECT "+newRunID+", m.id, s.id, s.kind, s.place, 1 FROM submissions m JOIN steps s ON s.form_id = m.form_id "+
 		"WHERE m.id = ? AND m.is_held = ? AND s.only_tag = ? AND s.on_for_tag = 1 AND s.waits = 0 AND s.kind <> 'page' "+
 		"AND s.added_at <= m.created_at ORDER BY s.place, s.rowid "+
 		"ON CONFLICT (submission_id, step_id) DO UPDATE SET state = 'waits', "+unmarked+" "+
@@ -179,7 +179,7 @@ const unmarked = "why = CASE said WHEN ? THEN ? ELSE '' END, ended_at = CASE sai
 // at says what came of it, and is marked so that it is not tried once more. One whose last try
 // ended without anybody saying so fails as any other.
 func leaveOutOfTag(tx *sql.Tx, submissionID, key string, now time.Time) error {
-	const of = " AND step_id IN (SELECT id FROM steps WHERE only_tag = ?)"
+	const of = " AND for_tag = 1 AND step_id IN (SELECT id FROM steps WHERE only_tag = ?)"
 	at, far := moment(now)
 	runs, err := dbconn.All(tx, func(row dbconn.RowScanner) (Run, error) { return scanRun(row) },
 		"SELECT "+runColumns+" FROM runs WHERE submission_id = ? AND state = 'waits' AND "+unclaimed+of, submissionID, at, far, key)

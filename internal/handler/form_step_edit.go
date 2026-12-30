@@ -552,7 +552,10 @@ func (h *AdminHandler) RemoveStep(w http.ResponseWriter, r *http.Request) {
 // removeQuestion is what is asked before a step goes.
 func removeQuestion(step store.Step) Question {
 	text := removeAsks
-	if step.Kind == store.StepPage {
+	switch {
+	case step.Waits:
+		text = removeWaiting
+	case step.Kind == store.StepPage:
 		text = removePage
 	}
 	return Question{Title: removeTitle, Text: text, Yes: "Remove"}

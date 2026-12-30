@@ -91,6 +91,11 @@ func (s *Store) ChangeStep(one Step) error {
 			return nil
 		}
 		now := time.Now()
+		if tag == "" {
+			if err := oweRuns(tx, one.ID, was.OnlyTag); err != nil {
+				return err
+			}
+		}
 		if was.OnlyTag != "" && tag != "" {
 			if err := leaveOutOfStep(tx, one.ID, WhyOtherTag, now); err != nil {
 				return err
@@ -99,27 +104,6 @@ func (s *Store) ChangeStep(one Step) error {
 		// For every message since it was for a tag, on_for_tag says that added_at holds (addRuns).
 		_, err = tx.Exec("UPDATE steps SET only_tag = ?, added_at = ?, is_on = ?, on_for_tag = ? WHERE id = ?",
 			tag, dbconn.Timestamp(now), was.On && tag == "", was.On || tag == "", one.ID)
-		return err
-	})
-}
-
-// RetargetStep changes where a step goes, and nothing else of it.
-func (s *Store) RetargetStep(id, target string) error {
-	return s.changeStep("save step", id, func(tx *sql.Tx, _ string) error {
-		var kind StepKind
-		if err := tx.QueryRow("SELECT kind FROM steps WHERE id = ?", id).Scan((*text)(&kind)); err != nil {
-			return err
-		}
-		_, err := tx.Exec("UPDATE steps SET target = ? WHERE id = ?", kept(kind, target), id)
-		return err
-	})
-}
-
-// RemapStep changes what goes where of a step, and nothing else of it: whether it is on holds
-// as it is by now.
-func (s *Store) RemapStep(id string, fields Mapping) error {
-	return s.changeStep("save step", id, func(tx *sql.Tx, _ string) error {
-		_, err := tx.Exec("UPDATE steps SET fields = ? WHERE id = ?", fields.column(), id)
 		return err
 	})
 }
@@ -142,10 +126,16 @@ func (s *Store) ShiftStep(id string, by int) error {
 // leaveOutOfStep has what waits of a step left out, for why: it is switched off, or it is another
 // rule now (WhyOtherTag). A run that somebody is at says what came of it, and is marked so that it
 // is not tried once more. The mark of another tag stays, whatever becomes of the step after it.
+// Another tag is another rule for the runs that a tag made alone: what is owed for every message
+// waits on.
 func leaveOutOfStep(tx *sql.Tx, step string, why Why, now time.Time) error {
 	at, far := moment(now)
+	of := "step_id = ?"
+	if why == WhyOtherTag {
+		of += " AND for_tag = 1"
+	}
 	ids, err := dbconn.All(tx, func(row dbconn.RowScanner) (id string, err error) { return id, row.Scan(&id) },
-		"SELECT id FROM runs WHERE step_id = ? AND state = 'waits' AND why <> ? AND "+unclaimed, step, WhyOtherTag, at, far)
+		"SELECT id FROM runs WHERE "+of+" AND state = 'waits' AND why <> ? AND "+unclaimed, step, WhyOtherTag, at, far)
 	if err != nil {
 		return err
 	}
@@ -154,13 +144,28 @@ func leaveOutOfStep(tx *sql.Tx, step string, why Why, now time.Time) error {
 			return err
 		}
 	}
-	_, err = tx.Exec("UPDATE runs SET why = ? WHERE step_id = ? AND state = 'waits' AND why <> ?", why, step, WhyOtherTag)
+	_, err = tx.Exec("UPDATE runs SET why = ? WHERE "+of+" AND state = 'waits' AND why <> ?", why, step, WhyOtherTag)
 	if err != nil || why != WhyOtherTag {
 		return err
 	}
 	// Nor does "Not spam" have one wait again that was left out or not sent before.
-	_, err = tx.Exec("UPDATE runs SET why = ?, said = ? WHERE step_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)",
+	_, err = tx.Exec("UPDATE runs SET why = ?, said = ? WHERE "+of+" AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)",
 		why, stepSaid[why], step, WhySpam, WhyOld)
+	return err
+}
+
+// oweRuns is for a step that was for the tag of key and is for every message now: what a tag made
+// for it, and whose message has that tag, is owed from now on. Where the message has it no more,
+// that was the old rule's, and nothing has it go out: not "Not spam", and not "Try again".
+func oweRuns(tx *sql.Tx, step, key string) error {
+	const has = "EXISTS (SELECT 1 FROM tags WHERE tags.submission_id = runs.submission_id AND tags.key = ?)"
+	// One that somebody is at waits on, marked (leaveOutOfStep).
+	if _, err := tx.Exec("UPDATE runs SET state = CASE state WHEN 'waits' THEN state ELSE 'left_out' END, why = ?, said = ? "+
+		"WHERE step_id = ? AND for_tag = 1 AND (state IN ('waits', 'failed') OR state = 'left_out' AND why = ?) AND NOT "+has,
+		WhyOtherTag, stepSaid[WhyOtherTag], step, WhySpam, key); err != nil {
+		return err
+	}
+	_, err := tx.Exec("UPDATE runs SET for_tag = 0 WHERE step_id = ? AND why <> ? AND "+has, step, WhyOtherTag, key)
 	return err
 }
 

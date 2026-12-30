@@ -52,9 +52,10 @@ const (
 	mailUnsure    = "The mail server did not say whether it took the test. Check the inbox."                    // not drawn
 	mailRefused   = "The mail server did not take it. Check the address and try again."                         // not drawn
 
-	removeTitle = "Remove this action?"                                           // not drawn
-	removeAsks  = "New messages will not run it. What it has already done stays." // not drawn
-	removePage  = "Visitors will land on our thank-you page."                     // not drawn
+	removeTitle   = "Remove this action?" // not drawn
+	removeWaiting = "Nothing was sent there."
+	removeAsks    = "New messages will not run it. What it has already done stays." // not drawn
+	removePage    = "Visitors will land on our thank-you page."                     // not drawn
 
 	visitorsLand = "Visitors land on our thank-you page. To send them to a page of your own, set it first."
 	oursPage     = "Our thank-you page"
@@ -73,11 +74,13 @@ const (
 	waitsList         = "Nobody is added to it until you turn it on."                                        // not drawn
 	waitsTwenty       = "Nothing is saved in Twenty until you turn it on."                                   // not drawn
 	sendsEvery        = "Every new message, with all its fields"
-	sendsTagged       = "Each message that is given the tag %s, with all its fields"   // not drawn
-	sendsVisitors     = "Nothing. Visitors are sent there."                            // not drawn
-	sendsPerson       = "The person who wrote, to the list"                            // not drawn
-	sendsRowsTagged   = "%s, of each message that is given the tag %s"                 // not drawn
-	sendsPersonTagged = "The person who wrote, once their message is given the tag %s" // not drawn
+	sendsTagged       = "Each message that is given the tag %s, with all its fields" // not drawn
+	sendsVisitors     = "Nothing. Visitors are sent there."                          // not drawn
+	sendsPerson       = "The person who wrote is added to it."                       // not drawn
+	sendsRowsTagged   = "%s, when a message gets the tag %s."                        // not drawn
+	sendsPersonTagged = "The person who wrote, once their message gets the tag %s."  // not drawn
+
+	hasOtherLetters = "It has letters other than a to z: "
 
 	onEvery     = "It is on. New messages go to %s from now on."
 	onTagged    = "It is on. A message goes to %s when it is given the tag %s."              // not drawn
@@ -90,7 +93,9 @@ const (
 	linkChanged   = "This link was changed in the meantime. Check it before you turn it on." // not drawn
 	linkDropped   = "Link removed."                                                          // not drawn
 	dropTitle     = "Remove this link?"                                                      // not drawn
-	dropAsks      = "The link that waits is taken away. What the form gives now stays."      // not drawn
+	dropAsksEmpty = "The link that waits is taken away. The form gives nothing until you add a freebie."
+	goesToo       = "The link that waits is taken away too."
+	dropAsks      = "The link that waits is taken away. What the form gives now stays." // not drawn
 )
 
 // The words of the pages of Twenty (twenty_page.go, twenty_step.go). Those that no drawing has

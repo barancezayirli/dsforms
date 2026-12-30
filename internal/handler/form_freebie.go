@@ -162,6 +162,9 @@ func (h *AdminHandler) freebieSettings(r *http.Request, data *formEditData, form
 		}
 		d.AskTitle = "Remove the freebie?"
 		d.AskText = "Whoever has it can no longer get it. This cannot be undone."
+		if d.Waits != nil { // it goes with the rest
+			d.AskText += " " + goesToo
+		}
 	}
 	if typed != nil {
 		if given.Empty() {

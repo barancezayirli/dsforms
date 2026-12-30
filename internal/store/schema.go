@@ -143,6 +143,9 @@ CREATE TABLE IF NOT EXISTS runs (
     claimed_until DATETIME NOT NULL DEFAULT '',
     said          TEXT NOT NULL DEFAULT '',
     ended_at      DATETIME NOT NULL DEFAULT '',
+    -- 1 of a run that a tag made (tags.go). Every other is owed for its message: its step ran for
+    -- every message, and no tag given, taken off or asked for since changes that.
+    for_tag       INTEGER NOT NULL DEFAULT 0,
     UNIQUE(submission_id, step_id)
 );
 CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
@@ -395,6 +398,7 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE freebies ADD COLUMN link_name TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_by TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_at DATETIME NOT NULL DEFAULT ''",
+		"ALTER TABLE runs ADD COLUMN for_tag INTEGER NOT NULL DEFAULT 0",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on

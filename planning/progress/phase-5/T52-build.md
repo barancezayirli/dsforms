@@ -13,6 +13,10 @@ Built and checked. Screenshots: planning/qa/phase-5/t52/ (light and dark, 390 an
   Set by a change from a tag to every message and by turning on. A tool that adds a step that
   works at once leaves it 0.
 - A run that waited, was held as spam and is let in after its step got a tag goes out.
+- A tag taken off while its step is under way: the change to every message ends that run as
+  `other_tag` (steps_page.go, oweRuns).
+- An address is shown as it is called (form_address.go). Under an email address, every sign
+  before the "@" that is no plain ASCII is named, at most five.
 - Whoever lacks roles.Forms is shown no address of an email or a page.
 
 ## Copy that no drawing has
