@@ -1,0 +1,16 @@
+[Formward] New submission: Secretname contact
+
+Formward
+
+A new message in Secretname contact
+
+email: secretsender@visitor.example
+what I need: Secretmessage words about soap labels
+whom: Secretsender Person
+
+Read and answer: http://localhost:8087/o/09758a7e-48f5-4267-a934-83df11283fe4/admin/forms/faf8a5d2-689c-4fa8-853e-7e8b090314d4/submissions/9da3341d-e5f8-4354-bd09-3826fc76f8b5
+
+Received on Jan 12, 2027 at 12:03 UTC from 127.0.0.1.
+
+You get this because you asked for an email for each new message in Secretname contact.
+Change it: http://localhost:8087/o/09758a7e-48f5-4267-a934-83df11283fe4/admin/forms/faf8a5d2-689c-4fa8-853e-7e8b090314d4/edit

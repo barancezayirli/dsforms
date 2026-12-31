@@ -1,0 +1,34 @@
+2a3
+> connections 0
+4a6
+> form_fields 0
+5a8,11
+> freebie_files 0
+> freebies 0
+> gift_keys 0
+> gifts 0
+9a16,17
+> runs 0
+> runs_taken_off 0
+11,13c19,23
+< spam_signals 17
+< submissions 53
+< submissions_fts 53
+---
+> settings 0
+> spam_signals 13
+> steps 8
+> submissions 51
+> submissions_fts 51
+15,17c25,29
+< submissions_fts_data 20
+< submissions_fts_docsize 53
+< submissions_fts_idx 18
+---
+> submissions_fts_data 21
+> submissions_fts_docsize 51
+> submissions_fts_idx 19
+> tags 0
+> tally 0
+19a32
+> waitlist_left 0

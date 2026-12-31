@@ -1,0 +1,18 @@
+/terms: new name true, "a company" true, new address true, old name false, old address false, "a person" false
+/privacy: new name true, "a company" true, new address true, old name false, old address false, "a person" false
+/acceptable-use: new name false, "a company" false, new address false, old name false, old address false, "a person" false
+/data: new name true, "a company" false, new address false, old name false, old address false, "a person" false
+email with the terms: new name true, new address true, old name false
+SERVICE_NAME missing: exit 1: SERVICE_NAME is not set: who runs the service, as the legal pages name them
+SERVICE_NAME empty: exit 1: SERVICE_NAME is not set: who runs the service, as the legal pages name them
+SERVICE_KIND missing: exit 1: SERVICE_KIND is not set: person or company
+SERVICE_ADDRESS missing: exit 1: SERVICE_ADDRESS is not set: where they get post, on one line
+SERVICE_ADDRESS empty: exit 1: SERVICE_ADDRESS is not set: where they get post, on one line
+SERVICE_LAW missing: exit 1: SERVICE_LAW is not set: the place whose law holds
+SERVICE_CURRENCY missing: exit 1: SERVICE_CURRENCY is not set: the currency of what is answered for, as USD
+HELPER_SERVER missing: exit 1: HELPER_SERVER is not set: the company whose server it runs on, as name | place | what for | messages, or no messages at the end
+HELPER_EMAIL missing: exit 1: HELPER_EMAIL is not set: the company that sends its emails, as name | place | what for | messages, or no messages at the end
+CONTACT_EMAIL missing: exit 1: CONTACT_EMAIL is not set: the address an owner writes to for more than their plan has
+KEEP_BACKUPS_DAYS missing: exit 1: KEEP_BACKUPS_DAYS is not set: how many days it is kept
+KEEP_LOGS_DAYS missing: exit 1: KEEP_LOGS_DAYS is not set: how many days it is kept
+KEEP_VISITS_DAYS missing: exit 1: KEEP_VISITS_DAYS is not set: how many days it is kept

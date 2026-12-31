@@ -1,0 +1,11 @@
+Acme Samples is open again
+
+Formward
+
+Acme Samples is open again
+
+Its forms accept messages again. Everything is as it was before.
+
+Open Acme Samples: http://localhost:8087/o/786d361b-9596-4aa1-9590-05e92a1383be/admin
+
+Formward, a home for your website's forms.

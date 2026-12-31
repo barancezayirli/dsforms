@@ -1,0 +1,16 @@
+set_limits "See http://evil.example for why" -> HTTP 401 invalid token
+
+set_limits "A migration, forms for a while." -> HTTP 401 invalid token
+
+set_limits "x@y.example" -> HTTP 401 invalid token
+
+set_limits "See http://evil.example for why" -> HTTP 401 invalid token
+
+set_limits "A migration, forms for a while." -> HTTP 401 invalid token
+
+set_limits "x@y.example" -> HTTP 401 invalid token
+
+set_limits "See http://evil.example for why" -> {"id":"786d361b-9596-4aa1-9590-05e92a1383be","last_day":"2027-02-15","limits":{"agents":true,"emails":400,"forms":30,"freebie":true,"held_days":14,"messages":1700,"own_name":true,"twenty":true,"users":12}}
+set_limits "A migration, forms for a while." -> {"id":"786d361b-9596-4aa1-9590-05e92a1383be","last_day":"2027-02-15","limits":{"agents":true,"emails":400,"forms":30,"freebie":true,"held_days":14,"messages":1700,"own_name":true,"twenty":true,"users":12}}
+set_limits "x@y.example" -> REFUSED there is no such organization
+UPDATE and DELETE on a copy of the log: refused by the database ("formward: the log is only added to")

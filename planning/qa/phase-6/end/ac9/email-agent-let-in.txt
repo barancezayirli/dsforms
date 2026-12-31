@@ -1,0 +1,16 @@
+An agent was let in
+
+Formward
+
+An agent was let in
+
+“⁨Ops helper⁩” can run the service from now on, as you. This is what it may do:
+
+Look things up
+Stop and start
+
+Open your account: http://localhost:8087/admin/account
+
+It was not you? Disconnect it on your account page, and choose a new password.
+
+Formward, a home for your website's forms.

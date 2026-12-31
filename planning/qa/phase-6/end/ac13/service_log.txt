@@ -1,0 +1,95 @@
+service status||done
+look for misuse||done
+find organizations||refused
+find organizations||refused
+find organizations||refused
+find accounts||refused
+look at organization|786d361b-9596-4aa1-9590-05e92a1383be|done
+service status||done
+look for misuse||done
+find organizations||done
+find organizations||done
+find organizations||done
+find organizations||done
+find accounts||done
+look at organization|786d361b-9596-4aa1-9590-05e92a1383be|done
+suspend|786d361b-9596-4aa1-9590-05e92a1383be|done
+suspend|786d361b-9596-4aa1-9590-05e92a1383be|already so
+stop charges|786d361b-9596-4aa1-9590-05e92a1383be|done
+look at organization|786d361b-9596-4aa1-9590-05e92a1383be|done
+restore|786d361b-9596-4aa1-9590-05e92a1383be|done
+restore|786d361b-9596-4aa1-9590-05e92a1383be|already so
+charge again|786d361b-9596-4aa1-9590-05e92a1383be|done
+find organizations||done
+find organizations||done
+ask to delete||refused
+find accounts||done
+find accounts||done
+find organizations||done
+find accounts||done
+find organizations||done
+find accounts||done
+find accounts||done
+ask to delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|done
+ask to delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|done
+delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|refused
+delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|refused
+keep|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|done
+ask to delete|786d361b-9596-4aa1-9590-05e92a1383be|done
+ask to delete|970871b2-c3bc-4a37-95d3-2c0c67a9b930|refused
+ask to delete|738486d8-90df-48d1-aa62-7b001690bac6|done
+find organizations||done
+find accounts||done
+find organizations||done
+find accounts||done
+find organizations||done
+find accounts||done
+find accounts||done
+find accounts||done
+ask to delete|f30a4692-f19e-48f0-95d6-b1fc6e73698b|refused
+ask to delete|03a5e50e-74f5-4ff4-83a8-5f2bf0abdf45|done
+delete|03a5e50e-74f5-4ff4-83a8-5f2bf0abdf45|done
+find organizations||done
+find organizations||done
+find accounts||done
+find organizations||done
+find organizations||done
+find accounts||done
+find accounts||done
+find accounts||done
+find accounts||done
+ask to delete|f30a4692-f19e-48f0-95d6-b1fc6e73698b|refused
+ask to delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|done
+ask to delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|done
+delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|refused
+find organizations||done
+ask to delete|12c5ca8a-4432-4214-bfe6-b2fab2e698aa|done
+ask to delete|738486d8-90df-48d1-aa62-7b001690bac6|done
+delete|738486d8-90df-48d1-aa62-7b001690bac6|done
+find organizations||done
+find accounts||done
+find organizations||done
+find accounts||done
+find accounts||done
+find accounts||done
+find organizations||done
+find accounts||done
+find accounts||done
+find organizations||done
+suspend|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|done
+ask to delete|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|done
+delete|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|refused
+delete|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|refused
+delete|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|refused
+delete|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|refused
+delete|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|refused
+find organizations||done
+find organizations||done
+find accounts||done
+find accounts||done
+find accounts||done
+ask to delete|970871b2-c3bc-4a37-95d3-2c0c67a9b930|done
+stop charges|ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4|done
+set limits|786d361b-9596-4aa1-9590-05e92a1383be|done
+set limits|786d361b-9596-4aa1-9590-05e92a1383be|done
+set limits||not there
