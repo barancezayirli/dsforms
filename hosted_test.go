@@ -229,6 +229,7 @@ func fillTwo(t *testing.T, dir string) (o two) {
 	ok(os.Mkdir(dir, 0o700))
 	main, err := service.Open(dir)
 	ok(err)
+	main.Work = new(underway.Work)
 	_, err = main.SetPlan("first", service.PlanChange{Name: ptrTo("The first one"), First: true, Change: allOn(100, 100)})
 	ok(err)
 	person := func(name string) access.User {
@@ -271,6 +272,14 @@ func fillTwo(t *testing.T, dir string) (o two) {
 		return one.ID
 	}
 	o.acme, o.box = organization("Acme", "zz-acme", o.ada), organization("Boxworks", "zz-box", o.ben)
+	if left := main.Work.Wait(context.Background()); len(left) > 0 {
+		t.Fatalf("filling the service leaves under way: %v", left)
+	}
+	for _, id := range []string{o.acme, o.box} {
+		if one, err := main.Organization(id); err != nil || one.DatabaseToMake {
+			t.Fatalf("the database of %s is not noted: %v", id, err)
+		}
+	}
 	ok(all.Close())
 	ok(main.Close())
 	return o
