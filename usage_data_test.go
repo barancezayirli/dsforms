@@ -586,9 +586,9 @@ func TestTheProgramSendsWhatItsPageShows(t *testing.T) { // LCH-AC8, LCH-R8, LCH
 	runs(func(v *visitor) { press(v, true) })
 	runs(func(v *visitor) {
 		var page answer
-		support.Comes(t, "the first report on the page", func() (any, bool) {
+		support.Comes(t, "the first report, here and on the page", func() (any, bool) { // which shows it before it goes
 			page = v.get(theUsageData)
-			return page.words, shownReport(t, page) != ""
+			return page.words, shownReport(t, page) != "" && len(got()) > 0
 		})
 		all := got()
 		const want = "{\n  \"version\": \"dev\",\n  \"forms\": 1,\n  \"messages\": 1,\n  \"features\": []\n}"
