@@ -31,7 +31,6 @@ type Store interface {
 	SettleDeliveries() error
 	MarkDeliverySent(id string) error
 	MarkDeliveryFailed(id, errMsg string, maxAttempts int, next time.Time) error
-	DeliveryWaits(id string, until time.Time) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
 	ListSendingBroadcasts() ([]string, error)
 	MarkBroadcastDone(id string) error
@@ -144,7 +143,11 @@ func (w *Worker) RunOnce() (int, error) {
 	if err := w.Store.SettleDeliveries(); err != nil {
 		return 0, err
 	}
-	ds, err := w.Store.NextPendingDeliveries(w.BatchSize)
+	batch := w.BatchSize
+	if batch <= 0 {
+		batch = 50 // as many are taken where nobody set a number
+	}
+	ds, err := w.Store.NextPendingDeliveries(batch)
 	if err != nil {
 		return 0, err
 	}
@@ -153,7 +156,7 @@ func (w *Worker) RunOnce() (int, error) {
 	processed := 0
 	for _, d := range ds {
 		// Those that wait come last, so nothing from here on is due.
-		if d.WaitsUntil.After(w.now()) {
+		if d.Waits(w.now()) {
 			break
 		}
 		went, err := w.sendOne(d, bcache)
@@ -297,19 +300,13 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 		answer = func() error { return w.Store.ReturnDelivery(d.ID) }
 	case sendErr != nil:
 		why := sendErr.Error()
-		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts, time.Time{}) }
 		// What may be taken later waits before it is tried again: not a clear no, nor a send
 		// that broke off.
+		var next time.Time
 		if !errors.Is(sendErr, errPanicked) && steps.Result(sendErr).Is == steps.Failed {
-			until := w.now().Add(waits[min(d.Attempts, len(waits)-1)])
-			count := answer
-			answer = func() error {
-				if err := w.Store.DeliveryWaits(d.ID, until); err != nil {
-					return err
-				}
-				return count()
-			}
+			next = w.now().Add(waits[min(d.Attempts, len(waits)-1)])
 		}
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts, next) }
 	default:
 		answer = func() error { return w.Store.MarkDeliverySent(d.ID) }
 	}
@@ -442,9 +439,6 @@ func Tries(set int) int {
 // no-op; only one worker is ever launched.
 func (w *Worker) Start() {
 	w.startOnce.Do(func() {
-		if w.BatchSize <= 0 {
-			w.BatchSize = 50
-		}
 		w.MaxAttempts = Tries(w.MaxAttempts)
 		if w.Idle <= 0 {
 			w.Idle = 5 * time.Second

@@ -600,7 +600,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
 	worker.Organization = d.from
 	h.behind.StartSender(o, worker)
-	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
+	d.worker, d.waitlists, d.leaving = worker, h.behind.Waitlists(o.ID, o.Store), h.behind.Leaving(o.ID, o.Store)
 	d.sending = h.sending
 	o.Serves = routes(d)
 	return nil

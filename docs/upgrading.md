@@ -213,7 +213,8 @@ version stay as they are.
 
 Every email to a waitlist now has a link to leave the list. Whoever has left gets
 no more emails from it. You can also give a postal address, which then stands in
-each email that you write to the list. You may leave it empty.
+each email that you write to the list, and in the email that confirms a sign-up.
+You may leave it empty.
 
 **Usage data.** Under Settings there is a new page, **Usage data**. It is off, and
 sends nothing unless you turn it on. The page shows what would be sent.
@@ -329,7 +330,10 @@ git checkout v1.3.0
 docker compose up -d --build
 ```
 
-After an error, type both lines again.
+After an error, type both lines again. If `git checkout` says that your local
+changes to `docker-compose.yml` would be overwritten, you have changed that file, a
+port for example. To keep your change, type `git stash`, then `git checkout v1.3.0`,
+then `git stash pop`, and then the second line.
 
 For another version, write its number. To come to Formward again later:
 
@@ -339,7 +343,10 @@ git pull
 docker compose up -d --build
 ```
 
-After an error, type these lines again.
+If Git says here that your local changes to `docker-compose.yml` would be
+overwritten, do the same: put your change aside first, then type the command that
+refused, then bring your change back. After any other error, type these lines
+again.
 
 ## Special cases
 

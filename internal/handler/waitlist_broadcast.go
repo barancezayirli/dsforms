@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/logline"
@@ -312,6 +313,28 @@ type broadcastDetailData struct {
 	NotSentUnread bool
 	// MailBox says that the plan, or the month's number, holds up an email that is on its way.
 	MailBox map[string]any
+	// Next are those who wait for their next try.
+	Next store.NextTries
+}
+
+// NotTaken says of those who wait how many they are, why where that is known of each, and when
+// the next is tried, in the time of UTC as the pages have it. "" is nobody.
+func (d broadcastDetailData) NotTaken() string {
+	n := d.Next.Count
+	if n == 0 {
+		return ""
+	}
+	were, why := "were", ""
+	if d.Next.Later {
+		why = ": their mail server said to try later"
+	}
+	if n == 1 {
+		were = "was"
+		if d.Next.Later {
+			why = ": its mail server said to try later"
+		}
+	}
+	return sender.Count(n) + " " + were + " not taken yet" + why + ". The next try is at " + d.Next.At.Format("15:04") + "."
 }
 
 // Stopped says that it is on its way and can't go now.
@@ -473,6 +496,12 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 			degraded = degraded || unsure
 		}
 		data.MailBox, data.Degraded = box, data.Degraded || degraded
+		if box == nil {
+			if data.Next, err = h.Store.NextTries(bid, time.Now()); err != nil {
+				log.Printf("broadcast detail %s: next tries: %v", logline.ID(bid), err)
+				data.Degraded = true
+			}
+		}
 	}
 	if sum.Failed > 0 {
 		if data.FailedAfter, err = h.Store.FailedTries(bid); err != nil {

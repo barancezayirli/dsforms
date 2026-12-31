@@ -70,6 +70,12 @@ func New(o Options) *Counter {
 	// At midnight also where nobody comes then: with the secret and an address it could be found
 	// out who was here.
 	o.Work.At("usage midnight", nextMidnight, c.forget)
+	// What was lost since the log was last told of it: after a stop nothing more would say it.
+	o.Work.AtStop("", func() {
+		c.held.Lock()
+		defer c.held.Unlock()
+		c.sayLost()
+	})
 	return c
 }
 

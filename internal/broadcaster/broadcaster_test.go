@@ -124,8 +124,6 @@ func (f *fakeStore) MarkDeliveryFailed(id, errMsg string, maxAttempts int, _ tim
 	return nil
 }
 
-func (f *fakeStore) DeliveryWaits(string, time.Time) error { return nil }
-
 func (f *fakeStore) HasPendingDeliveries(broadcastID string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

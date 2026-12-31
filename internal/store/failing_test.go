@@ -189,6 +189,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListBroadcasts":           func(w *world) (any, error) { return w.ListBroadcasts("w1") },
 		"FailedTries":              func(w *world) (any, error) { return w.FailedTries("b1") },
 		"ListFailedDeliveries":     func(w *world) (any, error) { return w.ListFailedDeliveries("b1", 9) },
+		"NextTries":                func(w *world) (any, error) { return w.NextTries("b1", time.Now()) },
 		"NextPendingDeliveries":    func(w *world) (any, error) { return w.NextPendingDeliveries(9) },
 		"DeliveryRecipient":        func(w *world) (any, error) { return w.DeliveryRecipient(w.delivery) },
 		"HasPendingDeliveries":     func(w *world) (any, error) { return w.HasPendingDeliveries("b1") },

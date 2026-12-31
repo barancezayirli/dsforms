@@ -22,6 +22,8 @@
 
 <div class="meter" role="img" aria-label="Progress: {{.Percent}}% sent"><i style="width:{{.Full}}%"></i></div>
 
+{{with .NotTaken}}<p class="muted">{{.}}</p>
+{{end}}
 {{if .UnderWay}}<p class="muted">You can leave this page. {{if .Hosted}}It goes on.{{else}}It goes on, also after a restart.{{end}}</p>{{end}}
 {{end}}
 

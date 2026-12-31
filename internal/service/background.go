@@ -111,10 +111,12 @@ func noteDue(table, organization string, at time.Time) func(tx *sql.Tx) error {
 	}
 }
 
-// dueNow is the notes whose moment has come, the longest due first.
+// dueNow is the notes whose moment has come, the longest due first. One that a clock which was
+// ahead put off has come too (dbconn.Due).
 func (m *Main) dueNow(table string) ([]DueNote, error) {
-	return dbconn.All(m.db, scanDue, "SELECT "+dueColumns+" FROM "+table+" WHERE due <= ? ORDER BY due, organization_id",
-		dbconn.Timestamp(m.now()))
+	at, far := dbconn.Moment(m.now())
+	return dbconn.All(m.db, scanDue, "SELECT "+dueColumns+" FROM "+table+" WHERE "+dbconn.Due("due")+" ORDER BY due, organization_id",
+		at, far)
 }
 
 // MailDue notes that an organization has an email to a waitlist to send at a moment.

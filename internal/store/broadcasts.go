@@ -241,23 +241,67 @@ func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery,
 	return out, nil
 }
 
-// NextPendingDeliveries are those to be sent next: the ones that wait for nothing, the fewest
-// tries first and then the oldest, and after them those that wait, the soonest first. So one that
-// was refused goes behind all others, however few are taken at a time, and once the first of what
-// is given waits, all of it does.
+// NextPendingDeliveries are those to be sent next: first those that a clock which was ahead put
+// off (dbconn.PutOff), which are due, then the ones that wait for nothing, the fewest tries first
+// and then the oldest, and after them those that wait, the soonest first. So one that was refused
+// goes behind all others, however few are taken at a time, and once the first of what is given
+// waits, all of it does.
 func (s *Store) NextPendingDeliveries(limit int) ([]Delivery, error) {
-	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (d Delivery, err error) {
-		var waits any
-		err = row.Scan(&d.ID, &d.BroadcastID, &d.Email, &d.Status, &d.Error, &d.Attempts, &d.UpdatedAt, &waits)
-		d.WaitsUntil = dbconn.TimeValue(waits)
-		return d, err
-	},
-		"SELECT id, broadcast_id, email, status, error, attempts, updated_at, waits_until FROM deliveries WHERE status = '"+DeliveryStatusPending+"' ORDER BY waits_until, attempts, rowid LIMIT ?",
-		limit,
-	)
+	_, far := moment(time.Now())
+	take := func(which string, most int) ([]Delivery, error) {
+		return dbconn.All(s.conn(), func(row dbconn.RowScanner) (d Delivery, err error) {
+			var waits any
+			err = row.Scan(&d.ID, &d.BroadcastID, &d.Email, &d.Status, &d.Error, &d.Attempts, &d.UpdatedAt, &waits)
+			d.WaitsUntil = dbconn.TimeValue(waits)
+			return d, err
+		},
+			"SELECT id, broadcast_id, email, status, error, attempts, updated_at, waits_until FROM deliveries WHERE status = '"+DeliveryStatusPending+
+				"' AND waits_until "+which+" ? ORDER BY waits_until, attempts, rowid LIMIT ?", far, most)
+	}
+	// Two questions, so that each is answered by the index in its order.
+	out, err := take(">", limit)
+	if err == nil && len(out) < limit {
+		var rest []Delivery
+		rest, err = take("<=", limit-len(out))
+		out = append(out, rest...)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("next pending deliveries: %w", err)
 	}
+	return out, nil
+}
+
+// Waits says whether a delivery is not to be tried at now.
+func (d Delivery) Waits(now time.Time) bool { return dbconn.PutOff(d.WaitsUntil, now) }
+
+// NextTries are the people of an email to a waitlist who wait for their next try.
+type NextTries struct {
+	Count int
+	At    time.Time // when the first of them is tried
+	// Later says that each was told by their mail server to try later: a 4yz of RFC 5321 at
+	// RCPT or after it, which is of that one address.
+	Later bool
+}
+
+// toldLater is true of a reason that is an answer to try later about the address that it was sent
+// to, as internal/mail words them.
+const toldLater = "(error GLOB 'send mail: RCPT: 4[0-9][0-9] *' OR error GLOB 'send mail: data: 4[0-9][0-9] *' OR " +
+	"error GLOB 'send mail: text: 4[0-9][0-9] *' OR error GLOB 'send mail: end of text: 4[0-9][0-9] *' OR " +
+	"error GLOB 'send mail: the mail server refused the email: 4[0-9][0-9] *')"
+
+// NextTries are those of a broadcast who wait at now for their next try.
+func (s *Store) NextTries(broadcastID string, now time.Time) (NextTries, error) {
+	at, far := moment(now)
+	var out NextTries
+	var first any
+	var later int
+	err := s.conn().QueryRow("SELECT COUNT(*), MIN(waits_until), COALESCE(SUM("+toldLater+"), 0) FROM deliveries "+
+		"WHERE broadcast_id = ? AND status = '"+DeliveryStatusPending+"' AND waits_until > ? AND waits_until <= ?",
+		broadcastID, at, far).Scan(&out.Count, &first, &later)
+	if err != nil {
+		return NextTries{}, fmt.Errorf("next tries: %w", err)
+	}
+	out.At, out.Later = dbconn.TimeValue(first), out.Count > 0 && later == out.Count
 	return out, nil
 }
 
@@ -409,26 +453,22 @@ func (s *Store) MarkDeliverySent(id string) error {
 // maxAttempts, then becomes 'failed'. One that has ended never waits again,
 // however late an answer comes. next is when it is tried again, and the zero time for any time.
 func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int, next time.Time) error {
+	// One write, so that no try is counted without its wait. A part of a second is rounded up, as
+	// none is kept.
+	until := ""
+	if !next.IsZero() {
+		until = dbconn.Timestamp(next.Add(time.Second - 1))
+	}
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
 		SET attempts = attempts + 1 - `+underWay+`,
 		    error = ?,
+		    waits_until = ?,
 		    status = CASE WHEN attempts + 1 - `+underWay+` >= ? THEN '`+DeliveryStatusFailed+`' ELSE '`+DeliveryStatusPending+`' END,
 		    updated_at = datetime('now')
-		WHERE id = ? AND (status = '`+DeliveryStatusPending+`' OR `+underWay+`)`, errMsg, maxAttempts, id)
+		WHERE id = ? AND (status = '`+DeliveryStatusPending+`' OR `+underWay+`)`, errMsg, until, maxAttempts, id)
 	if err != nil {
 		return fmt.Errorf("mark delivery failed: %w", err)
-	}
-	return nil
-}
-
-// DeliveryWaits has a delivery that was not taken for now wait until a time before it is tried
-// again. It is written before the try is counted (MarkDeliveryFailed), which keeps it.
-func (s *Store) DeliveryWaits(id string, until time.Time) error {
-	// A part of a second is rounded up, as none is kept.
-	_, err := s.conn().Exec("UPDATE deliveries SET waits_until = ? WHERE id = ?", stamp(until.Add(time.Second-1)), id)
-	if err != nil {
-		return fmt.Errorf("delivery waits: %w", err)
 	}
 	return nil
 }

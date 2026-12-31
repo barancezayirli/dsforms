@@ -56,7 +56,10 @@ type serverDeps struct {
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
-	work      *underway.Work // nil in a test that stops nothing
+	// leaving is what the address to leave a waitlist by uses, where that is not store: on the
+	// hosted service the main database is told of who goes while an email is on its way.
+	leaving handler.LeaveStore
+	work    *underway.Work // nil in a test that stops nothing
 	// noRounds has an install look for no steps that are due: for a test, which would count, refuse
 	// or read in the log what such a look does meanwhile. The program never sets it.
 	noRounds bool
@@ -418,6 +421,10 @@ func routes(d serverDeps) *chi.Mux {
 		})
 	}
 
+	var leaving handler.LeaveStore = d.store
+	if d.leaving != nil {
+		leaving = d.leaving
+	}
 	var waitlists handler.WaitlistStore = d.store
 	if d.waitlists != nil {
 		waitlists = d.waitlists
@@ -467,7 +474,7 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
-		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
+		(&handler.LeaveHandler{Store: leaving, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
 		thanksRoutes{posted{do: thanks.Page}, downloads, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)

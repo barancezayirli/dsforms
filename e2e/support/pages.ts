@@ -1052,6 +1052,17 @@ export const states: State[] = [
     await says(at.page, "The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read.");
   } },
   { name: 'email to a waitlist, not to everyone', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.failed}`, data: 'full' },
+  { name: 'email to a waitlist, some not taken yet', template: 'broadcast_detail.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    // What only a mail server makes: two who were told to try later, and wait for an hour.
+    const db = new DatabaseSync(join(at.app.folder, 'app.db'), { timeout: 5_000 });
+    try {
+      db.prepare("INSERT INTO broadcasts (id, waitlist_id, subject, body, status) VALUES ('waiting', ?, 'We open', 'Today.', 'sending')").run(at.d.waitlist.id);
+      const delivery = db.prepare("INSERT INTO deliveries (id, broadcast_id, email, status, attempts, error, waits_until) VALUES (?, 'waiting', ?, 'pending', 1, 'send mail: RCPT: 451 4.7.1 try again later', datetime('now', '+1 hour'))");
+      for (const n of [1, 2]) delivery.run(`waiting-${n}`, `later${n}@example.com`);
+    } finally { db.close(); }
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcasts/waiting`);
+    await says(at.page, '2 were not taken yet: their mail server said to try later. The next try is at ');
+  } },
   { name: 'email to a waitlist, everyone removed', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.nobody}`, data: 'full' },
 
   // Users, tokens, the account and backups.

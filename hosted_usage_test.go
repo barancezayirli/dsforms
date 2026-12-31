@@ -480,7 +480,7 @@ func TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted(t *testing.T) { // 
 	mainOf(not).saysAll(t, "LCH-R3 where none are counted", own, "A Formward on your own server")
 	const cookie, theirs = `one says "don't count my visits"`, "for visits to our website"
 	mainOf(counts).saysAll(t, "LCH-R3 where visits are counted", cookie)
-	mainOf(not).saysNone(t, "LCH-R3 where none are counted", cookie)
+	mainOf(not).saysAll(t, "LCH-R3 where none are counted", cookie)
 	mainOf(theService(t, tells(usagetest.New(t))).legalPage("/data")).saysAll(t, "LCH-R3 where visits are counted", theirs)
 	mainOf(theService(t, nil).legalPage("/data")).saysNone(t, "LCH-R3 where none are counted", theirs)
 	if !counts.leadsTo(dontCountAt) || not.leadsTo(dontCountAt) {

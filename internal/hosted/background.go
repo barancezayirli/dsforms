@@ -1730,12 +1730,16 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 	all, err := n.Store.NextPendingDeliveries(limit)
 	switch {
 	case err != nil:
-	case len(all) > 0 && all[0].WaitsUntil.After(n.b.now()):
+	case len(all) > 0 && all[0].Waits(n.b.now()):
 		// All that is left waits for its next try: nothing is to be done with the organization
 		// before the first of them is due, which the note says from here on.
 		if noted && !note.Due.Equal(all[0].WaitsUntil) {
 			if err := n.b.o.Main.MailNext(note, all[0].WaitsUntil); err != nil {
+				// The note stays due, and SendMail comes to it again. The place is not given
+				// back here, which would bring it back at once, without end.
 				log.Printf("organization %s: %v", id, err)
+				n.org.Leave()
+				return nil, nil
 			}
 		}
 		n.b.release(id)
@@ -1805,22 +1809,64 @@ func (b *Background) release(organization string) {
 // database has noted that this organization has one to send, and wakes its sender where it is
 // open. Without the note nothing is put there. The error is why it is not queued.
 func (b *Background) Queue(organization string, queue func() error) error {
+	return b.write(organization, true, queue)
+}
+
+// Ending has remove take somebody off a waitlist of s, by the owner or by their own leaving.
+// Where an email is on its way, that may end it, so the main database notes first that there is
+// something to look at: the sender then finds that nothing is left, also after a restart. A note
+// that can't be written holds up nobody who goes.
+func (b *Background) Ending(organization string, s any, remove func() error) error {
+	if one, can := s.(interface{ ListSendingBroadcasts() ([]string, error) }); can {
+		// One that can't be asked counts as sending.
+		if sending, err := one.ListSendingBroadcasts(); err == nil && len(sending) == 0 {
+			return remove()
+		}
+	}
+	return b.write(organization, false, remove)
+}
+
+// write has write change what an organization has to send, with the main database told first and
+// the sender woken after. needed says that nothing is written without the note.
+func (b *Background) write(organization string, needed bool, write func() error) error {
 	count := func(under int) {
 		of := b.noteOf(b.notes, organization)
 		defer of.letGo()
 		of.coming += under
 		of.none = false
 	}
-	count(1)
-	defer count(-1)
-	if err := b.o.Main.MailDue(organization, b.now()); err != nil {
-		return err
-	}
-	if err := queue(); err != nil {
+	// Under way until it is written, so that no sender takes the note meanwhile.
+	err := func() error {
+		count(1)
+		defer count(-1)
+		if err := b.o.Main.MailDue(organization, b.now()); err != nil {
+			if needed {
+				return err
+			}
+			log.Printf("organization %s: %v", organization, err)
+		}
+		return write()
+	}()
+	if err != nil {
 		return err
 	}
 	b.wake(organization)
 	return nil
+}
+
+// Leaving is what the address to leave by uses of an organization: leaving goes through Ending.
+func (b *Background) Leaving(organization string, s handler.LeaveStore) handler.LeaveStore {
+	return left{s, b, organization}
+}
+
+type left struct {
+	handler.LeaveStore
+	b            *Background
+	organization string
+}
+
+func (l left) Leave(waitlistID, key string, now time.Time) error {
+	return l.b.Ending(l.organization, l.LeaveStore, func() error { return l.LeaveStore.Leave(waitlistID, key, now) })
 }
 
 // Waitlists is the waitlists of an organization as its pages use them: an email that is
@@ -1833,6 +1879,10 @@ type queued struct {
 	handler.WaitlistStore
 	b            *Background
 	organization string
+}
+
+func (q queued) DeleteEntry(waitlistID, id string) error {
+	return q.b.Ending(q.organization, q.WaitlistStore, func() error { return q.WaitlistStore.DeleteEntry(waitlistID, id) })
 }
 
 func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err error) {

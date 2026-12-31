@@ -187,6 +187,14 @@ on `events`, `sessions`, `cohort_events_mv`, `profile_event_summary_mv`,
 `profiles`. This also removes anybody who shared that number. Its copies and logs keep it
 until they are gone.
 
+After you turn OpenPanel off, the visits it took stay in OpenPanel, and the numbers stay
+with the accounts. To remove them, delete the project in OpenPanel, and in the main
+database empty the numbers. The rows stay, since they also keep who said no:
+
+```sql
+UPDATE counted_accounts SET number = '';
+```
+
 ### Reports of installs
 
 A Formward on somebody's own server whose owner turned its

@@ -581,13 +581,14 @@ func TestNothingIsSaidOfVisitsWhereNoneAreCounted(t *testing.T) { // LCH-R3, LCH
 	}
 }
 
-// TestWhereNoVisitIsCountedNoPageSpeaksOfThem: not of who decides about them either, and not of the cookie of the page to say no.
+// TestWhereNoVisitIsCountedNoPageSpeaksOfThem: not of who decides about them either. The cookie of the page to say no is named
+// always: that page promises that the pages of whoever presses its button are left out if they are ever counted.
 func TestWhereNoVisitIsCountedNoPageSpeaksOfThem(t *testing.T) { // LCH-R3, LCH-R7
 	t.Parallel()
 	v := someValues()
 	v.Counts = false
 	for _, p := range pagesWith(t, v) {
-		for _, words := range []string{"visits to our website", "count my visits", "104 days"} {
+		for _, words := range []string{"visits to our website", "104 days"} {
 			if strings.Contains(p.Text, words) || strings.Contains(wordsOf(p), words) {
 				t.Errorf("LCH-R3 where no visits are counted %s says %q", p.Path, words)
 			}
@@ -596,7 +597,7 @@ func TestWhereNoVisitIsCountedNoPageSpeaksOfThem(t *testing.T) { // LCH-R3, LCH-
 	plain := func(path string) string { return strings.Join(strings.Fields(pageAt(t, v, path).Text), " ") }
 	for path, words := range map[string]string{
 		"/data":    "For your own account and for payments we decide ourselves, and the page Privacy",
-		"/privacy": "so that somebody else's wrong passwords don't lock you out Your browser also remembers whether you folded the menu.",
+		"/privacy": `so that somebody else's wrong passwords don't lock you out - one says "don't count my visits", if you asked for that Your browser also remembers whether you folded the menu.`,
 	} {
 		if is := plain(path); !strings.Contains(is, words) {
 			t.Errorf("LCH-R3 where no visits are counted %s does not say %q: %.300q", path, words, is[max(0, strings.Index(is, "decide ourselves")-100):])
