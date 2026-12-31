@@ -1,0 +1,18 @@
+signed out, the approve page: asked to sign in (/admin/login?next=/service/...)
+ada (customer, owner of an organization) and mia (member): 404 Page not found
+owner: 200; the page asks for the password, a wrong one is refused; scope granted: look stop; 8 tools
+customer's API token at /service/mcp: HTTP 404 Page not found
+customer's API token at /mcp: answers (its own forms)
+owner's token at /mcp: 401 invalid token
+customer's connected app at /service/mcp: HTTP 404 <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Pag
+customer's app at /mcp: {"ttlMs":0,"cacheScope":"private","tools":[{"annotations":{"
+ada GET /service: 404 at /service
+anon GET /service: 404 at /service
+ada GET /service/deletions/abc: 404 at /service/deletions/abc
+anon GET /service/deletions/abc: 200 at /admin/login?next=%2Fservice%2Fdeletions%2Fabc

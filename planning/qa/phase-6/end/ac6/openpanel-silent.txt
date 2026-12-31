@@ -1,0 +1,4 @@
+OpenPanel silent: / 200 0.000820s
+OpenPanel silent: / 200 0.000463s
+OpenPanel silent: / 200 0.000466s
+sign-up with OpenPanel silent took 1.1s in a browser

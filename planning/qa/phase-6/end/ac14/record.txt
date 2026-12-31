@@ -1,0 +1,23 @@
+baseline night, nothing changed by hand: emails of differences = 0
+by hand at Stripe: kim (paid Studio) moved to Agency, nothing charged
+by hand at Stripe: lee (paid Studio) moved to Start, nothing charged
+by hand at Stripe: pat (paid Studio) given the Email extra, nothing charged
+rob: untouched
+next night: emails of differences = 1
+What was paid differs from what is there
+Formward
+
+What was paid differs from what is there
+
+For these organizations what was paid is not what they have, or not what Stripe goes on with. Nothing was changed, here or at Stripe. Each line has the number of the organization and what differs:
+
+506f43e0-0ac2-45ff-b242-97f2507a4c38: paid Studio, has Start
+90765f57-1a1c-4d3f-86fb-ee196b6f18c1: paid Studio, has Studio and Email
+e2522fde-810e-4d7a-9e90-37c98963f1bc: paid Studio, has Agency
+
+Look at each subscription and its invoices in Stripe.
+
+Formward, a home for your website's forms.
+ids: {"kim":"e2522fde-810e-4d7a-9e90-37c98963f1bc","lee":"506f43e0-0ac2-45ff-b242-97f2507a4c38","pat":"90765f57-1a1c-4d3f-86fb-ee196b6f18c1","rob":"a64f14c4-11e6-4acc-be3b-f5649ffae14f"}
+the night after: emails of differences = 1
+and the one after: emails of differences = 1

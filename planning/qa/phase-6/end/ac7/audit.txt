@@ -1,0 +1,8 @@
+events: 51 {'screen_view': 15, 'signed_up': 13, 'first_form': 6, 'first_message': 4, 'plan_started': 8, 'plan_ended': 2, 'install_report': 1, 'plan_changed': 2}
+property names: {'__deviceId': 50, '__path': 15, '__referrer': 5, 'plan': 12, 'features': 1, 'forms': 1, 'messages': 1, 'version': 1}
+header names: ['accept-encoding', 'content-length', 'content-type', 'host', 'openpanel-client-id', 'openpanel-client-ip', 'openpanel-client-secret', 'user-agent']
+paths: ['http://localhost:8087/', 'http://localhost:8087/pricing', 'http://localhost:8087/privacy', 'http://localhost:8087/self-hosting', 'http://localhost:8087/terms']
+referrers: ['http://localhost:8087', 'https://blog.example', 'https://news.example']
+client ips: ['(none)', '127.0.0.0']
+agents: 4 ['Mozilla/5 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537 (KHTML, like Gecko) Chrome/141 Safari/537', 'Mozilla/5 (Windows NT 10; Win64; x64) AppleWebKit/537 (KHTML, like Gecko) Chrome/141 Safari/537', 'Mozilla/5 (X11; Linux x86_64) Chrome/1', 'formward/1.0']
+found among: []

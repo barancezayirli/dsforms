@@ -42,7 +42,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 **Running the service (F54)**
 - **R9.** Only the service's owner can connect an agent for running it, and chooses which of three things it may do. (F54)
 - **R10.** The agent finds organizations and accounts with their plan and use, sees how the service is doing and who misuses it, never what is in a message. (F54)
-- **R11.** It suspends and restores an organization and gives other limits until a day, at once; the customer hears why. (F54)
+- **R11.** It suspends and restores an organization, at once, and the customer hears why. It gives other limits until a day, at once, and the customer sees them on the page of their plan. (F54)
 - **R12.** Nothing is deleted until the owner said yes on a page, signed in. (F54)
 - **R13.** Everything done by the owner or the agent is in a log that no tool can change. (F54)
 - **R14.** A suspended organization takes in nothing, sends nothing and is not charged; its owner can still export everything. (F54)

@@ -1,0 +1,8 @@
+day 2027-01-12T12:07:44.328Z: visit / and /pricing, then sign-up
+day 2027-01-13T12:00:00.430Z: first form
+day 2027-01-14T12:00:00.530Z: first message
+post 302
+paid plan
+visit /self-hosting, restart, sign-up
+cookies after press: formward_pause
+opened /pricing after the press

@@ -1,0 +1,15 @@
+kim (signed up), going to her forms: [/o/e2522fde-810e-4d7a-9e90-37c98963f1bc/admin/forms] Formward / Our terms have changed / They hold from March 1. In short: / We say now how long a finished export is kept. / I accept the new terms / Go on / You don't agree? Export everything or delete your account. / Sign out
+press without the tick: still on the question: true
+not agreed, /admin/organization/data: 200 "Formward dev K Kite Works Overview Home Collect Forms Waitlists Moderate Quarantine Filter rules System Organization Members Plan API tokens Agent skills KE kim"
+not agreed, /admin/account: 403 "Formward Our terms have changed They hold from March 1. In short: We say now how long a finished export is kept. I accept the new terms Go on You don't agree? E"
+not agreed, export downloaded: kite-works-2027-03-02.zip
+newbie (invited): [/o/e2522fde-810e-4d7a-9e90-37c98963f1bc/admin] Formward / Our terms have changed / They hold from March 1. In short: / We say now how long a finished export is kept. / I accept the new terms / Go on / You don't agree? delete your account. / Sign out
+newbie, not agreed, /admin/organization: Formward dev K Kite Works Overview Home Collect Forms Waitlists Moderate Quarantine System Organization API tokens Agent skills NE newbie@kite.example System Organization ⌘K Kite Works You are a member. Name Kite Works Owner kim@kim.example Your role Member: read and mark messages An owner or an adm
+newbie, not agreed, delete account page: Formward dev K Kite Works Overview Home Collect Forms Waitlists Moderate Quarantine System Organization API tokens Agent skills NE newbie@kite.example System Yo
+newbie left: [/account/deleted] Formward / Your account is deleted / You are signed out everywhere. / Sign in
+kim agrees, and is at: /o/e2522fde-810e-4d7a-9e90-37c98963f1bc/admin/forms
+then /admin: asked again false
+then /admin/forms: asked again false
+then /admin/plan: asked again false
+ada has not agreed: a post to her form is answered 302
+ada's API token: {"forms":[{"created_at":"2026-12-31T07:31:08Z","email_to":"a

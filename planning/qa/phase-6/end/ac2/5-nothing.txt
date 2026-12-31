@@ -1,0 +1,29 @@
+[/pricing] Formward
+How it works
+Prices
+Host it yourself
+Sign in
+Start free
+Free to start, free to host yourself
+Every plan keeps your messages and holds the spam.
+Our plans come soon.
+Start free
+Host it yourself
+Questions people ask
+What if I get more messages than my plan has?
+Your form keeps working. The new messages are kept for a month, and you read them after an upgrade.
+Can I leave?
+Yes. Export everything first. You cancel in the app, and keep the plan to the end of the month.
+Is the free one on my own server smaller?
+No. It has every feature and no limits. Hosted adds organizations with roles, because we run it for many.
+Does spam count?
+No. What the spam filter holds does not use up your plan.
+Put your first form to work
+Start free
+Host it yourself
+Formward is open source, AGPL-3.0.
+Terms
+Privacy
+Acceptable use
+Who is responsible
+Source code

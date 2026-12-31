@@ -1,0 +1,7 @@
+before: $0 $11.00 $31.00, extra $7.00
+price changed in Stripe, no restart: $0 $13.00 $31.00
+Stripe away and service restarted: $0 $13.00 $31.00 (log: "what is sold couldn't be taken over, and stays as it was")
+everything archived in Stripe (no first plan left): $0 $13.00 $31.00 $0 $7.00 (log: "there is 1 thing to mend in Stripe")
+paid plans and extra archived: $0 $0
+new service that never read anything from Stripe: no sum
+back: $0 $13.00 $31.00 $0 $7.00

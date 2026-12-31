@@ -111,7 +111,7 @@ test.describe('the frame around every page', () => {
       await expect(notice).toBeInViewport();
       await expect(page.getByText('The default password is still in use.')).toBeVisible();
       expect((await readPage(page)).outOfReach, 'what the notice covers').toEqual([]);
-      await page.evaluate(() => scrollTo(0, 0));
+      await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
 
       for (const size of [phone, wide]) {
         await page.setViewportSize(size);

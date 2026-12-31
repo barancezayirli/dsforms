@@ -1,0 +1,15 @@
+You are on the list
+
+Secretname launch
+
+You are on the list
+
+Thanks, you are number 3.
+
+You get this because you joined Secretname launch
+Newshop Secretname
+7 Made-up Lane
+Nowhere 00001
+Leave the list: http://localhost:8087/w/4f675251-9ed7-4735-a2c6-057797a3c39a/leave/E_6l21gH6vMgC9r5ToNmmg
+
+Made with Formward

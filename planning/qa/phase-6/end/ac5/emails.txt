@@ -1,0 +1,12 @@
+Our terms, as you accepted them -> mia@acme.example
+Our terms, as you accepted them -> newbie@kite.example
+Our terms change on March 1 -> rob@rob.example
+Our terms change on March 1 -> zoe@zed.example
+Our terms change on March 1 -> kim@kim.example
+Our terms change on March 1 -> lee@lee.example
+Our terms change on March 1 -> ada@acme.example
+Our terms change on March 1 -> newbie@kite.example
+Our terms change on March 1 -> ben@box.example
+Our terms change on March 1 -> pat@pat.example
+Our terms change on March 1 -> owner@service.example
+Our terms change on March 1 -> uma@uno.example

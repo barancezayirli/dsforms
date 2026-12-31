@@ -129,9 +129,14 @@ test('the page is not pulled back to the reason from under somebody who has move
   await expect(field(page, 'Postal address')).toHaveAttribute('aria-invalid', 'true');
   expect(await page.evaluate(() => document.readyState), 'the page still loads').not.toBe('complete');
   await page.keyboard.press('Shift');
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
   go();
   await page.waitForLoadState('load');
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  expect(await page.evaluate(() => window.scrollY), 'px, where the person had gone').toBe(0);
+  // The browser may move by a few pixels of its own, to the edge of the field that it put the focus on.
+  const reason = await field(page, 'Postal address').evaluate((el) => {
+    const said = el.getAttribute('aria-describedby')!.split(/\s+/).map((id) => document.getElementById(id)).find((one) => one?.textContent!.trim());
+    return said!.getBoundingClientRect().bottom - innerHeight;
+  });
+  expect(reason, 'px below the window, where the person had gone').toBeGreaterThan(50);
 });
