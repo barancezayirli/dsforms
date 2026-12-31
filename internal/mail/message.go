@@ -23,6 +23,7 @@ import (
 // compose is the whole email. sentBy is the "From" as senderOf wrote it and to is
 // an address as quoted gives it; subject may hold anything.
 func compose(sentBy, to, answersTo, subject string, l letter.Letter, date time.Time) ([]byte, error) {
+	subject = l.SubjectLine(subject)
 	text, html, err := letter.Render(l)
 	if err != nil {
 		return nil, err

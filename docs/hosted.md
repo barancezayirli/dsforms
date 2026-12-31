@@ -918,7 +918,14 @@ From a folder that `backup create` made:
    `-shm` files with it. Delete nothing until the service works again.
 3. Copy `service.db` and the folder `orgs` of the copy into `HOSTED_DIR`. They
    must belong to the account that runs the service.
-4. Start the service.
+4. Before the service starts, read what you did since the copy was made, in the
+   database that you moved away: the table `service_log`
+   ([the log](#the-log)). Suspend again with
+   `formward org suspend` what you suspended since, and open again with
+   `formward org open` what you opened since. The copy knows neither: whoever you
+   suspended would be open again, and nobody would be told. Whoever you opened
+   would be suspended again, and what they paid since would be given back.
+5. Start the service.
 
 Everyone signs in again, agents and connected apps are connected again, and
 invites and links in emails that are still out no longer work. What was still to

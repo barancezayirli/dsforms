@@ -368,6 +368,13 @@ func notThere() map[string]func(f *filled) error {
 			}
 			return nil
 		},
+		"LastUsedOpen": func(f *filled) error {
+			got, err := f.LastUsedOpen(f.ada.ID)
+			if got == f.id || err != nil && !errors.Is(err, service.ErrNotFound) {
+				return fmt.Errorf("she is led to %q, %v", got, err)
+			}
+			return nil
+		},
 		"OrganizationOfToken": func(f *filled) error { return refused(third(f.OrganizationOfToken(f.token))) },
 		"OrganizationAt":      func(f *filled) error { return refused(second(f.OrganizationAt("f1"))) },
 		"LookAtInvite":        func(f *filled) error { return refused(second(f.LookAtInvite(f.toShare))) },

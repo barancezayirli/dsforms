@@ -58,9 +58,9 @@ type giftPeopleData struct {
 // giftButton is what the button of the email says: the preview and the email have the same.
 func giftButton(f store.Freebie) string {
 	if f.Link == "" {
-		return "Download " + f.Name
+		return "Download " + letter.Apart(f.Name)
 	}
-	return strings.TrimSpace("Open " + f.Name)
+	return strings.TrimSpace("Open " + letter.Apart(f.Name))
 }
 
 // lineOf is how a line reads.

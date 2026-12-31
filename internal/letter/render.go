@@ -25,7 +25,7 @@ type piece struct {
 
 // Render writes both versions of an email.
 func Render(l Letter) (text, html string, err error) {
-	l = tidy(l)
+	l = tidy(l).marked()
 	var b strings.Builder
 	if err := page.Execute(&b, struct {
 		Letter
@@ -85,14 +85,18 @@ func plain(l Letter) string {
 		}
 	}
 	add(l.Brand)
-	add(strings.TrimSpace(l.By + " " + l.Title))
+	heading := strings.TrimSpace(l.By + " " + l.Title)
+	if l.By != "" {
+		heading = Line(strings.TrimSpace(Apart(l.By) + " " + l.Title))
+	}
+	add(heading)
 	add(l.Intro)
 	var facts []string
 	for _, f := range l.Facts {
 		if f.Name == "" {
 			facts = append(facts, f.Value)
 		} else {
-			facts = append(facts, f.Name+": "+f.Value)
+			facts = append(facts, labelled(f.Name, f.Value))
 		}
 	}
 	add(facts...)

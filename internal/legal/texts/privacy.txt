@@ -75,7 +75,7 @@ We also give data to an authority or a court when the law makes us. If we may, w
 **Your data can be kept and worked on in another country than yours,** where other laws apply and authorities may ask for it. We choose companies that promise in writing to protect it as we do.
 
 ## How long we keep it
-- **Your account:** until you delete it. One whose email address was never confirmed goes by itself after its link has ended. If we delete it and can't reach you about it by email, we keep your address and the reason for up to {{.LetterDays}} days, so that we can tell you.
+- **Your account:** until you delete it. One whose email address was never confirmed goes by itself after its link has ended. When an account is deleted, its number can stay in our records. It leads to nobody. If we delete it and can't reach you about it by email, we keep your address and the reason for up to {{.LetterDays}} days, so that we can tell you.
 - **Messages and sign-ups:** until your organization deletes them. We don't delete them by age.
 - **Held as spam:** as many days as your plan says. **Over a limit:** one month.
 - **A finished export:** {{.ExportDays}} days.

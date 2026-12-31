@@ -364,7 +364,7 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 			"at least 101 days and at most 60 days"},
 		"/privacy": {"Ada Example, a person, runs Formward at https://forms.example and is in charge of your data.", "signed in, for 107 days",
 			"with your link, for 111 hours, one that you opened an invite, for 109 days", "signed in before, for 108 days", "A finished export: 110 days.",
-			"goes by itself after its link has ended. If we delete it, we keep a number that says it was deleted. It leads to nobody. If we delete it and can't reach you",
+			"goes by itself after its link has ended. When an account is deleted, its number can stay in our records. It leads to nobody. If we delete it and can't reach you",
 			"asked to be let in, or which plan you chose on our website, for 112 hours", "one remembers, for 113 minutes, that you used a link", "emergencies: about 102 days, as long as a newer copy is made every day.", "Lines in our logs: 103 days.", "Visits: 104 days.", "at least 101 days before.",
 			`one says "don't count my visits", if you asked for that Your browser also remembers whether you folded the menu.`,
 			"your email address and your password. If you change your address while you are in an organization, we keep the former one until your account or that organization is deleted. The password",

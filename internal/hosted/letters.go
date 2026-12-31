@@ -58,7 +58,7 @@ func listed(title, says, lead string, list []string, then string) email {
 // written is an email of the service: subject, title, what it says, its button and the
 // quiet lines under that.
 func written(subject, title, says, button, url, after string) email {
-	e := email{subject, letter.Letter{Brand: "Formward", Mark: true, Title: title, Intro: says, After: after,
+	e := email{letter.Line(subject), letter.Letter{Brand: "Formward", Mark: true, Title: title, Intro: says, After: after,
 		Foot: "Formward, a home for your website's forms."}}
 	if button != "" {
 		e.Button = &letter.Link{Text: button, URL: url}

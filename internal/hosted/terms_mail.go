@@ -177,6 +177,7 @@ func (b *Background) announcementEmail(n service.Announcement) email {
 	case service.NewText:
 		// What whoever runs the service wrote, as it was written: nothing in it becomes a link.
 		e := written(n.Subject, n.Subject, "", "", "", "")
+		e.subject, e.Theirs = n.Subject, true
 		e.Body = []letter.Span{{Text: n.Text}}
 		return e
 	}
