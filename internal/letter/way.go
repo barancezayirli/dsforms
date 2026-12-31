@@ -21,9 +21,13 @@ const (
 var rightToLeft = []*unicode.RangeTable{unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko,
 	unicode.Samaritan, unicode.Mandaic, unicode.Adlam, unicode.Hanifi_Rohingya}
 
-func runsLeft(r rune) bool { return unicode.IsLetter(r) && unicode.In(r, rightToLeft...) }
+func runsLeft(r rune) bool { return isTurned(r) && unicode.IsLetter(r) }
 
-func runsRight(r rune) bool { return unicode.IsLetter(r) && !unicode.In(r, rightToLeft...) }
+func runsRight(r rune) bool { return unicode.IsLetter(r) && !isTurned(r) }
+
+// isTurned says whether r belongs to a script of rightToLeft. None of them has a sign before U+0590, so
+// that a long text in Latin letters is not looked up sign by sign.
+func isTurned(r rune) bool { return r >= '\u0590' && unicode.In(r, rightToLeft...) }
 
 // Apart is a name that somebody typed, as it goes into a line of ours: set apart where it needs
 // that, so that its numbers and marks stay with it.
