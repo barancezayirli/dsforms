@@ -124,20 +124,10 @@ docker compose up -d --build
 ```
 
 If `git pull` says that you are not on a branch, type `git checkout main` and
-then both lines again.
-
-If it says that your local changes to `docker-compose.yml` would be overwritten,
-you have changed that file, a port for example. These lines keep your change:
-
-```bash
-git stash
-git pull
-git stash pop
-docker compose up -d --build
-```
-
-After any other error, go back to the version you had,
-below.
+then both lines again. If it says that your local changes to `docker-compose.yml`
+would be overwritten, you have changed that file, a port for example. To keep your
+change, type `git stash`, then `git pull`, then `git stash pop`, and then the
+second line. After any other error, go back to the version you had, below.
 
 ## 3. Sign in
 
