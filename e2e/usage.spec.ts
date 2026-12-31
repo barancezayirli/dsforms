@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, startHosted, test, two, type Hosted } from './support/hosted.ts';
 import { openSite } from './support/site.ts';
 
@@ -75,13 +75,13 @@ test('LCH-R6: a visit is counted by the service alone: the browser asks nobody e
   });
 });
 
-test('LCH-R7: a browser that is set to ask websites not to track it is not counted', async () => {
+test('LCH-R7: a browser that is set to ask websites not to track it is not counted', async ({ playwright }) => {
   await counted(async ({ service, until }) => {
     const folder = mkdtempSync(join(tmpdir(), 'formward-no-tracking-'));
     try {
       mkdirSync(join(folder, 'Default'));
       writeFileSync(join(folder, 'Default', 'Preferences'), JSON.stringify({ enable_do_not_track: true }));
-      const context = await chromium.launchPersistentContext(folder, { channel: 'chromium', userAgent: today });
+      const context = await playwright.chromium.launchPersistentContext(folder, { channel: 'chromium', userAgent: today });
       const page = await context.newPage();
       await looksAround(page, service);
       expect(await page.evaluate(() => navigator.doNotTrack), 'the setting of the browser').toBe('1');
