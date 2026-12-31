@@ -183,6 +183,9 @@ func (a *account) isTold(w http.ResponseWriter, r *http.Request) {
 	case "sells":
 		product, price := a.stripe.Sells(want.Name, want.Cents, want.Settings)
 		says(w, map[string]string{"product": product, "price": price})
+	case "bought": // an organization that paid, as at a payment page of the service
+		customer, subscription := a.stripe.Bought(want.Name, stripetest.Card(want.How), want.Form...)
+		says(w, map[string]string{"customer": customer, "subscription": subscription})
 	case "does":
 		says(w, a.stripe.Does(want.Method, want.Path, want.Form...))
 	case "breaks":

@@ -77,12 +77,12 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"e2e/support/agentruns", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest", "internal/usage/usagetest"}
+var forTests = []string{"e2e/support/agentruns", "e2e/support/hostedfolder/fill", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest", "internal/usage/usagetest"}
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name. The Stripe and the Twenty of the browser tests are
-// programs of their own, and so is what tries the skills with a real agent. Since each is a main no
-// other one can import it. Those packages may use each other: none of them can be linked in without
+// programs of their own, and so are what fills the folder of the hosted service for them and what tries
+// the skills and the owner's tools with a real agent. Since each is a main no other one can import it. Those packages may use each other: none of them can be linked in without
 // a file that is named here.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
@@ -90,8 +90,8 @@ func importsForTests(t *testing.T, base string) []string {
 		file, _, _ := strings.Cut(one, " ")
 		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" ||
 			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" ||
-			one == "e2e/support/agentruns/run/main.go imports e2e/support/agentruns" ||
-			one == "e2e/support/agentruns/run/main.go imports internal/ownprocess" || slices.Contains(forTests, path.Dir(file))
+			one == "e2e/support/hostedfolder/main.go imports e2e/support/hostedfolder/fill" ||
+			path.Dir(file) == "e2e/support/agentruns/run" && (strings.HasSuffix(one, " imports e2e/support/agentruns") || strings.HasSuffix(one, " imports internal/ownprocess")) || slices.Contains(forTests, path.Dir(file))
 	})
 }
 
@@ -235,8 +235,14 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 	// What tries the skills ends what it started, also when it is killed. No other program of these is let do that.
 	const runs, ends = "\"example.com/x/e2e/support/agentruns\"", "\"example.com/x/internal/ownprocess\""
 	files["e2e/support/agentruns/run/main.go"] = "package main\n\nimport (\n\t" + runs + "\n\t" + ends + "\n\t" + old + "\n)\n"
+	files["e2e/support/agentruns/run/service.go"] = files["e2e/support/agentruns/run/main.go"]
+	files["e2e/support/agentruns/runs/a.go"] = "package runs\n\nimport " + runs + "\n"
+	const fills = "\"example.com/x/e2e/support/hostedfolder/fill\""
+	files["e2e/support/hostedfolder/main.go"] = "package main\n\nimport (\n\t" + fills + "\n\t" + ends + "\n)\n"
+	files["internal/d/fills.go"] = "package d\n\nimport " + fills + "\n"
 	files["internal/c/runs.go"] = "package c\n\nimport " + runs + "\n"
-	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/stripe/main.go imports internal/ownprocess", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
+	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "e2e/support/agentruns/run/service.go imports internal/oldname", "e2e/support/agentruns/runs/a.go imports e2e/support/agentruns",
+		"e2e/support/hostedfolder/main.go imports internal/ownprocess", "internal/d/fills.go imports e2e/support/hostedfolder/fill", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/stripe/main.go imports internal/ownprocess", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
 	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest", "twenty/twentytest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"

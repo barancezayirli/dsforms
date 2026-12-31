@@ -881,7 +881,8 @@ internal/
   handler/               HTTP
 skills/                  the three ready-made skills for a person's own agent, built in
 e2e/                     the browser tests. support/agentruns/ tries the ready-made skills
-                         with a real agent on a throwaway install, by hand and never by
+                         with a real agent on a throwaway install, and the tools of
+                         internal/ownermcp on a throwaway service, by hand and never by
                          CI: `go run ./e2e/support/agentruns/run -keep <folder>`
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

@@ -42,16 +42,8 @@ function saysTheRoom(folder: string): Record<string, string> {
 function asks(address: string, folder: string): Record<string, string> {
   const [file, there] = [join(folder, 'asks.go'), join(root, 'stripe_of_the_browser_tests.go')];
   if (existsSync(there)) throw new Error(`${there} is there: it belongs to no program`);
-  writeFileSync(file, `package main
-
-import "github.com/barancezayirli/formward/internal/stripepay"
-
-func init() {
-	askStripe = func(key, secret string) (*stripepay.Client, error) {
-		return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: ${JSON.stringify(address)}})
-	}
-}
-`);
+  // agentruns/run/service.go builds the service with it too.
+  writeFileSync(file, readFileSync(new URL('./stripe/asks.txt', import.meta.url), 'utf8').replace('"THE STRIPE OF THE TESTS"', () => JSON.stringify(address)));
   return { [there]: file };
 }
 

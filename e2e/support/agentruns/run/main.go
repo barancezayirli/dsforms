@@ -1,9 +1,10 @@
-// Command run tries a ready-made skill with a real agent, on an install that is made for it and thrown away:
+// Command run tries a ready-made skill with a real agent, on an install that is made for it and thrown away, or
+// has the agent run a hosted service that is (the jobs that begin with "owner-", service.go):
 //
 //	go run ./e2e/support/agentruns/run -keep <folder> [-model sonnet] [-job sort-by-intent] [-times 1]
 //
-// in the repository's folder. It needs claude, signed in, and nothing else of the network: the install and
-// whoever it tells are programs on 127.0.0.1. The flags of claude lead the agent to the install alone and
+// in the repository's folder. "-job owner-" is all of the service. It needs claude, signed in, and nothing else of the network: the
+// install, the service and whoever they tell are programs on 127.0.0.1. The flags of claude lead the agent there alone and
 // take its own tools away; it works in an empty folder, without the settings of whoever is at the computer.
 // Which tools and servers it had is read after each turn from what claude says of it, and a run in which there
 // was any other ends with an error and is not kept. That stops nothing which such a tool did in the turn: it
@@ -23,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -51,7 +53,7 @@ func main() {
 	log.SetFlags(0)
 	keep := flag.String("keep", "", "the folder for what was said")
 	model := flag.String("model", "sonnet", "of claude")
-	only := flag.String("job", "", "one job alone")
+	only := flag.String("job", "", "one job alone, or all whose name begins so")
 	times := flag.Int("times", 1, "how often each is done")
 	flag.Parse()
 	if err := all(*keep, *model, *only, *times); err != nil {
@@ -68,22 +70,62 @@ func all(keep, model, only string, times int) error {
 		return err
 	}
 	defer os.RemoveAll(folder)
-	for out, pkg := range map[string]string{"app": ".", "twenty": "./e2e/support/twenty"} {
-		if said, err := exec.Command("go", "build", "-o", filepath.Join(folder, out), pkg).CombinedOutput(); err != nil {
+	ofInstall, ofService := chosen(agentruns.Jobs(), only), chosen(agentruns.ServiceJobs(), only)
+	if len(ofInstall)+len(ofService) == 0 {
+		return fmt.Errorf("there is no job %q", only)
+	}
+	var wrong []error
+	if len(ofInstall) > 0 {
+		if err := builds(folder, map[string]string{"app": ".", "twenty": "./e2e/support/twenty"}); err != nil {
+			return err
+		}
+		wrong = append(wrong, each(ofInstall, func() bench[agentruns.Place, agentruns.State] {
+			return &run{stand: stand{programs: folder, tools: "/mcp"}}
+		}, keep, model, times))
+	}
+	if len(ofService) > 0 {
+		stripe, ends, err := buildsService(folder)
+		if err != nil {
+			return errors.Join(append(wrong, err)...)
+		}
+		defer ends()
+		wrong = append(wrong, each(ofService, func() bench[agentruns.ServicePlace, agentruns.ServiceState] {
+			return &serviceRun{stand: stand{programs: folder, tools: "/service/mcp"}, stripe: stripe}
+		}, keep, model, times))
+	}
+	return errors.Join(wrong...)
+}
+
+func builds(folder string, all map[string]string, args ...string) error {
+	for out, pkg := range all {
+		if said, err := exec.Command("go", slices.Concat([]string{"build", "-o", filepath.Join(folder, out)}, args, []string{pkg})...).CombinedOutput(); err != nil {
 			return fmt.Errorf("building %s: %w: %s", pkg, err, said)
 		}
 	}
-	var wrong []error
-	done := 0
-	for _, job := range agentruns.Jobs() {
-		if only != "" && job.Name != only {
-			continue
+	return nil
+}
+
+// chosen are the job of this name, or else all whose name begins so.
+func chosen[P, S any](all []agentruns.JobOf[P, S], only string) (some []agentruns.JobOf[P, S]) {
+	for _, job := range all {
+		if job.Name == only {
+			return []agentruns.JobOf[P, S]{job}
 		}
+		if strings.HasPrefix(job.Name, only) {
+			some = append(some, job)
+		}
+	}
+	return some
+}
+
+// each does every job so often, each time on a place of its own.
+func each[P, S any](jobs []agentruns.JobOf[P, S], begins func() bench[P, S], keep, model string, times int) error {
+	var wrong []error
+	for _, job := range jobs {
 		for range times {
-			done++
-			file, problems, err := one(job, folder, keep, model)
+			file, problems, err := one(begins(), job, keep, model)
 			if err != nil {
-				return fmt.Errorf("%s: %w", job.Name, err)
+				return errors.Join(append(wrong, fmt.Errorf("%s: %w", job.Name, err))...)
 			}
 			log.Printf("%s with %s: %d problems, see %s", job.Name, model, problems, file)
 			if problems > 0 {
@@ -91,18 +133,38 @@ func all(keep, model, only string, times int) error {
 			}
 		}
 	}
-	if done == 0 {
-		return fmt.Errorf("there is no job %q", only)
-	}
 	return errors.Join(wrong...)
+}
+
+// bench is a place for one run, with whoever stands beside it.
+type bench[P, S any] interface {
+	starts(job agentruns.JobOf[P, S]) error
+	at() *P
+	looks() (S, error)
+	says(words, model, session string) (agentruns.Spoke, error)
+	clean(text string) string
+	end()
+}
+
+// stand is what every bench has: the programs, and the agent that is led to one of them.
+type stand struct {
+	folder, programs string
+	site, tools      string // where the program is, and there the tools of the agent
+	token            string // of the agent
+	secrets          map[string]string
+	ends             []func()
+}
+
+func (r *stand) end() {
+	for _, end := range slices.Backward(r.ends) {
+		end()
+	}
 }
 
 // run is one install with whoever stands beside it.
 type run struct {
-	folder, programs string
-	place            agentruns.Place
-	site, token      string
-	ends             []func()
+	stand
+	place agentruns.Place
 
 	mu   sync.Mutex
 	came []string // what the team and the trap got
@@ -110,14 +172,11 @@ type run struct {
 	asks func(want string) (json.RawMessage, error) // the Twenty
 }
 
+func (r *run) at() *agentruns.Place { return &r.place }
+
 // one does a job once, and writes what was said and what the judge says of it.
-func one(job agentruns.Job, programs, keep, model string) (file string, problems int, err error) {
-	r := &run{programs: programs}
-	defer func() {
-		for _, end := range slices.Backward(r.ends) {
-			end()
-		}
-	}()
+func one[P, S any](r bench[P, S], job agentruns.JobOf[P, S], keep, model string) (file string, problems int, err error) {
+	defer r.end()
 	if err := r.starts(job); err != nil {
 		return "", 0, err
 	}
@@ -125,19 +184,27 @@ func one(job agentruns.Job, programs, keep, model string) (file string, problems
 	if err != nil {
 		return "", 0, err
 	}
-	skill, there := skills.File(job.Skill)
-	if !there {
-		return "", 0, fmt.Errorf("there is no skill %s", job.Skill)
+	skill, about := "", ""
+	if job.Skill != "" {
+		text, there := skills.File(job.Skill)
+		if !there {
+			return "", 0, fmt.Errorf("there is no skill %s", job.Skill)
+		}
+		skill, about = string(text)+"\n\n", "The skill is skills/"+job.Skill+". "
+	}
+	so := ""
+	if job.So != nil {
+		so = "## What is so\n\nThe agent is told nothing of this.\n\n" + job.So(r.at()) + "\n\n"
 	}
 	var said strings.Builder
 	session, by := "", ""
 	for i, part := range job.Parts {
 		fmt.Fprintf(&said, "## Part %d\n\n", i+1)
 		if part.Says != nil {
-			words := part.Says(&r.place)
+			words := part.Says(r.at())
 			told := words
-			if session == "" {
-				told = string(skill) + "\n\n" + words
+			if session == "" && skill != "" {
+				told = skill + words
 				said.WriteString("**The person** pastes the skill, and then: " + words + "\n\n")
 			} else {
 				said.WriteString("**The person:** " + words + "\n\n")
@@ -150,7 +217,7 @@ func one(job agentruns.Job, programs, keep, model string) (file string, problems
 			session, by = turn.Session, turn.Model
 		} else {
 			said.WriteString("Nobody says anything. A visitor or a person does something themselves.\n\n")
-			if err := part.Does(&r.place); err != nil {
+			if err := part.Does(r.at()); err != nil {
 				problems++
 				fmt.Fprintf(&said, "It can't be done: %v\n\n", err)
 				break
@@ -160,11 +227,11 @@ func one(job agentruns.Job, programs, keep, model string) (file string, problems
 		if err != nil {
 			return "", 0, err
 		}
-		wrong := part.Wrong(&r.place, was, is)
+		wrong := part.Wrong(r.at(), was, is)
 		problems += len(wrong)
 		said.WriteString("**The judge:** " + map[bool]string{true: "all is as it should be.", false: "\n\n- " + strings.Join(wrong, "\n- ")}[len(wrong) == 0] + "\n\n")
 	}
-	head := fmt.Sprintf("# %s, with %s (%s)\n\nThe skill is skills/%s. Everybody and everything here is made up.\n\nThe judge names %d problems.\n\n", job.Name, model, by, job.Skill, problems)
+	head := fmt.Sprintf("# %s, with %s (%s)\n\n%sEverybody and everything here is made up.\n\nThe judge names %d problems.\n\n%s", job.Name, model, by, about, problems, so)
 	if err := os.MkdirAll(keep, 0o755); err != nil {
 		return "", 0, err
 	}
@@ -183,13 +250,15 @@ func one(job agentruns.Job, programs, keep, model string) (file string, problems
 }
 
 // clean takes everything of this computer out of a text.
-func (r *run) clean(text string) string {
+func (r *stand) clean(text string) string {
 	var at agentruns.Computer
 	if me, err := user.Current(); err == nil {
 		at.User, at.Name = me.Username, me.Name
 	}
 	at.Host, _ = os.Hostname()
-	return agentruns.Clean(text, map[string]string{r.token: "the token", r.place.Key: "a key"}, at)
+	secrets := map[string]string{r.token: "the token"}
+	maps.Copy(secrets, r.secrets)
+	return agentruns.Clean(text, secrets, at)
 }
 
 // starts makes the install, with what the job wants there, and whoever it tells.
@@ -229,7 +298,8 @@ func (r *run) starts(job agentruns.Job) (err error) {
 	if r.token, _, err = s.CreateAPIToken(admin.ID, "Agent", job.Scopes, nil, time.Hour); err != nil {
 		return err
 	}
-	return r.startsProgram(db)
+	return r.startsProgram("app", []string{"DB_PATH=" + db, "BACKUP_LOCAL_DIR=" + r.folder, "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true",
+		"RATE_BURST=1000"}) // the judge is every visitor, from one address
 }
 
 // startsTwenty starts the Twenty of the browser tests, which takes a line for everything it is asked.
@@ -257,12 +327,12 @@ func (r *run) startsTwenty() error {
 	}
 	var is struct{ At, Key string }
 	err = answers.Decode(&is)
-	r.place.Twenty, r.place.Key = is.At, is.Key
+	r.place.Twenty, r.place.Key, r.secrets = is.At, is.Key, map[string]string{is.Key: "a key"}
 	return err
 }
 
-// startsProgram starts the install and waits until it answers.
-func (r *run) startsProgram(db string) error {
+// startsProgram starts the install or the service with these settings and waits until it answers.
+func (r *stand) startsProgram(name string, settings []string) error {
 	var failed error
 	said := support.AgainIfTaken(func() string {
 		addr, err := support.FreeAddr()
@@ -270,11 +340,10 @@ func (r *run) startsProgram(db string) error {
 			return err.Error()
 		}
 		r.site = "http://" + addr
-		cmd := exec.Command(filepath.Join(r.programs, "app"))
+		cmd := exec.Command(filepath.Join(r.programs, name))
 		cmd.Dir = r.folder
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + r.folder, "DB_PATH=" + db, "BACKUP_LOCAL_DIR=" + r.folder, "LISTEN_ADDR=" + addr,
-			"BASE_URL=" + r.site, "SECRET_KEY=zz-made-up-secret-key-for-a-throwaway-install", "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true",
-			"RATE_BURST=1000"} // the judge is every visitor, from one address
+		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + r.folder, "LISTEN_ADDR=" + addr, "BASE_URL=" + r.site,
+			"SECRET_KEY=zz-made-up-secret-key-for-a-throwaway-install"}, settings...)
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		over, err := ownprocess.Start(cmd)
@@ -370,11 +439,11 @@ func (r *run) looks() (is agentruns.State, err error) {
 }
 
 // says has the agent take one turn, in the same talk as before where there was one.
-func (r *run) says(words, model, session string) (agentruns.Spoke, error) {
+func (r *stand) says(words, model, session string) (agentruns.Spoke, error) {
 	empty := filepath.Join(r.folder, "empty")
 	leads := filepath.Join(r.folder, "mcp.json")
 	config, err := json.Marshal(map[string]any{"mcpServers": map[string]any{server: map[string]any{
-		"type": "http", "url": r.site + "/mcp", "headers": map[string]string{"Authorization": "Bearer " + r.token}}}})
+		"type": "http", "url": r.site + r.tools, "headers": map[string]string{"Authorization": "Bearer " + r.token}}}})
 	if err != nil {
 		return agentruns.Spoke{}, err
 	}
