@@ -100,15 +100,15 @@ func TestAnEmailThatDoesNotGoIsTriedLessAndLess(t *testing.T) { // LCH-R11, LCH-
 				}
 				at = append(at, r.goesFor(day, 5*time.Minute, tries)...)
 				at = append(at, r.goesFor(28*day, 20*time.Minute, tries)...)
-				if n := tries(); n > 60 {
-					t.Errorf("LCH-R12 in 30 days it is tried %d times, want a few dozen", n)
+				if n := tries(); n > 130 {
+					t.Errorf("LCH-R12 in 30 days it is tried %d times, want about four a day", n)
 				}
 				for i := 1; i < len(at); i++ {
-					if gap := at[i].Sub(at[i-1]); gap > day+time.Hour {
-						t.Errorf("LCH-R12 after try %d it isn't tried for %v, want once a day at least", i, gap)
+					if gap := at[i].Sub(at[i-1]); gap > 7*time.Hour {
+						t.Errorf("LCH-R12 after try %d it isn't tried for %v, want four times a day", i, gap)
 					}
 				}
-				if last := f.now().Sub(at[len(at)-1]); last > day+time.Hour {
+				if last := f.now().Sub(at[len(at)-1]); last > 7*time.Hour {
 					t.Errorf("LCH-R12 it isn't tried any more after %v, want for 30 days", at[len(at)-1].Sub(began))
 				}
 				r.goesFor(2*day, time.Hour, tries)

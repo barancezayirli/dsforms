@@ -204,7 +204,7 @@ func TestOnlyTheNumberOfADeletedOneStays(t *testing.T) { // LCH-R12, LCH-R13, PA
 // TestTwoAnswersAtOnce: two browsers say yes, or one yes and one no. There is one end, one line of it and one email.
 func TestTwoAnswersAtOnce(t *testing.T) { // LCH-R12, LCH-R13, design E10, E11
 	t.Parallel()
-	for how, second := range map[string]string{"twice yes": "yes", "yes and no": "no"} {
+	for how, press := range map[string][2]string{"twice yes": {"yes", "yes"}, "yes and no": {"yes", "no"}, "twice no": {"no", "no"}} {
 		for _, what := range []string{anOrganization, anAccount} {
 			t.Run(how+" for an "+what, func(t *testing.T) {
 				t.Parallel()
@@ -213,14 +213,17 @@ func TestTwoAnswersAtOnce(t *testing.T) { // LCH-R12, LCH-R13, design E10, E11
 				q := h.asker().asksFor(what, id, theyAsked)
 				laptop, phone := h.as(h.ben, h.box), h.as(h.ben, h.box)
 				from, page, other := len(h.lines(0)), laptop.opensIt(q), phone.opensIt(q)
+				says := func(v *visitor, page answer, yes bool) func() answer {
+					return func() answer {
+						if yes {
+							return v.twin().saysYes(page, theirPassphrase)
+						}
+						return v.twin().keepsIt(page)
+					}
+				}
 				presses := []func() answer{}
 				for range 2 {
-					presses = append(presses, func() answer { return laptop.twin().saysYes(page, theirPassphrase) }, func() answer {
-						if second == "no" {
-							return phone.twin().keepsIt(other)
-						}
-						return phone.twin().saysYes(other, theirPassphrase)
-					})
+					presses = append(presses, says(laptop, page, press[0] == "yes"), says(phone, other, press[1] == "yes"))
 				}
 				ends := map[string]int{}
 				for _, a := range atOnce(presses...) {
@@ -230,12 +233,15 @@ func TestTwoAnswersAtOnce(t *testing.T) { // LCH-R12, LCH-R13, design E10, E11
 							ends[end]++
 						}
 					}
+					if page := a.reads(); strings.Contains(page, questionClosed) && !strings.Contains(page, "It was deleted.") && !strings.Contains(page, wasKept) {
+						t.Errorf("service.delete.old whoever comes second is not told how it ended: %q", page)
+					}
 				}
 				h.looksAtOwed()
 				gone := !strings.Contains(h.everybody(), "\n"+id+" ") && !strings.HasPrefix(h.everybody(), id+" ")
 				lines := h.linesOf(from, id)
 				deleted, kept := times(lines, didDelete+"|"+service.EndDone), times(lines, didKeep+"|"+service.EndDone)
-				if deleted+kept != 1 || gone != (deleted == 1) || second == "yes" && !gone {
+				if deleted+kept != 1 || gone != (deleted == 1) || press[1] == "yes" && !gone {
 					t.Errorf("LCH-R12 answered at once it is gone: %v, and the log has %q", gone, lines)
 				}
 				if ends[" is deleted"] > 0 && !gone || ends[wasKept] > 0 && gone || ends[" is deleted"]+ends[wasKept] == 0 {

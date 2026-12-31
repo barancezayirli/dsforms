@@ -6,8 +6,8 @@ package hosted
 import "time"
 
 // mailGaps are for how long an email that did not go waits, by how often it was tried: soon at first, and
-// once a day in the end.
-var mailGaps = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 6 * time.Hour, 24 * time.Hour}
+// four times a day in the end: whoever is told late, after a mail server was away for long, waits no more than that.
+var mailGaps = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 6 * time.Hour}
 
 // triedMail is what is kept in memory of an email that did not go: a start of the program tries it at once.
 type triedMail struct {

@@ -160,9 +160,10 @@ func (p *deletionPress) keep() {
 		Words: name + " stays as it is. You can close this page."})
 }
 
-// since is err, or, where what was asked about was not found, how the question stands by now.
+// since is err, or, where another press came first or what was asked about was not found, how the question
+// stands by now.
 func (p *deletionPress) since(err error) error {
-	if errors.Is(err, service.ErrNotFound) {
+	if errors.Is(err, service.ErrNotFound) || errors.Is(err, service.ErrAnswered) {
 		if q, now := p.b.o.Main.Question(p.q.ID); now != nil {
 			p.q.Answered = q.Answered
 			return now
