@@ -250,6 +250,7 @@ for (const javaScriptEnabled of [true, false]) {
 const unseen: Record<string, string> = {
   'Something went wrong and your email was not changed. Try again.': 'the data has to fail; TestAnEmailThatCanNotBeChangedIsSaidToBeAsItWas makes it fail',
   'It worked for 7 days. Ask': 'a week has to pass; TestALinkThatNoLongerWorks lets it pass',
+  'It worked for 7 days.': 'as the one before, behind the last link of an address that said no: TestAfterANoTheButtonAsksOnceADayAndThreeTimes',
   'to send it again.': 'as the one before',
   'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
   'What was paid twice with a second subscription was not all given back.': 'the email to whoever runs the service, and no page has it: TestAMonthFailsAndWhatIsOwedCanNotBeGivenBack reads it',
