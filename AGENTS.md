@@ -238,11 +238,13 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe,
-  date, legal
+  usage, date, legal
 - `ownermcp` (the tools of the agent that runs the hosted service) → mcpserver, plan, sender, service.
   `hosted_owner.go` alone wires it
 - `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
   Stripe) → handler, legal. `hosted.go` wires it
+- `usage` (what the hosted service tells OpenPanel of visits and steps: what is cut off, the numbers,
+  the queue) → reach, underway. Only `internal/hosted` imports it
 - `legal` (the four legal texts of the hosted service, filled in) → date
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
@@ -260,7 +262,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
   from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, `handler`, which
-  asks it about an address before it is saved, and the program's root, which says what the guard guards
+  asks it about an address before it is saved, `usage`, for its words of why a call failed, and the program's root, which says what the guard guards
 - `twenty` (alone knows Twenty: its requests, what each answer means, the step that saves a person
   there and the turns of all who call it) → reach, sender, steps, store.
   `handler` imports it for the pages of the connection and of the step; the program's root makes the
@@ -332,9 +334,9 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted`, `internal/ownermcp` or `internal/website`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted`, `internal/ownermcp`, `internal/website`, `internal/legal` or `internal/usage`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
-  of the rest only `hosted.go`, `hosted_owner.go` and `internal/hosted` import them, and `ownermcp` `service`. Its rules are kept by the database (constraints
+  of the rest only `hosted.go`, `hosted_owner.go`, `hosted_usage.go` and `internal/hosted` import them, and `ownermcp` `service`. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
   A start makes anew each trigger that has another text, so a corrected one is
@@ -847,6 +849,7 @@ internal/
                          email, their letters) and an organization's limits
   takeout/               everything of an organization as one zip
   website/               the website of the hosted service
+  usage/                 what the hosted service tells OpenPanel of visits and steps
   plan/                  what a plan of the hosted service allows
   pay/                   the words of paying: what is sold, bought and paid
   stripepay/             the calls to Stripe and its news; stripetest/ is a

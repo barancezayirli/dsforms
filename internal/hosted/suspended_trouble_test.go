@@ -3,9 +3,6 @@ package hosted_test
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -64,19 +61,11 @@ func TestALatePauseAfterItIsRestored(t *testing.T) { // LCH-R14, design E8, E8c
 func TestACopyOfBeforeItWasSuspended(t *testing.T) { // LCH-R14, design E8, E8c
 	t.Parallel()
 	s, r, customers, subscriptions := bothPay(t)
-	before := filepath.Join(t.TempDir(), "before.db")
-	s.sql(-1, "VACUUM INTO '"+before+"'")
+	putBack := s.copies()
 	s.suspends(0)
 	r.turn()
 	s.pausedIs("suspended", true, subscriptions[0]) // or this tests nothing
-	r.stops()
-	for _, one := range []string{"-wal", "-shm"} {
-		if err := os.Remove(s.file(-1) + one); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-	}
-	s.must(os.Rename(before, s.file(-1)))
-	r = s.opens()
+	r = putBack(r)
 	s.goesOnTo(r, march.Add(3*day))
 	s.pausedIs("design E8c open, as the copy says", false, subscriptions...)
 	s.goesOnTo(r, aprilFirst)

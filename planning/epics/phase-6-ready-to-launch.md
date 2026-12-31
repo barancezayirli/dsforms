@@ -163,7 +163,7 @@ Builder: adapter-builder · strict review
 - [x] LCH-AC9
 
 ### T67 · Every night: what was paid, beside what is there
-Status: to-do
+Status: done
 Covers: LCH-R15, LCH-AC14
 Depends on: T62
 Touches: internal/hosted (compare, till), internal/service, internal/pay
@@ -171,12 +171,12 @@ Builder: adapter-builder · strict review
 #### Cases
 - LCH-AC14: paid in the instant between the last look and the note; a lost purchase that lands late; paid back on the last evening while closing fails → told the next night, once, with the number and what differs (E19)
 - LCH-R15: an exception, a free plan, one that is suspended or was for a part of the month, a disputed, failed or ending one, an extra, a price from before → not named
-- LCH-R15: paused at Stripe and not suspended here, as after a backup from before is put back → told, not changed
+- LCH-R15: paused at Stripe and not suspended here: by hand → told once, and left alone; a pause of ours that a backup from before doesn't know → told once, and lifted as E8c says; a restore that is still under way → not named
 - LCH-R15: it differs, is right again, differs anew; the email fails → told, silent, told; tried again the next night
 - LCH-R15: 5,000 that pay, Stripe slow or away → within what Stripe allows; goes on where it stopped (default)
 
 #### Criteria
-- [ ] LCH-AC14
+- [x] LCH-AC14
 
 ### T68 · Deleting needs a person
 Status: to-do
@@ -195,7 +195,7 @@ Builder: adapter-builder · strict review
 - [ ] LCH-AC12
 
 ### T69 · What people do, to OpenPanel
-Status: to-do
+Status: done
 Covers: LCH-R6, LCH-R7, LCH-AC7
 Depends on: T60, T61
 Touches: internal/usage (new), internal/hosted, internal/website, internal/config, docs/hosted.md
@@ -214,7 +214,7 @@ Builder: adapter-builder · strict review
 - LCH-R6: OpenPanel says 200 with plain text, or that the number was not used → no error; said in the log
 
 #### Criteria
-- [ ] LCH-AC7
+- [x] LCH-AC7
 
 ### T70 · Usage data of an install
 Status: to-do

@@ -33,6 +33,12 @@ type Limits interface {
 	Delete(id string, remove func() error) error
 }
 
+// FirstMessages is a Limits that is told of each message that was let in, by its id. It is
+// asked for of Limits, and where they have none nothing is told: an install has none.
+type FirstMessages interface {
+	Arrived(submissionID string)
+}
+
 // NoLimits is an install's: nothing waits, nothing is hidden, and all that is asked for is made.
 type NoLimits struct{}
 

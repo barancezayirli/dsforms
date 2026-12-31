@@ -23,6 +23,11 @@ const (
 // more is refused with a *plan.FullError: what is in force is read in the write that adds
 // the address, so of two that ask for the last place one gets it. Waitlists have no number.
 func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
+	return m.addAddress(organization, of, id, nil)
+}
+
+// addAddress is AddAddress, with what else is done in its write once the address has its place.
+func (m *Main) addAddress(organization string, of AddressOf, id string, also func(*sql.Tx) error) error {
 	err := m.write(func(tx *sql.Tx) error {
 		res, err := tx.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) SELECT ?, id, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
 			id, of, dbconn.Timestamp(m.now()), organization)
@@ -35,7 +40,10 @@ func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
 		if of != AForm {
 			return nil
 		}
-		return m.roomForAForm(tx, organization)
+		if err := m.roomForAForm(tx, organization); err != nil || also == nil {
+			return err
+		}
+		return also(tx)
 	})
 	if err != nil {
 		return failed("add address", err)

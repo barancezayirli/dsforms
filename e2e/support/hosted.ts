@@ -395,7 +395,7 @@ export const ofSuspending: OnlyThere = {
  * "/", which an install answers too, so that address is not on the list.
  */
 export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
-  pages: ['/self-hosting', '/pricing', '/terms', '/privacy', '/acceptable-use', '/data', '/robots.txt', '/sitemap.xml'], posts: [], templates: ['web_home.html', 'web_selfhost.html', 'web_pricing.html', 'web_legal.html'],
+  pages: ['/self-hosting', '/pricing', '/terms', '/privacy', '/privacy/dont-count', '/acceptable-use', '/data', '/robots.txt', '/sitemap.xml'], posts: ['/privacy/dont-count'], templates: ['web_home.html', 'web_selfhost.html', 'web_pricing.html', 'web_legal.html', 'web_dontcount.html'],
   // The header and the footer of each of its pages.
   partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free', 'Put your first form to work', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
 };

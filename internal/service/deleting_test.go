@@ -189,6 +189,7 @@ func aParting(t *testing.T) *parting {
 	w.must(w.KeepCheckout(p.one, service.Checkout{Key: "key-1", By: p.mia.ID, Plan: big, Prices: []string{"price_1"}, Page: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon.Add(time.Hour), Since: noon}))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: p.one, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{p.ada.ID, p.mia.ID}, false))
 	w.must(w.NotePayment(p.one, noon, []string{p.ada.ID, p.mia.ID}))
+	w.must(w.FirstFormMade(p.one)) // which gives her, who made it, a number
 	_, _, err = w.Tell(service.Telling{Subject: "zz-told", Text: "zz-told"})
 	w.must(err)
 	// A deletion of her account that was asked for, one that her agent asked for, and an email that is still to
@@ -337,7 +338,7 @@ var ofAPerson = map[string]string{
 	"deletions_asked.about":  "an id that leads to nobody: the page of the question stays closed",
 	"deletions_asked.person": "an id that leads to nobody: who had it asked for, who is no customer",
 	"service_log.about":      "an id that leads to nobody: what was done, or asked for, stays in the log (LCH-R13)",
-	"limit_emails.user_id":   goes, "announced_to.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
+	"limit_emails.user_id":   goes, "announced_to.user_id": goes, "counted_accounts.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
 	"leavers.email":         goes, // once their address is off the forms, which the night sees to
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
@@ -348,6 +349,8 @@ var ofAPerson = map[string]string{
 
 // ofNobody is every other column, which can hold neither.
 var ofNobody = map[string]string{
+	"paid_checks":           "organization_id looked due differs month told owed months",
+	"paid_night":            "id whole",
 	"missing_payments":      "organization_id subscription since invoice disputed confirm open_cents open_currency method tried refused_kind refused_brand refused_last4 refused_at refused_of seventh ending due",
 	"payment_emails":        "organization_id since claimed_until tries settled sent",
 	"addresses":             "id organization_id kind added_at gone",
@@ -364,6 +367,8 @@ var ofNobody = map[string]string{
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails twenty freebie own_name",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
+	"counted_accounts":      "number refused signed_up", // the number is made by chance or of a visit, and says nothing of who it is
+	"counted_organizations": "organization_id first_form first_message",
 	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due asked_at",
 	"former_emails":         "organization_id",
 	"invites":               "id organization_id role link_hash sent_at until",

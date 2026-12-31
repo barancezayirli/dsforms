@@ -382,7 +382,12 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	}
 	takeBack := a.keepAnswered(o, "join")
-	u, _, err := a.Store.JoinAnew(o.secret, password, a.Terms)
+	// Who is invited did not come by a visit: their number is made by chance.
+	counted := a.visitCounted(r)
+	for i := range counted {
+		counted[i].Number = ""
+	}
+	u, _, err := a.Store.JoinAnew(o.secret, password, a.Terms, counted...)
 	switch {
 	case errors.Is(err, service.ErrEmailTaken):
 		takeBack()

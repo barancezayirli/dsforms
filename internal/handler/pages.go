@@ -78,4 +78,5 @@ var Pages = []Page{
 	{File: "web_selfhost.html", Bare: true},
 	{File: "web_pricing.html", Bare: true},
 	{File: "web_legal.html", Bare: true},
+	{File: "web_dontcount.html", Bare: true},
 }

@@ -23,7 +23,7 @@ import (
 //	promise why                   the program can't hold it: whoever runs the service has to
 //	rule why                      it says nothing of the program: what is asked of the reader, or what a law says
 //	outside address               what another company does, with where it says so
-//	waits T69 what                a task of this phase brings it; it is in waiting, below
+//	waits T<number> what          a task of this phase brings it; it is in waiting, below
 //	untrue what is true           the program does something else: the sentence or the program has to change
 //
 // So a word that is added to a text, a test that gets another name and a sentence that nothing holds
@@ -31,10 +31,7 @@ import (
 
 // waiting are the tasks that sentences may wait for, each with what it brings. It has to be empty at the end of
 // phase 6: a task that is done and still stands here fails, and so does one that no list names.
-var waiting = map[string]string{
-	"T66": "suspending with a reason, by a person or by the owner's agent",
-	"T69": `visits, and "Don't count my visits"`,
-}
+var waiting = map[string]string{}
 
 // piece is some words of a text with what holds them.
 type piece struct {
@@ -72,6 +69,7 @@ type program struct {
 	guide    string
 	declares func(name string) bool
 	done     func(task string) bool
+	waiting  map[string]string // the tasks that a sentence may wait for
 }
 
 // wrongIn is what is wrong between the body of a text and its list, and which tasks the list waits for.
@@ -117,7 +115,7 @@ func wrongIn(body, list string, p program) (wrong []string, waits map[string]boo
 				if p.done(task) {
 					say("%s is done, and %q still waits for it: name what holds it now", task, one.words)
 				}
-				there = waiting[task] != ""
+				there = p.waiting[task] != ""
 			case "untrue":
 				say("%q is not so: %s", one.words, what)
 			default:
@@ -136,7 +134,7 @@ func wrongIn(body, list string, p program) (wrong []string, waits map[string]boo
 func thisProgram(t *testing.T) program {
 	t.Helper()
 	const root = "../.."
-	p := program{tests: map[string]bool{}, settings: map[string]bool{}, guide: oneSpace(contentOf(t, root+"/docs/hosted.md"))}
+	p := program{waiting: waiting, tests: map[string]bool{}, settings: map[string]bool{}, guide: oneSpace(contentOf(t, root+"/docs/hosted.md"))}
 	aTest := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`)
 	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		switch name := ""; {
@@ -208,14 +206,16 @@ func TestEverySentenceNamesWhatHoldsIt(t *testing.T) { // LCH-R3, LCH-AC3
 	}
 }
 
-// TestTheListSeesWhatIsWrong: a guard that is never seen to fail holds nothing.
+// TestTheListSeesWhatIsWrong: a guard that is never seen to fail holds nothing. Its tasks are made up, so that none of a phase
+// ends under it.
 func TestTheListSeesWhatIsWrong(t *testing.T) { // LCH-R3
 	t.Parallel()
 	p := program{tests: map[string]bool{"TestOne": true}, settings: map[string]bool{"SERVICE_NAME": true}, guide: "each copy is removed once it is too old",
-		declares: func(name string) bool { return name == "internal/pay.There" }, done: func(task string) bool { return task == "T61" }}
+		declares: func(name string) bool { return name == "internal/pay.There" }, done: func(task string) bool { return task == "T0-done" },
+		waiting: map[string]string{"T0-open": "the email", "T0-done": "the page"}}
 	const body = "## Kept\nWe keep it. **For\nsome days,** and then it is gone.\n\n- Ask us.\n"
-	const right = "We keep it.\n\ttest TestOne\n\tconstant internal/pay.There\n**For some days,**\n\tsetting SERVICE_NAME\nand then it is gone.\n\tguide each copy is removed\n\n- Ask us.\n\tpromise it is answered\n\trule for the reader\n\toutside https://other.example/\n\twaits T69 the email\n"
-	if wrong, waits := wrongIn(body, right, p); len(wrong) != 0 || !waits["T69"] {
+	const right = "We keep it.\n\ttest TestOne\n\tconstant internal/pay.There\n**For some days,**\n\tsetting SERVICE_NAME\nand then it is gone.\n\tguide each copy is removed\n\n- Ask us.\n\tpromise it is answered\n\trule for the reader\n\toutside https://other.example/\n\twaits T0-open the email\n"
+	if wrong, waits := wrongIn(body, right, p); len(wrong) != 0 || !waits["T0-open"] {
 		t.Fatalf("LCH-R3 a list with all in it is wrong: %q, waits for %v", wrong, waits)
 	}
 	for what, one := range map[string]struct{ body, list, says string }{
@@ -232,8 +232,8 @@ func TestTheListSeesWhatIsWrong(t *testing.T) { // LCH-R3
 		"words the guide hasn't":     {body, strings.Replace(right, "is removed", "stays there", 1), "stays there"},
 		"a word of the guide":        {body, strings.Replace(right, "guide each copy is removed", "guide each", 1), "each"},
 		"a promise of nothing":       {body, strings.Replace(right, "promise it is answered", "promise", 1), "promise"},
-		"a task that isn't waited":   {body, strings.Replace(right, "T69", "T99", 1), "T99"},
-		"a task that is done":        {body, strings.Replace(right, "T69", "T61", 1), "T61 is done"},
+		"a task that isn't waited":   {body, strings.Replace(right, "T0-open", "T0-other", 1), "T0-other"},
+		"a task that is done":        {body, strings.Replace(right, "T0-open", "T0-done", 1), "T0-done is done"},
 		"what is not so":             {body, strings.Replace(right, "rule for the reader", "untrue nobody answers", 1), "nobody answers"},
 		"a kind that is none":        {body, strings.Replace(right, "rule for", "maybe for", 1), "no kind"},
 	} {

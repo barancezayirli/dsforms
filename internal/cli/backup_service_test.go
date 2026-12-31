@@ -141,7 +141,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports steps_due stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras service_log daily announcements announced_to announced_before deletion_letters")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports steps_due stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras service_log daily counted_accounts counted_organizations announcements announced_to announced_before paid_checks paid_night deletion_letters")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts watched_purchases owner_tokens owner_clients owner_auth_codes owner_grants owner_refresh_tokens owner_looks deletions_asked")
 )
 
@@ -242,6 +242,9 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	// And so is what is still to be paid back, and what whoever runs the service knows.
 	o.must(o.NoteSecond(service.Second{Subscription: "sub_zz", Customer: "cus_zz", Organization: o.box}))
 	o.must(o.NoteWarned("zz"))
+	o.must(o.FirstFormMade(o.box)) // which gives whoever made it a number
+	o.must(o.KeepPaidCheck(o.box, service.PaidCheck{Looked: then, Differs: "paid Big, has Small", Month: then}))
+	o.must(o.PaidNightDone(then))
 	// Whom an email to many has reached is in a copy, so that a restore tells nobody twice.
 	_, _, err = o.Tell(service.Telling{Subject: "zz-told", Text: "zz-told"})
 	o.must(err)

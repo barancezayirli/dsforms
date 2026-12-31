@@ -28,7 +28,7 @@ func (s *shop) months() string {
 
 func (s *shop) pausesIt(t *testing.T) {
 	t.Helper()
-	if err := s.client.Pause(t.Context(), s.subscription); err != nil {
+	if err := s.client.Pause(t.Context(), s.subscription, time.Time{}); err != nil {
 		t.Fatalf("LCH-R14 to pause it: %v", err)
 	}
 }
@@ -69,6 +69,42 @@ func TestAPausedSubscriptionSaysSo(t *testing.T) { // LCH-R14, design E8d
 	}
 	if s.stands(t).Paused {
 		t.Error("LCH-R14 one that goes on is said to be paused")
+	}
+}
+
+// TestAPauseSaysOfWhichSuspensionItIs, wherever it is read: by the moment that it was set for. The mark of an earlier
+// program says none, and is ours all the same. One without a mark is somebody else's.
+func TestAPauseSaysOfWhichSuspensionItIs(t *testing.T) { // LCH-R14, LCH-R15, design E8c, E19
+	t.Parallel()
+	since := time.Date(2027, time.March, 28, 14, 5, 9, 0, time.FixedZone("zz", 2*60*60))
+	for name, one := range map[string]struct {
+		mark   []string // set at Stripe with the pause, nil where the client pauses it
+		since  time.Time
+		byHand bool
+	}{
+		"of ours":               {nil, since, false},
+		"of an earlier program": {[]string{"metadata[formward_pause]", "yes"}, time.Time{}, false},
+		"set by hand at Stripe": {[]string{}, time.Time{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(stripetest.Good, s.small)
+			if one.mark != nil {
+				s.Does("POST", "subscriptions/"+s.subscription, append([]string{"pause_collection[behavior]", "void"}, one.mark...)...)
+			} else if err := s.client.Pause(t.Context(), s.subscription, since); err != nil {
+				t.Fatal(err)
+			}
+			all, err := s.subscriptions(t.Context(), "")
+			if err != nil || len(all) != 1 {
+				t.Fatalf("the list is %+v, %v", all, err)
+			}
+			for where, got := range map[string]pay.Subscription{"alone": s.stands(t), "in the list": all[0]} {
+				if !got.Paused || !got.PausedFor.Equal(one.since) || got.PausedByHand != one.byHand {
+					t.Errorf("design E8c read %s it is paused %v for %v, by hand %v, want for %v, by hand %v", where, got.Paused, got.PausedFor, got.PausedByHand, one.since, one.byHand)
+				}
+			}
+		})
 	}
 }
 
@@ -161,12 +197,12 @@ func TestWhatEndedCanBePausedNoMore(t *testing.T) { // LCH-R14, design E8b
 	s.bought(stripetest.Good, s.small)
 	s.pausesIt(t)
 	s.Does("DELETE", "subscriptions/"+s.subscription)
-	for what, does := range map[string]func() error{"to pause it": func() error { return s.client.Pause(t.Context(), s.subscription) }, "to go on": func() error { return s.goesOnWith(t) }} {
+	for what, does := range map[string]func() error{"to pause it": func() error { return s.client.Pause(t.Context(), s.subscription, time.Time{}) }, "to go on": func() error { return s.goesOnWith(t) }} {
 		if err := does(); err != nil {
 			t.Errorf("design E8b once it has ended %s is %v, want nothing to do", what, err)
 		}
 	}
-	if err := s.client.Pause(t.Context(), "sub_never"); !errors.Is(err, pay.ErrMissing) {
+	if err := s.client.Pause(t.Context(), "sub_never", time.Time{}); !errors.Is(err, pay.ErrMissing) {
 		t.Errorf("LCH-R14 one that Stripe hasn't got is %v, want missing", err)
 	}
 }

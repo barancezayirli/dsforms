@@ -78,8 +78,8 @@ func (m *mortal) EndNow(ctx context.Context, key, subscription string) error {
 	return err
 }
 
-func (m *mortal) Pause(ctx context.Context, subscription string) error {
-	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.Pause(ctx, subscription) })
+func (m *mortal) Pause(ctx context.Context, subscription string, since time.Time) error {
+	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.Pause(ctx, subscription, since) })
 	return err
 }
 

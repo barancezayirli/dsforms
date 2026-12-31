@@ -192,6 +192,7 @@ func (m *Main) DeleteAsked(id string, by By) error {
 			return fmt.Errorf("delete what was asked for: %w", err)
 		}
 	}
+	var moved planStep
 	err = m.write(func(tx *sql.Tx) error {
 		q, err := m.openQuestion(tx.QueryRow, id)
 		if err != nil {
@@ -226,7 +227,7 @@ func (m *Main) DeleteAsked(id string, by By) error {
 			q.ID, name, q.Reason, at, q.About, Owner); err != nil {
 			return err
 		}
-		if err := m.removeOrganization(tx, q.About); err != nil {
+		if moved, err = m.removeOrganization(tx, q.About); err != nil {
 			return err
 		}
 		return m.answer(tx, q, DidDelete, by)
@@ -234,6 +235,7 @@ func (m *Main) DeleteAsked(id string, by By) error {
 	if err != nil {
 		return failed("delete what was asked for", err)
 	}
+	m.stepped(moved.step, moved.number, moved.plan)
 	return nil
 }
 

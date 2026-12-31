@@ -152,6 +152,9 @@ var judgedPlaces = map[string]string{
 	"internal/steps Runner.begin: Carry":                      "waits: a step that is with a server outside is done, and no other begins",
 	"internal/steps Runner.together: Carry":                   "waits: a step that is with a server outside is done, and no other begins",
 	"internal/steps Runner.together: Go":                      "waits: a step that is with a server outside is done, and no other begins",
+	"internal/usage New: At":                                  "goes on: the secret of a day is thrown away",
+	"internal/usage Counter.add: Go":                          "goes on: the count of what was done already",
+	"internal/hosted Limits.Arrived: Go":                      "goes on: a note about a message that was let in",
 }
 
 // TestEveryPlaceThatStartsWorkIsJudged: a new one fails here until somebody says what it does for an organization
@@ -200,5 +203,27 @@ func TestEveryPlaceThatStartsWorkIsJudged(t *testing.T) { // LCH-R14, design E6 
 		if !found[one] {
 			t.Errorf("LCH-R14 %s is judged, and starts nothing any more", one)
 		}
+	}
+}
+
+// TestNothingSuspendsByItself, as the rules of acceptable use say: a command does it and a tool of the owner's agent, each
+// because somebody asked for it.
+func TestNothingSuspendsByItself(t *testing.T) { // LCH-R3, LCH-R11
+	t.Parallel()
+	var got []string
+	for file, f := range everyFile(t) {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Suspend" {
+				got = append(got, file)
+			}
+			return true
+		})
+	}
+	slices.Sort(got)
+	if want := []string{"internal/cli/hosted.go", "internal/ownermcp/stop.go"}; !slices.Equal(got, want) {
+		t.Errorf("LCH-R3 an organization is suspended in %q, want %q alone", got, want)
 	}
 }

@@ -3,6 +3,7 @@ package hosted_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -390,7 +391,10 @@ func TestAMissedMonthThatIsGivenUpByHand(t *testing.T) { // PAY-R12, PAY-AC27, P
 				if notice() == nil {
 					t.Fatal("no page says that the month is missing, so this tests nothing")
 				}
-				told := s.toOwners()
+				toOwners := func() string { // whoever runs the service has an email of their own
+					return strings.Join(slices.DeleteFunc(s.toOwners(), func(line string) bool { return strings.Contains(line, runner) }), "\n")
+				}
+				told := toOwners()
 				open := s.stripe.Does("GET", "invoices", "customer", customer, "status", "open")["data"].([]any)
 				s.stripe.Does("POST", "invoices/"+open[0].(map[string]any)["id"].(string)+"/"+how)
 				if one.silent {
@@ -414,13 +418,15 @@ func TestAMissedMonthThatIsGivenUpByHand(t *testing.T) { // PAY-R12, PAY-AC27, P
 				s.goesOnTo(r, twoWeeks.AddDate(0, 0, 3))
 				s.stillHas("PAY-AC27 after the two weeks", subscription)
 				s.is("PAY-R12 the cards were", s.cards(customer), one.cards)
-				s.is("PAY-R12 the owners were told", strings.Join(s.toOwners(), "\n"), strings.Join(told, "\n"))
+				s.is("PAY-R12 the owners were told", toOwners(), told)
+				s.isNamed("LCH-R15 nobody paid for the month, and", 0, "paid nothing, has Small and Email")
 				s.paysWith(customer, one.then)
 				s.at(time.Date(2027, time.March, 1, 11, 5, 0, 0, time.UTC))
 				s.hears(r)
 				r.minute()
 				s.is("PAY-R12 on the next 1st the money is", s.money(customer), one.money)
 				s.is("PAY-R12 on the next 1st it has", s.gets(0), hadAll)
+				s.isNamed("LCH-R15 on the next 1st", 0, "paid nothing, has Small and Email")
 				if missing := notice() != nil; missing != (one.then == stripetest.Refused) {
 					t.Errorf("PAY-R12 on the next 1st, that a month is missing is %v", missing)
 				}

@@ -29,6 +29,9 @@ SMTP — it just has nowhere to send the notification.
 | `MCP_OAUTH` | No | `false` | Let MCP clients sign in with OAuth and be approved on a consent page, alongside API tokens. Requires `MCP_ENABLED`. |
 | `MCP_TOKEN_TTL_DAYS` | No | `0` | Lifetime of API tokens created in the admin. `0` means they never expire. |
 | `MCP_INCLUDE_IPS` | No | `false` | Return submitters' IP addresses to MCP clients. |
+| `OPENPANEL_URL` | No | — | Where an OpenPanel server is that the service tells of visits and use, `https://` and a host. Of the hosted mode alone (`docs/hosted.md`); an install reads none of the three. |
+| `OPENPANEL_CLIENT_ID` | No | — | The id of a client of that server that may write. All three or none. Of the hosted mode alone (`docs/hosted.md`); an install reads none of the three. |
+| `OPENPANEL_CLIENT_SECRET` | No | — | That client's secret. Of the hosted mode alone (`docs/hosted.md`); an install reads none of the three. |
 | `SERVICE_OWNER` | No | — | Hosted service only. The email of the one account that may let an agent run the service. Empty means nobody. See the guide of the hosted service. |
 
 ## SMTP providers

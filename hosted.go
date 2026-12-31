@@ -412,9 +412,15 @@ func newDoor(d hostedDeps) *door {
 	if err != nil {
 		panic(err)
 	}
+	clock := d.now
+	if clock == nil {
+		clock = time.Now
+	}
+	// What OpenPanel is told: from here on, so that no step of this start is missed.
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Terms: pages[0].Version, Texts: pages, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
+	counting := countsSteps(d, clock, &options)
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
 	options.Open = func(ctx context.Context, id string, do func(*orgs.Org) error) error { return h.orgs.Use(ctx, id, do) }
@@ -449,10 +455,6 @@ func newDoor(d hostedDeps) *door {
 		webhook:      webhook.NewGuardedSender(d.guard),
 		turns:        &twenty.Turns{Guard: d.guard},
 		judge:        judgeBy(d.guard),
-	}
-	clock := d.now
-	if clock == nil {
-		clock = time.Now
 	}
 	h.tests = ratelimit.Running(testSendsAMinute, testSendsAMinute, clock, d.work)
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
@@ -508,6 +510,7 @@ func newDoor(d hostedDeps) *door {
 	if d.till != nil {
 		site.ForSale = func() (handler.ForSale, error) { return ofservice.ForSale(d.main) }
 	}
+	countsVisits(&site, counting, d.cfg.BaseURL)
 	site.Routes(r)
 	r.Group(func(r chi.Router) {
 		gate := h.gate(h.leadOn)

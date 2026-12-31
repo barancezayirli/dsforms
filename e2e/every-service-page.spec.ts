@@ -28,7 +28,7 @@ const answers: Record<string, string[]> = {
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
-  '/self-hosting': ['web_selfhost.html'], '/pricing': ['web_pricing.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
+  '/self-hosting': ['web_selfhost.html'], '/pricing': ['web_pricing.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/privacy/dont-count': ['web_dontcount.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
   '/robots.txt': [], '/sitemap.xml': [], // two files: hosted_website_test.go
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
   '/service/oauth/authorize': ['service_approve.html'], '/service/deletions/{id}': ['service_delete.html'], ...Object.fromEntries(ofTheOwner.forAgents.map((route) => [route, []])),

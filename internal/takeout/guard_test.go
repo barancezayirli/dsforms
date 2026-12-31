@@ -199,7 +199,10 @@ var notInTheFile = map[string]string{
 // ofTheMain are the tables of the main database that say something of an organization: where it
 // stands in the file, or why it doesn't.
 var ofTheMain = map[string]string{
-	"organizations": "in the file: about.txt", "members": "in the file: members.csv",
+	"daily":                 "numbers of days, by which misuse of the service is looked for; they go after 62",
+	"counted_organizations": "whether its first form and message were counted; both are in the file themselves",
+	"paid_checks":           "what the service has to do: it compares each night what was paid",
+	"organizations":         "in the file: about.txt", "members": "in the file: members.csv",
 	"invites": "whoever is invited is no member yet, and a link of an invite lets somebody in", "leavers": "an address of who is no member any more",
 	"former_emails": "an address that somebody has no more, which is theirs", "notice_addresses": "which address said yes; the address itself is in forms.csv",
 	"addresses": "the ids of forms and waitlists, which are in their files", "exceptions": "of the plan", "subscription_extras": "of the plan", "usage": "of the plan",

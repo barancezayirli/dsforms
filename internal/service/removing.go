@@ -60,6 +60,7 @@ var atTheFirstStep = []string{
 // typed is the name where the letters are the same: blanks at its ends and how many stand
 // between two words don't matter, as nobody sees them on a page.
 func (m *Main) DeleteOrganization(id, typed, by string) error {
+	var moved planStep
 	err := m.write(func(tx *sql.Tx) error {
 		var name string
 		var suspended bool
@@ -88,31 +89,42 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if strings.Join(strings.Fields(typed), " ") != strings.Join(strings.Fields(name), " ") {
 			return ErrOtherName
 		}
-		return m.removeOrganization(tx, id)
+		moved, err = m.removeOrganization(tx, id)
+		return err
 	})
 	if err != nil {
 		return failed("delete organization", err)
 	}
+	m.stepped(moved.step, moved.number, moved.plan)
 	return nil
 }
 
 // removeOrganization is the first step itself, in the write it is given, for whoever may delete it: an owner,
-// or whoever runs the service (asked.go).
-func (m *Main) removeOrganization(tx *sql.Tx, id string) error {
+// or whoever runs the service (asked.go). moved is the end of a plan that was paid and is there yet, to be
+// told once the write is done: nothing is settled of one that is being deleted.
+func (m *Main) removeOrganization(tx *sql.Tx, id string) (moved planStep, err error) {
+	var had string
+	if err := tx.QueryRow("SELECT COALESCE((SELECT o.plan FROM organizations o JOIN subscriptions b ON b.organization_id = o.id "+
+		"WHERE o.id = ? AND b.paid_plan = 1), '')", id).Scan(&had); err != nil {
+		return moved, err
+	}
+	if moved, err = planMoved(tx, id, had, ""); err != nil {
+		return moved, err
+	}
 	// First, so that nothing that goes with a member finds it any more.
 	if _, err := tx.Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", dbconn.Timestamp(m.now()), id); err != nil {
-		return err
+		return moved, err
 	}
 	// From here on what Stripe has for it may be ended for being nobody's.
 	if err := noteDeleted(tx, id, m.now()); err != nil {
-		return err
+		return moved, err
 	}
 	for _, statement := range atTheFirstStep {
 		if _, err := tx.Exec(statement, id); err != nil {
-			return err
+			return moved, err
 		}
 	}
-	return nil
+	return moved, nil
 }
 
 // BeingDeleted are those whose first step is done and whose last one is not.

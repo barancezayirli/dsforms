@@ -77,7 +77,7 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"e2e/support/agentruns", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest"}
+var forTests = []string{"e2e/support/agentruns", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest", "internal/usage/usagetest"}
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name. The Stripe and the Twenty of the browser tests are
@@ -301,10 +301,10 @@ func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
 // install runs imports it. The commands do, which say nothing of it on an install.
 func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
-	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout", "internal/website", "internal/legal", "internal/ownermcp"}
+	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout", "internal/website", "internal/legal", "internal/ownermcp", "internal/usage"}
 	may := func(file string) bool {
 		// The helper of the browser tests makes the folder they run on, and is in no program.
-		return file == "hosted.go" || file == "hosted_owner.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
+		return file == "hosted.go" || file == "hosted_owner.go" || file == "hosted_usage.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
 			slices.ContainsFunc(ofTheService, func(dir string) bool { return strings.HasPrefix(file, dir+"/") })
 	}
 	commands := false
@@ -342,6 +342,13 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	for _, dep := range ourImports(t, ".", "internal/website") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("LCH-R1 internal/website imports %s, and may import only %q", dep, known)
+		}
+	}
+	// What tells OpenPanel is given a number and a word, and can read nothing of an account, a message or a form (LCH-AC7).
+	known = []string{"internal/logline", "internal/reach", "internal/redact", "internal/underway"}
+	for _, dep := range ourImports(t, ".", "internal/usage") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("LCH-AC7 internal/usage imports %s, and may import only %q", dep, known)
 		}
 	}
 	// The legal texts are given who runs the service and each number, and know nobody who has them (T63):
@@ -596,7 +603,7 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	const (
 		ofPeople     = `users|sessions|api_tokens|oauth_[a-z_]+`
 		ofWork       = `forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`
-		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`
+		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage|counted_accounts|counted_organizations`
 	)
 	people := astcheck.Detector{
 		Name:  "a statement on people",

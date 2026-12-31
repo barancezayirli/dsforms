@@ -136,7 +136,7 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, link, err := a.Store.SignUp(email, password, a.Terms, a.Now().Add(verifyFor))
+	u, link, err := a.Store.SignUp(email, password, a.Terms, a.Now().Add(verifyFor), a.visitCounted(r)...)
 	taken := errors.Is(err, service.ErrEmailTaken)
 	switch {
 	case taken:

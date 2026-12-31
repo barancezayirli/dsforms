@@ -769,6 +769,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"web_selfhost.html":      {page(service + selfHosting)},
 		"web_pricing.html":       {page(service + thePrices)},
 		"web_legal.html":         {page(service + "/terms")},
+		"web_dontcount.html":     {page(service + "/privacy/dont-count")},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 		"branding.html":          {page("/admin/settings/branding")},
