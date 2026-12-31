@@ -468,12 +468,12 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare-back { display: inline-flex; align-items: center; min-height: 44px; margin-inline-start: 6px; }
 /* An address in the sentence of an empty page, and the mark after it, which takes no room of its own: it never
    stands on a line without the address, and hangs out of a line that the address fills. */
-.empty .marked { padding-inline-end: .3em; }
-.empty .marked > span { display: inline-block; width: 0; }
+.empty-marked { padding-inline-end: .3em; }
+.empty-marked > span { display: inline-block; width: 0; }
 /* The page of a suspended organization: an address stands whole where it fits a line, and two links at its
    foot are 12 apart with the dot between them. Their height is a button's, so that a finger still hits them. */
-.bare-box-mid .empty p :is(.marked, strong:not(.marked > *)) { display: inline-block; max-width: 100%; }
-.bare-box-mid .empty p .marked { max-width: calc(100% + .3em); }
+.bare-box-mid .empty p > strong { display: inline-block; max-width: 100%; }
+.bare-box-mid .empty-marked { display: inline-block; max-width: calc(100% + .3em); }
 form.bare-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 4px; }
 form.bare-foot .btn.link { margin: 0; padding-inline: 0; font-size: 13px; font-weight: 400; }
 form.bare-foot .bare-dot { margin: 0; }
