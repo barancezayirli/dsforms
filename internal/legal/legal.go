@@ -48,7 +48,7 @@ type Values struct {
 	TriesAgainDays, UnpaidEndsDays                        int
 	SessionDays, KnownBrowserDays, InviteDays, ExportDays int
 	VerifyHours, QuestionHours, UsedLinkMinutes           int
-	MarkDays                                              int
+	MarkDays, LetterDays                                  int
 }
 
 // Helper is a company that helps to run the service.

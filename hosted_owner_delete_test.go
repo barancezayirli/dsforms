@@ -366,6 +366,42 @@ func TestThePageOfAnAccountsDeletionSaysWhatItLeaves(t *testing.T) { // LCH-R12,
 	alone.saysNone(t, "LCH-R12 of somebody in no organization", "Leaves")
 }
 
+// TestTheFactsOfADeletionAreAListOfNamesAndValues: whoever hears the page hears which value is whose.
+func TestTheFactsOfADeletionAreAListOfNamesAndValues(t *testing.T) { // LCH-R12, LCH-R17, service.delete
+	t.Parallel()
+	h := theService(t, withOwner)
+	g, ben := h.asker(), h.as(h.ben, h.box)
+	pair := regexp.MustCompile(`(?s)<dt\b[^>]*>(.*?)</dt>\s*<dd\b[^>]*>(.*?)</dd>`)
+	for what, one := range map[string]struct {
+		id   string
+		want map[string]string
+	}{
+		anOrganization: {h.acme, map[string]string{"Owner": h.ada.Username, "Plan": "The first one", "Suspended": "No", "Reason": theyAsked}},
+		anAccount:      {h.mia.ID, map[string]string{"Email": h.mia.Username, "Reason": theyAsked}},
+	} {
+		page := ben.opensIt(g.asksFor(what, one.id, theyAsked))
+		lists := regexp.MustCompile(`(?s)<dl\b.*?</dl>`).FindAllString(page.body, -1)
+		if len(lists) != 1 {
+			t.Errorf("LCH-R17 the page of an %s has %d lists of names and values, want one", what, len(lists))
+			continue
+		}
+		has := map[string]string{}
+		for _, m := range pair.FindAllStringSubmatch(lists[0], -1) {
+			_, name := readHTML(m[1])
+			_, value := readHTML(strings.ReplaceAll(m[2], "<wbr>", ""))
+			has[name] = value
+		}
+		if has["Asked"] == "" {
+			t.Errorf("LCH-R17 of the %s the list doesn't say when it was asked for: %v", what, has)
+		}
+		for name, value := range one.want {
+			if has[name] != value {
+				t.Errorf("LCH-R17 of the %s %q is %q in the list, want %q", what, name, has[name], value)
+			}
+		}
+	}
+}
+
 // TestNobodyButTheOwnerSeesADeletion: not the owner of what is to go, nobody who is signed out, no other website, no
 // agent. To each it is an address that never was, or the page to sign in, which says the same of one that never was.
 func TestNobodyButTheOwnerSeesADeletion(t *testing.T) { // LCH-R12, LCH-R9, design E10

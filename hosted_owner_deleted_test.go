@@ -275,7 +275,8 @@ func TestTheirOwnDeletionIsTheOnlyOne(t *testing.T) { // LCH-R12, LCH-R13, desig
 		open, from := ben.opensIt(q), len(h.lines(0))
 		its.own()
 		for how, a := range map[string]answer{"opened": ben.opensIt(q), "answered with yes": ben.saysYes(open, theirPassphrase)} {
-			a.saysAll(t, "LCH-R12 E11 "+how, nothingLeft, "It was deleted by its owner. You can close this page.")
+			a.saysAll(t, "LCH-R12 E11 "+how, nothingLeft, "It is not there any more. You can close this page.")
+			a.saysNone(t, "LCH-R12 nobody can tell who did, "+how, "by its owner")
 			a.saysNone(t, "LCH-R12 E11 "+how, acmeName, h.mia.Username, theyAsked)
 			asksNoMore(t, how+",", a)
 		}
@@ -381,4 +382,39 @@ func askedAndEachRefused(t *testing.T, what string, part, parts int) {
 	if stayed == 0 {
 		t.Error("LCH-R12 with each query refused it was always deleted, so this tests little")
 	}
+}
+
+// TestAnEmailOfADeletionIsKeptFor30Days, as the privacy page says: the address, the name and the reason, where the email
+// can't reach its person. After that nothing is left of them.
+func TestAnEmailOfADeletionIsKeptFor30Days(t *testing.T) { // LCH-R12, LCH-R3, design E12
+	t.Parallel()
+	const day = 24 * time.Hour
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, func(d *hostedDeps) { withOwner(d); withContact(d) }) // and no mail server
+		h.legalPage("/privacy").saysAll(t, "LCH-R3", "If we delete it and can't reach you about it by email, we keep your address, the name and the reason for up to 30 days, so that we can tell you.")
+		g, ben := h.asker(), h.as(h.ben, h.box)
+		h.joinsAs(h.jon, h.box, h.ben, service.Owner)
+		const why = "zz-because of spam"
+		for what, id := range map[string]string{anOrganization: h.acme, anAccount: h.jon.ID} {
+			ben.saysYes(ben.opensIt(g.asksFor(what, id, why)), theirPassphrase).saysAll(t, "service.delete.done", " is deleted")
+		}
+		owed := func() string {
+			return value(t, h.main.DB(), "SELECT coalesce(group_concat(email || ' ' || name || ' ' || reason, char(10)), '') FROM (SELECT * FROM deletion_letters ORDER BY email)")
+		}
+		night := func() {
+			time.Sleep(time.Hour + time.Minute) // or what is done every hour
+			h.behind.Round(t.Context())
+			h.looksAtOwed()
+		}
+		h.later(29 * day)
+		night()
+		if want := h.ada.Username + " " + acmeName + " " + why + "\n" + h.jon.Username + "  " + why; owed() != want {
+			t.Errorf("LCH-R12 on day 29 these are still to be told: %q, want %q", owed(), want)
+		}
+		h.later(day + time.Minute)
+		night()
+		if left := dbfail.Holding(t, h.main.DB(), h.jon.Username, acmeName, "zz-because"); len(left) > 0 || owed() != "" {
+			t.Errorf("LCH-R3 after 30 days the address, the name or the reason stands in %q", left)
+		}
+	})
 }

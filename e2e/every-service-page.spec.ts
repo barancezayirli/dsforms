@@ -44,6 +44,8 @@ const unseen: Record<string, string> = {
 const unseenOfADeletion: Record<string, string> = {
   'The rest of the month they paid for is not paid back.': 'suspended and paid for: hosted_owner_delete_test.go',
   Owners: 'an organization with more than one: hosted_owner_delete_test.go',
+  'This account runs the service': 'whoever it is about runs the service since: hosted_owner_delete_changed_test.go',
+  'It is never deleted this way.': 'the same',
   'need an owner first': 'the only owner of several: hosted_owner_delete_several_test.go',
   'is their only owner. Somebody else has to become an owner of each, or the organizations are deleted first.': 'the same',
 };

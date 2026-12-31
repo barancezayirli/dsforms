@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
-import { desk, expectAccessible, expectNoSidewaysScroll, narrow, phone, reasonOutOfSight } from './support/expect.ts';
-import { expect, passphrase, test, two } from './support/hosted.ts';
+import { buttonsOutOfCard, desk, expectAccessible, expectNoSidewaysScroll, narrow, phone, reasonOutOfSight, twiceTheLetters } from './support/expect.ts';
+import { expect, passphrase, test, two, type Hosted } from './support/hosted.ts';
 import { button, field, heading, main, says } from './support/parts.ts';
 import { tabInto, tabTo, themeOf } from './support/read.ts';
-import { asksToDelete, deletesIt } from './support/service-pages.ts';
+import { asksToDelete, asksToRunIt, deletesIt } from './support/service-pages.ts';
 
 // Whoever runs the hosted service says yes or no to a deletion that their agent asks for, in a browser (T68 of phase 6;
 // service.delete). Who may see the page, and what goes, is tested in hosted_owner_delete_test.go and
@@ -46,6 +46,44 @@ test('LCH-AC12, service.delete: at three widths, light and dark, the page is as 
   await looks('a wrong password');
 });
 
+// The rule of the buttons is shared, so it is held on each kind of card that has them.
+for (const [what, opens] of Object.entries({
+  'the deletion of an organization': async (page: Page, hosted: Hosted) => { await asksToDelete({ page, hosted }, 'Acme'); await expect(yes(page)).toBeVisible(); },
+  'the deletion of an account, with a wrong password': async (page: Page, hosted: Hosted) => { await asksToDelete({ page, hosted }, 'mia@example.com'); await deletesIt(page, 'another'); await says(page, notCurrent); },
+  'letting an agent run the service': async (page: Page, hosted: Hosted) => { await asksToRunIt({ page, hosted }); await expect(button(page, 'Allow')).toBeVisible(); },
+  'the forms': async (page: Page, hosted: Hosted) => { await page.goto(hosted.at('Boxworks', '/admin/forms')); await heading(page, 'Forms'); },
+  'the waitlists': async (page: Page, hosted: Hosted) => { await page.goto(hosted.at('Boxworks', '/admin/waitlists')); await heading(page, 'Waitlists'); },
+})) {
+  test(`LCH-R17, service.delete: on ${what}, the buttons stay in their card at 320 px and with letters twice as large`, async ({ browserOf, hosted }) => {
+    const page = await (await browserOf(ben)).newPage();
+    await page.setViewportSize(narrow);
+    await opens(page, hosted);
+    expect(await page.locator('.card-actions').count(), 'there are buttons at the foot of a card').toBeGreaterThan(0);
+    expect.soft(await buttonsOutOfCard(page), 'at 320 px').toEqual([]);
+    await page.setViewportSize(phone);
+    await twiceTheLetters(page);
+    expect.soft(await buttonsOutOfCard(page), 'at 390 px, twice as large').toEqual([]);
+    await page.setViewportSize(narrow);
+    expect.soft(await buttonsOutOfCard(page), 'at 320 px, twice as large').toEqual([]);
+  });
+}
+
+test('LCH-R12: the reason changed while the page was open, and it is asked again before anything is deleted', async ({ browserOf, hosted }) => {
+  const [page, other] = [await (await browserOf(ben)).newPage(), await (await browserOf(ben)).newPage()];
+  await asksToDelete({ page, hosted }, 'Acme');
+  await asksToDelete({ page: other, hosted }, 'Acme', 'It sent spam again.');
+  await deletesIt(page);
+  await heading(page, 'Delete Acme?');
+  await says(page, 'The reason was changed while this page was open. Read it again before you decide.');
+  await says(page, 'It sent spam again.');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(page.getByText('The reason was changed'), 'it is seen at once').toBeInViewport({ ratio: 1 });
+  await expectAccessible(page);
+  await deletesIt(page);
+  await heading(page, 'Acme is deleted');
+});
+
 for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with a script' : 'without a script';
 
@@ -56,6 +94,7 @@ for (const javaScriptEnabled of [true, false]) {
     await heading(page, 'Nothing was deleted');
     await page.goto(link);
     await heading(page, 'This question is closed');
+    await says(page, 'Nothing was deleted.');
     await expect(main(page).getByRole('button')).toHaveCount(0);
 
     await asksToDelete({ page, hosted }, 'Acme');
@@ -67,6 +106,7 @@ for (const javaScriptEnabled of [true, false]) {
     await page.goBack();
     if (await yes(page).count()) await deletesIt(page); // the page of before, as the browser kept it
     await heading(page, 'This question is closed');
+    await says(page, 'It was deleted.');
   });
 
   for (const size of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {

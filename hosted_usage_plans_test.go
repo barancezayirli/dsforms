@@ -173,3 +173,37 @@ func TestAnOrganizationThatIsDeletedEndsItsPlanOnce(t *testing.T) { // LCH-R6, E
 	c.isLeft(t, "deleted by its owner", c.acme, false)
 	c.areTold("E15", "of one whose plan was over before", signedUp, startedSmall, endedSmall)
 }
+
+// TestAPlanEndsOnceWithADeletionThatWasAskedFor: whoever runs the service says yes to it. It was cancelled and still holds, or
+// is suspended and goes on. The account of somebody who pays nothing by it ends none.
+func TestAPlanEndsOnceWithADeletionThatWasAskedFor(t *testing.T) { // LCH-R6, LCH-R12, E15
+	t.Parallel()
+	for how, begins := range map[string]func(c *counting, v *visitor){
+		"cancelled": func(c *counting, v *visitor) { c.cancels(v) },
+		"suspended": func(c *counting, _ *visitor) { c.suspends(c.acme) },
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			c := thatCounts(t, withOwner)
+			v := c.comesIn(c.someone(), olive)
+			c.buys(v, "small")
+			c.takesOver()
+			begins(c, v)
+			want := []string{signedUp, startedSmall}
+			c.areTold("E15", how+", while it still holds", want...)
+			ben := c.as(c.ben, c.box)
+			ben.saysYes(ben.opensIt(c.asker().asksFor(anOrganization, c.acme, theyAsked)), theirPassphrase).saysAll(t, "service.delete.done", " is deleted")
+			c.settled()
+			c.isLeft(t, "deleted by whoever runs the service,", c.acme, false)
+			want = append(want, endedSmall)
+			c.areTold("E15", "once it is deleted", want...)
+			ben.saysYes(ben.opensIt(c.asker().asksFor(anAccount, c.ada.ID, theyAsked)), theirPassphrase).saysAll(t, "service.delete.done", " is deleted")
+			c.takesOver()
+			c.goesTo(utc(time.April, 5, 12, 0))
+			c.takesOver()
+			c.startsAgain(func(d *hostedDeps) { c.asBefore(d); withOwner(d) })
+			c.goesTo(utc(time.May, 5, 12, 0))
+			haveOneNumber(t, "E15", c.areTold("LCH-R6", "with all that Stripe says later", want...), "")
+		})
+	}
+}

@@ -332,7 +332,7 @@ const asked = async ({ page, hosted }: Here) => {
   await heading(page, /Assistant/);
 };
 /** Opens the question of an agent that wants to run the service. */
-const asksToRunIt = async ({ page, hosted }: Here, client = 'Claude') => {
+export const asksToRunIt = async ({ page, hosted }: Pick<Here, 'page' | 'hosted'>, client = 'Claude') => {
   const { path } = await appThatAsks(hosted.url, client, { at: '/service' });
   await page.goto(path);
   await heading(page, new RegExp(client));
@@ -1680,6 +1680,13 @@ export const ofTheService: ServiceState[] = [
     await deletesIt(here.page, 'another');
     await says(here.page, 'This is not your current password.');
   } },
+  { name: 'a deletion that an agent asks for, and the reason changed while its page was open', template: 'service_delete.html', who: owner, drawn: 'service.delete.changed', act: async (here) => {
+    await asksToDelete(here, first);
+    const other = await here.as(owner);
+    await asksToDelete({ page: other, hosted: here.hosted }, first, 'It sent spam again.');
+    await deletesIt(here.page);
+    await says(here.page, 'The reason was changed while this page was open. Read it again before you decide.');
+  } },
   { name: 'a deletion that an agent asks for, after too many wrong passwords', template: 'service_delete.html', who: owner, drawn: 'service.delete.locked', act: async (here) => {
     here.allowStatus(429);
     await asksToDelete(here, first);
@@ -1722,8 +1729,16 @@ export const ofTheService: ServiceState[] = [
     await heading(here.page, 'Nothing was deleted');
     await here.page.goto(link);
     await heading(here.page, 'This question is closed');
+    await says(here.page, 'Nothing was deleted.');
   } },
-  { name: 'a deletion that an agent asked for, and its owner was first', template: 'service_delete.html', who: owner, drawn: 'service.delete.gone', act: async (here) => {
+  { name: 'a deletion that an agent asked for, answered with a yes', template: 'service_delete.html', who: owner, drawn: 'service.delete.old.yes', act: async (here) => {
+    const link = await asksToDelete(here, member);
+    await deletesIt(here.page);
+    await here.page.goto(link);
+    await heading(here.page, 'This question is closed');
+    await says(here.page, 'It was deleted.');
+  } },
+  { name: 'a deletion that an agent asked for, and it is not there any more', template: 'service_delete.html', who: owner, drawn: 'service.delete.gone', act: async (here) => {
     const link = await asksToDelete(here, second);
     const theirs = await here.as(admin);
     await theirs.goto(here.hosted.at(second, '/admin/organization/delete'));

@@ -178,6 +178,8 @@ One whose email address was never confirmed goes by itself after its link has en
 	guide A step that fails, or a stop, is taken up again at the next start or night
 We keep a number that says it was deleted.
 	test TestNothingIsRememberedOfADeletedOrganization
+If we delete it and can't reach you about it by email, we keep your address, the name and the reason for up to {{.LetterDays}} days, so that we can tell you.
+	test TestAnEmailOfADeletionIsKeptFor30Days
 - **What was paid:** as long as tax law asks for it. Most of that is at Stripe.
 	guide Stripe keeps its invoices, as the law asks.
 	promise what is kept elsewhere for the tax office goes in time

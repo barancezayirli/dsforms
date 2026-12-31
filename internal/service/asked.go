@@ -283,8 +283,10 @@ func (m *Main) LetterSent(l Letter) error {
 	return nil
 }
 
-// lettersKept is for how long an email of a deletion is tried.
-const lettersKept = 30 * 24 * time.Hour
+// LetterDays is for how many days an email of a deletion is tried, as the privacy page says.
+const LetterDays = 30
+
+const lettersKept = LetterDays * 24 * time.Hour
 
 // LetGoOfQuestions removes the reasons of questions that nobody answers any more, and the emails that could
 // not be sent for too long.
