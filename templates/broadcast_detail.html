@@ -37,8 +37,8 @@
       <tbody>
         {{range .NotSent}}
         <tr>
-          <td><bdi>{{breakable .Email}}</bdi></td>
-          <td data-label="Why"><bdi>{{breakable .Error}}</bdi></td>
+          {{if .Email}}<td><bdi>{{breakable .Email}}</bdi></td>
+          <td data-label="Why"><bdi>{{breakable .Error}}</bdi></td>{{else}}<td colspan="2" class="muted">Removed from the list</td>{{end}}
         </tr>
         {{end}}
       </tbody>

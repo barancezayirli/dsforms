@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/reach"
@@ -357,7 +358,10 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown, Hosted: named.InForce != nil}
 	submitHandler.Pages = visitors
+	// Who writes and where people can write to them: the foot of each email to a waitlist.
+	foot := letter.Foot(d.from, d.store.Postal)
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
+		Foot:    foot,
 		Store:   d.store,
 		Limits:  d.limits,
 		BaseURL: d.cfg.BaseURL,
@@ -381,7 +385,7 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
-		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL},
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL, Foot: foot},
 		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
@@ -399,7 +403,7 @@ func routes(d serverDeps) *chi.Mux {
 		// holds up neither. What was being handed over when the program ended may have
 		// arrived, and is not sent again.
 		// None goes until that is written.
-		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Until: d.sending, Rounds: true}
+		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Foot: foot, Until: d.sending, Rounds: true}
 		waitlistSubmitHandler.Owed = owed
 		settled := false
 		d.work.Whenever("", stepsEvery, nil, func() {

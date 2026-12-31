@@ -132,4 +132,4 @@ that was still going out in it has ended: see
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BROADCAST_THROTTLE_MS` | `200` | Pause in ms between sends |
-| `BROADCAST_MAX_ATTEMPTS` | `3` | Retries before marking a recipient failed |
+| `BROADCAST_MAX_ATTEMPTS` | `4` | Tries before a recipient is marked failed. An email that is not taken for now waits 1 minute, then 10, then 30 before each further try |

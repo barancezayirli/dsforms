@@ -127,7 +127,7 @@ func Load() Config {
 		RateBurst:            envAtLeastOne("RATE_BURST", 5),
 		RatePerMinute:        envAtLeastOne("RATE_PER_MINUTE", 6),
 		BroadcastThrottleMs:  envOrInt("BROADCAST_THROTTLE_MS", 200),
-		BroadcastMaxAttempts: envOrInt("BROADCAST_MAX_ATTEMPTS", 3),
+		BroadcastMaxAttempts: envOrInt("BROADCAST_MAX_ATTEMPTS", 4),
 		BackupLocalDir:       os.Getenv("BACKUP_LOCAL_DIR"),
 
 		// 0 means "unset" rather than a real threshold of zero, which would

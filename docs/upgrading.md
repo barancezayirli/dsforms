@@ -197,6 +197,14 @@ keeps their first place. If a list has both spellings from before, both stay.
 `{{name}}` in an email is now also filled when your form calls the field `Name`
 or `full_name`.
 
+**An email to a waitlist that your mail server does not take at first** is tried
+again after 1 minute, then 10, then every 30, and no longer a few times in a row.
+It is given up after 4 tries, or after the number in `BROADCAST_MAX_ATTEMPTS`.
+
+**Removing somebody from a waitlist** now also takes their address out of the
+record of the emails they were sent. The records of people you removed before this
+version stay as they are.
+
 **The daily summary** goes out at 8:00 in the server's time zone, which is UTC in a
 container unless you [set another](operations.md#the-daily-summary). Before, it
 went out 24 hours after the last start.

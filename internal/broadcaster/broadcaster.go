@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -30,6 +31,7 @@ type Store interface {
 	SettleDeliveries() error
 	MarkDeliverySent(id string) error
 	MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
+	DeliveryWaits(id string, until time.Time) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
 	ListSendingBroadcasts() ([]string, error)
 	MarkBroadcastDone(id string) error
@@ -42,6 +44,10 @@ var _ Store = (*store.Store)(nil)
 type Mailer interface {
 	SendLetter(to, subject string, l letter.Letter) error
 }
+
+// waits are how long an email that was not taken for now waits before its next try, after the
+// first that failed, the second, and every later one.
+var waits = [...]time.Duration{time.Minute, 10 * time.Minute, 30 * time.Minute}
 
 // mayHaveArrived is what the error of a send is when the email was handed over
 // and never confirmed. Unconfirmed is the reason as a person reads it.
@@ -146,6 +152,10 @@ func (w *Worker) RunOnce() (int, error) {
 	bcache := map[string]store.Broadcast{}
 	processed := 0
 	for _, d := range ds {
+		// Those that wait come last, so nothing from here on is due.
+		if d.WaitsUntil.After(w.now()) {
+			break
+		}
 		went, err := w.sendOne(d, bcache)
 		if err != nil {
 			return processed, fmt.Errorf("delivery %s: %w", d.ID, err)
@@ -158,6 +168,13 @@ func (w *Worker) RunOnce() (int, error) {
 
 	w.finalize()
 	return processed, nil
+}
+
+func (w *Worker) now() time.Time {
+	if w.Now != nil {
+		return w.Now()
+	}
+	return time.Now()
 }
 
 // sendOne sends one delivery and records what became of it. It says false when a
@@ -227,12 +244,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	mail.Leave = letter.LeaveAt(w.Site, b.WaitlistID, key)
 
 	// Who writes and where people can write to them, as each is now. An email waits for both.
-	if w.Organization != nil {
-		if mail.Organization, err = w.Organization(); err != nil {
-			return false, fmt.Errorf("the name of the organization: %w", err)
-		}
-	}
-	if mail.Postal, err = w.Store.Postal(); err != nil {
+	if err := letter.Foot(w.Organization, w.Store.Postal)(&mail); err != nil {
 		return false, err
 	}
 
@@ -286,6 +298,18 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	case sendErr != nil:
 		why := sendErr.Error()
 		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts) }
+		// What may be taken later waits before it is tried again: not a clear no, nor a send
+		// that broke off.
+		if !errors.Is(sendErr, errPanicked) && steps.Result(sendErr).Is == steps.Failed {
+			until := w.now().Add(waits[min(d.Attempts, len(waits)-1)])
+			count := answer
+			answer = func() error {
+				if err := w.Store.DeliveryWaits(d.ID, until); err != nil {
+					return err
+				}
+				return count()
+			}
+		}
 	default:
 		answer = func() error { return w.Store.MarkDeliverySent(d.ID) }
 	}
@@ -408,7 +432,7 @@ func (w *Worker) finalize() {
 // Tries is after how many attempts a worker with this setting gives a delivery up.
 func Tries(set int) int {
 	if set <= 0 {
-		return 3
+		return 4
 	}
 	return set
 }

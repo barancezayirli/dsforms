@@ -330,11 +330,12 @@ CREATE TABLE IF NOT EXISTS deliveries (
     status       TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sent','failed')),
     error        TEXT NOT NULL DEFAULT '',
     attempts     INTEGER NOT NULL DEFAULT 0,
-    updated_at   DATETIME NOT NULL DEFAULT (datetime('now'))
+    updated_at   DATETIME NOT NULL DEFAULT (datetime('now')),
+    -- waits_until is until when an email that was not taken for now waits for its next try.
+    waits_until  DATETIME NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_deliveries_status ON deliveries(status);
 CREATE INDEX IF NOT EXISTS idx_deliveries_broadcast_id ON deliveries(broadcast_id);
-CREATE INDEX IF NOT EXISTS idx_deliveries_next ON deliveries(status, attempts);
 
 CREATE TABLE IF NOT EXISTS tally (
     month    TEXT PRIMARY KEY,
@@ -410,6 +411,7 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE freebies ADD COLUMN link_by TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE freebies ADD COLUMN link_at DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE runs ADD COLUMN for_tag INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE deliveries ADD COLUMN waits_until DATETIME NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on
@@ -417,6 +419,10 @@ func runAlterMigrations(db *sql.DB) error {
 	indexes := []string{
 		"CREATE INDEX IF NOT EXISTS idx_submissions_form_held ON submissions(form_id, is_held)",
 		"CREATE INDEX IF NOT EXISTS idx_submissions_held ON submissions(is_held)",
+		// The emails to a list that go next, in their order. It takes the place of an index that did
+		// not know of waiting.
+		"CREATE INDEX IF NOT EXISTS idx_deliveries_due ON deliveries(status, waits_until, attempts)",
+		"DROP INDEX IF EXISTS idx_deliveries_next",
 		// The oldest that wait, month by month (waiting_next.go).
 		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",

@@ -12,7 +12,7 @@ Did you write to somebody through a form on their website? Then **that website**
 ## What we keep about you
 **When you have an account:**
 
-- your email address, former ones while you are in an organization, and your password. The password is kept in a form that nobody can read back
+- your email address and your password. If you change your address while you are in an organization, we keep the former one until your account or that organization is deleted. The password is kept in a form that nobody can read back
 - which organizations you are in, your role, and who was invited
 - when you signed in and until when that holds, and the access tokens and apps you connected, with when they were last used and the internet address an app registered from
 - which version of the terms you agreed to, and when
@@ -27,6 +27,7 @@ We need this to give you what you signed up for. Without an email address and a 
 
 **To keep the service safe:** internet addresses, counted for a short time in memory, for limits on wrong passwords and on too many requests. This is in our interest and yours: without it anybody could try passwords without end. We also keep a scrambled mark of an email address that refused an email, for up to {{.MarkDays}} days, to find misuse.
 
+{{if .Counts}}
 ## How we count visits
 We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country and often the region or city, and what kind of browser and device you have.
 
@@ -34,15 +35,15 @@ To tell two visitors of one day apart, we make a number out of your internet add
 
 When you sign up, we keep that day's number with your account. So we see the way from a first visit to the steps after it: that an account began, made its first form, got its first message, or started, changed or ended a plan. Your name, your email address and what you write are never part of it. When you delete your account, the number goes from it.
 
-The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest. **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either. If you sign up that way, the steps after it aren't counted either.
-
+The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest. **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either. If you sign up that way, the steps after it aren't counted either. To stop counting the steps of an account you already have, write to {{.Contact}}.
+{{end}}
 ## A Formward on your own server
 A Formward that runs on somebody's own server tells us once a week, only if its owner turned that on, its version, how many forms and messages it has and which features are on. We don't keep the address it came from.
 
 ## What we keep for you
 Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from. With it go your notes, tags, rules and files, and what happened after each message. When something sent through a form is held, dropped or refused, a line in our logs can have the internet address it came from, so that misuse can be stopped.
 
-The postal address you give for emails to your waitlist. It stands at the foot of each of those emails, so everybody who gets one can read it.
+The postal address you give for emails to your waitlist. From then on it stands at the foot of each of them, and of the ones that confirm a sign-up, so everybody who gets one can read it.
 
 Each organization has a database of its own. We do with it only what Formward does for you.
 
@@ -80,10 +81,10 @@ We also give data to an authority or a court when the law makes us. If we may, w
 - **A finished export:** {{.ExportDays}} days.
 - **An organization that is deleted:** at once out of reach, and gone from our databases as soon as its payments are closed, usually the same day. We keep a number that says it was deleted. If we delete it and can't reach you about it by email, we keep your address, the name and the reason for up to {{.LetterDays}} days, so that we can tell you.
 - **What was paid:** as long as tax law asks for it. Most of that is at Stripe.
-- **Our copies for emergencies:** about {{.BackupDays}} days: the next copy after that removes them. What you delete is still in them for that long, and we use them only to put the service back. If we put one back for an organization, what it had just before is kept aside for no longer than that, too.
+- **Our copies for emergencies:** about {{.BackupDays}} days, as long as a newer copy is made every day. What you delete is still in them for that long, and we use them only to put the service back. If we put one back for an organization, what it had just before is kept aside for no longer than that, too.
 - **Lines in our logs:** {{.LogDays}} days.
-- **Visits:** {{.VisitDays}} days.
-
+{{if .Counts}}- **Visits:** {{.VisitDays}} days.
+{{end}}
 ## Your rights
 You can ask us what we have about you and get a copy, have something wrong put right, have it deleted, take it along, ask us to stop using it for a while, and say no to what we do in our own interest. If you once said yes to something, you can take that back.
 
@@ -102,4 +103,4 @@ Nothing is ever perfectly safe. If data gets into the wrong hands and that could
 Formward is made for people who run a website, not for children. If you think that a child has an account, write to us and we will delete it.
 
 ## Changes
-If this page changes in a way that matters, we email everybody with an account, at least {{.NoticeDays}} days before.
+If this page changes in a way that matters, we email everybody with an account, at least {{.NoticeDays}} days before. When a new company helps us, we tell the owners of every organization, as long before, unless we have to replace one at once.

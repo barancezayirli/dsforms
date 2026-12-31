@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -122,6 +123,8 @@ func (f *fakeStore) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
 	}
 	return nil
 }
+
+func (f *fakeStore) DeliveryWaits(string, time.Time) error { return nil }
 
 func (f *fakeStore) HasPendingDeliveries(broadcastID string) (bool, error) {
 	f.mu.Lock()

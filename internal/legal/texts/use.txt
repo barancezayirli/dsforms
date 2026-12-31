@@ -17,8 +17,8 @@ A waitlist is for people who asked to hear from you.
 
 - **Everybody on it said yes, themselves.** Never put bought, found or guessed addresses in it.
 - Write about what they signed up for.
-- Say truly who you are. Every email has the name of your organization, its postal address, and a link to leave the list. Don't hide them.
-- Whoever leaves stays out.
+- Say truly who you are. Every email has the name of your organization and a link to leave the list. An email to the whole list never goes out without your postal address. Don't hide them.
+- Whoever leaves stays out, unless they sign up again themselves.
 - Keep in mind how and when each person said yes: you may have to show it.
 
 ## The service itself

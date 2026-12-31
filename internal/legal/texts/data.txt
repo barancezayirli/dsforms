@@ -20,7 +20,7 @@ This page is the contract about the messages and sign-ups that we keep for you. 
 - **Only on your word.** We use the data only as you tell us, by what you set in Formward, by your agent or in writing, also when it goes to another country. If we think that something you ask for breaks the law, we say so. If a law makes us do something else, we tell you before, if we may.
 - **Secrecy.** Whoever works with the data for us has promised to keep it to themselves.
 - **Safety.** We protect it as the page [Privacy](/privacy) describes, and don't lower that.
-- **Help.** When somebody asks you for their data, wants to see it or have it deleted, you can do that in Formward. If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
+- **Help.** When somebody asks you for their data, wants to see it or have it deleted, you can do that in Formward. The search looks through messages, and a sign-up stands in the waitlist it came to. Whoever you remove from a waitlist goes from the record of the emails it was sent, too. If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
 - **Proof.** We give you what you need to see that we keep to this, in writing. If that doesn't answer it, you or somebody you send may check it, once a year and at your cost. If an authority asks for a check, it may be done whenever it asks. Tell us in good time, and don't look at what belongs to others.
 
 ## Companies that help us run it
@@ -38,7 +38,7 @@ The places you connect yourself, such as Twenty, Slack or your own webhook, are 
 If data that we keep for you gets lost, changed or seen by somebody who shouldn't, we email the owners **without delay once we know,** even while we are still finding out more. We say what happened, whose data it is as far as we know, what it can lead to and what we do about it. Then you can tell the people concerned and your authority in time.
 
 ## When you leave
-Export everything first: you get it in formats that other programs can read. When you delete a message, a form or the organization, it goes from our databases. Our copies for emergencies still have it for about {{.BackupDays}} days, and then it is gone there too. We keep only a number that says it was deleted, and what a law makes us keep.
+Export everything first: you get it in formats that other programs can read. When you delete a message, a form or the organization, it is deleted from our databases. Traces can stay in their files until new data takes their place. Our copies for emergencies still have it for about {{.BackupDays}} days, and then it is gone there too. We keep only a number that says it was deleted, and what a law makes us keep.
 
 ## Data from other countries
-We are in {{.Law}}. If a law where you are asks for more before data may leave, such as standard clauses for a contract, write to us and we will agree on them.
+The law of {{.Law}} applies to us. If a law where you are asks for more before data may leave, such as standard clauses for a contract, write to us and we will agree on them.

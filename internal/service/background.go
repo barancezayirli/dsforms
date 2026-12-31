@@ -162,6 +162,19 @@ func (m *Main) StepsToDo() ([]DueNote, error) {
 	return out, nil
 }
 
+// MailNext has the note of an email say a later moment, where all that is left of it waits until
+// then. One that was noted again since stays as it is.
+func (m *Main) MailNext(d DueMail, at time.Time) error {
+	err := m.writeNotes(func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE mail_due SET due = ? WHERE organization_id = ? AND note = ?", dbconn.Timestamp(at), d.Organization, d.Note)
+		return err
+	})[0]
+	if err != nil {
+		return fmt.Errorf("note when an email is due next: %w", err)
+	}
+	return nil
+}
+
 // StepsNext has a note say when the next is due, and takes it away for the zero time. One
 // that was noted again since stays as it is.
 func (m *Main) StepsNext(d DueNote, at time.Time) error {

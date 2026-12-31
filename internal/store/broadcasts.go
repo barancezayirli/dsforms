@@ -51,6 +51,7 @@ type Delivery struct {
 	Error       string
 	Attempts    int
 	UpdatedAt   time.Time
+	WaitsUntil  time.Time // one that was not taken for now is tried again from then on; zero is any time
 }
 
 // Broadcast and delivery status values.
@@ -240,13 +241,18 @@ func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery,
 	return out, nil
 }
 
-// NextPendingDeliveries are those to be sent next: the ones with the fewest tries, then the
-// oldest. So one that was refused goes behind all others, however few are taken at a time.
+// NextPendingDeliveries are those to be sent next: the ones that wait for nothing, the fewest
+// tries first and then the oldest, and after them those that wait, the soonest first. So one that
+// was refused goes behind all others, however few are taken at a time, and once the first of what
+// is given waits, all of it does.
 func (s *Store) NextPendingDeliveries(limit int) ([]Delivery, error) {
 	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (d Delivery, err error) {
-		return d, row.Scan(&d.ID, &d.BroadcastID, &d.Email, &d.Status, &d.Error, &d.Attempts, &d.UpdatedAt)
+		var waits any
+		err = row.Scan(&d.ID, &d.BroadcastID, &d.Email, &d.Status, &d.Error, &d.Attempts, &d.UpdatedAt, &waits)
+		d.WaitsUntil = dbconn.TimeValue(waits)
+		return d, err
 	},
-		"SELECT id, broadcast_id, email, status, error, attempts, updated_at FROM deliveries WHERE status = '"+DeliveryStatusPending+"' ORDER BY attempts, rowid LIMIT ?",
+		"SELECT id, broadcast_id, email, status, error, attempts, updated_at, waits_until FROM deliveries WHERE status = '"+DeliveryStatusPending+"' ORDER BY waits_until, attempts, rowid LIMIT ?",
 		limit,
 	)
 	if err != nil {
@@ -412,6 +418,17 @@ func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 		WHERE id = ? AND (status = '`+DeliveryStatusPending+`' OR `+underWay+`)`, errMsg, maxAttempts, id)
 	if err != nil {
 		return fmt.Errorf("mark delivery failed: %w", err)
+	}
+	return nil
+}
+
+// DeliveryWaits has a delivery that was not taken for now wait until a time before it is tried
+// again. It is written before the try is counted (MarkDeliveryFailed), which keeps it.
+func (s *Store) DeliveryWaits(id string, until time.Time) error {
+	// A part of a second is rounded up, as none is kept.
+	_, err := s.conn().Exec("UPDATE deliveries SET waits_until = ? WHERE id = ?", stamp(until.Add(time.Second-1)), id)
+	if err != nil {
+		return fmt.Errorf("delivery waits: %w", err)
 	}
 	return nil
 }

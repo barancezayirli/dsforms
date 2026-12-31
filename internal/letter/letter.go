@@ -4,6 +4,7 @@
 package letter
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
@@ -49,6 +50,23 @@ type Letter struct {
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
 	Ends   bool // Leave is where an address outside ends the emails about messages, which are no list
+}
+
+// Foot gives the foot of an email to a waitlist, whichever kind it is: who writes, as name says
+// (nil on an install, which has no name), and the postal address that postal gives, "" for none.
+// Both are read as each is now. An email whose foot can't be read is not to be sent without it.
+func Foot(name, postal func() (string, error)) func(*Letter) error {
+	return func(l *Letter) (err error) {
+		if name != nil {
+			if l.Organization, err = name(); err != nil {
+				return fmt.Errorf("the name of the organization: %w", err)
+			}
+		}
+		if l.Postal, err = postal(); err != nil {
+			return err
+		}
+		return nil
+	}
 }
 
 // Fact is one field and what was filled in.

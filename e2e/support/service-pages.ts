@@ -536,6 +536,7 @@ export const ofTheService: ServiceState[] = [
   ...([['terms', '/terms'], ['privacy', '/privacy'], ['use', '/acceptable-use'], ['data', '/data']] as const).map(([name, path]) => (
     { name: `the website, a legal page: ${name}`, template: 'web_legal.html', path, drawn: `web.legal.${name}`, frame: true, largest: desk })),
   { name: 'the website, the page to say no to being counted', template: 'web_dontcount.html', path: '/privacy/dont-count', drawn: { not: 'a title, two sentences and one button on the website' }, frame: true, largest: desk },
+  { name: 'the website, the page to say no, where visits are counted', template: 'web_dontcount.html', path: '/privacy/dont-count', env: { OPENPANEL_URL: 'http://127.0.0.1:9', OPENPANEL_CLIENT_ID: 'zz_made_up', OPENPANEL_CLIENT_SECRET: 'zz_made_up_too' }, drawn: { not: 'the same page with its other sentence' }, frame: true, largest: desk },
   { name: 'the website, after saying no to being counted', template: 'web_dontcount.html', path: '/privacy/dont-count', drawn: { not: 'the same page without its button' }, frame: true, largest: desk, act: async ({ page }) => {
     await page.getByRole('main').getByRole('button', { name: "Don't count my visits" }).click();
     await page.getByRole('heading', { name: "Your visits aren't counted" }).waitFor();

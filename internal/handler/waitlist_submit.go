@@ -48,7 +48,9 @@ type WaitlistSubmitHandler struct {
 	Mailer  ConfirmationMailer
 	BaseURL string
 	Pages   VisitorPages
-	Work    *underway.Work // counts what goes out
+	// Foot is the foot of an email to a waitlist (letter.Foot); nil adds none.
+	Foot func(*letter.Letter) error
+	Work *underway.Work // counts what goes out
 	// Owed is what sends the owed confirmations of an install; nil where the service does.
 	Owed *Confirmations
 	// Failed is told of a confirmation that could not be handed over, nil for nobody.
@@ -229,7 +231,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			later(err)
 			return
 		}
-		switch err := Confirm(h.Mailer, wl, entry.Email, sender.NameTyped(entry.Data), entry.Position, letter.LeaveAt(h.BaseURL, wl.ID, key)); {
+		switch err := Confirm(footed(h.Mailer, h.Foot), wl, entry.Email, sender.NameTyped(entry.Data), entry.Position, letter.LeaveAt(h.BaseURL, wl.ID, key)); {
 		case errors.Is(err, OutOfDay):
 			log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
 		case err == nil, errors.Is(err, ErrLeftOut):

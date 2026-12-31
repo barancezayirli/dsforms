@@ -34,6 +34,8 @@ type Confirmations struct {
 	Mail  ConfirmationMailer // nil where there is no mail server
 	Work  *underway.Work
 	Site  string
+	// Foot is the foot of an email to a waitlist (letter.Foot); nil adds none.
+	Foot  func(*letter.Letter) error
 	Until context.Context // ends the writing of what was sent; nil ends none
 	// Halted says that nothing more is to be written of this data: it is being deleted. A
 	// stop is not that. nil is never.
@@ -87,7 +89,7 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 	err = safe.Error(func() error {
 		ctx, cancel := context.WithTimeout(cmp.Or(c.Until, context.Background()), runs.EmailTime)
 		defer cancel()
-		return runs.TimeUp(ctx, Confirm(lettersWithin(ctx, c.Mail), list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
+		return runs.TimeUp(ctx, Confirm(footed(lettersWithin(ctx, c.Mail), c.Foot), list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
 			letter.LeaveAt(c.Site, list.ID, key)))
 	})
 	var broke *safe.Panic

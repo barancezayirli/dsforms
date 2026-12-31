@@ -310,6 +310,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"MarkDeliverySent":   func(w *world) error { return w.MarkDeliverySent(w.delivery) },
 		"MarkDeliveryFailed": func(w *world) error { return w.MarkDeliveryFailed(w.delivery, "550 no", 3) },
 		"MarkBroadcastDone":  func(w *world) error { return w.MarkBroadcastDone("b1") },
+		"DeliveryWaits":      func(w *world) error { return w.DeliveryWaits(w.delivery, time.Now()) },
 		"AddFilterRule": func(w *world) error {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))
 		},

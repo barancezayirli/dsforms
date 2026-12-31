@@ -58,6 +58,8 @@ var columnsSince = map[string]string{
 	"submissions.held_until":       "held_until = ''",
 	"submissions.unread_text":      "unread_text = 0",
 	"waitlist_entries.waits_until": "waits_until = ''",
+	// No email that an old version queued waits for a try.
+	"deliveries.waits_until": "waits_until = ''",
 	// What is still to be told of one that was given back or let in: nothing of a row that
 	// an old version wrote.
 	"submissions.chat_notice":        "chat_notice = 0",
