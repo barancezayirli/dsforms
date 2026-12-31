@@ -59,7 +59,7 @@ func (s *Server) stopTools(srv *mcp.Server) {
 			use.logged = wrote(err)
 			return deedOut{ID: in.ID, Changed: changed, Suspended: true}, err
 		})
-	add(srv, "restore_organization", "Open a suspended organization again, as it was."+inShort, change,
+	add(srv, "restore_organization", "Open a suspended organization again, as it was. Its owners are told by email that it is open again."+inShort, change,
 		func(ctx context.Context, in oneIn) (deedOut, error) {
 			use := callOf(ctx)
 			changed, err := s.main.Restore(in.ID, use.by)

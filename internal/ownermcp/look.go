@@ -203,7 +203,8 @@ func (s *Server) lookTools(srv *mcp.Server) {
 	add(srv, "find_organizations", "Find organizations by a part of their name or of a member's email, ordered by name, "+
 		"50 to a page. With \"form\" it is the one that a form is of, and with \"over_a_limit\" only those that use more "+
 		"than a limit allows, each limit in \"over\" (held messages count toward none). \"plan_is\" says how the plan is "+
-		"had: free, paid, or given to them for nothing.", read, func(_ context.Context, in findOrganizationsIn) (findOrganizationsOut, error) {
+		"had: free (a plan without a price), paid, or given to them for nothing. \"unreadable\" is one whose plan or limits "+
+		"can't be read, so nobody can say what it may: it is in every list, also of those over a limit.", read, func(_ context.Context, in findOrganizationsIn) (findOrganizationsOut, error) {
 		out := findOrganizationsOut{Organizations: []found{}}
 		if !sender.Blank(in.Form) {
 			if in.Find != "" || in.After != "" || in.OverALimit {

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -70,8 +71,9 @@ const (
 // foundRow is one organization as organizationsBy reads it: how a search gives it, and what it uses.
 type foundRow struct {
 	FoundOrganization
-	of   parts
-	used plan.Usage // Messages are those that count toward the limit, without the held ones
+	of     parts
+	used   plan.Usage // Messages are those that count toward the limit, without the held ones
+	broken error      // why it is PlanUnreadable, nil for one that can be read
 }
 
 // organizationsBy is the one query of organizations as they are told of: where says which and in what order,
@@ -93,8 +95,8 @@ func (m *Main) organizationsBy(also string, alsoArgs []any, where string, whereA
 	return query, append(args, whereArgs...)
 }
 
-// scanFound reads a row of organizationsBy, its last column to also. One whose plan is broken in the data is
-// an error.
+// scanFound reads a row of organizationsBy, its last column to also. One whose plan, extras or other limits are
+// broken in the data hides no other: it is read as PlanUnreadable and over nothing, with why in broken and in the log.
 func (m *Main) scanFound(sc dbconn.RowScanner, also any) (o foundRow, err error) {
 	var p Plan
 	var had string
@@ -114,11 +116,14 @@ func (m *Main) scanFound(sc dbconn.RowScanner, also any) (o foundRow, err error)
 	if err == nil && excepted {
 		e, err = kept.exception(o.ID)
 	}
+	o.Plan, o.People = p.Name, o.used.Users
 	if err != nil {
-		return foundRow{}, err
+		o.PlanIs, o.broken = PlanUnreadable, fmt.Errorf("organization %s can't be read: %w", o.ID, err)
+		log.Print(o.broken)
+		return o, nil
 	}
 	o.of = parts{plan: p, extras: extras, exception: e, now: m.now()}
-	o.Plan, o.People, o.PaysExtras = p.Name, o.used.Users, len(extras) > 0
+	o.PaysExtras = len(extras) > 0
 	switch {
 	case p.Sum.Amount == 0:
 		o.PlanIs = PlanFree
@@ -147,7 +152,7 @@ func (m *Main) oneFound(organization string) (foundRow, error) {
 	return o, err
 }
 
-// after is the condition of an organization that a page begins behind, "" for the first page.
+// after is the condition of an organization that comes behind the one with this id.
 const after = "(" + byName + ") > (SELECT lower(trim(name)), id FROM organizations WHERE id = ?)"
 
 // beforeOf checks that there is a page after that one.
@@ -192,7 +197,8 @@ func (m *Main) FindOrganizations(find, last string) (page []FoundOrganization, t
 	return page, total, next, nil
 }
 
-// FindOver is FindOrganizations of those alone that use more than a limit of theirs.
+// FindOver is FindOrganizations of those alone that use more than a limit of theirs, and of those that nobody can
+// judge (PlanUnreadable).
 func (m *Main) FindOver(find, last string) (page []FoundOrganization, total int, next string, err error) {
 	text, ok := searched(find)
 	if !ok {
@@ -213,7 +219,7 @@ func (m *Main) FindOver(find, last string) (page []FoundOrganization, total int,
 		r.o = o.FoundOrganization
 		return r, err
 	}, func(r row) error {
-		if len(r.o.Over) == 0 {
+		if len(r.o.Over) == 0 && r.o.PlanIs != PlanUnreadable {
 			return nil
 		}
 		total++
@@ -346,6 +352,9 @@ func (m *Main) Look(organization string) (Looked, error) {
 	var is Looked
 	err := func() (err error) {
 		o, err := m.oneFound(organization)
+		if err == nil {
+			err = o.broken
+		}
 		if err != nil {
 			return err
 		}

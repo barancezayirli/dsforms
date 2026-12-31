@@ -25,20 +25,41 @@ func formID(typed, host string) (string, error) {
 	if !strings.ContainsAny(typed, "/:") {
 		return typed, nil
 	}
-	if !strings.Contains(typed, "://") {
+	// A "://" behind the host is of an address that was brought along, not of this one.
+	if before, _, found := strings.Cut(typed, "://"); !found || strings.ContainsAny(before, "/?#") {
 		typed = "https://" + typed
 	}
 	u, err := url.Parse(typed)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || !strings.EqualFold(u.Host, host) {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || !strings.EqualFold(withoutPort(u.Scheme, u.Host), host) {
 		return "", notOurForm
 	}
 	// As it was written, so that a "/" which stands as %2F stays a part of the id.
 	parts := strings.Split(strings.TrimSuffix(u.EscapedPath(), "/"), "/")
-	ofAForm := len(parts) == 3 || len(parts) == 4 && (parts[3] == "form" || parts[3] == "thanks")
-	if !ofAForm || parts[1] != "f" || parts[2] == "" {
+	if len(parts) < 3 || parts[1] != "f" || parts[2] == "" || !ofAForm(parts[3:]) {
 		return "", notOurForm
 	}
 	return parts[2], nil
+}
+
+// ofAForm says whether this is what stands behind the id in the address of one of a form's pages.
+func ofAForm(behind []string) bool {
+	switch len(behind) {
+	case 0:
+		return true
+	case 1:
+		return behind[0] == "form" || behind[0] == "thanks"
+	case 2, 3:
+		return behind[0] == "thanks" && behind[1] != "" && (len(behind) == 2 || behind[2] == "file")
+	}
+	return false
+}
+
+// withoutPort is host without the port that its scheme has by itself.
+func withoutPort(scheme, host string) string {
+	if scheme == "http" {
+		return strings.TrimSuffix(host, ":80")
+	}
+	return strings.TrimSuffix(host, ":443")
 }
 
 // byForm is the organization of the form that was typed.
