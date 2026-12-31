@@ -54,7 +54,7 @@ var theTable = []struct {
 		"POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link",
 		"POST /admin/forms/{id}/after/{step}/turn-on", "POST /admin/forms/{id}/freebie/turn-on", "POST /admin/forms/{id}/freebie/turn-down",
 		"GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie/remove",
-		"GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link",
+		"GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/delete", "GET /admin/organization/forms", "POST /admin/forms/{id}/send-link",
 		"GET /admin/twenty", "POST /admin/twenty", "POST /admin/twenty/again", "POST /admin/twenty/disconnect",
 		"GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
@@ -473,6 +473,8 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 				}
 			}
 			offers["POST /admin/twenty"] = connectsNothing(mia.root)
+			// The closed page of a suspended one alone leads there.
+			offers["GET "+formsPage] = offer{method: "GET", path: mia.root + formsPage}
 			h.in(h.acme, func(s *store.Store) { // what is typed on the page of a step, and a step that can go down
 				all, err := s.Steps("zz-acme-f")
 				if err != nil || len(all) < 2 {

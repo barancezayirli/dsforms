@@ -8,6 +8,7 @@
   {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
   {{if .Link}}<div><a class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" href="{{.Link}}">{{with .LinkIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.LinkText}}</a></div>{{end}}
   {{with .Also}}<div class="bare-more"><a class="btn btn-secondary btn-block" href="{{.}}">{{$.AlsoText}}</a></div>{{end}}
+  {{with .Fewer}}<div{{if $.Link}} class="bare-more"{{end}}><a class="btn btn-quiet btn-block" href="{{.}}">{{$.FewerText}}</a></div>{{end}}
   {{with .Quiet}}<div class="bare-more"><a class="btn btn-quiet btn-block" href="{{.}}">{{$.QuietText}}</a></div>{{end}}
   {{with .Leave}}<div{{if $.Link}} class="bare-more"{{end}}>{{template "question" (dict "Leave" true "Root" $.Root "Name" .Name "Ask" .Ask "Block" true)}}</div>{{end}}
   {{if .Button}}

@@ -98,7 +98,8 @@ type StateData struct {
 	Link, LinkText     string
 	LinkIcon           string // the icon on the link
 	Also, AlsoText     string // a second link under the first, not the page's main one
-	Quiet, QuietText   string // a third, which nobody is led to
+	Fewer, FewerText   string // a quiet one for less than the next does
+	Quiet, QuietText   string // a last one, which nobody is led to
 	SignOut            bool   // the foot has the button that signs out, beside FootLink
 	AskPassword        bool   // the form asks for the password
 	Mistakes

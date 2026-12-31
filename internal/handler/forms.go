@@ -320,9 +320,14 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+section, http.StatusFound)
 }
 
-// DeleteForm handles POST to delete a form and its submissions.
+// DeleteForm handles POST to delete a form and its submissions. Of a suspended organization it leads back
+// to the list of them, as its forms are closed.
 func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if Unasked(r) {
+		h.askDeleteForm(w, r, id)
+		return
+	}
 	switch err := h.Limits.Delete(id, func() error { return h.Store.DeleteForm(id) }); {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
@@ -330,6 +335,10 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 		h.Broke(w, fmt.Errorf("delete form %s: %w", logline.ID(id), err))
 	default:
 		h.tell(w, "success", "Form deleted.")
-		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
+		to := "forms"
+		if suspendedName(r) != "" {
+			to = suspendedForms
+		}
+		http.Redirect(w, r, h.Root+"/admin/"+to, http.StatusFound)
 	}
 }

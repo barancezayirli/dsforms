@@ -14,6 +14,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -41,7 +42,8 @@ func IsSuspended(main *service.Main, organization string) (bool, error) {
 
 // ShutPage answers for any page of a suspended organization (org.suspended, design E6): nothing of it is
 // shown or done. An owner can write to us and take everything along, anybody else is told whom to ask, and
-// the reason, which went by email, is on neither. Whoever isn't its only owner can leave it.
+// the reason, which went by email, is on neither. Whoever may delete its forms can delete single ones, and
+// whoever isn't its only owner can leave it.
 func (a *Accounts) ShutPage(ctx context.Context, w http.ResponseWriter, organization, userID string) {
 	of, err := a.Store.Organization(organization)
 	if err != nil {
@@ -77,7 +79,7 @@ func (a *Accounts) ShutPage(ctx context.Context, w http.ResponseWriter, organiza
 	me := slices.IndexFunc(owners(members), func(m service.Membership) bool { return m.UserID == userID })
 	asking.Changes = me >= 0
 	d := handler.StateData{Root: root, Tab: "Suspended", Icon: "warning-circle", Title: of.Name + " is suspended",
-		Words:    []handler.Piece{{Text: "Its forms do not accept messages for now. Nothing is deleted. "}},
+		Words:    []handler.Piece{{Text: "Its forms do not accept messages for now. The suspension itself deletes nothing. "}},
 		FootLink: other, FootLinkText: "Change organization", SignOut: true}
 	if me < 0 {
 		d.Words = append(d.Words, asking.Happened()...)
@@ -87,6 +89,10 @@ func (a *Accounts) ShutPage(ctx context.Context, w http.ResponseWriter, organiza
 		d.Link, d.LinkText, d.LinkIcon = asking.Mail(), "Write to us", "envelope-simple"
 		d.Also, d.AlsoText = root+"/admin/organization/data", "Export everything"
 		d.Quiet, d.QuietText = root+"/admin/organization/delete", "Delete organization"
+	}
+	i := slices.IndexFunc(members, func(m service.Membership) bool { return m.UserID == userID })
+	if i >= 0 && roles.As(roles.Role(members[i].Role)).Can(roles.Forms) {
+		d.Fewer, d.FewerText = root+"/admin/organization/forms", "Delete a form"
 	}
 	if me < 0 || len(owners(members)) > 1 {
 		names, err := a.telling(ctx, organization, userID)

@@ -21,7 +21,7 @@ const answers: Record<string, string[]> = {
   '/reset/': ['account_state.html'], '/reset/done': ['account_state.html'],
   '/address/': ['account_state.html'], '/address/{secret}': ['account_state.html'], '/address/done': ['account_state.html'],
   '/admin/organization': ['organization.html'], '/admin/organization/data': ['organization.html'], '/admin/organization/data/file': ['organization.html'],
-  '/admin/organizations/new': ['organization_new.html'],
+  '/admin/organizations/new': ['organization_new.html'], '/admin/organization/forms': ['suspended_forms.html'],
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html', 'plan_change.html', 'plan_down.html'], '/admin/plan/extras/{extra}': ['plan_extra.html'],

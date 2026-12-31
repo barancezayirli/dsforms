@@ -32,7 +32,7 @@ const itsReason = "It sent spam to people who never asked."
 // closedToItsPeople are the pages of a suspended organization that show org.suspended and do nothing.
 var closedToItsPeople = []string{
 	"GET /admin",
-	"GET /admin/forms", "GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{formID}/submissions/{subID}", "POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "GET /admin/forms/{id}", "GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}", "GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/on", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link", "GET /admin/forms/{id}/after/{step}/turn-on", "POST /admin/forms/{id}/after/{step}/turn-on", "GET /admin/forms/{id}/connect", "POST /admin/forms/{id}/delete", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit", "GET /admin/forms/{id}/export", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again", "POST /admin/forms/{id}/freebie/remove", "POST /admin/forms/{id}/freebie/turn-down", "POST /admin/forms/{id}/freebie/turn-on", "POST /admin/forms/{id}/read-all", "GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/send-link", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam", "POST /admin/forms/{id}/submissions/bulk-delete",
+	"GET /admin/forms", "GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{formID}/submissions/{subID}", "POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "GET /admin/forms/{id}", "GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}", "GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/on", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link", "GET /admin/forms/{id}/after/{step}/turn-on", "POST /admin/forms/{id}/after/{step}/turn-on", "GET /admin/forms/{id}/connect", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit", "GET /admin/forms/{id}/export", "GET /admin/forms/{id}/fields", "POST /admin/forms/{id}/fields", "GET /admin/forms/{id}/freebie", "POST /admin/forms/{id}/freebie", "GET /admin/forms/{id}/freebie/email", "GET /admin/forms/{id}/freebie/recipients", "POST /admin/forms/{id}/freebie/recipients/{message}/again", "POST /admin/forms/{id}/freebie/remove", "POST /admin/forms/{id}/freebie/turn-down", "POST /admin/forms/{id}/freebie/turn-on", "POST /admin/forms/{id}/read-all", "GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/send-link", "GET /admin/forms/{id}/spam", "POST /admin/forms/{id}/spam", "POST /admin/forms/{id}/submissions/bulk-delete",
 	"GET /admin/members", "GET /admin/members/invite", "POST /admin/members/invite", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back", "POST /admin/members/{id}/remove", "POST /admin/members/{id}/role",
 	"GET /admin/organization", "POST /admin/organization",
 	"GET /admin/plan",
@@ -54,10 +54,11 @@ var closedToVisitors = []string{"* /f/{formID}", "* /w/{waitlistID}", "GET /f/{f
 var whatGoesOn = map[string][]string{
 	"a person's own account, whatever they belong to": {"GET /admin/login", "POST /admin/login", "POST /admin/logout", "GET /admin/account", "POST /admin/account/email", "POST /admin/account/password",
 		"GET /admin/account/delete", "POST /admin/account/delete", "POST /account/terms"},
-	"its owner takes everything with them":    {"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"},
-	"its owner deletes it, with today's page": {"GET /admin/organization/delete", "POST /admin/organization/delete"},
-	"a person leaves it, or begins another":   {"POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"},
-	"whoever is on a waitlist can leave it":   {"GET /w/{waitlistID}/leave/{key}", "POST /w/{waitlistID}/leave/{key}", "* /w/{waitlistID}/leave/{key}"},
+	"its owner takes everything with them":     {"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"},
+	"its owner deletes it, with today's page":  {"GET /admin/organization/delete", "POST /admin/organization/delete"},
+	"whoever may delete its forms deletes one": {"GET /admin/organization/forms", "POST /admin/forms/{id}/delete"},
+	"a person leaves it, or begins another":    {"POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"},
+	"whoever is on a waitlist can leave it":    {"GET /w/{waitlistID}/leave/{key}", "POST /w/{waitlistID}/leave/{key}", "* /w/{waitlistID}/leave/{key}"},
 	"it is of the service, and of no organization": {"GET /", "GET /healthz", "GET /embed.js", "* /static/*", "GET /success", "GET /signup", "POST /signup", "GET /forgot", "POST /forgot",
 		"GET /verify", "GET /verify/", "POST /verify/", "GET /verify/{secret}", "POST /verify/{secret}", "POST /verify/again", "GET /verify/done",
 		"GET /reset/", "POST /reset/", "GET /reset/{secret}", "POST /reset/{secret}", "GET /reset/done", "GET /address/", "POST /address/", "GET /address/{secret}", "POST /address/{secret}", "GET /address/done",
@@ -142,7 +143,7 @@ func saidBy(a answer) string {
 }
 
 func isSuspendedPage(a answer, name string) bool {
-	return a.status == http.StatusForbidden && strings.Contains(saidBy(a), name+" is suspended") && strings.Contains(saidBy(a), "Nothing is deleted.")
+	return a.status == http.StatusForbidden && strings.Contains(saidBy(a), name+" is suspended") && strings.Contains(saidBy(a), "The suspension itself deletes nothing.")
 }
 
 // TestEveryRouteOfASuspendedOrganization, asked for by an owner who gives the ids of what is there: each that is
@@ -180,6 +181,12 @@ func TestEveryRouteOfASuspendedOrganization(t *testing.T) { // LCH-R14, LCH-AC11
 					t.Errorf("design E6 %s is answered %d, to %q: %.200q; want that the form is closed", what, got.status, got.to, saidBy(got.answer))
 				}
 			default:
+				if route == "GET "+formsPage { // which an open one has no need of: it leads to its forms (LCH-R18)
+					if got.status != http.StatusOK {
+						t.Errorf("LCH-R18 %s is answered %d, want the list", what, got.status)
+					}
+					continue
+				}
 				want := open.does(what, method, open.fill(c, route, own), rootOf(open.acme), "")
 				if got.status != want.status {
 					t.Errorf("design E6 %s is answered %d: %.200q; want %d as in one that is open", what, got.status, saidBy(got.answer), want.status)
@@ -237,12 +244,12 @@ func TestWhatASuspendedOrganizationShowsToWhom(t *testing.T) { // LCH-AC11, LCH-
 	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
 	h.suspends(h.acme)
 	name := h.nameOf(h.acme)
-	const first = "Its forms do not accept messages for now. Nothing is deleted."
+	const first = "Its forms do not accept messages for now. The suspension itself deletes nothing."
 	for _, path := range []string{"/admin", "/admin/forms", "/admin/members", "/admin/plan", "/admin/organization", "/admin/zz-no-page"} {
 		for _, one := range []struct {
-			who  access.User
-			owns bool
-		}{{h.ada, true}, {h.jon, false}, {h.mia, false}} {
+			who           access.User
+			owns, deletes bool // the organization, and its forms
+		}{{h.ada, true, true}, {h.jon, false, true}, {h.mia, false, false}} {
 			a := h.as(one.who, h.acme).get(rootOf(h.acme) + path)
 			what := one.who.Username + " at " + path
 			if !isSuspendedPage(a, name) {
@@ -255,7 +262,7 @@ func TestWhatASuspendedOrganizationShowsToWhom(t *testing.T) { // LCH-AC11, LCH-
 					t.Errorf("org.suspended %s isn't told %q: %s", what, says, words)
 				}
 			}
-			for says, is := range map[string]bool{"We sent the reason to " + h.ada.Username: one.owns, "Write to us": one.owns, "Export everything": one.owns, removeIt: one.owns, "the owner, what happened": !one.owns, "Ask " + h.ada.Username: !one.owns} {
+			for says, is := range map[string]bool{"We sent the reason to " + h.ada.Username: one.owns, "Write to us": one.owns, "Export everything": one.owns, removeIt: one.owns, deletesForm: one.deletes, "the owner, what happened": !one.owns, "Ask " + h.ada.Username: !one.owns} {
 				if strings.Contains(words, says) != is {
 					t.Errorf("org.suspended %s is told %q: %v, want %v: %s", what, says, !is, is, words)
 				}
@@ -697,6 +704,7 @@ func TestWhatGoesOnOfASuspendedOrganizationStandsByItself(t *testing.T) { // LCH
 		"organization/delete, a name mistyped": must(t, ada.lands(ada.post(ada.typesName(plainly(ada.get(ada.root+removePage)), "zz"))), http.StatusOK),
 	}
 	pages["account"] = must(t, ada.get(ada.root+"/admin/account"), http.StatusOK)
+	pages["organization/forms"] = must(t, ada.get(ada.root+formsPage), http.StatusOK)
 	first := ada.get(ada.root + "/admin")
 	pages["Change organization, with no other"] = must(t, ada.get(first.link(t, "Change organization")), http.StatusOK)
 	for what, a := range pages {

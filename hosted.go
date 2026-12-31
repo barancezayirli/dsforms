@@ -933,8 +933,8 @@ func (h *hosting) members(next http.Handler) http.Handler {
 }
 
 // goesOnSuspended says of a request of a member whether it is answered for a suspended organization as for
-// any other (design E6): what is about a person, and taking everything along, leaving, deleting and beginning
-// another. Whoever may not take it along or delete it is told that it is suspended.
+// any other (design E6): what is about a person, and taking everything along, leaving, deleting it or single
+// forms, and beginning another. Whoever may not take it along or delete is told that it is suspended.
 func goesOnSuspended(r *http.Request, root string, who roles.Who) bool {
 	path, ok := strings.CutPrefix(r.URL.Path, root+"/admin/")
 	switch {
@@ -948,6 +948,13 @@ func goesOnSuspended(r *http.Request, root string, who roles.Who) bool {
 		return who.Can(roles.TakeAll)
 	case path == "organization/delete":
 		return who.Can(roles.DeleteOrganization)
+	case path == "organization/forms":
+		return r.Method == http.MethodGet && who.Can(roles.Forms)
+	}
+	// The button of that list: one form, and nothing else of it.
+	if form, ok := strings.CutPrefix(path, "forms/"); ok {
+		id, ok := strings.CutSuffix(form, "/delete")
+		return ok && id != "" && !strings.Contains(id, "/") && r.Method == http.MethodPost && who.Can(roles.Forms)
 	}
 	return false
 }

@@ -198,6 +198,7 @@ var callsOf = map[string][]call{
 	"POST /admin/organization/data":          {{no: noID}},
 	"GET /admin/organization/data/file":      {{no: noID}},
 	"GET /admin/organization/delete":         {{no: noID}},
+	"GET /admin/organization/forms":          {{no: noID}},
 	"POST /admin/organization/delete":        {{fields: fieldsWith("name", "zz-new"), no: noID}}, // which is not its name
 	"GET /admin/settings/branding":           {{no: noID}},
 	"POST /admin/settings/branding":          {{fields: fieldsWith("show", "off"), no: noID}},
