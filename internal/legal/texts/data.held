@@ -38,7 +38,7 @@ The search looks through the messages in your inbox. Held ones have their own pa
 Whoever you remove from a waitlist goes from the record of the emails it was sent, too.
 	test TestNothingOfARemovedPersonStays
 	test TestTheRecordOfAnEmailNamesNobodyWhoWasRemoved
-If they had left by themselves before, a scrambled mark of their address stays with the list, so that no form adds them again.
+If they had left by themselves before, a scrambled mark of their address stays with the list, so that no form adds them again by itself.
 	test TestWhoLeftAndIsRemovedIsAddedByNoStep
 If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
 	promise both

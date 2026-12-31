@@ -1735,9 +1735,10 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 		// before the first of them is due, which the note says from here on.
 		if noted && !note.Due.Equal(all[0].WaitsUntil) {
 			if err := n.b.o.Main.MailNext(note, all[0].WaitsUntil); err != nil {
-				// The note stays due, and SendMail comes to it again. The place is not given
-				// back here, which would bring it back at once, without end.
+				// The note stays due, and SendMail comes to it again. Whoever waits for a place
+				// is not told: SendMail would come right back, without end.
 				log.Printf("organization %s: %v", id, err)
+				n.b.later(id)
 				n.org.Leave()
 				return nil, nil
 			}

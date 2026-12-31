@@ -216,6 +216,16 @@ func TestAClockThatWasWrongPutsNothingOff(t *testing.T) { // LCH-R3, ACT-AC12, O
 // looked at again with the next minute, not at once and without end. It goes on once writes are taken again.
 func TestAWaitThatCanNotBeNotedIsNotAskedForOverAndOver(t *testing.T) { // LCH-R3, ORG-AC30, E12
 	t.Parallel()
+	for who, open := range map[string]bool{"with nobody there": false, "with a visitor who stays": true} {
+		t.Run(who, func(t *testing.T) {
+			t.Parallel()
+			waitIsNotNoted(t, open)
+		})
+	}
+}
+
+// waitIsNotNoted is that with nobody but the sender in the organization, or with it open all the time.
+func waitIsNotNoted(t *testing.T, open bool) {
 	byTheClock(t, 1, func(t *testing.T, f *folder) {
 		f.writes(0, 2)
 		f.due(f.now(), 0)
@@ -242,6 +252,9 @@ func TestAWaitThatCanNotBeNotedIsNotAskedForOverAndOver(t *testing.T) { // LCH-R
 		}
 		r := f.starts(setup{clock: clock, polls: day}) // which makes a table anew, and its trigger would go with it
 		f.sql(-1, "CREATE TRIGGER full BEFORE UPDATE ON mail_due BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END")
+		if open {
+			defer r.stays(r.orgs.Use, 0)()
+		}
 		r.Start()
 		support.Passes(5 * time.Minute)
 		mu.Lock()

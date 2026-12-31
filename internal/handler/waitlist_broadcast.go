@@ -326,13 +326,10 @@ func (d broadcastDetailData) NotTaken() string {
 	}
 	were, why := "were", ""
 	if d.Next.Later {
-		why = ": their mail server said to try later"
+		why = ": the mail server said to try later"
 	}
 	if n == 1 {
 		were = "was"
-		if d.Next.Later {
-			why = ": its mail server said to try later"
-		}
 	}
 	return sender.Count(n) + " " + were + " not taken yet" + why + ". The next try is at " + d.Next.At.Format("15:04") + "."
 }

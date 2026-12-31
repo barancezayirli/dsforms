@@ -376,7 +376,7 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 			"Whoever leaves stays out, unless they sign up again themselves."},
 		"/data": {"We, Ada Example, keep and pass on", "at least 101 days ahead.", "still have it for about 102 days", "The law of Nowhereland applies to us.",
 			"it is deleted from our databases. Traces can stay in their files until new data takes their place.",
-			"The search looks through the messages in your inbox. Held ones have their own page, and a sign-up stands in the waitlist it came to. Whoever you remove from a waitlist goes from the record of the emails it was sent, too. If they had left by themselves before, a scrambled mark of their address stays with the list, so that no form adds them again. If they write to us,",
+			"The search looks through the messages in your inbox. Held ones have their own page, and a sign-up stands in the waitlist it came to. Whoever you remove from a waitlist goes from the record of the emails it was sent, too. If they had left by themselves before, a scrambled mark of their address stays with the list, so that no form adds them again by itself. If they write to us,",
 			"For your own account, for payments and for visits to our website we decide ourselves, and the page Privacy",
 			"Sample Servers (Farland): the computer it all runs on", "Example Mail (Otherland): sending our emails"},
 	} {

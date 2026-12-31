@@ -31,9 +31,8 @@ var ofTheRunner = regexp.MustCompile(`\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b` + // SPAM_T
 
 // mayBeSaid are the sentences with such a word that are for whoever reads them, and why.
 var mayBeSaid = map[string]string{
-	"The mail server said: ":              "why somebody's address was refused, in the words of the server it is at: whoever wrote to them can correct it",
-	"their mail server said to try later": "why people wait for their next try: it is the server that their addresses are at",
-	"its mail server said to try later":   "the same of one person",
+	"The mail server said: ":            "why somebody's address was refused, in the words of the server it is at: whoever wrote to them can correct it",
+	"the mail server said to try later": "why people wait for their next try, in the words that the record has for those given up",
 }
 
 // speaksOfTheRunner names what a text says that only whoever runs the service could use. Its links

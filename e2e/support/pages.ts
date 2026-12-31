@@ -1061,7 +1061,7 @@ export const states: State[] = [
       for (const n of [1, 2]) delivery.run(`waiting-${n}`, `later${n}@example.com`);
     } finally { db.close(); }
     await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcasts/waiting`);
-    await says(at.page, '2 were not taken yet: their mail server said to try later. The next try is at ');
+    await says(at.page, '2 were not taken yet: the mail server said to try later. The next try is at ');
   } },
   { name: 'email to a waitlist, everyone removed', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.nobody}`, data: 'full' },
 

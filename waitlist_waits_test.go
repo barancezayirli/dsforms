@@ -25,8 +25,8 @@ import (
 
 const (
 	news         = "/admin/waitlists/w1/broadcasts/b-News"
-	theyAreAsked = "their mail server said to try later"
-	itIsAsked    = "its mail server said to try later"
+	theyAreAsked = "the mail server said to try later"
+	itIsAsked    = theyAreAsked // the one that Formward gives its emails to, whoever they are for
 )
 
 // notYetTaken is what the page says of those who wait: how many, why, and when the next is tried.
