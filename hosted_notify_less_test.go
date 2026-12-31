@@ -65,7 +65,7 @@ func TestAfterANoAnAddressIsAskedOnceADayAndThreeTimes(t *testing.T) { // LCH-R1
 		went(when, before)
 	}
 	askAgain := func() string {
-		return " You can ask again on " + date.WithTime(w.now().Add(24*time.Hour)) + "."
+		return " You can ask again on " + date.WithTime(w.now().Add(24*time.Hour)) + " UTC."
 	}
 
 	after := w.honest(func() answer { return ada.press(open["the step's page"], sendLink, nil) }, ada)
@@ -131,4 +131,33 @@ func TestAYesToTheThirdLinkIsAYes(t *testing.T) { // LCH-R19, LCH-AC18
 	w.ends(link)
 	w.saysOfAsking("after another no", ada, "quotes", saidNo, sendLink)
 	asSaid(t, "LCH-R19", "the button after another no", notices(w.asksAgain(ada, "quotes", sendLink)), "We sent a link to "+stranger+".")
+}
+
+// TestAnotherSpellingIsNoWayRoundANo: a form that writes to the same mailbox by another spelling. The
+// button of the one is that of the other.
+func TestAnotherSpellingIsNoWayRoundANo(t *testing.T) { // LCH-R19, LCH-AC18
+	t.Parallel()
+	const tagged = "sales+jobs@lind.example"
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	w.agreed(ada, stranger, "quotes")
+	w.message("quotes", "zz-first.")
+	w.ends(w.newest(stranger))
+	w.later(25*time.Hour - w.now().Sub(w.now().Truncate(time.Minute))) // at a whole minute, on another day
+	ada = w.as(w.ada, w.acme)
+	had := w.links()
+	notSaid(t, "LCH-R19", "saving a form with another spelling", notices(w.saves(ada, w.form(w.acme, "jobs"), tagged)), claims, noneNow, tooMany)
+	if n := w.links() - had; n != 0 {
+		t.Errorf("LCH-R19 saving a form with another spelling sent %d links", n)
+	}
+	ofTagged := strings.Replace(saidNo, stranger, tagged, 1)
+	w.saysOfAsking("with another spelling", ada, "jobs", ofTagged, sendLink)
+	if row := ada.stepAt(ada.theList("jobs"), 1); row.says != strings.TrimSuffix(ofTagged, ".") || !slices.Contains(row.tags, looksFailing) {
+		t.Errorf("LCH-R19 the list of a form with another spelling says %q with the tags %q, want that it said no", row.says, row.tags)
+	}
+	asSaid(t, "LCH-R19", "the button for another spelling", notices(w.asksAgain(ada, "jobs", sendLink)), "We sent a link to "+tagged+".")
+	w.saysOfAsking("after a link to another spelling", ada, "quotes", "You can ask again on "+date.WithTime(w.now().Add(24*time.Hour))+" UTC.", "")
+	if n := w.links() - had; n != 1 {
+		t.Errorf("LCH-R19 %d links went, want one", n)
+	}
 }

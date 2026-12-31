@@ -1,11 +1,15 @@
 package hosted
 
 import (
+	"errors"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // After a no an address is asked less (T73 of phase 6; ready-to-launch.md R19 and AC18, design E41 of
@@ -71,6 +75,13 @@ func TestAfterANoTheButtonAsksOnceADayAndThreeTimes(t *testing.T) { // LCH-R19, 
 	y.later(inviteLife)
 	stands.LinkOut = false
 	y.is("once the third link is too old", stands)
+	// Nobody can send it again, and its page asks for nothing.
+	for _, method := range []string{"GET", "POST"} {
+		status, page := y.reads(method, last, nil)
+		if status != http.StatusOK || !strings.Contains(page, "This link is too old") || !strings.Contains(page, "It worked for 7 days.") || strings.Contains(page, "Ask ") || strings.Contains(page, "again") {
+			t.Errorf("LCH-R19 %s of the third link, once it is too old, answers %d: %q; want that it worked for 7 days, and nothing to ask for", method, status, page)
+		}
+	}
 	y.later(366 * 24 * time.Hour)
 	y.asksNot("a year later", 1)
 	y.is("a year later", stands)
@@ -195,4 +206,62 @@ func TestTheEmailsOfTheDayHoldBackAnAddressThatSaidNoToo(t *testing.T) { // LCH-
 	}
 	y.later(24*time.Hour + time.Minute)
 	y.asksNot("after three links on the days after", 1)
+}
+
+// TestTheLinkBeforeTheLastCanBeSentAgain: its page names who can, as that of any that is too old.
+func TestTheLinkBeforeTheLastCanBeSentAgain(t *testing.T) { // LCH-R19, ORG-AC36
+	t.Parallel()
+	y := newYeses(t)
+	y.saysNo(outside)
+	for range 2 {
+		link := y.link(outside)
+		y.later(inviteLife)
+		y.tells("GET", link, "This link is too old", "It worked for 7 days. Ask Acme to send it again.")
+	}
+}
+
+// TestAnotherSpellingOfAnAddressThatSaidNo: a save asks it nothing, and the button is that of the mailbox.
+// One that said yes keeps its emails.
+func TestAnotherSpellingOfAnAddressThatSaidNo(t *testing.T) { // LCH-R19, LCH-AC18, ACT-R22
+	t.Parallel()
+	y, k := newYeses(t), &twoKinds{}
+	const tagged, agreed = "sales+news@lind.example", "sales+orders@lind.example" // outside is sales@lind.example
+	y.saysYes(y.link(agreed))
+	y.saysNo(outside)
+	y.later(time.Minute)
+	if went, err := y.mailed(k, agreed, y.now()); err != nil || went == "" {
+		t.Errorf("LCH-R19 to a spelling that said yes went %q, %v after the no of another, want its email", went, err)
+	}
+	y.is("of the spelling that said yes", handler.Consent{Address: agreed})
+	var left handler.LeftOut
+	if went, err := y.mailed(k, tagged, y.now()); went != "" || !errors.As(err, &left) || left.Reason != store.WhySaidNo {
+		t.Errorf("LCH-R19 to another spelling without a yes went %q, %v, want none, left out as %q", went, err, store.WhySaidNo)
+	}
+
+	stands := handler.Consent{Address: tagged, Needed: true, SaidNo: true}
+	y.is("of another spelling", stands)
+	had := y.mails()
+	if answer, whom := y.Ask(tagged, y.by, false); answer != handler.NoLink || whom != "" {
+		t.Errorf("LCH-R19 a save asks another spelling: %d of %q, want that no link is due", answer, whom)
+	}
+	y.waits()
+	if n := y.mails() - had; n != 0 {
+		t.Errorf("LCH-R19 %d links went by themselves to another spelling", n)
+	}
+	// The emails of the day are those of the mailbox too, so the days are apart.
+	for n := range 3 {
+		y.later(24*time.Hour + time.Minute)
+		y.link([]string{tagged, outside, tagged}[n])
+		y.asksNot("after a link to one of two spellings", 1)
+		if answer, whom := y.Ask(tagged, y.by, true); answer != handler.NotAskedNow || whom != tagged {
+			t.Errorf("LCH-R19 after a link to one of two spellings the button answers %d of %q, want that %s is not asked now", answer, whom, tagged)
+		}
+	}
+	y.later(inviteLife)
+	stands.NeverAgain = true
+	y.is("after three links to both", stands)
+	ended, err := y.a.EndedAmong(y.b, y.id)([]string{tagged, agreed, outside})
+	if err != nil || len(ended) != 2 || !ended[tagged].NeverAgain || !ended[outside].NeverAgain {
+		t.Errorf("LCH-R19 of the three spellings a list is told %+v, %v; want that two said no and are asked no more", ended, err)
+	}
 }

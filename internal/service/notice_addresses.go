@@ -265,6 +265,7 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 type NoticeQuestion struct {
 	Organization, Email string
 	Over                bool // its time is over
+	NeverAgain          bool // no other goes there: the address said no, and had its three links since
 }
 
 // LookAtNoticeLink says what a link asks. ErrNotFound is one that was used, replaced or never was.

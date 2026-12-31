@@ -163,7 +163,7 @@ func TestTheSettingsSayHowTheAddressStands(t *testing.T) { // ORG-AC36, ORG-R20
 // What is said of an address that said no, by when it may be asked again.
 const (
 	itSaidNo   = elsewhere + " said no to these emails"
-	itWaits    = itSaidNo + ". You can ask again on January 3, 14:32."
+	itWaits    = itSaidNo + ". You can ask again on January 3, 14:32 UTC."
 	askedThree = itSaidNo + ", and we asked three times since. It is not asked again."
 )
 
@@ -184,7 +184,7 @@ func TestTheSettingsSayWhenAnAddressMayBeAskedAgain(t *testing.T) { // LCH-R19, 
 		"it waits, by the clock of another place": {Consent{AskAgain: when.In(time.FixedZone("zz", -11*3600))}, []string{itWaits}, []string{at, "Send the link"}},
 		"it is asked no more":                     {Consent{NeverAgain: true}, []string{askedThree}, []string{at, "Send the link", "You can ask again", "gets no emails yet"}},
 		"a link is out, and it may be asked":      {Consent{LinkOut: true}, []string{elsewhere + " gets no emails yet.", weSent, at, "Send the link again<"}, []string{"said no", "You can ask again", "not asked again"}},
-		"a link is out, and it waits": {Consent{LinkOut: true, AskAgain: when}, []string{elsewhere + " gets no emails yet.", weSent + " You can ask again on January 3, 14:32."},
+		"a link is out, and it waits": {Consent{LinkOut: true, AskAgain: when}, []string{elsewhere + " gets no emails yet.", weSent + " You can ask again on January 3, 14:32 UTC."},
 			[]string{at, "Send the link", "said no", "not asked again"}},
 		"the last link is out": {Consent{LinkOut: true, NeverAgain: true}, []string{elsewhere + " gets no emails yet.", weSent + " It is not asked again after this."},
 			[]string{at, "Send the link", "said no", "You can ask again"}},
