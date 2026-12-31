@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -141,6 +142,52 @@ func TestTheLogSaysOnceAMinuteThatEventsAreDropped(t *testing.T) { // LCH-R6, E1
 	if n, lines := dropped(said.String()); n < minutes*each || lines < minutes || lines > minutes+3 {
 		t.Errorf("E16 in %d minutes the log says in %d lines that %d events were dropped, want a line for each minute", minutes, lines, n)
 	}
+}
+
+// TestTheLogSaysOnceAMinuteThatEventsAreLost, the first at once: an outage of a day doesn't fill it.
+func TestTheLogSaysOnceAMinuteThatEventsAreLost(t *testing.T) { // LCH-R6, E16
+	said := ownprocess.LogOf(t)
+	c := newCounts(t)
+	loses := func(n int, at time.Time) { // the time goes on as the first is answered: by then all before it are told
+		c.panel.Answers(func(w http.ResponseWriter, r *http.Request) {
+			c.itIs(at)
+			saysThat(502, "text/plain", "zz-its-own-words")(w, r)
+		})
+		for range n {
+			before := c.panel.Over()
+			c.Step(FirstForm, aNumber, "")
+			support.Comes(t, "an event to be answered", func() (any, bool) { n := c.panel.Over(); return n, n > before })
+		}
+	}
+	says := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		support.Comes(t, "the lines of "+when, func() (any, bool) {
+			got = regexp.MustCompile(`usage: .*`).FindAllString(said.String(), -1)
+			return got, len(got) >= len(want)
+		})
+		if len(got) != len(want) {
+			t.Fatalf("E16 %s the log says %q, want %q", when, got, want)
+		}
+		for n, line := range got {
+			if !strings.Contains(line, want[n]) || !strings.Contains(line, "502") {
+				t.Errorf("E16 %s line %d of the log is %q, want %q and why", when, n+1, line, want[n])
+			}
+		}
+	}
+	loses(1, aNoon)
+	says("after the first", "an event was not counted: ")
+	loses(20, aNoon.Add(time.Minute-time.Second))
+	says("in the same minute", "an event was not counted: ")
+	loses(1, aNoon.Add(time.Minute))
+	says("a minute later", "an event was not counted: ", "21 events were not counted, the last: ")
+	loses(5, aNoon.Add(time.Minute))
+	c.panel.Answers(func(w http.ResponseWriter, _ *http.Request) { // it is back, and what was lost meanwhile is still said
+		c.itIs(aNoon.Add(2 * time.Minute))
+		c.takes(w)
+	})
+	c.fence()
+	says("when it is back", "an event was not counted: ", "21 events", "5 events were not counted, the last: ")
 }
 
 // TestAHundredThousandVisitorsOfADayAreKnownAgain, and those after them are counted all the same: only the way from their

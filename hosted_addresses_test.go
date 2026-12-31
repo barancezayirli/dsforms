@@ -581,7 +581,8 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/quarantine_actions.go Empty":    "a time that the form did not say as a time",
 		"internal/handler/oauth.go AuthorizePage":         "the id of an app, from the address of the page",
 		"internal/handler/oauth.go Token":                 "the id that an app gives as its own",
-		"internal/usage/send.go drain":                    "why a count was not sent to OpenPanel, which is given no address of anybody's mailbox; TestTheLogSaysThatAnEventWasNotCounted",
+		"internal/usage/send.go sayLost":                  "why a count was not sent to OpenPanel, which is given no address of anybody's mailbox; TestTheLogSaysThatAnEventWasNotCounted",
+		"internal/usage/send.go drain":                    "the same reason, on its way to that line",
 		"internal/handler/submit.go redirectTarget":       "the origin alone of where a form leads to",
 		"internal/screen/internal/rules/rules.go matches": "the kind of a rule, and not what it is for",
 

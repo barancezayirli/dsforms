@@ -51,7 +51,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **R15.** Once a night what was paid is compared with what each organization has; a difference is told once. (F34)
 
 **Self-hosted**
-- **R16.** An install has no website, legal page, owner's address or word about any of it, but for the usage data setting, and is otherwise the same after the update. (F51, F52, F54)
+- **R16.** An install has no website, legal page, owner's address or word about any of it, but for the usage data setting and the postal address for emails to a waitlist, which may stay empty, and is otherwise the same after the update. (F51, F52, F54)
 
 ## 5. Acceptance criteria
 **Website and legal**
@@ -73,7 +73,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **AC13.** The log has every call with its end, and no name, address or message. (R13)
 **Payments and both**
 - **AC14.** The three known differences, made by hand on the made-up Stripe, are each told the next night, once; where all is right nobody is named. (R15)
-- **AC15.** An install after the update from the version before: every new address answers "not found", nothing is sent, all else is as it was. (R16)
+- **AC15.** An install after the update from the version before: every new address answers "not found", nothing is sent, all else is as it was, but for the two new settings of R16. (R16)
 
 ## 6. Edge cases
 The rules across several parts are in the design, E1 to E24.
