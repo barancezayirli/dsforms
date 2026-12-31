@@ -204,7 +204,7 @@ esac
   const tooling = new RegExp(/^tooling=(.*)$/m.exec(readFileSync(join(root, '.claude/workflow.conf'), 'utf8'))![1]);
   const judged = packages.split('\n').filter((one) => !tooling.test(`${one.slice(module.length + 1)}/`));
   expect(judged).toEqual(expect.arrayContaining([module, `${module}/internal/handler`, `${module}/internal/twenty`]));
-  expect(judged.filter((one) => /\/(stripetest|twentytest|astcheck|support\/\w+)$/.test(one))).toEqual([]);
+  expect(judged.filter((one) => /\/(stripetest|twentytest|usagetest|astcheck|support\/\w+)$/.test(one))).toEqual([]);
   const patterns = [...new Set([file.env, file.jobs[ordinary].env, file.jobs[long].env].flatMap((env) => Object.entries(env ?? {}).filter(([name]) => name !== 'PART_TIMEOUT').map(([, one]) => one)))];
   expect(startsOf('^Test([B-K]|A[a-m]|No$)'), 'it finds where a pattern cuts').toEqual(['Test', 'TestA', 'TestNo']);
   expect(realNames().length, 'the search finds the tests').toBeGreaterThan(4000);

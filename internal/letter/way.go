@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Which way a line of an email runs. A mail program takes that from the first letter of a line,
@@ -29,10 +30,15 @@ func runsRight(r rune) bool { return unicode.IsLetter(r) && !isTurned(r) }
 // that a long text in Latin letters is not looked up sign by sign.
 func isTurned(r rune) bool { return r >= '\u0590' && unicode.In(r, rightToLeft...) }
 
+// isTurnedIn says whether a letter of such a script stands in text. A text of plain letters, which most are, is only counted.
+func isTurnedIn(text string) bool {
+	return utf8.RuneCountInString(text) != len(text) && strings.ContainsFunc(text, runsLeft)
+}
+
 // Apart is a name that somebody typed, as it goes into a line of ours: set apart where it needs
 // that, so that its numbers and marks stay with it.
 func Apart(name string) string {
-	if !strings.ContainsFunc(name, runsLeft) {
+	if !isTurnedIn(name) {
 		return name
 	}
 	if strings.HasPrefix(name, string(setApart)) && strings.HasSuffix(name, string(endApart)) {
@@ -44,7 +50,7 @@ func Apart(name string) string {
 // Line is a line of our own as it is sent: where letters of both directions stand in it, it reads
 // from left to right, and what runs the other way is set apart.
 func Line(line string) string {
-	if !strings.ContainsFunc(line, runsLeft) || !strings.ContainsFunc(line, runsRight) {
+	if !isTurnedIn(line) || !strings.ContainsFunc(line, runsRight) {
 		return line
 	}
 	// What no writer has set apart is set apart here, so that no line can be forgotten.
@@ -90,6 +96,9 @@ func leftFirst(text string) string {
 }
 
 func ourLines(text string) string {
+	if !isTurnedIn(text) {
+		return text
+	}
 	lines := strings.Split(text, "\n")
 	for i, one := range lines {
 		lines[i] = Line(one)
@@ -143,7 +152,7 @@ func (l Letter) marked() Letter {
 // runs its own way.
 func labelled(name, value string) string {
 	line := name + ": " + value
-	if !strings.ContainsFunc(line, runsLeft) || !strings.ContainsFunc(line, runsRight) {
+	if !isTurnedIn(line) || !strings.ContainsFunc(line, runsRight) {
 		return line
 	}
 	values := strings.Split(value, "\n")
