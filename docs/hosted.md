@@ -949,8 +949,8 @@ From a folder that `backup create` made:
    An organization or an account that was deleted since the copy is there again:
    delete it again after the start.
 
-   Where that database can't be read any more, do it by hand after the start, with
-   `formward org suspend` and `formward org open`. Whoever paid between the day you
+   Where that database can't be read any more, do it by hand before the start, with
+   `formward org suspend` and `formward org open`, which work without the service. Whoever paid between the day you
    opened them and now gets those payments back: look at each in Stripe.
 5. Start the service.
 
