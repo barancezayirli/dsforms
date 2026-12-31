@@ -124,8 +124,10 @@ docker compose up -d --build
 ```
 
 If `git pull` says that you are not on a branch, type `git checkout main` and
-then both lines again. After any other error, go back to the version you had,
-below.
+then both lines again. If it says that your local changes to `docker-compose.yml`
+would be overwritten, you have changed that file, a port for example. To keep your
+change, type `git stash`, then `git pull`, then `git stash pop`, and then the
+second line. After any other error, go back to the version you had, below.
 
 ## 3. Sign in
 
@@ -141,6 +143,10 @@ In a container the command is now `./formward`. `./dsforms` still works.
 now actions under [After a submit](after-a-submit.md). You have nothing to do. An
 email or a notice that had waited unsent for over a day is not sent: the
 message's page says it failed, and has **Try again**.
+
+**The page after a message.** A form that leads to no page of your own now ends at
+an address of its own, `/f/<form>/thanks`, and no longer at `/success`. If you count
+visits to `/success`, change that.
 
 **Email subjects.** If a mail filter uses the old subject, change the filter.
 
@@ -205,6 +211,13 @@ It is given up after 4 tries, or after the number in `BROADCAST_MAX_ATTEMPTS`.
 record of the emails they were sent. The records of people you removed before this
 version stay as they are.
 
+Every email to a waitlist now has a link to leave the list. Whoever has left gets
+no more emails from it. You can also give a postal address, which then stands in
+each email that you write to the list. You may leave it empty.
+
+**Usage data.** Under Settings there is a new page, **Usage data**. It is off, and
+sends nothing unless you turn it on. The page shows what would be sent.
+
 **The daily summary** goes out at 8:00 in the server's time zone, which is UTC in a
 container unless you [set another](operations.md#the-daily-summary). Before, it
 went out 24 hours after the last start.
@@ -238,6 +251,9 @@ never had any, see [MCP](mcp.md#setting-up-a-form).
 The older version opens the same data. Messages received since the upgrade are
 there too. Do not restore your copy for this: a restore would remove what came
 in after you made it. Everyone signs in again.
+
+**Better write to no waitlist from the older version.** It doesn't know who has
+left a list with the link in an email, and would write to them again.
 
 The older version knows one email address, one webhook (or Slack or Discord) and
 one page after a message for each form. It takes each from the first action of

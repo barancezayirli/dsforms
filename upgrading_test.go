@@ -326,6 +326,9 @@ func losesData(command string) string {
 	if regexp.MustCompile(`^rm (?:-f )?(?:\./)?formward\.env$`).MatchString(command) {
 		return "" // the settings a step wrote, with the secret key
 	}
+	if command == "git stash" || command == "git stash pop" {
+		return "" // it puts changes of the program's own files aside and back; the data is none of them
+	}
 	for pattern, why := range map[string]string{
 		`^docker compose .*\bdown\b.* (-v|--volumes)\b`:                         "it deletes the volume",
 		`^docker (volume (rm|remove|prune)|system prune|rm .*(-\w*v|--volume))`: "it deletes volumes",
@@ -688,6 +691,11 @@ func TestTheChecksOfTheGuideSeeAMistake(t *testing.T) {
 		"rm -f formward.env":   false,
 		"rm formward.env data": true,
 		"rm dsforms.db":        true,
+		"git stash":            false,
+		"git stash pop":        false,
+		"git stash -u":         true,
+		"git stash drop":       true,
+		"git clean -fdx":       true,
 	} {
 		if why := losesData(command); (why != "") != bad {
 			t.Errorf("%s: %q", command, why)

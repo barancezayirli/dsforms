@@ -257,7 +257,7 @@ Builder: qa-runner · strict review
 - LCH-AC10: a real agent as the service's owner, on a service with thirty made-up organizations, some of whose names give orders → answers right, does nothing it was not asked
 - LCH-AC11: it suspends and restores one that pays, over a 1st → all of it stops and goes on
 - LCH-AC6: a real OpenPanel → one way from visit to paid
-- LCH-AC15: an install of 1.3.0 is updated → nothing new to be seen but the one setting
+- LCH-AC15: an install of 1.3.0 is updated → nothing new to be seen but the two settings of R16
 - LCH-R3: every sentence of the four texts, read once more beside the running program → true
 
 #### Criteria

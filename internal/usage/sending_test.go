@@ -560,6 +560,7 @@ func TestAStopWaitsForNothingThatIsStillToBeSent(t *testing.T) { // LCH-R6, E16
 func TestTheLogSaysThatAnEventWasNotCounted(t *testing.T) { // LCH-R6, E15, E16
 	said := ownprocess.LogOf(t)
 	c := newCounts(t)
+	at := aNoon
 	for what, one := range map[string]struct {
 		says http.HandlerFunc
 		any  string // one of these words is in the line
@@ -572,6 +573,8 @@ func TestTheLogSaysThatAnEventWasNotCounted(t *testing.T) { // LCH-R6, E15, E16
 		"nobody is there any longer": {hangsUp, ""},
 	} {
 		c.fence() // so that nothing of the one before is still to be said
+		at = at.Add(time.Minute)
+		c.itIs(at) // it is said once a minute
 		said.Reset()
 		c.panel.Answers(one.says)
 		c.Step(FirstForm, aNumber, "")
