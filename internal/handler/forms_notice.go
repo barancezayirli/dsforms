@@ -66,7 +66,7 @@ const (
 
 // askedWhen says from when the button works: the next full minute, never one too early.
 func askedWhen(t time.Time) string {
-	return date.WithTime(t.Add(time.Minute - time.Nanosecond).Truncate(time.Minute))
+	return date.WithZone(t.Add(time.Minute - time.Nanosecond).Truncate(time.Minute))
 }
 
 // saidNoAndThen is what is said after an address that said no, by when it may be asked again.

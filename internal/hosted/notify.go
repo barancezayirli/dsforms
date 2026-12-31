@@ -289,12 +289,12 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 // can't be read.
 func (a *Accounts) asked(w http.ResponseWriter, secret string) (q service.NoticeQuestion, name string, ok bool) {
 	if !access.IsLink(secret) {
-		a.deadNotice(w, "")
+		a.deadNotice(w, "", false)
 		return q, "", false
 	}
 	q, err := a.Store.LookAtNoticeLink(secret)
 	if errors.Is(err, service.ErrNotFound) {
-		a.deadNotice(w, "")
+		a.deadNotice(w, "", false)
 		return q, "", false
 	}
 	var organization service.Organization
@@ -305,7 +305,7 @@ func (a *Accounts) asked(w http.ResponseWriter, secret string) (q service.Notice
 	case err != nil:
 		a.broke(w, err)
 	case q.Over:
-		a.deadNotice(w, organization.Name)
+		a.deadNotice(w, organization.Name, q.NeverAgain)
 	default:
 		return q, organization.Name, true
 	}
@@ -313,10 +313,14 @@ func (a *Accounts) asked(w http.ResponseWriter, secret string) (q service.Notice
 }
 
 // deadNotice answers a link that works no more. name is the organization's, for one whose
-// time is over, and "" for any other.
-func (a *Accounts) deadNotice(w http.ResponseWriter, name string) {
+// time is over, and "" for any other. With never no other link goes there, and none is to be
+// asked for.
+func (a *Accounts) deadNotice(w http.ResponseWriter, name string, never bool) {
 	says := "It works for 7 days, and only once."
-	if name != "" {
+	switch {
+	case never:
+		says = "It worked for 7 days."
+	case name != "":
 		says = "It worked for 7 days. Ask " + handler.Isolate(name) + " to send it again."
 	}
 	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "Link too old", Icon: "hourglass-medium",
@@ -354,7 +358,7 @@ func (a *Accounts) sayYes(w http.ResponseWriter, r *http.Request) {
 	organization, to, err := a.Store.SayYes(secret)
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		a.deadNotice(w, "")
+		a.deadNotice(w, "", false)
 	case err != nil:
 		a.broke(w, err)
 	default:

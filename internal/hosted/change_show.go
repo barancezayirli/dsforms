@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/date"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -24,7 +25,7 @@ import (
 
 // confirmBy says until when the payment of a change can be confirmed.
 func confirmBy(c service.PaidChange) string {
-	return "You can do that until " + handler.Day(c.Until) + ", " + c.Until.UTC().Format("15:04") + " UTC."
+	return "You can do that until " + date.WithZone(c.Until) + "."
 }
 
 // bankWaits is where the payment that the bank wants confirmed is confirmed, and until when.

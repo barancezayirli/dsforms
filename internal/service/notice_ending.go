@@ -97,8 +97,10 @@ func (m *Main) SayNo(raw string) (end NoticeEnd, err error) {
 		if end, err = noticeEnd(tx.QueryRow, raw); err != nil || end.Own {
 			return err
 		}
-		// The yes goes, and so does a link that asks for one.
+		// The yes goes, and so does a link that asks for one. A first no begins its own count: an
+		// earlier version noted a yes and left the count.
 		_, err := tx.Exec("UPDATE notice_addresses SET said_no = coalesce(said_no, ?), said_yes = NULL, "+
+			"asked_since_no = iif(said_no IS NULL, 0, asked_since_no), asked_at = iif(said_no IS NULL, NULL, asked_at), "+
 			"link_hash = NULL, until = NULL, sent_hash = NULL WHERE organization_id = ? AND email = ?",
 			dbconn.Timestamp(m.now()), end.Organization, end.Email)
 		end.Ended = true
