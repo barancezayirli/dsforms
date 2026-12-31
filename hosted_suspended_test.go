@@ -595,6 +595,45 @@ func TestAnAppIsToldThatASuspendedOrganizationIsClosed(t *testing.T) { // LCH-R1
 	}
 }
 
+// TestAPageOfASuspendedOrganizationWithoutAReason: one that was suspended since the copy that the service was put back from, and
+// then deleted, is there again and closed, and the reason isn't known any more (docs/hosted.md). Each page is the same as with
+// one, and none has a place that is empty. No plan can be bought.
+func TestAPageOfASuspendedOrganizationWithoutAReason(t *testing.T) { // LCH-R14, LCH-R12, org.suspended, service.delete.org
+	t.Parallel()
+	h := theService(t, func(d *hostedDeps) { withOwner(d); withContact(d) })
+	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+	h.suspends(h.acme)
+	name, asked := h.nameOf(h.acme), h.asker().asksFor(anOrganization, h.acme, theyAsked)
+	pages := func() map[string]answer {
+		return map[string]answer{
+			"its owner":                h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin"),
+			"an admin":                 h.as(h.jon, h.acme).get(rootOf(h.acme) + "/admin"),
+			"a member":                 h.as(h.mia, h.acme).get(rootOf(h.acme) + "/admin"),
+			"its owner, who deletes":   h.as(h.ada, h.acme).asksToRemove(),
+			"whoever runs the service": h.as(h.ben, h.box).opensIt(asked),
+		}
+	}
+	with := pages()
+	h.exec("UPDATE organizations SET suspended_why = '' WHERE id = ?", h.acme)
+	for who, page := range pages() {
+		if page.status != with[who].status || saidBy(page) != saidBy(with[who]) || len(page.elements) != len(with[who].elements) {
+			t.Errorf("LCH-R14 without a reason %s reads (%d)\n%s, and with one (%d)\n%s", who, page.status, saidBy(page), with[who].status, saidBy(with[who]))
+		}
+	}
+	inThisOrder(t, "service.delete.org", mainOf(h.as(h.ben, h.box).opensIt(asked)), "Suspended", "Since ", "Reason", theyAsked)
+	if is := h.run().looksAt(h.acme); !is.Suspended || is.SuspendedSince == "" || is.SuspendedWhy != "" {
+		t.Errorf("LCH-R10 the agent of whoever runs the service reads %+v, want that it is suspended, and no reason", is)
+	}
+	ada := h.as(h.ada, h.acme)
+	for _, path := range []string{"/admin/plan", "/admin/plan/choose", "/admin/plan/choose/small"} {
+		for way, a := range map[string]answer{"get": ada.get(rootOf(h.acme) + path), "post": ada.post(rootOf(h.acme)+path, url.Values{"extra": {"mail"}})} {
+			if !isSuspendedPage(a, name) {
+				t.Errorf("LCH-R14 its owner's %s of %s is answered %d, to %q", way, path, a.status, a.to)
+			}
+		}
+	}
+}
+
 // TestNoRoleOpensAPageOfASuspendedOrganization, by a post either, whatever is sent with it.
 func TestNoRoleOpensAPageOfASuspendedOrganization(t *testing.T) { // LCH-R14, LCH-AC11
 	t.Parallel()

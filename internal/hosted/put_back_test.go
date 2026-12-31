@@ -7,7 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -168,27 +170,49 @@ func TestTheServiceIsPutBackAsTheGuideSays(t *testing.T) { // LCH-R14, LCH-R13, 
 	}
 }
 
-// TestADeletedOrganizationThatACopyBringsBackCostsNobodyAnything: it is there again, as the guide says, and what was done to it before
-// it was deleted neither takes nor gives back anything, and is told to nobody.
-func TestADeletedOrganizationThatACopyBringsBackCostsNobodyAnything(t *testing.T) { // LCH-R14, PAY-AC37
+// TestADeletedOrganizationThatACopyBringsBackStandsAsItsLinesSay: it is there again, as the guide says, and open or closed as it was
+// when it was deleted. Nothing is taken or given back for that, and nobody is told. Of an open one its owner can buy a plan
+// again, which stays. A closed one has no page to buy on (TestAPageOfASuspendedOrganizationWithoutAReason).
+func TestADeletedOrganizationThatACopyBringsBackStandsAsItsLinesSay(t *testing.T) { // LCH-R14, PAY-AC37
 	t.Parallel()
-	for _, how := range []string{"open", "suspended since the copy", "suspended before the copy"} {
+	const stops, starts = "suspend done, stop charges done", "restore done, charge again done"
+	for how, one := range map[string]struct {
+		before, suspended, opened bool // before the copy, or after it
+		want                      string
+	}{
+		"never suspended":                   {want: "open; "},
+		"suspended before the copy":         {before: true, want: "closed, " + itsReason + "; " + stops},
+		"suspended since":                   {suspended: true, want: "closed, ; " + stops}, // the copy has no reason
+		"suspended and opened since":        {suspended: true, opened: true, want: "open; " + stops + ", " + starts},
+		"suspended before, opened since":    {before: true, opened: true, want: "open; " + stops + ", " + starts},
+		"suspended before, and again since": {before: true, opened: true, suspended: true, want: "closed, " + itsReason + "; " + stops + ", " + starts + ", " + stops},
+	} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			s, r, customers, subscriptions := bothPay(t)
-			if how == "suspended before the copy" {
-				s.suspends(0)
+			does := func(it func(int)) {
+				s.at(s.now().Add(time.Hour))
+				it(0)
 				r.turn()
+			}
+			if one.before {
+				does(s.suspends)
 			}
 			r, putBack := s.copiesAll(r)
 			s.at(march.Add(2 * day))
-			switch how {
-			case "open": // it can only be deleted once it is cancelled
+			if one.before && one.opened {
+				does(s.restores)
+			}
+			if one.suspended {
+				does(s.suspends)
+			}
+			if !one.before && one.opened {
+				does(s.restores)
+			}
+			open := strings.HasPrefix(one.want, "open")
+			if open { // it can only be deleted once it is cancelled
 				s.cancels(subscriptions[0])
 				s.hears(r)
-				r.turn()
-			case "suspended since the copy":
-				s.suspends(0)
 				r.turn()
 			}
 			s.must(r.deletes(0))
@@ -198,14 +222,30 @@ func TestADeletedOrganizationThatACopyBringsBackCostsNobodyAnything(t *testing.T
 			deeds, toRunner := len(s.ofDeeds()), len(s.written())
 			r = putBack(r, 1)
 			r.turn()
-			if _, err := s.reading().Organization(s.ids[0]); err != nil {
-				t.Fatalf("the copy doesn't bring it back, so this tests nothing: %v", err)
+			s.is("LCH-R14 it is", s.deedsHere(0), one.want)
+			shut, err := hosted.IsSuspended(s.reading(), s.ids[0])
+			s.must(err)
+			if shut == open {
+				t.Errorf("LCH-R14 its pages are closed: %v, want %v", shut, !open)
 			}
 			s.goesOnTo(r, march.Add(5*day))
+			is, money := "canceled", "1 taken, 0 back"
+			if open {
+				s.is("before anything is bought there are", s.money(customers[0]), money)
+				s.buysAgain(0, customers[0], "small")
+				s.hears(r)
+				r.turn()
+				is, money = "canceled active", "2 taken, 0 back"
+				s.is("LCH-R14 with a plan that was bought again it has", s.gets(0), onSmall)
+				s.is("LCH-R14 with it there are", s.money(customers[0]), money)
+				money = "4 taken, 0 back" // and on two times a 1st
+			}
+			s.goesOnTo(r, aprilFirst)
 			s.leapsTo(r, mayFirst)
-			s.is("PAY-AC37 what it paid is", s.ofThem(0), "canceled")
-			s.is("LCH-R14 of it there are", s.money(customers[0]), "1 taken, 0 back")
+			s.is("PAY-AC37 what it paid is", s.ofThem(0), is)
+			s.is("LCH-R14 of it there are", s.money(customers[0]), money)
 			s.is("LCH-R14 of the other there are", s.money(customers[1]), "3 taken, 0 back")
+			s.is("LCH-R14 on 1 May it is", s.deedsHere(0), one.want)
 			if told := s.ofDeeds()[deeds:]; len(told) > 0 || len(s.written()) != toRunner {
 				t.Errorf("LCH-R14 its owners are told %q, and whoever runs the service %q", told, s.written()[toRunner:])
 			}

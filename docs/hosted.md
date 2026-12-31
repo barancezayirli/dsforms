@@ -937,9 +937,17 @@ From a folder that `backup create` made:
      (SELECT b.suspended_at, b.suspended_why FROM before.organizations b
       WHERE b.id = organizations.id)
      WHERE id IN (SELECT id FROM before.organizations);
+   UPDATE organizations SET suspended_at =
+     (SELECT CASE did WHEN 'suspend' THEN at END FROM service_log
+      WHERE about = organizations.id AND did IN ('suspend', 'restore') AND ended = 'done'
+      ORDER BY rowid DESC LIMIT 1)
+     WHERE id NOT IN (SELECT id FROM before.organizations);
    COMMIT;
    SQL
    ```
+
+   An organization or an account that was deleted since the copy is there again:
+   delete it again after the start.
 
    Where that database can't be read any more, do it by hand after the start, with
    `formward org suspend` and `formward org open`. Whoever paid between the day you
