@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -18,7 +19,7 @@ import (
 // folded by sender.Folded: what is kept of it and compared. ok is false for what no email goes to.
 func Written(typed string) (key string, ok bool) {
 	_, address, err := sender.ReadAddress(typed)
-	if err != nil {
+	if err != nil || !utf8.ValidString(address) { // the database wouldn't find such a one again
 		return "", false
 	}
 	return sender.Folded(sender.WithoutDot(address)), true
