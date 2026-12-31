@@ -56,10 +56,13 @@ Each task had a strict review before.
 
 ## 4. The full gate
 
-- **Every Go test, here:** green but for three, all about the end's own fixes: two lists of allowed places knew an old spelling, and a part of a page did not cope with a value that is missing, which no page of the program did to it.
-  The three are mended and green; the whole was not run again here.
+- **Every Go test, here:** green. The first whole run found three small ones in the end's own fixes: two lists of allowed places knew an old spelling, and a part of a page did not cope with a value that is missing, which no page of the
+  program did to it.
 - **Every browser test, here:** 1,757 green on the merged fixes, and 546 of them again on the last commit.
 - **GitHub** runs all of it on the last commit, with the tests that watch for two things at once, the long tests, and the share of the code that the tests reach. The phase is merged only when that run is green.
+
+GitHub's first long run on the fixes had seven red parts of 99. In one the program had become slower: a very large email took several times as long to write, which is mended. The others were the tests' own: three parts were too much for
+their time, one measured a second under a watch that makes everything many times slower, one could not live through the last day of a month, and two ran out of a minute or were cut off by a stop on a slow computer.
 
 GitHub's run before the end's fixes had three red jobs of 65, none of them the program's fault: a slow disk was taken for a command that hangs, a slow computer cut a night's comparison short, and two tests of GitHub's own setup knew an old number
 of parts. The last one also showed that the check of the coverage would have read 57 of 64 parts. All are mended.
