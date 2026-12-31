@@ -314,7 +314,7 @@ Builder: lead · strict review
 - LCH-R9: a name with a sign of several characters at the limit → cut before it; one of a hundred letters → as sent
 
 ### T76 · A form that goes while somebody writes
-Status: to do
+Status: done
 Covers: LCH-R18
 Depends on: –
 Touches: internal/store/waiting.go, internal/handler (submit, waitlist_submit)

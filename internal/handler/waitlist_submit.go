@@ -145,6 +145,10 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		IP:         ExtractIP(r),
 	}
 	joined, err := h.Store.TakeEntry(entry, h.Limits.Allowance())
+	if errors.Is(err, store.ErrNotFound) { // it went since the look above
+		h.Pages.refuse(w, r, aSignup, waitlistGone)
+		return
+	}
 	if err != nil {
 		log.Printf("waitlist submit: create entry: %v", err)
 		h.Pages.failed(w, r, aSignup, err)

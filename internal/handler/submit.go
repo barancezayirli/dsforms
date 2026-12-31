@@ -293,6 +293,10 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		kept, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance())
+		if errors.Is(err, store.ErrNotFound) { // it went since the look above
+			h.Pages.refuse(w, r, aMessage, formGone)
+			return
+		}
 		if err != nil {
 			// Never report success for a submission we failed to store. Logging
 			// and returning 302 would destroy it — reintroducing precisely the
@@ -351,6 +355,10 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// Kept for this request from before it can be seen, and given up where it waits for room.
 	defer h.runner().Arriving(sub.ID)()
 	where, err := h.Store.TakeSubmission(sub, h.Limits.Allowance())
+	if errors.Is(err, store.ErrNotFound) { // it went since the look above
+		h.Pages.refuse(w, r, aMessage, formGone)
+		return
+	}
 	if err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
 		h.Pages.failed(w, r, aMessage, err)
