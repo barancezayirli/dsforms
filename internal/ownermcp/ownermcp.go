@@ -50,7 +50,7 @@ type Service interface {
 	OrganizationThere(id string) (bool, error)
 	Suspend(organization, why string, by service.By) (bool, error)
 	Restore(organization string, by service.By) (bool, error)
-	SetLimits(e service.Exception, by service.By, did string) error
+	SetLimits(e service.Exception, dropOthers bool, by service.By, did string) error
 	AskDeletion(what, about, reason string, by service.By) (service.Asked, error)
 	AccountThere(id string) (bool, error)
 	LogUse(by service.By, did, about, end string) error

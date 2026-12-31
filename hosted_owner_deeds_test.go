@@ -162,7 +162,7 @@ func TestOtherLimitsHoldUntilTheirLastDay(t *testing.T) { // LCH-R11
 			Limits  mayHave `json:"limits"`
 			LastDay string  `json:"last_day"`
 		}
-		args := h.aLimit(map[string]any{"limits": map[string]any{name: value}})
+		args := h.aLimit(map[string]any{"limits": map[string]any{name: value}, "drop_others": true})
 		g.uses("set_limits", args, &is)
 		has, err := h.main.Exceptions()
 		h.must(err)
@@ -187,7 +187,7 @@ func TestOtherLimitsHoldUntilTheirLastDay(t *testing.T) { // LCH-R11
 	}
 	// They end early by another last day, and tomorrow is the first that is taken. What is nothing is a number: no message more.
 	tomorrow := h.now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
-	g.uses("set_limits", h.aLimit(map[string]any{"limits": map[string]any{"messages": 0}, "last_day": tomorrow}), nil)
+	g.uses("set_limits", h.aLimit(map[string]any{"limits": map[string]any{"messages": 0}, "last_day": tomorrow, "drop_others": true}), nil)
 	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 0 || is.OtherLimits == nil || is.OtherLimits.LastDay != tomorrow || is.OtherLimits.Messages == nil || *is.OtherLimits.Messages != 0 {
 		t.Errorf("LCH-R11 with none until tomorrow it says %+v", is)
 	}
@@ -222,7 +222,7 @@ func TestOtherLimitsWithoutAnEndAreRefused(t *testing.T) { // LCH-R11
 		"a limit that there isn't": one("price", 0), "one that there is, with one that there isn't": {"limits": map[string]any{"messages": 1, "plan": "x"}},
 		"below nothing": one("messages", -1), "a part of one": one("messages", 1.5), "a number in words": one("messages", "many"), "more than a number holds": one("messages", 1e30),
 		"held for longer than anything is": one("held_days", 3651), "a number for yes": one("agents", 1),
-		"no reason": {"why": nil}, "a reason of blanks": {"why": " \t"},
+		"a yes in words": {"drop_others": "yes"}, "no reason": {"why": nil}, "a reason of blanks": {"why": " \t"},
 		"no organization": {"id": nil}, "one that never was": {"id": "00000000-0000-4000-8000-000000000000"}, "one that is being deleted": {"id": leaving.ID}, "its name": {"id": "Acme zz-acme"},
 	} {
 		if told := g.refused(what, "set_limits", h.aLimit(change)); strings.Contains(strings.ToLower(told), "sql") || strings.Contains(told, "did not work") {

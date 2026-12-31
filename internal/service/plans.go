@@ -203,8 +203,9 @@ type Exception struct {
 func (m *Main) SetException(e Exception) error { return setException(m.db, e) }
 
 // SetLimits is SetException by an agent that runs the service: the exception and its line in the log are one
-// write, so that neither is there without the other.
-func (m *Main) SetLimits(e Exception, by By, did string) error {
+// write, so that neither is there without the other. dropOthers says that the limits it has now and e doesn't
+// name may go. TODO T71: without it they are refused.
+func (m *Main) SetLimits(e Exception, dropOthers bool, by By, did string) error {
 	err := m.write(func(tx *sql.Tx) error {
 		if err := setException(tx, e); err != nil {
 			return err
