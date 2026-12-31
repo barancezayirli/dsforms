@@ -244,6 +244,8 @@ func fillTwo(t *testing.T, dir string) (o two) {
 		one, err := main.CreateOrganization(name+" "+mark, owner.ID)
 		ok(err)
 		ok(all.Make(one.ID))
+		// Noted here as the service notes it once, or its first page would do so while a test looks for changes.
+		main.DatabaseMadeLater(one.ID)
 		raw, _, err := main.CreateInvite(service.Invite{Organization: one.ID, Email: o.mia.Username, Role: service.Member, By: owner.ID, Until: time.Now().Add(time.Hour)})
 		ok(err)
 		_, err = main.Join(raw, o.mia.ID)
