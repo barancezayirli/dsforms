@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -22,7 +23,11 @@ func Written(typed string) (key string, ok bool) {
 	if err != nil || !utf8.ValidString(address) { // the database wouldn't find such a one again
 		return "", false
 	}
-	return sender.Folded(sender.WithoutDot(address)), true
+	key = sender.Folded(sender.WithoutDot(address))
+	if !sender.PlainDomain(key[strings.LastIndex(key, "@")+1:]) { // it would be a way round a no
+		return "", false
+	}
+	return key, true
 }
 
 // NoticeAddress is how an address stands with an organization.
@@ -113,13 +118,13 @@ type stood struct {
 // askedNotices asks how the addresses ?2 stand with the organization ?1 at the moment ?3, and
 // with it noes what their mailboxes said: the highest count of the rows with a no, and the
 // latest moment. A moment that lies ahead says nothing: the clock was wrong.
-var askedNotices = "WITH noes AS (SELECT heldbox(email) AS box, max(asked_since_no) AS most, " +
+var askedNotices = "WITH noes AS (SELECT mailbox(email) AS box, max(asked_since_no) AS most, " +
 	"max(iif(asked_at <= ?3, asked_at, NULL)) AS last FROM notice_addresses " +
 	"WHERE organization_id = ?1 AND said_no IS NOT NULL GROUP BY 1) " +
 	"SELECT asked.key, n.organization_id IS NOT NULL, " + ownedBy("asked.value") + ", n.said_yes, n.link_hash, n.until, n.sent_hash, " +
 	"noes.box IS NOT NULL, coalesce(noes.most, 0), noes.last FROM json_each(?2) asked " +
 	"LEFT JOIN notice_addresses n ON n.organization_id = ?1 AND n.email = asked.value " +
-	"LEFT JOIN noes ON noes.box = heldbox(asked.value) " +
+	"LEFT JOIN noes ON noes.box = mailbox(asked.value) " +
 	"WHERE asked.value IS NOT NULL" // no addresses at all are written as one null
 
 func noticeArgs(organization string, keys []string, now time.Time) []any {
@@ -237,12 +242,12 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 		}
 		before, err = dbconn.All(tx, func(row dbconn.RowScanner) (r countedRow, err error) {
 			return r, row.Scan(&r.row, &r.asked, &r.at)
-		}, "SELECT rowid, asked_since_no, asked_at FROM notice_addresses WHERE"+noesThatHold, organization, key)
+		}, "SELECT rowid, asked_since_no, asked_at FROM notice_addresses WHERE"+saidNoInMailbox, organization, key)
 		if err != nil {
 			return err
 		}
 		top, at = one.asked+1, dbconn.Timestamp(now)
-		_, err = tx.Exec("UPDATE notice_addresses SET asked_since_no = ?3, asked_at = ?4 WHERE"+noesThatHold,
+		_, err = tx.Exec("UPDATE notice_addresses SET asked_since_no = ?3, asked_at = ?4 WHERE"+saidNoInMailbox,
 			organization, key, top, at)
 		return err
 	})
@@ -325,7 +330,7 @@ func (m *Main) SayYes(raw string) (organization, email string, err error) {
 			"WHERE link_hash = ? AND until > ? RETURNING organization_id, email", now, access.LinkHash(raw), now).Scan(&organization, &email); err != nil {
 			return err
 		}
-		_, err := tx.Exec("UPDATE notice_addresses SET said_no = NULL, asked_since_no = 0, asked_at = NULL WHERE"+noesThatEnd,
+		_, err := tx.Exec("UPDATE notice_addresses SET said_no = NULL, asked_since_no = 0, asked_at = NULL WHERE"+saidNoInMailbox,
 			organization, email)
 		return err
 	})

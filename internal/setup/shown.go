@@ -1,11 +1,8 @@
 package setup
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"unicode"
@@ -76,7 +73,7 @@ func ReadableAddress(address string) string {
 		end = len(rest)
 	}
 	at := strings.LastIndex(rest[:end], "@") + 1
-	return before + "://" + Escaped(rest[:at]) + asciiHost(unescapedHost(rest[at:end])) + Escaped(rest[end:])
+	return before + "://" + Escaped(rest[:at]) + sender.CalledDomain(unescapedHost(rest[at:end])) + Escaped(rest[end:])
 }
 
 // ReadableEmail is that of an email address, whatever stands before its "@".
@@ -86,7 +83,7 @@ func ReadableEmail(address string) string {
 		if end < 0 {
 			end = len(address) - at
 		}
-		address = address[:at] + asciiHost(address[at:at+end]) + address[at+end:]
+		address = address[:at] + sender.CalledDomain(address[at:at+end]) + address[at+end:]
 	}
 	return strings.Map(func(r rune) rune {
 		if sender.Unseen(r) || unicode.IsControl(r) {
@@ -118,24 +115,4 @@ func Escaped(sent string) string {
 		}
 	}
 	return out.String()
-}
-
-// asciiHost is the name of a server as it is called: as net/http writes it into a request, which
-// makes no other of one that is ASCII. One that it can't write stands with each foreign letter as
-// its bytes.
-func asciiHost(host string) string {
-	if !strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
-		return host
-	}
-	var sent bytes.Buffer
-	request := http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: host, Path: "/"}, Header: http.Header{}}
-	if err := request.Write(&sent); err == nil {
-		lines := bufio.NewScanner(&sent)
-		for lines.Scan() {
-			if name, ok := strings.CutPrefix(lines.Text(), "Host: "); ok && !strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII }) {
-				return name
-			}
-		}
-	}
-	return url.PathEscape(host)
 }
