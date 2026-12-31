@@ -239,7 +239,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe,
   usage, date, legal, weekly
-- `ownermcp` (the tools of the agent that runs the hosted service) → mcpserver, plan, sender, service.
+- `ownermcp` (the tools of the agent that runs the hosted service) → mcpserver, plan, sender, service, sqlfile.
   `hosted_owner.go` alone wires it
 - `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
   Stripe) → handler, legal. `hosted.go` wires it
@@ -884,7 +884,8 @@ internal/
   handler/               HTTP
 skills/                  the three ready-made skills for a person's own agent, built in
 e2e/                     the browser tests. support/agentruns/ tries the ready-made skills
-                         with a real agent on a throwaway install, by hand and never by
+                         with a real agent on a throwaway install, and the tools of
+                         internal/ownermcp on a throwaway service, by hand and never by
                          CI: `go run ./e2e/support/agentruns/run -keep <folder>`
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

@@ -51,8 +51,8 @@ func (w *world) makesForms(id string, many int, apart time.Duration) {
 	}
 }
 
-// TestSomebodyIsNamedFromSoManyOn, and with one less they are not: ten messages, five forms in an hour, one address that
-// refused, each in the last 30 days.
+// TestSomebodyIsNamedFromSoManyOn, and with one less they are not: half of ten messages held, five forms in an hour, one
+// address that refused, each in the last 30 days.
 func TestSomebodyIsNamedFromSoManyOn(t *testing.T) { // LCH-R10
 	t.Parallel()
 	const day = 24 * time.Hour
@@ -62,7 +62,11 @@ func TestSomebodyIsNamedFromSoManyOn(t *testing.T) { // LCH-R10
 	}{
 		"nothing":                     {func(*world, string) {}, ""},
 		"nine messages, all held":     {func(w *world, id string) { w.came(id, 0, 9) }, ""},
-		"ten messages, one held":      {func(w *world, id string) { w.came(id, 9, 1) }, "ID held 1 of 10"},
+		"ten messages, one held":      {func(w *world, id string) { w.came(id, 9, 1) }, ""},
+		"ten messages, four held":     {func(w *world, id string) { w.came(id, 6, 4) }, ""},
+		"ten messages, half held":     {func(w *world, id string) { w.came(id, 5, 5) }, "ID held 5 of 10"},
+		"nearly half of very many":    {func(w *world, id string) { w.came(id, 50_001, 50_000) }, ""},
+		"just half of an odd number":  {func(w *world, id string) { w.came(id, 5, 6) }, "ID held 6 of 11"},
 		"many messages, none held":    {func(w *world, id string) { w.came(id, 40, 0) }, ""},
 		"ten over the end of a month": {func(w *world, id string) { w.came(id, 1, 4); w.now = w.now.Add(20 * day); w.came(id, 2, 3) }, "ID held 7 of 10"},
 		"ten, on the first of the 30": {func(w *world, id string) { w.came(id, 0, 10); w.now = w.now.Add(29 * day) }, "ID held 10 of 10"},
@@ -101,6 +105,20 @@ func TestSomebodyIsNamedFromSoManyOn(t *testing.T) { // LCH-R10
 				t.Errorf("LCH-R10 with %s there is %q, want %q", what, got, want)
 			}
 		})
+	}
+}
+
+// TestWhoHeldTheLargestShareComesFirst, not who held the most: with one that is no misuse left out.
+func TestWhoHeldTheLargestShareComesFirst(t *testing.T) { // LCH-R10
+	t.Parallel()
+	w := newWorld(t)
+	of := map[string]string{}
+	for name, came := range map[string][2]int{"most of them": {40, 60}, "nearly all": {1, 19}, "a few of many": {9000, 900}, "all of a few": {0, 9}} {
+		of[name] = w.organization(name, w.account(strings.ReplaceAll(name, " ", "")))
+		w.came(of[name], came[0], came[1])
+	}
+	if got, want := w.mayMisuse(), of["nearly all"]+" held 19 of 20\n"+of["most of them"]+" held 60 of 100"; got != want {
+		t.Errorf("LCH-R10 there is\n%s\nwant\n%s", got, want)
 	}
 }
 

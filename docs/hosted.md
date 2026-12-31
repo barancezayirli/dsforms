@@ -120,7 +120,7 @@ anything from there. No name, address, text of a message, query or id of an acco
 
 | Setting | What it is |
 |---|---|
-| `OPENPANEL_URL` | Where OpenPanel is: `https://` and a host, such as `https://stats.example` |
+| `OPENPANEL_URL` | Where OpenPanel is: `https://` and a host, such as `https://stats.example`. On the service's own computer `http://localhost:` and a port will do |
 | `OPENPANEL_CLIENT_ID` | The id of a client of it that may write |
 | `OPENPANEL_CLIENT_SECRET` | That client's secret |
 
@@ -128,13 +128,38 @@ Set all three or none; with a part of them the service does not start. Without t
 nothing is sent. An event is sent once and never again, since it would count twice: what
 doesn't go through is lost, and the log says so.
 
-Setting up OpenPanel: make the first account at once, set `ALLOW_REGISTRATION=false`, make a
-project of the kind "backend" and leave its allowed domains empty. The service only sends
-`POST /api/track`: let only that reach it from outside, and nothing else of it.
+This was tried with OpenPanel 2.3.0. How to install it is in
+[its guide for version 2](https://openpanel.dev/docs/self-hosting/v2/deploy-docker-compose);
+set the version there to 2.3.0. A newer version has another guide and was not tried.
 
-Read the funnel (visit, `signed_up`, `first_form`, `first_message`, `plan_started`) grouped
-by profile, with a window of 720 hours and no breakdown. Grouped by session, or split by a
-property, the way from a visit to a plan breaks off.
+Setting up OpenPanel: set `DISABLE_PING=true`, so that it sends no report of itself to its
+makers. Make the first account at once, set `ALLOW_REGISTRATION=false`, make a project of the
+kind "backend" and leave its allowed domains empty. The service only sends `POST /api/track`:
+let only that reach it from outside, and nothing else of it.
+
+Read the funnel (`screen_view`, which is a visit, then `signed_up`, `first_form`,
+`first_message`, `plan_started`) grouped by profile, with a window of 720 hours and no
+breakdown. Grouped by session, or split by a property, the way from a visit to a plan breaks
+off: the steps after the visit carry no country, and a later one no source. In OpenPanel it
+is a report of the kind "Funnel": set "Funnel Group" to "Profile" and "Funnel Window" to
+720, and leave "Breakdown" empty.
+
+**Where paying customers come from.** Don't split the funnel. Put a filter on its first step
+alone, `screen_view`, such as `referrer_name` is `Google`: the funnel is then that of the
+visitors from there, and each source has its own. A visit and a sign-up stand there as one
+way only if both happen on the same day (by UTC) and the service was not restarted in
+between. No cookie is set, so the next day the visitor is somebody new: their sign-up and what
+follows are there, with no visit and no source. So each source's funnel shows those who signed
+up on the day of their visit, and misses those who came back to do it. After the sign-up days
+don't matter, but the funnel ends 720 hours after the visit. A source is the other website's
+address: campaign tags in a link are not kept.
+
+**What the other numbers hold.** The steps are sent by the service itself, as from a Linux
+computer in no country. A step that comes more than half an hour after the one before opens a
+session of its own, and an account with no visit counts as one more visitor. So read
+visitors, sessions, countries, browsers and systems for the website alone: in the overview,
+press "Filters" and, under "Origins", choose the address of your service. The steps have no
+such address, so only visits are left.
 
 A visit carries the visitor's address without its last part, and OpenPanel makes a place of
 it: the country, and often the region or city.
@@ -165,27 +190,53 @@ ALTER TABLE profiles    MODIFY TTL toDateTime(last_seen_at) + INTERVAL 395 DAY;
 -- and each of its views, by the names this gives:
 SELECT name, concat('.inner_id.', toString(uuid)) FROM system.tables WHERE database='openpanel' AND engine='MaterializedView';
 ALTER TABLE `.inner_id.<…>` MODIFY TTL <event_date | created_at | date> + INTERVAL 395 DAY; -- toDateTime() around created_at
--- check: every table has one, and no change is left failing
-SELECT name, create_table_query LIKE '%TTL%' FROM system.tables WHERE database='openpanel';
+-- check: which tables have a limit (1) and which have none (0), and that no change is left failing
+SELECT name, create_table_query LIKE '%TTL%' AS has_limit FROM system.tables
+WHERE database='openpanel' AND engine LIKE '%MergeTree%' ORDER BY has_limit, name;
 SELECT table, latest_fail_reason FROM system.mutations WHERE NOT is_done;
 ```
 
-The 395 days are an example: put your own number. After an update also drop the dated
-copies that it can leave, such as `profiles_20260504`.
+The 395 days are an example: put your own number. Everything with a visitor's number has a
+limit then: `events`, `sessions`, `events_bots`, `profiles` and the tables named
+`.inner_id.…`, which are behind the views. Those left without one (such as `cohort_members`,
+`profile_aliases`, `cohort_metadata`, `groups`, `gsc_daily` and `self_hosting`) hold no
+number of this service's visitors. After an update also drop the dated copies that it can
+leave, such as `profiles_20260504`: they have no limit, and can hold numbers.
 
 To remove the visits of one account, do it before the account is deleted, since its number
-is deleted with it. The number is in the main database:
+is deleted with it.
+
+First stop counting the account, with the statement above, and wait a minute, so that nothing
+more of it arrives. Then get its number from the main database:
 
 ```sql
 SELECT c.number FROM counted_accounts c JOIN users u ON u.id = c.user_id WHERE u.username = 'ada@people.example';
 ```
 
-Then, in the ClickHouse of OpenPanel, delete the rows with that number: first find every
-`device_id` of it, then `ALTER TABLE … DELETE WHERE profile_id IN (…) OR device_id IN (…)`
-on `events`, `sessions`, `cohort_events_mv`, `profile_event_summary_mv`,
-`profile_event_property_summary_mv`, `cohort_members` and `profile_aliases`, and by `id` on
-`profiles`. This also removes anybody who shared that number. Its copies and logs keep it
-until they are gone.
+Next, in a shell inside OpenPanel's Redis, put the number in the first line and run:
+
+```bash
+N=THE-NUMBER
+redis-cli --scan --pattern "*$N*" | xargs -r redis-cli del
+for key in $(redis-cli --scan --pattern 'session:wallclock:*'); do redis-cli zrem "$key" "$N"; done
+redis-cli del bull:sessions:events
+```
+
+The last line removes Redis's list of what was just done, which OpenPanel begins anew. Do this
+before the next step: a visit that is still open would otherwise be written down again up to
+half an hour later.
+
+Last, in the ClickHouse of OpenPanel, with the number in place of each `THE-NUMBER`:
+
+```sql
+ALTER TABLE events DELETE WHERE device_id = 'THE-NUMBER' OR profile_id = 'THE-NUMBER';
+ALTER TABLE sessions DELETE WHERE device_id = 'THE-NUMBER' OR profile_id = 'THE-NUMBER';
+ALTER TABLE profiles DELETE WHERE id = 'THE-NUMBER';
+ALTER TABLE event_property_values_mv DELETE WHERE property_value = 'THE-NUMBER';
+```
+
+This also removes anybody who shared that number. Its copies and logs keep it until they are
+gone.
 
 After you turn OpenPanel off, the visits it took stay in OpenPanel, and the numbers stay
 with the accounts. To remove them, delete the project in OpenPanel, and in the main
@@ -253,7 +304,8 @@ formward org open <organization>
 - What comes over the month's number is kept for a month and comes in when there is
   more room.
 - `org exception` gives one organization more, or less, up to and including a last
-  day, in place of what its plan has. Its reason stands in `org list`.
+  day, in place of what its plan has. Its reason stands in `org list`. It replaces the
+  exception that was there, and prints which of its limits no longer hold.
 
 With [Stripe set up](#selling-plans-through-stripe), `plan set` and `org plan` are
 refused: plans are changed in Stripe. `org exception` stays.
@@ -330,12 +382,32 @@ agent was let in:
 | Stop and start | `suspend_organization`, `restore_organization`, `set_limits` |
 | Ask to delete | `ask_to_delete` |
 
+The agent is told to suspend, restore, change or ask to delete only an organization or
+an account that you have named, to do what you asked and nothing in its place, and to
+list and ask where you leave that open. Use a strong model for it: of the two that we
+tried on 2026-12-30, Claude Sonnet 5.6 did each task as asked, while the smaller Claude
+Haiku 5.5 at times said that the customer confirms a deletion, which only you can do, or
+didn't open an organization again when it was first told to.
+
+`find_organizations` searches names and members' emails. It also finds the organization
+that a form is of, by the form's id or the address of one of its pages, and those alone
+that use more than a limit of theirs (held messages count toward none). It and
+`get_organization` say how the plan is had: free (a plan without a price), paid or
+given; whether something is paid beside it; and what the organization is over. A deleted
+form is only said to be deleted. An organization whose plan or limits can't be read in
+the database is listed as `unreadable`, and the log says why; `get_organization`
+refuses it.
+`get_organization` has the limits that were set apart from the plan in `other_limits`.
+`service_status` counts today, the last 7 days and this month. `look_for_misuse` names an
+organization for its held messages only where half or more of at least 10 were held.
+
 No tool returns what is in a message, or the address of somebody who sent one. Names
 and emails that somebody else typed are marked as such for the agent. Suspending and
 restoring are the same as [by command](#suspending-an-organization), and the reason is
-refused where it has a link, an address or a domain in it. `set_limits` replaces the
-organization's [exception](#plans-and-exceptions) until a day; a new last day ends it
-early.
+refused where it has a link, an address or a domain in it. `set_limits` gives the organization other limits than its plan until a day,
+as an [exception](#plans-and-exceptions) does; a new last day ends it early. It replaces
+the ones that were there. It is refused where the organization would lose one that it has
+now, unless the agent says `drop_others`, which it is to do only where you have said so.
 
 The numbers of a day and of a month are counted by UTC days, and begin when you upgrade to a
 version that has this: nothing from before is added up. Messages count held ones,
@@ -345,7 +417,8 @@ No tool deletes anything. `ask_to_delete` answers with the address of a page, op
 day, where you delete the organization or the account with your password, or keep it.
 Only you can open it. The page says what goes with it and who owns it. The deletion goes
 as when its owner does it: what is paid has to be cancelled first, unless the organization
-is suspended, and the account of an only owner stays. The owners, or the person, are sent
+is suspended, and the account of an only owner is not asked for: the agent is told which
+organizations come first (only their number where it may not look things up). The owners, or the person, are sent
 your reason by email. The terms promise the owners notice before you delete their
 organization: write to them first.
 

@@ -149,6 +149,7 @@ var judgedPlaces = map[string]string{
 	"internal/hosted planned.count: Go":                       "waits: an email about a limit, which only a message that is sent leads to",
 	"internal/service Main.DatabaseMadeLater: Go":             "goes on: a note of a database that was made",
 	"internal/service Main.NoticeAddresses: Each":             "goes on: a copy of which addresses said yes",
+	"internal/service Main.FindOver: Each":                    "goes on: a look by whoever runs the service, which starts nothing",
 	"internal/steps Runner.begin: Carry":                      "waits: a step that is with a server outside is done, and no other begins",
 	"internal/steps Runner.together: Carry":                   "waits: a step that is with a server outside is done, and no other begins",
 	"internal/steps Runner.together: Go":                      "waits: a step that is with a server outside is done, and no other begins",

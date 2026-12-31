@@ -35,7 +35,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **R17.** An email to a waitlist on the hosted service names the organization and its postal address. (F17, F52)
 
 **Usage (F53)**
-- **R6.** The owner sees in OpenPanel the way from a visit to a sign-up, a first form and a paid plan, without a cookie. (F53)
+- **R6.** The owner sees in OpenPanel the way from a visit to a sign-up, a first form and a paid plan, without a cookie. So a visit is joined to a sign-up of the same day (UTC) only, and a restart of the service in between parts them; after the sign-up, days don't matter. (F53)
 - **R7.** Nothing about a message, and nothing about who sends one, ever goes there; an account only as a number. (F53)
 - **R8.** An install sends nothing unless its admin turned it on, and shows exactly what is sent. (F53)
 
@@ -62,7 +62,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **AC5.** A new version of the terms is asked once as in `batch-10/terms.changed`, by whoever signed up or was invited; who doesn't agree can export and leave. (R5)
 - **AC16.** The first email to a waitlist asks for the postal address as in `batch-10/waitlist.write.address`; it stands in every such email; without it none goes out. (R17)
 **Usage**
-- **AC6.** With a real OpenPanel: a visit, a sign-up, a first form and a paid plan stand there as one way, also where days lie between them. (R6)
+- **AC6.** With a real OpenPanel: a visit, a sign-up on the same day (UTC), a first form and a paid plan stand there as one way, also where days lie between the sign-up and what follows it. (R6)
 - **AC7.** Of everything the service sends there in a full round of use, nothing holds a name, an address, a text of a message or a query. (R7)
 - **AC8.** Usage data off and on match `batch-4/settings.analytics`; the page shows byte for byte what was sent. (R8)
 **Running the service**

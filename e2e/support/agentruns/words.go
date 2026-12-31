@@ -16,6 +16,7 @@ import (
 // Spoke is what one turn of the agent was.
 type Spoke struct {
 	Words   string // what it said and called, and what each tool answered
+	Last    string // its last words alone, which are its answer
 	Session string // to go on with
 	Model   string
 	Tools   []string // all that it could call
@@ -79,7 +80,7 @@ func Hear(lines []byte) (Spoke, error) {
 				}
 			}
 		case "result":
-			ended = nil
+			ended, out.Last = nil, one.Result
 			if one.IsError || one.Subtype != "success" {
 				ended = fmt.Errorf("the agent ended with %q: %s", one.Subtype, one.Result)
 			}

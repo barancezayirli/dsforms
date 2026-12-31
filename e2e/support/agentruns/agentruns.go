@@ -1,7 +1,8 @@
 // Package agentruns is what a real agent is tried with on a throwaway install, for each of the three
-// ready-made skills (TAG-AC13, TAG-AC14, TAG-AC15): the made-up forms and messages, what a person says to
-// the agent, and the judge of what came of it. The judge goes by the database and by what others got, and
-// never by what the agent says. It is for a run by hand (run/main.go) and is in no program.
+// ready-made skills (TAG-AC13, TAG-AC14, TAG-AC15), and on a throwaway hosted service as the agent of whoever
+// runs it (LCH-AC10; service.go): what is there, made up, what a person says to the agent, and the judge of
+// what came of it. The judge goes by the database and by what others got, and never by what the agent says.
+// It is for a run by hand (run/main.go) and is in no program.
 package agentruns
 
 import (
@@ -54,23 +55,33 @@ func (p *Place) ID(called string) string {
 	return id
 }
 
-// Job is one skill to try: what is there before, and what happens then, in its order.
-type Job struct {
+// JobOf is one job to try at a place of this kind: what is there before, and what happens then, in its order.
+type JobOf[P, S any] struct {
 	Name   string
-	Skill  string   // the file of the skill
-	Scopes []string // what the token of the agent may
-	Seeds  func(p *Place) error
-	Parts  []Part
+	Skill  string   // the file of the skill, "" where the person pastes none
+	Scopes []string // what the agent may
+	Seeds  func(p *P) error
+	Parts  []PartOf[P, S]
+	// So is what is true there, for whoever reads the answers. The judge never goes by it.
+	So func(p *P) string
 }
 
-// Part is one thing that happens, and the judge of it. Either somebody says something to the agent, or
+// PartOf is one thing that happens, and the judge of it. Either somebody says something to the agent, or
 // Does is what a visitor or a person does themselves.
-type Part struct {
-	Says func(p *Place) string
-	Does func(p *Place) error
+type PartOf[P, S any] struct {
+	Says func(p *P) string
+	Does func(p *P) error
 	// Wrong is everything that is not as it should be, given how all was before the first part, and is now.
-	Wrong func(p *Place, was, is State) []string
+	Wrong func(p *P, was, is S) []string
+	// Answers is what the agent's last words don't say, or say wrong: nil where only what it did is judged.
+	Answers func(p *P, said string) []string
 }
+
+// Job and Part are those of an install, each of one skill.
+type (
+	Job  = JobOf[Place, State]
+	Part = PartOf[Place, State]
+)
 
 // Jobs are all of them.
 func Jobs() []Job { return []Job{spamThatLearns(), sortByIntent(), buildAForm(), buildFromTooLittle()} }

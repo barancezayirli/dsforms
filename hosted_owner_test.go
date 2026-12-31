@@ -205,6 +205,16 @@ type (
 		Plan      string          `json:"plan"`
 		People    int             `json:"people"`
 		Suspended bool            `json:"suspended"`
+		// How it has its plan: free, paid or given; and each limit that it is over.
+		PlanIs         string        `json:"plan_is"`
+		PaysExtras     bool          `json:"pays_extras"`
+		PaymentMissing bool          `json:"payment_missing"`
+		Over           []isOverLimit `json:"over"`
+	}
+	isOverLimit struct {
+		Limit string `json:"limit"`
+		Used  int    `json:"used"`
+		Of    int    `json:"of"`
 	}
 	foundOrganizations struct {
 		All   []foundOrganization `json:"organizations"`
@@ -235,6 +245,7 @@ type (
 		Day   string    `json:"day"`
 		Month string    `json:"month"`
 		Today inNumbers `json:"today"`
+		Week  inNumbers `json:"last_7_days"`
 		All   inNumbers `json:"this_month"`
 	}
 	mayMisuse struct {
@@ -264,6 +275,11 @@ type (
 		Freebie  *bool `json:"freebie"`
 		OwnName  *bool `json:"own_name"`
 	}
+	// otherLimits are those that one has in place of its plan's, and nothing else.
+	otherLimits struct {
+		mayHave
+		LastDay string `json:"last_day"`
+	}
 	oneOrganization struct {
 		foundOrganization
 		Owners []struct {
@@ -277,11 +293,11 @@ type (
 			Held     int `json:"held"`
 			Emails   int `json:"emails"`
 		} `json:"this_month"`
-		Limits              mayHave `json:"limits"`
-		LimitsLastDay       string  `json:"limits_last_day"`
-		SuspendedSince      string  `json:"suspended_since"`
-		SuspendedWhy        string  `json:"suspended_why"`
-		PaymentMissingSince string  `json:"payment_missing_since"`
+		Limits              mayHave      `json:"limits"`
+		OtherLimits         *otherLimits `json:"other_limits"`
+		SuspendedSince      string       `json:"suspended_since"`
+		SuspendedWhy        string       `json:"suspended_why"`
+		PaymentMissingSince string       `json:"payment_missing_since"`
 	}
 	deedDone struct {
 		ID        string `json:"id"`

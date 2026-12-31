@@ -1700,7 +1700,12 @@ export const ofTheService: ServiceState[] = [
     await heading(here.page, `Delete the account of ${member}?`);
   } },
   { name: 'a deletion that an agent asks for, of an only owner', template: 'service_delete.html', who: owner, drawn: 'service.delete.owner', act: async (here) => {
+    // It isn't asked for while they are an only owner, so they become one after the question.
+    const members = (query: string) => beside(join(here.hosted.folder, 'hosted', 'service.db'), (db) => { db.prepare(query).run(here.hosted.id(second), member); });
+    members("INSERT OR REPLACE INTO members (organization_id, user_id, role, since) SELECT ?, id, 'owner', '2027-01-01 00:00:00' FROM users WHERE username = ?");
     await asksToDelete(here, admin);
+    members('DELETE FROM members WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)');
+    await here.page.reload();
     await heading(here.page, `${second} needs an owner first`);
   } },
   { name: 'a deletion that an agent asks for, while a plan is paid', template: 'service_delete.html', who: owner, sells: sold, drawn: 'service.delete.paid', act: async (here) => {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -80,27 +81,63 @@ func (c Change) Check() error {
 	return nil
 }
 
-// setting is one of a Change: its name, whether it is said, and its number if it
-// is one that is said.
+// setting is one of a Change: its name, whether it is said, its number if it
+// is one that is said, and else its yes or no.
 type setting struct {
 	name   string
 	said   bool
 	number *int
+	is     *bool
 }
 
 // settings is every setting of a Change, always in the same order.
 func (c Change) settings() []setting {
-	number := func(name string, n *int) setting { return setting{name, n != nil, n} }
+	number := func(name string, n *int) setting { return setting{name: name, said: n != nil, number: n} }
+	yes := func(name string, is *bool) setting { return setting{name: name, said: is != nil, is: is} }
 	return []setting{
 		number("forms", c.Forms),
 		number("users", c.Users),
 		number("messages", c.Messages),
 		number("held days", c.HeldDays),
 		number("emails", c.Emails),
-		{name: "agents", said: c.Agents != nil},
-		{name: "twenty", said: c.Twenty != nil},
-		{name: "freebie", said: c.Freebie != nil},
-		{name: "own name", said: c.OwnName != nil},
+		yes("agents", c.Agents),
+		yes("twenty", c.Twenty),
+		yes("freebie", c.Freebie),
+		yes("own name", c.OwnName),
+	}
+}
+
+// Named is each setting that c says, by the name that it is given under, as "12 forms" or "agents false".
+func (c Change) Named() (all []string) {
+	for _, s := range c.settings() {
+		name := strings.ReplaceAll(s.name, " ", "_")
+		switch {
+		case s.number != nil:
+			all = append(all, strconv.Itoa(*s.number)+" "+name)
+		case s.is != nil:
+			all = append(all, name+" "+strconv.FormatBool(*s.is))
+		}
+	}
+	return all
+}
+
+// Without is what c says and other doesn't.
+func (c Change) Without(other Change) Change {
+	drop(&c.Forms, other.Forms)
+	drop(&c.Users, other.Users)
+	drop(&c.Messages, other.Messages)
+	drop(&c.HeldDays, other.HeldDays)
+	drop(&c.Emails, other.Emails)
+	drop(&c.Agents, other.Agents)
+	drop(&c.Twenty, other.Twenty)
+	drop(&c.Freebie, other.Freebie)
+	drop(&c.OwnName, other.OwnName)
+	return c
+}
+
+func drop[T any](from **T, said *T) {
+	if said != nil {
+		*from = nil
 	}
 }
 
