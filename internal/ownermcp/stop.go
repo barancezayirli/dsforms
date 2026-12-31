@@ -60,7 +60,8 @@ func wouldLose(lost *service.OtherLimitsError) error {
 			"only where the person you work for has said that these go.")
 	}
 	return refusal("It already has other limits: " + sqlfile.List(lost.Lost.Named()) + " until " + lost.LastDay.UTC().Format(time.DateOnly) +
-		". Name them again to keep them, or set drop_others.")
+		". Name them again to keep them, or set drop_others."+
+		" All of them then end on the last_day that you give: if that is another day, tell the person first.")
 }
 
 func (s *Server) stopTools(srv *mcp.Server) {

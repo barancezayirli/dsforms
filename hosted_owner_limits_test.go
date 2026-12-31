@@ -38,7 +38,8 @@ func (h *hosted) theirs(id string) (e service.Exception) {
 
 // wouldLose is what it is told of the limits that a call leaves out.
 func wouldLose(limits, until string) string {
-	return "It already has other limits: " + limits + " until " + until + ". Name them again to keep them, or set drop_others."
+	return "It already has other limits: " + limits + " until " + until + ". Name them again to keep them, or set drop_others." +
+		" All of them then end on the last_day that you give: if that is another day, tell the person first."
 }
 
 // TestALimitThatWouldBeLostIsRefused: each of the nine, by the name under which it is given again. Nothing is changed,
