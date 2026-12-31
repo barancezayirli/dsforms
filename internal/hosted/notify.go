@@ -100,7 +100,8 @@ func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
 
 // consentOf is how an address stands, as a page says it.
 func consentOf(to string, stands service.NoticeAddress, onItsWay, failed bool) handler.Consent {
-	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed}
+	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed,
+		AskAgain: stands.AskAgain, NeverAgain: stands.NeverAgain}
 }
 
 // EndedAmong is handler.AdminHandler.EndedAmong for one organization.
@@ -210,6 +211,9 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 		if !stands.Needs() || !again && (stands.SaidNo || stands.LinkOut || n.a.linkOnItsWay(sending)) {
 			return handler.NoLink, ""
 		}
+		if stands.NeverAgain || !stands.AskAgain.IsZero() {
+			return handler.NotAskedNow, to
+		}
 		organization, err = n.a.Store.Organization(n.organization)
 	}
 	if err != nil {
@@ -249,6 +253,8 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 	switch {
 	case errors.Is(err, service.ErrNoLinkDue):
 		return handler.NoLink, ""
+	case errors.Is(err, service.ErrNotAskedNow):
+		return handler.NotAskedNow, to
 	case errors.Is(err, service.ErrNoMoreLinks) && refused == handler.NoLink:
 		return handler.NoLink, ""
 	case errors.Is(err, service.ErrNoMoreLinks):

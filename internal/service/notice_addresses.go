@@ -108,14 +108,22 @@ func (m *Main) NoticeAddresses(organization string, keys []string) (map[string]N
 	return out, nil
 }
 
-// keptLink is the newest link as its row has it.
+// How often an address that said no is asked: the time between two links, and how many in all.
+const (
+	betweenAsking = 24 * time.Hour
+	askedAfterNo  = 3
+)
+
+// keptLink is the newest link as its row has it, and the links counted since the no.
 type keptLink struct {
 	hash  sql.NullString
 	until sql.NullTime
+	asked int
+	at    sql.NullTime // when the last of those was
 }
 
 // noticeColumns are what scanNotice reads of a row.
-const noticeColumns = "said_yes, link_hash, until, sent_hash, said_no"
+const noticeColumns = "said_yes, link_hash, until, sent_hash, said_no, asked_since_no, asked_at"
 
 // scanNotice reads a row of an address, after what stands before those columns. A link is out
 // that still works and was handed over, or may have been. No row is an address of which nothing
@@ -123,11 +131,15 @@ const noticeColumns = "said_yes, link_hash, until, sent_hash, said_no"
 func scanNotice(scan func(into ...any) error, now time.Time, before ...any) (a NoticeAddress, link keptLink, err error) {
 	var said, no sql.NullTime
 	var sent sql.NullString // the hash of the link that was handed over
-	err = scan(append(before, &said, &link.hash, &link.until, &sent, &no)...)
+	err = scan(append(before, &said, &link.hash, &link.until, &sent, &no, &link.asked, &link.at)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, keptLink{}, nil
 	}
 	a.SaidYes, a.SaidNo, a.LinkOut = said.Time, no.Valid, link.hash.String != "" && link.hash == sent && link.until.Time.After(now)
+	a.NeverAgain = a.SaidNo && link.asked >= askedAfterNo
+	if again := link.at.Time.Add(betweenAsking); a.SaidNo && !a.NeverAgain && link.at.Valid && again.After(now) {
+		a.AskAgain = again
+	}
 	return a, link, err
 }
 
@@ -160,13 +172,15 @@ var (
 // NewNoticeLink keeps a new link for an address, as Written gives it, in place of the one
 // before. With again false none is made while one is out, or after a no. take is asked in the same write,
 // once a link is due, for one of the emails that the address gets; back gives it back where
-// the link is not kept.
+// the link is not kept. A link after a no is counted in that write, so that of two at one moment
+// the second finds it, and one whose sending is never heard of stays counted.
 func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bool, take func() (back func(), ok bool)) (link NoticeLink, err error) {
 	raw, hash, err := access.NewLink()
 	if err != nil {
 		return link, failed("make a notice link", err)
 	}
 	var was keptLink
+	var counted any // the moment noted, where this link was counted
 	back := func() {}
 	err = m.write(func(tx *sql.Tx) error {
 		if err := stays(tx, organization); err != nil {
@@ -185,6 +199,9 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 		if !a.Needs() || (a.LinkOut || a.SaidNo) && !again {
 			return ErrNoLinkDue
 		}
+		if a.NeverAgain || !a.AskAgain.IsZero() {
+			return ErrNotAskedNow
+		}
 		taken, ok := take()
 		if !ok {
 			return ErrNoMoreLinks
@@ -193,10 +210,16 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 		_, err := tx.Exec("INSERT INTO notice_addresses (organization_id, email, link_hash, until) VALUES (?, ?, ?, ?) "+
 			"ON CONFLICT (organization_id, email) DO UPDATE SET link_hash = excluded.link_hash, until = excluded.until",
 			organization, key, hash, dbconn.Timestamp(until))
+		if err != nil || !a.SaidNo {
+			return err
+		}
+		counted = dbconn.Timestamp(m.now())
+		_, err = tx.Exec("UPDATE notice_addresses SET asked_since_no = ?, asked_at = ? WHERE organization_id = ? AND email = ?",
+			was.asked+1, counted, organization, key)
 		return err
 	})
 	switch {
-	case errors.Is(err, ErrNoLinkDue), errors.Is(err, ErrNoMoreLinks):
+	case errors.Is(err, ErrNoLinkDue), errors.Is(err, ErrNotAskedNow), errors.Is(err, ErrNoMoreLinks):
 		return link, err
 	case err != nil:
 		back()
@@ -213,13 +236,24 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 		return nil
 	}
 	link.Undo = func() error {
-		var beforeUntil any
-		if was.until.Valid {
-			beforeUntil = dbconn.Timestamp(was.until.Time)
+		moment := func(t sql.NullTime) any {
+			if !t.Valid {
+				return nil
+			}
+			return dbconn.Timestamp(t.Time)
 		}
-		// Only while it is still the newest.
-		if _, err := m.db.Exec("UPDATE notice_addresses SET link_hash = ?, until = ? WHERE organization_id = ? AND email = ? AND link_hash = ?",
-			was.hash, beforeUntil, organization, key, hash); err != nil {
+		err := m.write(func(tx *sql.Tx) error {
+			// Only while it is still the newest. A no has ended it, and brings none back.
+			if _, err := tx.Exec("UPDATE notice_addresses SET link_hash = ?, until = ? WHERE organization_id = ? AND email = ? AND link_hash = ?",
+				was.hash, moment(was.until), organization, key, hash); err != nil || counted == nil {
+				return err
+			}
+			// Its count goes back also then, but not over that of a later link or of a yes.
+			_, err := tx.Exec("UPDATE notice_addresses SET asked_since_no = ?, asked_at = ? WHERE organization_id = ? AND email = ? "+
+				"AND asked_since_no = ? AND asked_at = ?", was.asked, moment(was.at), organization, key, was.asked+1, counted)
+			return err
+		})
+		if err != nil {
 			return failed("take back a notice link", err)
 		}
 		return nil
@@ -250,7 +284,8 @@ func (m *Main) LookAtNoticeLink(raw string) (q NoticeQuestion, err error) {
 func (m *Main) SayYes(raw string) (organization, email string, err error) {
 	now := dbconn.Timestamp(m.now())
 	err = m.write(func(tx *sql.Tx) error {
-		return tx.QueryRow("UPDATE notice_addresses SET said_yes = ?, said_no = NULL, link_hash = NULL, until = NULL, sent_hash = NULL "+
+		return tx.QueryRow("UPDATE notice_addresses SET said_yes = ?, said_no = NULL, asked_since_no = 0, asked_at = NULL, "+
+			"link_hash = NULL, until = NULL, sent_hash = NULL "+
 			"WHERE link_hash = ? AND until > ? RETURNING organization_id, email", now, access.LinkHash(raw), now).Scan(&organization, &email)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
