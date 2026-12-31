@@ -280,6 +280,13 @@ func (q *Queries) Asked() int {
 	return q.n
 }
 
+// Begun says whether one of the queries that Asked counts is one of whoever has this in their name, as Who has it.
+func (q *Queries) Begun(by string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return slices.ContainsFunc(q.who, func(one string) bool { return strings.Contains(one, by) })
+}
+
 // Wait has every new connection wait that many milliseconds for its turn to write.
 func (q *Queries) Wait(ms int) {
 	q.mu.Lock()
