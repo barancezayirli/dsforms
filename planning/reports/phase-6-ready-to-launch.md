@@ -62,7 +62,8 @@ Each task had a strict review before.
 - **GitHub** runs all of it on the last commit, with the tests that watch for two things at once, the long tests, and the share of the code that the tests reach. The phase is merged only when that run is green.
 
 GitHub's first long run on the fixes had seven red parts of 99. In one the program had become slower: a very large email took several times as long to write, which is mended. The others were the tests' own: three parts were too much for
-their time, one measured a second under a watch that makes everything many times slower, one could not live through the last day of a month, and two ran out of a minute or were cut off by a stop on a slow computer.
+their time, one measured a second under a watch that makes everything many times slower, one could not live through the last day of a month, and two ran out of a minute or were cut off by a stop on a slow computer. The second long run had
+every test green; only a helper of the tests, which never ships, was asked for a share of tested lines, and is now left out like the others.
 
 GitHub's run before the end's fixes had three red jobs of 65, none of them the program's fault: a slow disk was taken for a command that hangs, a slow computer cut a night's comparison short, and two tests of GitHub's own setup knew an old number
 of parts. The last one also showed that the check of the coverage would have read 57 of 64 parts. All are mended.
