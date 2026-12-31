@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -23,11 +22,7 @@ func Written(typed string) (key string, ok bool) {
 	if err != nil || !utf8.ValidString(address) { // the database wouldn't find such a one again
 		return "", false
 	}
-	key = sender.Folded(sender.WithoutDot(address))
-	if !sender.PlainDomain(key[strings.LastIndex(key, "@")+1:]) { // it would be a way round a no
-		return "", false
-	}
-	return key, true
+	return sender.Folded(sender.WithoutDot(address)), true
 }
 
 // NoticeAddress is how an address stands with an organization.

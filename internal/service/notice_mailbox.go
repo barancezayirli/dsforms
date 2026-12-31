@@ -22,11 +22,10 @@ func init() {
 	})
 }
 
-// mailbox is sender.Mailbox of an address whose domain is written as it is called: one beyond
-// ASCII has two spellings, and Written takes no other.
+// mailbox is sender.Mailbox of an address with its domain as it is looked up, however it is written.
 func mailbox(address string) string {
 	at := strings.LastIndex(address, "@") + 1
-	return sender.Mailbox(address[:at] + sender.CalledDomain(sender.LowerDomain(address[at:])))
+	return sender.Mailbox(address[:at] + sender.LookedUp(address[at:]))
 }
 
 // saidNoInMailbox is SQL that picks the rows of the organization ?1 that said no, of the mailbox

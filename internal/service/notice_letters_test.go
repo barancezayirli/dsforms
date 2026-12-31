@@ -8,25 +8,24 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 )
 
-// spellings are those of one mailbox whose domain is beyond ASCII.
+// spellings are those of one mailbox, however its domain is written: the internet reads each as the
+// first (UTS 46). A new version of Go that reads one otherwise is seen here.
 var spellings = map[string][]string{
-	"with ü":     {"sales@bücher.example", "sales@xn--bcher-kva.example", "sales+jobs@bücher.example"},
-	"in Russian": {"sales@почта.example", "sales@xn--80a1acny.example", "sales+jobs@xn--80a1acny.example"},
+	"with ü": {"sales@bücher.example", "sales@xn--bcher-kva.example", "sales+jobs@bücher.example", "sales@bu\u0308cher.example", "sales@\uff42ücher.example",
+		"sales@bücher\u3002example", "sales@bü\u00adcher.example"},
+	"at Gmail": {"jane.doe@gmail.com", "janedoe@\uff47mail.com", "jane.doe@gmail\uff0ecom", "janedoe+a@\U0001d420mail.com", "janedoe@g\u00admail.com", "janedoe@\u24d6mail.com",
+		"janedoe@g\ufe0fmail.com", "janedoe@g\u200bmail.com", "janedoe@\uff47ooglemail.com"},
+	"in Russian":  {"sales@почта.example", "sales@xn--80a1acny.example", "sales+jobs@xn--80a1acny.example"},
+	"in Japanese": {"sales@データ.example", "sales@\uff83\uff9e\uff70\uff80.example", "sales@\u30c6\u3099ータ.example"},
 }
 
-// TestADomainInOtherLettersIsNoAddress: the internet reads each as a plain one, which may have said no.
-func TestADomainInOtherLettersIsNoAddress(t *testing.T) { // LCH-R19
+// TestARealDomainIsAnAddress, in whatever letters people have one.
+func TestARealDomainIsAnAddress(t *testing.T) { // LCH-R19, ORG-R20
 	t.Parallel()
-	for _, plain := range []string{"jane@gmail.com", "jane@bücher.example", "jane@BÜCHER.example", "jane@xn--bcher-kva.example", "jane@straße.example", "jane@łódź.example",
-		"jane@việt.example", "jane@почта.example", "jane@ελλάδα.example", "jane@例え.example", "jane@データ.example", "jane@मेल.example", "jane@한국.example", "jane@بريد.example"} {
-		if _, ok := service.Written(plain); !ok {
-			t.Errorf("LCH-R19 %s is no address, want one", plain)
-		}
-	}
-	for _, odd := range []string{"\uff47mail.com", "\uff27mail.com", "gmail\uff0ecom", "gmail\u3002com", "gmail\uff61com", "\U0001d420mail.com", "\u24d6mail.com", "g\u00admail.com",
-		"g\u200bmail.com", "gma\u2071l.com", "gmai\u02e1.com", "\u1d4dmail.com", "gma\u2170l.com", "bu\u0308cher.example", "\ufb01sch.example", "bo\u017f.example", "\U0001f1e6b.example", "x\u00b2.example"} {
-		if key, ok := service.Written("jane@" + odd); ok {
-			t.Errorf("LCH-R19 jane@%+q is the address %+q, want none", odd, key)
+	for _, real := range []string{"gmail.com", "bücher.example", "xn--bcher-kva.example", "straße.example", "łódź.example", "paral·lel.example", "nərgiz.example", "ɔɛ.example",
+		"việt.example", "почта.example", "ελλάδα.example", "データ.example", "ス・ト.example", "मेल.example", "한국.example", "بريد.example", "نامه\u200cای.example", "צה״ל.example", "i❤.example"} {
+		if _, ok := service.Written("jane@" + real); !ok {
+			t.Errorf("LCH-R19 jane@%s is no address, want one", real)
 		}
 	}
 }

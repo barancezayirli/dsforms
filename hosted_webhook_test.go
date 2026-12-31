@@ -447,6 +447,7 @@ func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28, ACT-AC49
 		"internal/reach/guard.go":                          "it is the guard",
 		"internal/mail/smtp.go":                            "it calls the mail server, which whoever runs the program chose",
 		"internal/usage/send.go":                           "it calls OpenPanel, which whoever runs the service chose in its settings",
+		"internal/sender/lookedup.go":                      "it asks net/http how a name is looked up, and whoever is to connect for it calls nobody",
 		"internal/screen/internal/score/maketable/main.go": "it is a tool, and no part of the program",
 	}
 	// It has a guard of its own, and may reach out through that alone. It asks one address, which
