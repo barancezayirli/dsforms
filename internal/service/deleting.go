@@ -8,13 +8,15 @@ import (
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
+// theirsAlone is of an organization o that has nobody but the person ?1 as an owner.
+const theirsAlone = "EXISTS (SELECT 1 FROM members WHERE organization_id = o.id AND user_id = ?1 AND role = 'owner') " +
+	"AND NOT EXISTS (SELECT 1 FROM members WHERE organization_id = o.id AND user_id <> ?1 AND role = 'owner')"
+
 // OnlyOwnerOf are the organizations that have nobody but this person as an owner, by name:
 // while there is one, their account stays.
 func (m *Main) OnlyOwnerOf(userID string) ([]Organization, error) {
-	out, err := dbconn.All(m.db, scanOrganization, "SELECT "+organizationColumns+` FROM organizations o
-WHERE EXISTS (SELECT 1 FROM members WHERE organization_id = o.id AND user_id = ?1 AND role = 'owner')
-    AND NOT EXISTS (SELECT 1 FROM members WHERE organization_id = o.id AND user_id <> ?1 AND role = 'owner')
-ORDER BY name COLLATE NOCASE, id`, userID)
+	out, err := dbconn.All(m.db, scanOrganization, "SELECT "+organizationColumns+
+		" FROM organizations o WHERE "+theirsAlone+" ORDER BY name COLLATE NOCASE, id", userID)
 	if err != nil {
 		return nil, fmt.Errorf("list whose only owner this is: %w", err)
 	}

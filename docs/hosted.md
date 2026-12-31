@@ -322,6 +322,18 @@ agent was let in:
 | Stop and start | `suspend_organization`, `restore_organization`, `set_limits` |
 | Ask to delete | `ask_to_delete` |
 
+The agent is told to suspend, restore or change only an organization that you have named,
+and to list and ask where you leave that open.
+
+`find_organizations` searches names and members' emails. It also finds the organization
+that a form is of, by the form's id or its whole address, and those alone that use more
+than a limit of theirs (held messages count toward none). It and `get_organization` say
+how the plan is had: free, paid or given; whether something is paid beside it; and what
+the organization is over. A deleted form is only said to be deleted.
+`get_organization` has the limits that were set apart from the plan in `other_limits`.
+`service_status` counts today, the last 7 days and this month. `look_for_misuse` names an
+organization for its held messages only where half or more of at least 10 were held.
+
 No tool returns what is in a message, or the address of somebody who sent one. Names
 and emails that somebody else typed are marked as such for the agent. Suspending and
 restoring are the same as [by command](#suspending-an-organization), and the reason is
@@ -337,7 +349,8 @@ No tool deletes anything. `ask_to_delete` answers with the address of a page, op
 day, where you delete the organization or the account with your password, or keep it.
 Only you can open it. The page says what goes with it and who owns it. The deletion goes
 as when its owner does it: what is paid has to be cancelled first, unless the organization
-is suspended, and the account of an only owner stays. The owners, or the person, are sent
+is suspended, and the account of an only owner is not asked for: the agent is told which
+organizations come first. The owners, or the person, are sent
 your reason by email. The terms promise the owners notice before you delete their
 organization: write to them first.
 

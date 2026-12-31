@@ -52,14 +52,14 @@ type setLimitsOut struct {
 func (s *Server) stopTools(srv *mcp.Server) {
 	change := mcpserver.Mutating()
 	add(srv, "suspend_organization", "Suspend an organization: it takes in nothing, sends nothing and is charged "+
-		"nothing until it is restored. Nothing of it is deleted. Its owners are sent the reason by email.", change,
+		"nothing until it is restored. Nothing of it is deleted. Its owners are sent the reason by email."+inShort, change,
 		func(ctx context.Context, in suspendIn) (deedOut, error) {
 			use := callOf(ctx)
 			changed, err := s.main.Suspend(in.ID, in.Reason, use.by)
 			use.logged = wrote(err)
 			return deedOut{ID: in.ID, Changed: changed, Suspended: true}, err
 		})
-	add(srv, "restore_organization", "Open a suspended organization again, as it was.", change,
+	add(srv, "restore_organization", "Open a suspended organization again, as it was."+inShort, change,
 		func(ctx context.Context, in oneIn) (deedOut, error) {
 			use := callOf(ctx)
 			changed, err := s.main.Restore(in.ID, use.by)
@@ -67,12 +67,12 @@ func (s *Server) stopTools(srv *mcp.Server) {
 			return deedOut{ID: in.ID, Changed: changed}, err
 		})
 	add(srv, "set_limits", "Set other limits for an organization than usual, until a last day. It replaces the other limits "+
-		"that were set before. To end them early, set them again with a new last day.", change,
+		"that were set before. To end them early, set them again with a new last day. Give only the limits that are meant to "+
+		"differ from the plan: get_organization has those of its own apart, in other_limits."+inShort, change,
 		func(ctx context.Context, in setLimitsIn) (setLimitsOut, error) {
 			use := callOf(ctx)
 			to := in.Limits
-			asked := plan.Change{Forms: to.Forms, Users: to.Users, Messages: to.Messages, HeldDays: to.HeldDays,
-				Emails: to.Emails, Agents: to.Agents, Twenty: to.Twenty, Freebie: to.Freebie, OwnName: to.OwnName}
+			asked := plan.Change(to)
 			last, err := time.Parse(time.DateOnly, in.LastDay)
 			switch {
 			case err != nil || !last.After(s.now().UTC()):

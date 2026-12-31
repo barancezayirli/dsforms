@@ -594,6 +594,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/tokens.go disconnect":     held + ", by loggedUser, and the app by its id",
 		"internal/handler/oauth.go logDecision":     held + ", by loggedUser; of an agent that runs the service the ids alone",
 		"hosted_owner.go mountOwner":                data,
+		"internal/ownermcp/ask.go askTools":         "names of organizations in a refusal that the agent is answered, quoted; told writes no refusal of ours into the log",
 		"internal/hosted/asked_page.go delete":      data + ", or why the password could not be asked, by ids",
 		"internal/hosted/account.go TellOfAgent":    "that the owner was not told of an agent, by the ids; the reason without its addresses (mail)",
 		"internal/hosted/limits.go SendFailed":      data + ", by the id of the organization",

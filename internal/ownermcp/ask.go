@@ -30,11 +30,16 @@ type askOut struct {
 func (s *Server) askTools(srv *mcp.Server) {
 	add(srv, askToDelete, "Ask for the deletion of an organization or of an account. Nothing is deleted by this: it "+
 		"prepares the question and gives the address of its page. Give that address to the person you work for, who says "+
-		"yes there with their password, or no. The question is open for a day.", mcpserver.Mutating(),
+		"yes there with their password, or no. The question is open for a day. The account of an only owner can't be "+
+		"asked for before their organizations.", mcpserver.Mutating(),
 		func(ctx context.Context, in askIn) (askOut, error) {
 			use := callOf(ctx)
 			q, err := s.main.AskDeletion(in.What, in.ID, in.Reason, use.by)
 			use.logged = wrote(err)
+			var only *service.OnlyOwnerError
+			if errors.As(err, &only) {
+				err = goesFirst(only)
+			}
 			if errors.Is(err, service.ErrNotFound) {
 				err = refusal("there is no such organization or account")
 			}

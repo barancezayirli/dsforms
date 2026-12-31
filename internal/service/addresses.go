@@ -73,6 +73,9 @@ const markGone = "UPDATE addresses SET gone = ? WHERE id = ? AND organization_id
 // formsThere counts the forms of an organization that are not gone: the organization, AForm.
 const formsThere = "SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0"
 
+// formsOfEach is formsThere of an organization o, as a part of a query of many: AForm.
+const formsOfEach = "(SELECT COUNT(*) FROM addresses WHERE organization_id = o.id AND kind = ? AND gone = 0)"
+
 // formsOf is how many forms an organization has, as formsThere counts them.
 func formsOf(queryRow func(string, ...any) *sql.Row, organization string) (n int, err error) {
 	err = queryRow(formsThere, organization, AForm).Scan(&n)

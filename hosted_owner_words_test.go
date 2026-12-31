@@ -153,7 +153,7 @@ func TestAnOrganizationIsFoundByAFormOfIts(t *testing.T) { // LCH-R10, LCH-AC10
 		"zz-form-9": h.acme, "zz-form-99": h.box, " zz-form-9\n": h.acme,
 		site + "/f/zz-form-9": h.acme, site + "/f/zz-form-99": h.box, site + "/f/zz-form-9/": h.acme, site + "/f/zz-form-9/form": h.acme, site + "/f/zz-form-9/thanks": h.acme,
 		site + "/f/zz-form-9?email=a@b.example": h.acme, site + "/f/zz-form-9/form?embed=1&x=/f/zz-form-99": h.acme, site + "/f/zz-form-9/form#top": h.acme,
-		"HTTPS://" + strings.ToUpper(host) + "/f/zz-form-9": h.acme, "http://" + host + "/f/zz-form-9/form": h.acme,
+		"HTTPS://" + strings.ToUpper(host) + "/f/zz-form-9": h.acme, host + "/f/zz-form-9/form": h.acme, "http://" + host + "/f/zz-form-9/form": h.acme,
 	} {
 		var f foundOrganizations
 		g.uses("find_organizations", map[string]any{"form": form}, &f)

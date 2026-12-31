@@ -62,6 +62,31 @@ var (
 
 var noQuestion = missing("no such question")
 
+// mostFirst is how many organizations are named that go before an account.
+const mostFirst = 10
+
+// OnlyOwnerError is ErrLastOwner with what has to be deleted, or get another owner, before the account: the
+// first of those by name, and how many more there are. One that is being deleted is none of them.
+type OnlyOwnerError struct {
+	First []Organization // the id and the name of each
+	More  int
+}
+
+func (*OnlyOwnerError) Error() string { return "they are the only owner of an organization" }
+func (*OnlyOwnerError) Unwrap() error { return ErrLastOwner }
+
+// onlyOwner is what an account can't be asked for, nil where nothing stands in the way.
+func onlyOwner(tx *sql.Tx, account string) (*OnlyOwnerError, error) {
+	var all int
+	first, err := dbconn.All(tx, func(sc dbconn.RowScanner) (o Organization, err error) { return o, sc.Scan(&o.ID, &o.Name, &all) },
+		"SELECT o.id, o.name, COUNT(*) OVER () FROM organizations o WHERE o.leaving_at IS NULL AND "+theirsAlone+
+			" ORDER BY o.name COLLATE NOCASE, o.id LIMIT ?2", account, mostFirst)
+	if err != nil || len(first) == 0 {
+		return nil, err
+	}
+	return &OnlyOwnerError{First: first, More: all - len(first)}, nil
+}
+
 // there is the query of whether something of this kind can be deleted, and is there.
 var there = map[string]string{
 	AskOrganization: "SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL)",
@@ -70,7 +95,8 @@ var there = map[string]string{
 
 // AskDeletion notes that somebody's agent asks for a deletion, and gives the question. Nothing is deleted by
 // it. Asked again while it is open it is the same question with the newer reason, and its time is not longer.
-// What it refuses has its line in the log too: ErrNotFound, ErrNotAskable, or what ReasonToTell says.
+// What it refuses has its line in the log too: ErrNotFound, ErrNotAskable, what ReasonToTell says, or an
+// *OnlyOwnerError for the account of an only owner.
 func (m *Main) AskDeletion(what, about, reason string, by By) (q Asked, err error) {
 	why, told := ReasonToTell(reason)
 	var no error // why nothing is asked for, which is in the log too
@@ -95,6 +121,15 @@ func (m *Main) AskDeletion(what, about, reason string, by By) (q Asked, err erro
 				subject, end, no = about, EndRefused, told
 			default:
 				subject = about
+				if what == AskAccount {
+					first, err := onlyOwner(tx, about)
+					if err != nil {
+						return err
+					}
+					if first != nil {
+						end, no = EndRefused, first
+					}
+				}
 			}
 		}
 		if end == EndDone {
