@@ -109,8 +109,8 @@ export function wordsOfTheService(of: (file: string) => boolean): string[] {
 }
 
 /** The titles of the pages that are written in internal/hosted, each of a state of its own, with what else stands on their lines. */
-export function titlesOfTheService(): string[] {
-  const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go')).flatMap((f) => text(f).split('\n'));
+export function titlesOfTheService(of: (file: string) => boolean = () => true): string[] {
+  const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go') && of(f)).flatMap((f) => text(f).split('\n'));
   return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line) && !line.includes('handler.Question{')).flatMap(quotedOn).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
 }
 

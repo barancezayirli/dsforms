@@ -523,7 +523,8 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"Warned", "Seconds", "DeletedAt", "Sold", "ServiceLog", "GetUserByUsername", "CheckPassword",
 	"FirstMessage", "InForceAndFirst", "Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched",
 	"ToldOfTerms", "AnnouncementsDue", "AnnouncedTo", "PaidNight",
-	"HowItIs", "OrganizationThere", "ServiceOwner"} // numbers alone, a yes or no, and an account
+	"HowItIs", "OrganizationThere", "ServiceOwner", // numbers alone, a yes or no, and an account
+	"Question", "AccountThere", "LettersOfDeletions"} // a question by its id, an account, and whom to write to
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.

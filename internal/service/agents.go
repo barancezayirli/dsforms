@@ -77,6 +77,14 @@ func logLine(to dbconn.ExecQuerier, at time.Time, by By, did, about, end string)
 		dbconn.Timestamp(at), by.Person, by.Agent, did, about, end)
 }
 
+// AccountThere says whether an id is that of an account.
+func (m *Main) AccountThere(id string) (is bool, err error) {
+	if err := m.db.QueryRow(there[AskAccount], id).Scan(&is); err != nil {
+		return false, fmt.Errorf("whether there is an account: %w", err)
+	}
+	return is, nil
+}
+
 // OrganizationThere says whether an id is that of an organization, also of one that is being deleted.
 func (m *Main) OrganizationThere(id string) (there bool, err error) {
 	if err := m.db.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ?)", id).Scan(&there); err != nil {

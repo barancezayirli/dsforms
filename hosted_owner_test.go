@@ -28,14 +28,14 @@ const (
 	// Where the owner's agent is told how to ask to be let in (RFC 9728, RFC 8414).
 	ownersResource, ownersServer = "/.well-known/oauth-protected-resource/service/mcp", "/.well-known/oauth-authorization-server/service"
 
-	// The three rights. The third has no tool yet: T68.
+	// The three rights. With the third an agent asks, and a person deletes (hosted_owner_delete_test.go).
 	mayLook, mayStop, mayAskToDelete = "look", "stop", "ask_to_delete"
 )
 
 func withOwner(d *hostedDeps) { d.cfg.Hosted.Owner = whoRunsIt }
 
 // ownersAddresses are all there are for the owner's agent, but for its tools.
-var ownersAddresses = []string{forTheOwner + "/mcp", forTheOwner + approving, forTheOwner + "/oauth/token", forTheOwner + "/oauth/register", ownersResource, ownersServer, forTheOwner + "/apps/zz-app/disconnect"}
+var ownersAddresses = []string{forTheOwner + "/mcp", forTheOwner + approving, forTheOwner + "/oauth/token", forTheOwner + "/oauth/register", ownersResource, ownersServer, forTheOwner + "/apps/zz-app/disconnect", forTheOwner + "/deletions/zz-deletion"}
 
 // ownersAgent is an app that the owner has let run the service, and what it was given.
 type ownersAgent struct {

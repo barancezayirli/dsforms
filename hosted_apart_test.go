@@ -274,6 +274,7 @@ var callsOf = map[string][]call{
 	"* /service/oauth/register":                           {{no: ofTheOwner}},
 	"* /service/oauth/token":                              {{no: ofTheOwner}},
 	"* /service/apps/{id}/disconnect":                     {{path: "/service/apps/<app>/disconnect", idle: ofTheOwner}},
+	"* /service/deletions/{id}":                           {{no: ofTheOwner}},
 	"* /.well-known/oauth-protected-resource/service/mcp": {{no: ofTheOwner}},
 	"* /.well-known/oauth-authorization-server/service":   {{no: ofTheOwner}},
 	"GET /oauth/authorize":                                {{path: "{question}", no: "what an app asks names no organization"}},

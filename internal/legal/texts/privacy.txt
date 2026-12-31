@@ -71,11 +71,11 @@ We also give data to an authority or a court when the law makes us. If we may, w
 **Your data can be kept and worked on in another country than yours,** where other laws apply and authorities may ask for it. We choose companies that promise in writing to protect it as we do.
 
 ## How long we keep it
-- **Your account:** until you delete it. One whose email address was never confirmed goes by itself after its link has ended.
+- **Your account:** until you delete it. One whose email address was never confirmed goes by itself after its link has ended. If we delete it and can't reach you about it by email, we keep your address and the reason for up to {{.LetterDays}} days, so that we can tell you.
 - **Messages and sign-ups:** until your organization deletes them. We don't delete them by age.
 - **Held as spam:** as many days as your plan says. **Over a limit:** one month.
 - **A finished export:** {{.ExportDays}} days.
-- **An organization that is deleted:** at once out of reach, and gone from our databases as soon as its payments are closed, usually the same day. We keep a number that says it was deleted.
+- **An organization that is deleted:** at once out of reach, and gone from our databases as soon as its payments are closed, usually the same day. We keep a number that says it was deleted. If we delete it and can't reach you about it by email, we keep your address, the name and the reason for up to {{.LetterDays}} days, so that we can tell you.
 - **What was paid:** as long as tax law asks for it. Most of that is at Stripe.
 - **Our copies for emergencies:** about {{.BackupDays}} days: the next copy after that removes them. What you delete is still in them for that long, and we use them only to put the service back. If we put one back for an organization, what it had just before is kept aside for no longer than that, too.
 - **Lines in our logs:** {{.LogDays}} days.

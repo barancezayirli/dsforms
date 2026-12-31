@@ -546,10 +546,8 @@ func (b *Background) sendDeeds(lines []service.LogLine) error {
 				continue
 			}
 			name := "suspension/" + strconv.FormatInt(l.ID, 10) + "/" + one.UserID
-			if !b.once(name, func() bool {
-				return b.claimed(name+"/sending", func() bool {
-					return b.send("the email of a suspension", one.Email, e, "organization "+l.About+" person "+one.UserID)
-				})
+			if !b.onceInGaps(name, func() bool {
+				return b.send("the email of a suspension", one.Email, e, "organization "+l.About+" person "+one.UserID)
 			}) {
 				behind[to] = true
 			}

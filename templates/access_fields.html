@@ -39,7 +39,7 @@
       {{range .Forms}}
       <label class="field-pick">
         <input type="checkbox" name="form_ids" value="{{.ID}}" {{if index $.TickedForms .ID}}checked{{end}}{{if $.FormsError}} aria-invalid="true" aria-describedby="forms-error"{{end}}>
-        <span dir="auto">{{.Name}}</span>
+        <span dir="auto">{{breakable .Name}}</span>
       </label>
       {{end}}
     {{else if .FormsUnavailable}}

@@ -67,7 +67,7 @@ var whatGoesOn = map[string][]string{
 	"somebody ends the emails that they get, or says that they want none": {"GET /notify/{secret}", "POST /notify/{secret}", "GET /notify/end/{key}", "POST /notify/end/{key}"},
 	"an invite is of a person, who sees the closed page then":             {"GET /invite", "POST /invite", "GET /invite/{secret}"},
 	"whoever runs the service has an agent, whatever organization is suspended": {"* /service/mcp", "* /service/oauth/authorize", "* /service/oauth/register", "* /service/oauth/token",
-		"* /service/apps/{id}/disconnect", "* /.well-known/oauth-protected-resource/service/mcp", "* /.well-known/oauth-authorization-server/service"},
+		"* /service/apps/{id}/disconnect", "* /service/deletions/{id}", "* /.well-known/oauth-protected-resource/service/mcp", "* /.well-known/oauth-authorization-server/service"},
 	"an app is refused where it asks for something": {"* /.well-known/oauth-protected-resource", "* /.well-known/oauth-protected-resource/mcp", "* /.well-known/oauth-authorization-server", "* /oauth/register", "* /oauth/token"},
 }
 
