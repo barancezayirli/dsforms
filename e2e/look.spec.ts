@@ -6,6 +6,7 @@ import { pages, type PageEntry } from './support/pages.ts';
 import { readPage, themeOf } from './support/read.ts';
 import { seed, type Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
+import { inBothLooks } from './support/state.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 import { today } from './support/today.ts';
 import type { Locator, Page } from '@playwright/test';
@@ -115,10 +116,9 @@ test.describe('the frame around every page', () => {
       for (const size of [phone, wide]) {
         await page.setViewportSize(size);
         await openMenu(page);
-        for (const colorScheme of ['dark', 'light'] as const) {
-          await page.emulateMedia({ colorScheme });
+        await inBothLooks(page, async () => {
           await expectAccessible(page, { except: 'main' });
-        }
+        });
       }
     });
 

@@ -1,9 +1,11 @@
 import type { Page } from '@playwright/test';
-import { buttonsOutOfCard, desk, expectAccessible, expectNoSidewaysScroll, narrow, phone, reasonOutOfSight, twiceTheLetters } from './support/expect.ts';
+import { buttonsOutOfCard, desk, expectAccessible, narrow, phone, reasonOutOfSight, twiceTheLetters } from './support/expect.ts';
 import { expect, passphrase, test, two, type Hosted } from './support/hosted.ts';
 import { button, field, heading, main, says } from './support/parts.ts';
-import { tabInto, tabTo, themeOf } from './support/read.ts';
-import { asksToDelete, asksToRunIt, deletesIt } from './support/service-pages.ts';
+import { asksToRunIt } from './support/question.ts';
+import { tabInto, tabTo } from './support/read.ts';
+import { asksToDelete, deletesIt } from './support/service-pages.ts';
+import { asACard } from './support/state.ts';
 
 // Whoever runs the hosted service says yes or no to a deletion that their agent asks for, in a browser (T68 of phase 6;
 // service.delete). Who may see the page, and what goes, is tested in hosted_owner_delete_test.go and
@@ -21,25 +23,12 @@ test('LCH-AC12, service.delete: at three widths, light and dark, the page is as 
   await asksToDelete({ page, hosted }, 'Acme');
   await heading(page, 'Delete Acme?');
   await expect(page.locator('nav'), 'it stands alone, without the menu').toHaveCount(0);
-  const looks = async (state: string) => {
-    for (const size of [narrow, phone, desk]) {
-      await page.setViewportSize(size);
-      for (const colorScheme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme });
-        await test.step(`${state}, ${size.width} px, ${colorScheme}`, async () => {
-          expect(await themeOf(page)).toBe(colorScheme);
-          await expectNoSidewaysScroll(page);
-          await expectAccessible(page);
-          const card = (await page.locator('.bare .card').boundingBox())!;
-          expect(card.width, 'the card is drawn 520 px wide').toBeLessThanOrEqual(520);
-          expect(card.width, 'on a phone the card has the room there is').toBeGreaterThanOrEqual(Math.min(520, size.width - 48));
-          const [go, keep] = [(await yes(page).boundingBox())!, (await no(page).boundingBox())!];
-          if (size === desk) expect(go.y, 'both answers stand in one row').toBe(keep.y);
-          expect(go.x + go.y, 'the drawing has the deletion first').toBeLessThan(keep.x + keep.y);
-        });
-      }
-    }
-  };
+  const looks = (state: string) =>
+    asACard(page, state, async (size) => {
+      const [go, keep] = [(await yes(page).boundingBox())!, (await no(page).boundingBox())!];
+      if (size === desk) expect(go.y, 'both answers stand in one row').toBe(keep.y);
+      expect(go.x + go.y, 'the drawing has the deletion first').toBeLessThan(keep.x + keep.y);
+    });
   await looks('as it opens');
   await deletesIt(page, 'another');
   await says(page, notCurrent);

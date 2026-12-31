@@ -9,6 +9,7 @@ import type { State } from './pages.ts';
 import { typed } from './ready.ts';
 import { themeOf } from './read.ts';
 import { notSaid, unknownFields } from './said.ts';
+import { inBothLooks } from './state.ts';
 
 /** The look the owner chose, 2026-12-21 (planning/design/formward.css): the page, its words and its main button. */
 const chosen = {
@@ -94,14 +95,13 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     if (width <= phone.width) await holds('GRD-AC32, too small for a finger', expectFitForAFinger(page.locator(part), { more: ['select'], atLeast: 0, except: state.except }));
     // The website, which has a size of its own, is held to the narrowest too (LCH-AC1).
     if (width !== largest.width && width !== phone.width && !(state.largest && width === narrow.width)) continue;
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
+    await inBothLooks(page, async (colorScheme) => {
       const want = !state.look ? chosen[colorScheme] : ofAForm[state.look === 'visitor' ? colorScheme : state.look];
       const now = await drawn(page, want.button);
       if (JSON.stringify(now) !== JSON.stringify(want)) note(`${colorScheme}, GRD-D1, not the chosen look`, [JSON.stringify(now)]);
       if (part === 'main' && !state.look) note(`${colorScheme}, GRD-D1`, [await themeOf(page)].filter((theme) => theme !== colorScheme));
       note(`${colorScheme}, GRD-AC33, too pale`, await tooPale(page, part));
-    }
+    });
     await holds('GRD-R12, not accessible', expectAccessible(page, { contrast: false, except: state.except }));
   }
   // Last, since it moves the focus. In a low window, so that the page has to follow it, down and up.

@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
+import { given } from './asks.ts';
 import { comes } from './comes.ts';
 import { aHook, beside, emailsEnded, fiveSteps, pressesAgain, sendsAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
@@ -622,8 +623,7 @@ export const actions: Record<string, Action[]> = {
       const { consent } = await seed(app, { text: (plain) => plain, host: 'example.com', redirect: `${app.url}/success` });
       await page.goto(consent.path);
       await page.getByRole('button', { name: 'Allow', exact: true }).click();
-      await page.waitForURL('**/success?*');
-      expect(new URL(page.url()).searchParams.get('code'), 'the app gets a code').toBeTruthy();
+      expect((await given(page)).get('code'), 'the app gets a code').toBeTruthy();
     } },
     { name: 'disconnect an app', post: '/admin/tokens/grants/{id}/delete', run: async ({ page, d, sure }) => {
       await letIn(page, d);

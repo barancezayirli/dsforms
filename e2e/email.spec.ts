@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import type { Page } from '@playwright/test';
 import { contrast } from './support/drawn.ts';
 import { expectNoSidewaysScroll } from './support/expect.ts';
+import { inBothLooks } from './support/state.ts';
 import { expect, test } from './support/test.ts';
 
 // The emails as a browser draws them. What they say, and what they never load, is checked in Go (internal/letter,
@@ -225,8 +226,7 @@ for (const name of ['english', 'daily', 'waitlist', 'freebie'] as const) {
   test(`ORG-AC32: the ${name} email is dark where the computer is, light where it is not, and can be read in both`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     const drawn = {} as Record<'light' | 'dark', Awaited<ReturnType<typeof coloursOf>>>;
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
+    await inBothLooks(page, async (colorScheme) => {
       await page.setContent(pages[name]);
       drawn[colorScheme] = await coloursOf(page);
       expect(drawn[colorScheme].length, 'the words of the email').toBeGreaterThan(3);
@@ -237,7 +237,7 @@ for (const name of ['english', 'daily', 'waitlist', 'freebie'] as const) {
         // The button stands out from what it is on: light on dark, and dark on light.
         expect.soft(isDark(on), `${colorScheme}: what is behind "${words}" is dark, ${on}`).toBe((colorScheme === 'dark') !== button);
       }
-    }
+    });
     expect(drawn.dark.map(({ words }) => words), 'the same words in both').toEqual(drawn.light.map(({ words }) => words));
   });
 }

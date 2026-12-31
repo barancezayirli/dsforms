@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
-import { appThatAsks } from './support/asks.ts';
+import { given } from './support/asks.ts';
 import { expect, test, two } from './support/hosted.ts';
 import { main } from './support/parts.ts';
+import { asksToBeLetIn } from './support/question.ts';
 import { tabTo } from './support/read.ts';
 import { looksRight } from './support/state.ts';
 
@@ -15,26 +16,12 @@ const chosen = (page: Page) => choice(page).locator('option:checked');
 const may = (page: Page, right: string) => main(page).getByRole('checkbox', { name: new RegExp(`^${right}\\b`, 'i') });
 const allow = (page: Page) => main(page).getByRole('button', { name: 'Allow', exact: true });
 
-/** Opens the question of an app that has just registered. It sends the person back to an address that is there. */
-async function asked(page: Page, url: string, client = 'Assistant') {
-  const app = await appThatAsks(url, client, { redirect: `${url}/success`, scope: 'read write delete' });
-  await page.goto(app.path);
-  await expect(main(page).getByRole('heading', { level: 1 })).toContainText(client);
-  return app;
-}
-
-/** What the app gets with the browser that is sent back to it. */
-async function given(page: Page): Promise<URLSearchParams> {
-  await page.waitForURL('**/success?*');
-  return new URL(page.url()).searchParams;
-}
-
 test.use({ hostedOptions: { env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } } });
 
 test('ORG-AC15, settings.approve.org: the organization stands above the rights, and another one shows its own forms', async ({ browserOf, hosted }) => {
   const page = await (await browserOf(mia)).newPage();
   await page.goto(hosted.at('Boxworks')); // used last
-  const { path } = await asked(page, hosted.url);
+  const { path } = await asksToBeLetIn({ page, hosted });
   await expect(choice(page).locator('option')).toHaveText(['Acme', 'Boxworks']);
   await expect(chosen(page)).toHaveText('Boxworks');
   await expect(main(page)).toContainText(onlyThisOne);
@@ -59,7 +46,7 @@ test('ORG-AC15, settings.approve.org: the organization stands above the rights, 
 test('ORG-AC15: without JavaScript a button shows the forms of the one that is chosen', async ({ browserOf, hosted }) => {
   const page = await (await browserOf(mia, { javaScriptEnabled: false })).newPage();
   await page.goto(hosted.at('Boxworks'));
-  await asked(page, hosted.url);
+  await asksToBeLetIn({ page, hosted });
   await choice(page).selectOption({ label: 'Acme' });
   await expect(main(page)).toContainText('Boxworks quotes');
   await main(page).getByRole('button', { name: 'Show its forms' }).click();
@@ -73,7 +60,7 @@ test('ORG-AC15: without JavaScript a button shows the forms of the one that is c
 test('ORG-AC15: by keyboard alone an app is let into the other organization', async ({ browserOf, hosted }) => {
   const page = await (await browserOf(mia)).newPage();
   await page.goto(hosted.at('Boxworks'));
-  await asked(page, hosted.url);
+  await asksToBeLetIn({ page, hosted });
   await choice(page).focus();
   await page.keyboard.press('a'); // as a list is chosen from by its first letter
   await expect(main(page)).toContainText('Acme quotes');
@@ -84,7 +71,7 @@ test('ORG-AC15: by keyboard alone an app is let into the other organization', as
 
 test('ORG-AC15: somebody in one organization is told which, and a member is offered no deleting and no setting up', async ({ browserOf, hosted }) => {
   const ada = await (await browserOf('ada@example.com')).newPage();
-  await asked(ada, hosted.url);
+  await asksToBeLetIn({ page: ada, hosted });
   await expect(choice(ada).locator('option')).toHaveText(['Acme']);
   await expect(may(ada, 'Delete')).toHaveCount(1);
   for (const right of ['Write', 'Delete', 'Tag', 'Set up forms']) await expect(may(ada, right), `TAG-AC6: ${right} is offered and not ticked`).not.toBeChecked();
@@ -92,7 +79,7 @@ test('ORG-AC15: somebody in one organization is told which, and a member is offe
   hosted.becomes(mia, 'Acme', 'member');
   const member = await (await browserOf(mia)).newPage();
   await member.goto(hosted.at('Acme'));
-  await asked(member, hosted.url);
+  await asksToBeLetIn({ page: member, hosted });
   await expect(chosen(member)).toHaveText('Acme');
   await expect(may(member, 'Read')).toBeChecked();
   await expect(may(member, 'Write')).toHaveCount(1);
@@ -125,7 +112,7 @@ for (const javaScriptEnabled of [true, false]) {
   test(`settings.approve.org: the parts of the question stand apart alike, ${javaScriptEnabled ? 'with' : 'without'} JavaScript`, async ({ browserOf, hosted }) => {
     const page = await (await browserOf(mia, { javaScriptEnabled })).newPage();
     await page.goto(hosted.at('Boxworks'));
-    await asked(page, hosted.url);
+    await asksToBeLetIn({ page, hosted });
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       const between = await gaps(page);
@@ -144,7 +131,7 @@ test.describe('with long names', () => {
   test('ORG-AC15: they fit a phone, whatever they are written in', async ({ browserOf, hosted }) => {
     const page = await (await browserOf(mia)).newPage();
     await page.goto(hosted.at(long));
-    await asked(page, hosted.url, 'Assistentin'.repeat(8));
+    await asksToBeLetIn({ page, hosted }, 'Assistentin'.repeat(8));
     await expect(chosen(page)).toHaveText(long);
     await looksRight(page, 'long names');
   });
@@ -179,7 +166,7 @@ test.describe('with a plan that has no agents', () => {
   test('ORG-AC26: no app can be allowed, and the page says why', async ({ browserOf, hosted }) => {
     const page = await (await browserOf(mia)).newPage();
     await page.goto(hosted.at('Acme'));
-    await asked(page, hosted.url);
+    await asksToBeLetIn({ page, hosted });
     await expect(chosen(page)).toHaveText('Acme');
     await asksForMore(page, false);
     await expect(page.locator('body')).not.toContainText('disconnect it at any time');

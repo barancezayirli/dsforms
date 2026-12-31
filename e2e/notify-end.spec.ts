@@ -4,6 +4,7 @@ import { startHosted, two } from './support/hosted.ts';
 import { keptMail } from './support/mailserver.ts';
 import { button, heading, main } from './support/parts.ts';
 import { linkTo } from './support/people.ts';
+import { inBothLooks } from './support/state.ts';
 import { expect, test } from './support/test.ts';
 
 // An address outside of the organization ends its emails, in a browser (T45 of phase 4, ACT-AC47): from the foot of an
@@ -20,11 +21,10 @@ for (const { width, javaScriptEnabled } of [{ width: wide, javaScriptEnabled: tr
     /** What each page has to be. One without scripts can't be measured by one either: it looks the same as with them. */
     const whole = async (page: Page, presses = 0) => {
       if (!javaScriptEnabled) return;
-      for (const colorScheme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme });
+      await inBothLooks(page, async () => {
         await expectNoSidewaysScroll(page);
         await expectAccessible(page);
-      }
+      });
       if (presses && width === phone) await expectFitForAFinger(main(page), { atLeast: presses });
     };
     try {

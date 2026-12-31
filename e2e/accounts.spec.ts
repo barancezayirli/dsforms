@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { appThatAsks } from './support/asks.ts';
+import { appThatAsks, given } from './support/asks.ts';
 import { comes } from './support/comes.ts';
 import { expect, navigations, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
@@ -239,8 +239,7 @@ for (const javaScriptEnabled of [true, false]) {
       expect(new URL(page.url()).pathname + new URL(page.url()).search, 'the question as it was asked').toBe(path);
       await expect(main(page).getByLabel('Organization', { exact: true }).locator('option')).toHaveText(['Harbour']);
       await button(page, 'Allow').click();
-      await page.waitForURL('**/success?*');
-      expect(new URL(page.url()).searchParams.get('code'), 'the app gets a code').toBeTruthy();
+      expect((await given(page)).get('code'), 'the app gets a code').toBeTruthy();
       await page.goto('/admin');
       await expect(page, 'and it is led to once').toHaveURL(/\/o\/[^/]+\/admin$/);
     });
