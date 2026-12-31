@@ -273,7 +273,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The long tests, in thirty-four parts by a chain of patterns of their own, cut as those above. They have
+  # The long tests, in parts of their own by a chain of patterns of their own, cut as those above. They have
   # thousands of databases open and time what they see, or are the rest of a table of which a few cells
   # always run. The slow crowds of hosted_crowds_test.go compare how long visitors wait, so no slow test of
   # another package stands beside them: those of one package wait for each other.
