@@ -30,6 +30,10 @@ type NoticeAddress struct {
 	SaidYes time.Time // zero where nobody said yes
 	SaidNo  bool      // somebody there said no, and nobody yes since: no link goes by itself
 	LinkOut bool      // a link is out that still works
+	// AskAgain is when an address that said no may be asked once more, and zero where that is
+	// now. NeverAgain says that it had its three links since and is not asked any more.
+	AskAgain   time.Time
+	NeverAgain bool
 }
 
 // Gets says whether the address gets a message that came then: one of a member gets each,
@@ -148,6 +152,9 @@ type NoticeLink struct {
 var (
 	ErrNoLinkDue   = errors.New("no link is due")
 	ErrNoMoreLinks = errors.New("no more emails go to this address now")
+	// ErrNotAskedNow is its answer to the button where the address said no and had a link in the
+	// last 24 hours, or three since. NoticeAddress says which.
+	ErrNotAskedNow = errors.New("this address said no, and is not asked now")
 )
 
 // NewNoticeLink keeps a new link for an address, as Written gives it, in place of the one

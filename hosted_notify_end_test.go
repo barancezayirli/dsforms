@@ -268,8 +268,8 @@ func TestAnEmailThatIsOwedWhenTheNoComesIsLeftOut(t *testing.T) { // ACT-R22, E4
 	}
 }
 
-// TestAfterANoOnlyTheButtonSendsALink: no save does, of whichever form and however much later, and
-// the button does within what one address gets in a day.
+// TestAfterANoOnlyTheButtonSendsALink: no save does, of whichever form and however much later. How often
+// the button does is in hosted_notify_less_test.go.
 func TestAfterANoOnlyTheButtonSendsALink(t *testing.T) { // ACT-R22, E41, ORG-AC36
 	t.Parallel()
 	w := newWritesTo(t)
@@ -308,23 +308,14 @@ func TestAfterANoOnlyTheButtonSendsALink(t *testing.T) { // ACT-R22, E41, ORG-AC
 	asSaid(t, "ACT-R22", "the step while the link is out", ada.opensStep("stepped", 1).reads(), "We sent a link there.")
 	w.saysOfNo("while the link is out", ada, "stepped", false)
 	w.gets("while the link is out", "quotes", 0)
-	for range 2 {
-		w.asksAgain(ada, "quotes", sendAgain)
+	if n := w.links() - had; n != 1 {
+		t.Errorf("ACT-R22 the button sent %d links, want one", n)
 	}
-	if n := w.links() - had; n != 3 {
-		t.Errorf("ACT-R22 the button sent %d links of three", n)
-	}
-	for range 3 {
-		asSaid(t, "ACT-R22", "the button after three links", notices(w.asksAgain(ada, "quotes", sendAgain)), noneNow)
-	}
-	if n := w.links() - had; n != 3 {
-		t.Errorf("ACT-R22 an address that said no got %d links in a day, want three at most", n)
-	}
-	// Nobody said yes, and the links are over.
+	// Nobody said yes, and the link is over.
 	w.later(8 * 24 * time.Hour)
 	ada, had = w.as(w.ada, w.acme), w.links()
-	none("saving it once the links are too old", w.saves(ada, "quotes", stranger))
-	w.saysOfNo("once the links are too old", ada, "quotes", true)
+	none("saving it once the link is too old", w.saves(ada, "quotes", stranger))
+	w.saysOfNo("once the link is too old", ada, "quotes", true)
 }
 
 // TestAnAddressThatSaysYesAgain gets the messages from then on, and none from between. The link in

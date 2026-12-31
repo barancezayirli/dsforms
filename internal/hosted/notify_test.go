@@ -68,7 +68,9 @@ func (y *yeses) link(to string) string {
 // is fails unless an address stands so for the pages.
 func (y *yeses) is(when string, want handler.Consent) {
 	y.t.Helper()
-	if got, err := y.Of(want.Address); err != nil || got != want {
+	got, err := y.Of(want.Address)
+	got.AskAgain, want.AskAgain = got.AskAgain.UTC(), want.AskAgain.UTC() // one moment, wherever it is said
+	if err != nil || got != want {
 		y.t.Errorf("ORG-AC36 %s the address stands as %+v, %v, want %+v", when, got, err, want)
 	}
 }

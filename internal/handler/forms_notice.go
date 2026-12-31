@@ -21,6 +21,10 @@ type Consent struct {
 	LinkOut bool   // a link is out that works
 	Failed  bool   // the last link could not be sent
 	Nowhere bool   // no email can be sent to what is written there
+	// AskAgain is when an address that said no may be asked once more, and zero where that is
+	// now. NeverAgain says that it had its three links since and is not asked any more.
+	AskAgain   time.Time
+	NeverAgain bool
 }
 
 // Ended says that the address ended the emails itself, and that nothing has been done about it
@@ -36,6 +40,7 @@ const (
 	NoMoreLinks                    // the address got its emails for today
 	LinkFailed                     // none could be made
 	TooManyLinks                   // the organization or the person asked for its share today
+	NotAskedNow                    // the address said no, and Of says when it may be asked again, if ever
 )
 
 // Consents is what the pages of an organization of the hosted service ask of an address.

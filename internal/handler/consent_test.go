@@ -160,6 +160,93 @@ func TestTheSettingsSayHowTheAddressStands(t *testing.T) { // ORG-AC36, ORG-R20
 	}
 }
 
+// What is said of an address that said no, by when it may be asked again.
+const (
+	itSaidNo   = elsewhere + " said no to these emails"
+	itWaits    = itSaidNo + ". You can ask again on January 3, 14:32."
+	askedThree = itSaidNo + ", and we asked three times since. It is not asked again."
+)
+
+// TestTheSettingsSayWhenAnAddressMayBeAskedAgain, and have a button only where it may be. A moment is
+// said in UTC, and as a minute at which the button works.
+func TestTheSettingsSayWhenAnAddressMayBeAskedAgain(t *testing.T) { // LCH-R19, LCH-AC18, E41
+	t.Parallel()
+	const at, weSent = `action="/o/a/admin/forms/f/send-link"`, "We sent a link there. Once somebody says yes, new messages go there too. Until then they are only in the inbox."
+	when := time.Date(2027, 1, 3, 14, 32, 0, 0, time.UTC)
+	for what, tc := range map[string]struct {
+		is      Consent // of an address that said no
+		says    []string
+		notSaid []string
+	}{
+		"it may be asked":                         {Consent{}, []string{itSaidNo + ".", at, "Send the link<"}, []string{"You can ask again", "It is not asked again", "gets no emails yet"}},
+		"it waits":                                {Consent{AskAgain: when}, []string{itWaits}, []string{at, "Send the link", "gets no emails yet", "three times"}},
+		"it waits until a part of a minute":       {Consent{AskAgain: when.Add(-40 * time.Second)}, []string{itWaits}, []string{at, "Send the link"}},
+		"it waits, by the clock of another place": {Consent{AskAgain: when.In(time.FixedZone("zz", -11*3600))}, []string{itWaits}, []string{at, "Send the link"}},
+		"it is asked no more":                     {Consent{NeverAgain: true}, []string{askedThree}, []string{at, "Send the link", "You can ask again", "gets no emails yet"}},
+		"a link is out, and it may be asked":      {Consent{LinkOut: true}, []string{elsewhere + " gets no emails yet.", weSent, at, "Send the link again<"}, []string{"said no"}},
+		"a link is out, and it waits": {Consent{LinkOut: true, AskAgain: when}, []string{elsewhere + " gets no emails yet.", weSent},
+			[]string{at, "Send the link", "said no"}},
+		"the last link is out": {Consent{LinkOut: true, NeverAgain: true}, []string{elsewhere + " gets no emails yet.", weSent}, []string{at, "Send the link", "said no", "not asked again"}},
+		// What was refused does not count, but it is not known of every link that it was.
+		"the last could not be sent":                          {Consent{Failed: true}, []string{itSaidNo + ".", "The link could not be sent. Try again.", at, "Send the link<"}, nil},
+		"the last could not be sent, and it waits":            {Consent{Failed: true, AskAgain: when}, []string{itWaits}, []string{at, "Send the link", "Try again."}},
+		"the last could not be sent, and it is asked no more": {Consent{Failed: true, NeverAgain: true}, []string{askedThree}, []string{at, "Send the link", "Try again."}},
+	} {
+		tc.is.Address, tc.is.Needed, tc.is.SaidNo = elsewhere, true, true
+		o := anOrganization(t, &asksYes{is: tc.is})
+		o.has(store.Form{ID: "f", Name: "Contact", EmailTo: elsewhere})
+		w := o.as(roles.Owner, "/admin/forms/f/edit", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("LCH-R19 where %s it answers %d", what, w.Code)
+		}
+		page := strings.ReplaceAll(w.Body.String(), "<wbr>", "")
+		for _, want := range tc.says {
+			if !strings.Contains(page, want) {
+				t.Errorf("LCH-R19 where %s the settings do not say %q", what, want)
+			}
+		}
+		for _, not := range tc.notSaid {
+			if strings.Contains(page, not) {
+				t.Errorf("LCH-R19 where %s the settings say %q", what, not)
+			}
+		}
+	}
+}
+
+// TestAButtonThatSendsNothingSaysWhy: one that a page had which was open since, or a request by hand.
+func TestAButtonThatSendsNothingSaysWhy(t *testing.T) { // LCH-R19, LCH-AC18
+	t.Parallel()
+	saidNo := Consent{Address: elsewhere, Needed: true, SaidNo: true, LinkOut: true}
+	waits, never := saidNo, saidNo
+	waits.AskAgain, never.NeverAgain = time.Date(2027, 1, 3, 14, 31, 20, 0, time.UTC), true
+	for what, tc := range map[string]struct {
+		y    asksYes
+		want string // or "" for any that promises nothing
+		none bool   // it may say nothing, as where no link is due
+	}{
+		"while it waits":             {asksYes{is: waits}, "refused: " + itWaits, false},
+		"once it is asked no more":   {asksYes{is: never}, "refused: " + askedThree, false},
+		"and why can't be read":      {asksYes{broken: errors.New("zz-disk")}, "", false},
+		"and it said yes by now":     {asksYes{is: Consent{Address: elsewhere}}, "", true},
+		"and it may be asked by now": {asksYes{is: saidNo}, "", false},
+	} {
+		tc.y.answer = NotAskedNow
+		o := anOrganization(t, &tc.y)
+		o.has(store.Form{ID: "f", Name: "Contact", EmailTo: elsewhere})
+		w := o.as(roles.Owner, "/admin/forms/f/send-link", url.Values{})
+		got := o.told(w)
+		if w.Code != http.StatusFound || w.Header().Get("Location") != "/o/a/admin/forms/f/edit" {
+			t.Errorf("LCH-R19 the button %s leads to %d %s, want the settings", what, w.Code, w.Header().Get("Location"))
+		}
+		if tc.want != "" && got != tc.want {
+			t.Errorf("LCH-R19 the button %s says %q, want %q", what, got, tc.want)
+		}
+		if got == "" && !tc.none || strings.HasPrefix(got, "success") || strings.Contains(got, "We sent") || strings.Contains(got, "zz-disk") || strings.Contains(got, "January 1") {
+			t.Errorf("LCH-R19 the button %s says %q, want that no link went, and nothing that is not so", what, got)
+		}
+	}
+}
+
 // TestSavingAFormSaysWhatBecameOfTheLink, and never that one was sent which was not.
 func TestSavingAFormSaysWhatBecameOfTheLink(t *testing.T) { // ORG-AC36, ORG-R20
 	t.Parallel()
