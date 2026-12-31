@@ -317,6 +317,10 @@ func (h *hosted) holds(id string) (rows string) {
 	return rows
 }
 
+// staysOpen closes no database that nobody uses, for a test that watches one and lets hours go by: the program looks for such
+// ones once a minute, which a slow test comes to see.
+func staysOpen(d *hostedDeps) { d.limits.Idle = 1000 * 24 * time.Hour }
+
 // opens is how many times a database of an organization was opened while do ran.
 func (h *hosted) opens(do func()) int {
 	_, before := h.orgs.Count()

@@ -263,7 +263,7 @@ func TestWhoComesBackLosesNoConfirmation(t *testing.T) { // ACT-AC46
 // read or written as it is to go, none is lost, and none goes without its link.
 func TestAConfirmationThatIsOwedGoesWithItsLink(t *testing.T) { // ACT-R20
 	t.Parallel()
-	h, box, _ := goesOut(t, 1000)
+	h, box, _ := goesOut(t, 1000, staysOpen)
 	h.letterIsOver()
 	var who []string
 	for n := range 60 {
