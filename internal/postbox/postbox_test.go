@@ -114,6 +114,65 @@ func TestWhatLoadsOrLeadsAwayIsFound(t *testing.T) {
 	}
 }
 
+// TestALineThatRunsTheWrongWayIsFound: a browser takes the direction of dir="auto" from the first letter, also from one between
+// the signs that set a name apart.
+func TestALineThatRunsTheWrongWayIsFound(t *testing.T) { // LCH-R12, UI1
+	t.Parallel()
+	const name, apart = "מאפייה 24!", "\u2068מאפייה 24!\u2069"
+	for source, wrong := range map[string]bool{
+		`<p>` + apart + ` is suspended</p>`:                                                                                   false,
+		`<p dir="auto">` + apart + ` is suspended</p>`:                                                                        true,
+		`<p dir="ltr">` + apart + ` is suspended</p>`:                                                                         false,
+		`<p dir="ltr">` + name + ` is suspended</p>`:                                                                          true,
+		`<p dir="auto"><bdi>` + name + `</bdi> is suspended</p>`:                                                              false,
+		`<p dir="auto"><span dir="auto">` + name + `</span> is suspended</p>`:                                                 false,
+		`<p dir="auto"><span>` + apart + `</span> is suspended</p>`:                                                           true,
+		`<div dir="auto"><p>` + apart + ` is suspended</p></div>`:                                                             true,
+		`<p dir="auto">` + "\u200e" + apart + ` is suspended</p>`:                                                             false,
+		`<p dir="auto">A message in ` + apart + `</p>`:                                                                        false,
+		`<p dir="auto">A message in ` + name + `</p>`:                                                                         true,
+		`<p dir="auto">` + name + `</p>`:                                                                                      false,
+		`<p dir="auto">` + name + `<br>It is closed</p>`:                                                                      true,
+		`<table><tr><td><strong dir="auto">` + name + `</strong><br><span>Two links</span></td><td>score 3</td></tr></table>`: false,
+		`<table><tr><td><strong dir="auto">` + name + ` has two</strong></td></tr></table>`:                                   true,
+	} {
+		page, err := Parse("<html><body>" + source + "</body></html>")
+		if err != nil {
+			t.Fatalf("%s: %v", source, err)
+		}
+		if got := (Email{Page: page}).turned(nil); (len(got) > 0) != wrong {
+			t.Errorf("%s: found is %q, want something: %v", source, got, wrong)
+		}
+	}
+	empty, err := Parse("<html><body></body></html>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, wrong := range map[string]bool{
+		apart + " is suspended": true, "\u200e" + apart + " is suspended": false, "\u200e" + name + " is suspended": true,
+		"New messages of “" + apart + "”": false, name: false, "Acme is suspended": false,
+	} {
+		for what, e := range map[string]Email{"a subject": {Subject: text, Page: empty}, "a plain version": {Text: "Hello\n\n" + text + "\n", Page: empty}} {
+			if got := e.turned(nil); (len(got) > 0) != wrong {
+				t.Errorf("%s %q: found is %q, want something: %v", what, text, got, wrong)
+			}
+		}
+	}
+	// What somebody typed runs its own way, and is there.
+	for source, wrong := range map[string]bool{
+		`<p dir="auto">` + name + `</p>`: false, `<p>` + name + `</p>`: true, `<p dir="ltr">` + name + `</p>`: true, `<p>nothing</p>`: true,
+		`<td><strong dir="auto">` + name + `</strong><br>a note</td>`: false,
+	} {
+		page, err := Parse("<html><body>" + source + "</body></html>")
+		if err != nil {
+			t.Fatalf("%s: %v", source, err)
+		}
+		if got := (Email{Page: page}).turned([]string{name}); (len(got) > 0) != wrong {
+			t.Errorf("typed, %s: found is %q, want something: %v", source, got, wrong)
+		}
+	}
+}
+
 // TestAnotherWayOutIsFound: an email with the way out is as it should be, and each of these is not.
 func TestAnotherWayOutIsFound(t *testing.T) { // ACT-R20
 	t.Parallel()

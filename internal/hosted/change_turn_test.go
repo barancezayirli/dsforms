@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
@@ -144,6 +146,70 @@ func TestAChoiceThatStripeHearsOfTooLate(t *testing.T) { // PAY-AC14, PAY-R16, d
 					t.Errorf("PAY-R5 an admin has %d emails", n)
 				}
 				b.is("PAY-AC14 left to be done is", b.changing().Kind, "")
+			})
+		})
+	}
+}
+
+// TestTheEmailsOfAChangeThatCameTooLateRunRight where the organization has a name that is written from right to left: to its owners,
+// and to whoever runs the service.
+func TestTheEmailsOfAChangeThatCameTooLateRunRight(t *testing.T) { // ORG-AC32, T10-S1, PAY-R16
+	t.Parallel()
+	const name = "מאפייה 24!"
+	for what, one := range map[string]struct {
+		has   string
+		early func(b *buyer) // what is noted in time
+		late  func(b *buyer) // what Stripe hears of too late
+	}{
+		"a smaller plan": {"big", func(*buyer) {}, nil},
+		"an extra that stops": {"big mail", func(*buyer) {}, func(b *buyer) {
+			b.by(func(m *service.Main) error {
+				return m.KeepPaidChange(b.ids[0], service.PaidChange{Key: "zz-stop", Kind: service.ChangeLess, After: b.pricesOf("big"), Held: append(b.pricesOf("big"), b.pricesOf("mail")...), Turn: aprilThe(1, 10, 0)})
+			})
+		}},
+		"a plan that is kept":   {"big", func(b *buyer) { b.hasNoted("small") }, func(b *buyer) { b.keeps(ada) }},
+		"an extra that is kept": {"big mail", func(b *buyer) { b.stopsMail() }, func(b *buyer) { b.keepsMail() }},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, one.has, func(t *testing.T, b *buyer) {
+				b.startHasRoom()
+				b.by(func(m *service.Main) error {
+					_, err := m.DB().Exec("UPDATE organizations SET name = ? WHERE id = ?", name, b.ids[0])
+					return err
+				})
+				one.early(b)
+				b.itIs(marchThe(31, 23, 0))
+				late := one.late
+				if late == nil { // the page is asked for while Stripe answers, and sent when it doesn't
+					_, form, _ := b.offered(ada, "small")
+					late = func(b *buyer) { b.sends(ada, "small", form) }
+				}
+				mended := b.stripe.Breaks("* *", stripetest.Away)
+				defer mended()
+				late(b)
+				b.goes(time.Until(aprilThe(1, 12, 0)))
+				b.r.catchesUp()
+				mended()
+				b.hearsAll()
+				b.lastsUntilDone()
+				b.itIs(b.now().Add(day))
+				told := 0
+				b.outside.mu.Lock()
+				defer b.outside.mu.Unlock()
+				for _, l := range b.letters {
+					text, html, err := letter.Render(l.Letter)
+					b.must(err)
+					page, err := postbox.Parse(html)
+					b.must(err)
+					if strings.Contains(text, name) {
+						told++
+					}
+					postbox.Email{Subject: l.subject, Text: text, HTML: html, Page: page}.RunsRight(t, "ORG-AC32 to "+l.to+":")
+				}
+				if told < 2 {
+					t.Errorf("PAY-R16 %d emails say the name, want one to each owner at least", told)
+				}
 			})
 		})
 	}

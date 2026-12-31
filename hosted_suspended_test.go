@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -524,6 +525,77 @@ func TestAnAppIsNotLetIntoASuspendedOrganization(t *testing.T) { // LCH-R14, des
 	}
 }
 
+// TestAnAppAsksInAnOpenOrganization: where nobody chose one, a suspended one that was used last keeps no app from the others. Of
+// those that are open it is the one used last, and the rest of the question is as it was.
+func TestAnAppAsksInAnOpenOrganization(t *testing.T) { // LCH-R14, ORG-AC15, settings.approve.4
+	t.Parallel()
+	h := theService(t, withApps)
+	const never = "Aardvark" // the first by name, and never used
+	h.organizationOf(h.mia, never)
+	for _, id := range []string{h.box, h.acme} {
+		if err := h.main.SetLastUsed(id, h.mia.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.suspends(h.acme)
+	a, mia := h.app("Assistant"), h.browser()
+	// Signed out, as somebody comes from an app.
+	in := mia.lands(must(t, mia.get(a.question), http.StatusFound))
+	page := must(t, mia.lands(mia.press(in, "Sign in", typing{"Email": h.mia.Username, "Password": theirPassphrase})), http.StatusOK)
+	page.saysAll(t, "ORG-AC15", "Let Assistant in?")
+	c := page.organizations(t)
+	if want := []string{never, h.nameOf(h.acme), h.nameOf(h.box)}; !slices.Equal(c.names, want) || c.chosen != h.nameOf(h.box) {
+		t.Errorf("ORG-AC15 she can choose %q, and %q is chosen; want hers by name, %q, and of the open ones the one used last, %q", c.names, c.chosen, want, h.nameOf(h.box))
+	}
+	if !strings.Contains(page.words, "Quotes zz-box") || strings.Contains(page.words, "zz-acme-f") || strings.Contains(page.words, "Quotes zz-acme") {
+		t.Errorf("ORG-AC15 of the forms it shows %.900s; want those of the one that is chosen", page.words)
+	}
+	p := a.fetches(codeOf(t, mia.answers(page, "Allow", nil)))
+	h.sees(t, "let into the open one", p.Access, h.box)
+	var elsewhere int
+	if err := h.main.DB().QueryRow("SELECT count(*) FROM oauth_grants WHERE organization_id <> ?", h.box).Scan(&elsewhere); err != nil || elsewhere != 0 {
+		t.Errorf("LCH-R14 the app is let into %d others too, %v", elsewhere, err)
+	}
+
+	// The next one that is open, though it was never used.
+	h.suspends(h.box)
+	if c := mia.askedBy(h.app("Another")).organizations(t); c.chosen != never {
+		t.Errorf("ORG-AC15 with one open alone %q is chosen, want %q", c.chosen, never)
+	}
+}
+
+// TestAnAppIsToldThatASuspendedOrganizationIsClosed: where she names it herself, though another is open, and where none is. What
+// she had open before still lets the app into the open one.
+func TestAnAppIsToldThatASuspendedOrganizationIsClosed(t *testing.T) { // LCH-R14, ORG-AC15, org.suspended
+	t.Parallel()
+	h := theService(t, withApps)
+	if err := h.main.SetLastUsed(h.box, h.mia.ID); err != nil {
+		t.Fatal(err)
+	}
+	a, mia := h.app("Assistant"), h.as(h.mia, h.box)
+	acme, box := h.nameOf(h.acme), h.nameOf(h.box)
+	h.suspends(h.acme)
+	asked, before := mia.askedBy(a), h.granted()
+	c := asked.organizations(t)
+	for _, button := range []string{showForms, "Allow"} {
+		shut := mia.lands(mia.answers(asked, button, func(f url.Values) { f.Set(c.field, c.value[acme]) }))
+		if !isSuspendedPage(shut, acme) {
+			t.Errorf("LCH-R14 %q with the suspended one is answered %d: %.300q", button, shut.status, saidBy(shut))
+		}
+	}
+	if after := h.granted(); after != before {
+		t.Errorf("LCH-R14 the app was let in: %v, before %v", after, before)
+	}
+	h.sees(t, "let into the open one afterwards", a.fetches(codeOf(t, mia.answers(asked, "Allow", nil))).Access, h.box)
+
+	// With none open it is the page of the one used last, and nothing is asked.
+	h.suspends(h.box)
+	shut := mia.lands(mia.get(a.question))
+	if !isSuspendedPage(shut, box) || shut.buttonOf("Allow") != nil {
+		t.Errorf("LCH-R14 with both suspended she is answered %d: %.300q", shut.status, saidBy(shut))
+	}
+}
+
 // TestNoRoleOpensAPageOfASuspendedOrganization, by a post either, whatever is sent with it.
 func TestNoRoleOpensAPageOfASuspendedOrganization(t *testing.T) { // LCH-R14, LCH-AC11
 	t.Parallel()
@@ -815,5 +887,19 @@ func TestAVisitorsWayAsksTheMainDatabaseOnce(t *testing.T) { // LCH-R14, ORG-AC1
 			t.Errorf("ORG-AC19 %s, where the main database fails after the first question, is answered %d: %.200q", what, a.status, a.body)
 		}
 		h.settled()
+	}
+}
+
+// TestTheGuideSaysWhatToDoAfterACopyIsBack: a copy knows nothing of what was shut or opened since it was made.
+func TestTheGuideSaysWhatToDoAfterACopyIsBack(t *testing.T) { // LCH-R14, S2
+	t.Parallel()
+	part, at := partOf(contentOf(t, "docs/hosted.md"), regexp.MustCompile("^Putting the whole service back$"))
+	if at < 0 {
+		t.Fatal("docs/hosted.md has no part Putting the whole service back")
+	}
+	for _, command := range []string{"org suspend", "org open"} {
+		if !strings.Contains(part, command) {
+			t.Errorf("LCH-R14 the part Putting the whole service back doesn't name `%s`: whoever was suspended since the copy was made is open again, and the other way round", command)
+		}
 	}
 }

@@ -299,7 +299,12 @@ func TestThePageThatAsksForTheNewTerms(t *testing.T) { // LCH-AC5, E5, terms.cha
 		if name := form.fields[newTick]; name == "" || form.values.Has(name) {
 			t.Errorf("LCH-R5 for %s the box is named %q and sends %q without a tick", who, name, form.values)
 		}
-		if page.hasLink("Export everything") != one.owns || !page.hasLink("delete your account") {
+		ways := "You don't agree? Delete your account."
+		if one.owns {
+			ways = "You don't agree? Export everything or delete your account."
+		}
+		page.saysAll(t, "Q1 terms.changed "+who, ways)
+		if page.hasLink("Export everything") != one.owns || !page.hasLink(wayToDelete(page)) {
 			t.Errorf("E5 %s has the links %q", who, linkWords(page))
 		}
 		// What a script asks for as a piece of a page is never taken for that piece.
@@ -309,6 +314,14 @@ func TestThePageThatAsksForTheNewTerms(t *testing.T) { // LCH-AC5, E5, terms.cha
 			t.Errorf("LCH-AC5 a piece of a page is answered %d to %s", a.status, who)
 		}
 	}
+}
+
+// wayToDelete is what the link to delete one's account says on the page that asks: it begins the sentence, or stands in it.
+func wayToDelete(asks answer) string {
+	if asks.hasLink("Export everything") {
+		return "delete your account"
+	}
+	return "Delete your account"
 }
 
 func mainOrAll(a answer) answer {
@@ -1160,7 +1173,7 @@ func TestSomebodyLeavesASuspendedOrganizationWithoutAcceptingTheNewTerms(t *test
 	t.Run("a member deletes the account at once", func(t *testing.T) {
 		t.Parallel()
 		h, v, asks := begins(t, func(h *hosted) access.User { return h.mia })
-		deletes(t, h, v, h.mia, asks.link(t, "delete your account"))
+		deletes(t, h, v, h.mia, asks.link(t, wayToDelete(asks)))
 		areNow(t, "LCH-R14 the people", h.peopleOf(h.acme), "ada=owner")
 	})
 }
@@ -1280,14 +1293,14 @@ func TestMeanwhileEverythingButThePagesGoesOn(t *testing.T) { // LCH-R5, E5
 // and deletes the account, from the links of the page that asks; a member deletes theirs, and has no file.
 func TestSomebodyLeavesWithoutAcceptingTheNewTerms(t *testing.T) { // LCH-R5, LCH-R3, E5
 	t.Parallel()
-	const export, remove = "Export everything", "delete your account"
+	const export = "Export everything"
 	question := func(t *testing.T, v *visitor) answer {
 		t.Helper()
 		asks := v.get(v.root + "/admin")
 		if !asksTerms(asks) {
 			t.Fatalf("LCH-AC5 they are not asked: %d", asks.status)
 		}
-		return plainly(must(t, v.lands(v.get(asks.link(t, remove))), http.StatusOK))
+		return plainly(must(t, v.lands(v.get(asks.link(t, wayToDelete(asks)))), http.StatusOK))
 	}
 	gone := func(t *testing.T, h *hosted, v *visitor, who access.User) {
 		t.Helper()
