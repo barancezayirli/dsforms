@@ -169,3 +169,20 @@ func (m *Main) WarningOver(trouble string) error {
 	}
 	return nil
 }
+
+// ClaimNote notes name where nobody has it: it isn't noted, or was noted at staleBefore or earlier, or
+// farther ahead than a right clock names. One write asks and takes, so of all who ask at once, also from
+// another program on the same file, one has it. WarningOver gives it up.
+func (m *Main) ClaimNote(name string, staleBefore time.Time) (bool, error) {
+	now, far := dbconn.Moment(m.now())
+	res, err := m.db.Exec("INSERT INTO stripe_warnings (trouble, told_at) VALUES (?, ?) ON CONFLICT (trouble) DO UPDATE SET told_at = excluded.told_at "+
+		"WHERE stripe_warnings.told_at <= ? OR stripe_warnings.told_at > ?", name, now, dbconn.Timestamp(staleBefore), far)
+	var changed int64
+	if err == nil {
+		changed, err = res.RowsAffected()
+	}
+	if err != nil {
+		return false, fmt.Errorf("claim a note: %w", err)
+	}
+	return changed > 0, nil
+}

@@ -21,13 +21,17 @@ func (b *Background) onceInGaps(name string, send func() bool) bool {
 	if b.stillWaits(name) {
 		return false
 	}
-	return b.once(name, func() bool {
-		return b.claimed(name+"/sending", func() bool {
-			sent := send()
-			b.tried(name, sent)
-			return sent
-		})
+	return b.onceAlone(name, func() bool {
+		sent := send()
+		b.tried(name, sent)
+		return sent
 	})
+}
+
+// onceAlone is once under a claim: of two programs, one that is still ending and one that starts, one sends it.
+// Where the other has the claim it has not gone, as far as whoever asks knows.
+func (b *Background) onceAlone(name string, send func() bool) bool {
+	return b.once(name, func() bool { return b.claimed(name+"/sending", send) })
 }
 
 // stillWaits says whether the email under name failed too short a time ago. A clock that was put back ends

@@ -19,11 +19,6 @@ const (
 	quotedSigns   = 480 // what those are made of at most
 )
 
-// linked is a word that a chat or a mail program could make a link of: it has "//", a scheme that
-// needs none, "www.", a domain or an "@".
-var linked = regexp.MustCompile(`(?i)//|(?:javascript|data|mailto|vbscript|file|tel|sms):\S|www[` + sender.Dots + `]` +
-	`|[\pL\pN]\pM*[` + sender.Dots + `]\pL\pM*\pL|@[\pL\pN]`)
-
 // aTag is the start of what reads as HTML.
 var aTag = regexp.MustCompile(`<(\s*/?\s*[a-zA-Z!])`)
 
@@ -60,7 +55,7 @@ func asRead(text string) string {
 func Quote(typed string) Quoted {
 	words := strings.Fields(asRead(typed))
 	for i, word := range words {
-		if linked.MatchString(word) {
+		if sender.CouldLink(word) {
 			words[i] = "(link)"
 		}
 	}

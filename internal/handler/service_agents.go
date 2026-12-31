@@ -4,7 +4,6 @@ package handler
 // the card on their account page where they end it. Everything else of letting an app in is OAuthHandler's.
 
 import (
-	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -68,17 +67,21 @@ func (a *Apart) labels(values []string) (all []string) {
 // proved says that the password of the person was sent with the answer. Where it wasn't, the page is shown
 // again as it was ticked, and the request is answered.
 func (h *OAuthHandler) proved(w http.ResponseWriter, r *http.Request, client access.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, user access.User) bool {
-	switch err := h.Apart.Proves(r, user, r.PostForm.Get("password")); {
-	case err == nil:
+	err := h.Apart.Proves(r, user, r.PostForm.Get("password"))
+	if err == nil {
 		return true
-	case errors.Is(err, access.ErrWrongPassword):
-		h.renderApart(w, http.StatusOK, user.ID, client, req, choice, mistakes{{Field: "password", Text: NotCurrentPassword}}, "")
-	case errors.Is(err, ErrTooOften):
-		h.renderApart(w, http.StatusTooManyRequests, user.ID, client, req, choice, nil, TooManyTries)
-	default:
+	}
+	status, atField, above, refused := PasswordRefused(err)
+	if !refused {
 		log.Printf("oauth: whether client %s can be allowed: %v", client.ID, err)
 		h.renderUnchecked(w, http.StatusServiceUnavailable)
+		return false
 	}
+	var wrong mistakes
+	if atField != "" {
+		wrong = mistakes{{Field: "password", Text: atField}}
+	}
+	h.renderApart(w, status, user.ID, client, req, choice, wrong, above)
 	return false
 }
 

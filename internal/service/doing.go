@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/plan"
 )
 
 // Numbers are those of a day or of a month, each day from midnight UTC.
@@ -44,7 +45,7 @@ func (m *Main) numbersFrom(first, last string) (n Numbers, err error) {
 // HowItIs is how the service is doing.
 func (m *Main) HowItIs() (Doing, error) {
 	now := m.now()
-	d := Doing{Day: now.Format(time.DateOnly), Month: now.Format("2006-01")}
+	d := Doing{Day: now.Format(time.DateOnly), Month: plan.Month(now)}
 	var err error
 	d.Today, err = m.numbersFrom(d.Day, d.Day)
 	if err == nil {

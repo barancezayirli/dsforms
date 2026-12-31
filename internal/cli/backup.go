@@ -40,7 +40,7 @@ func (c command) backup(args []string) int {
 	defer backup.Discard(exportPath)
 
 	// Move to backup dir with timestamp filename
-	timestamp := time.Now().Format("2006-01-02-150405")
+	timestamp := time.Now().Format(stamp)
 	destPath := filepath.Join(backupDir, fmt.Sprintf("dsforms-backup-%s.db", timestamp))
 
 	// Ensure backup dir exists
@@ -64,10 +64,16 @@ func (c command) backup(args []string) int {
 	return 0
 }
 
+// stamp is how the time of a copy stands in its name, and stampShape what finds one there.
+const (
+	stamp      = "2006-01-02-150405"
+	stampShape = `[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}`
+)
+
 // unfinishedName is what copyWhole calls a copy that is not all there yet: the
 // number of its process, then the name of a backup, which has its time and
 // nothing else.
-var unfinishedName = regexp.MustCompile(`^\.unfinished-[0-9]+-dsforms-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.db$`)
+var unfinishedName = regexp.MustCompile(`^\.unfinished-[0-9]+-dsforms-backup-` + stampShape + `\.db$`)
 
 // copyWhole copies from to to, which gets its name only once all of it is on the
 // disk: a script takes any file with a backup's name for a whole one.

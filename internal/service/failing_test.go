@@ -460,6 +460,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SecondTold":     func(f *filled) error { return f.SecondTold("sub_1") },
 		"NoSecond":       func(f *filled) error { return f.NoSecond("sub_1") },
 		"NoteWarned":     func(f *filled) error { return f.NoteWarned("other") },
+		"ClaimNote":      func(f *filled) error { return second(f.ClaimNote("other", noon)) },
 		"WarningOver":    func(f *filled) error { return f.WarningOver("one") },
 		"NoteDeleted":    func(f *filled) error { return f.NoteDeleted("org-gone") },
 		"NoteNews": func(f *filled) error {

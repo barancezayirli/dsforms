@@ -89,7 +89,7 @@ func onlyOwner(tx *sql.Tx, account string) (*OnlyOwnerError, error) {
 
 // there is the query of whether something of this kind can be deleted, and is there.
 var there = map[string]string{
-	AskOrganization: "SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL)",
+	AskOrganization: "SELECT " + thereAndStays,
 	AskAccount:      "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)",
 }
 
@@ -267,17 +267,9 @@ func (m *Main) DeleteAsked(id, read string, by By) error {
 			}
 			return m.answer(tx, q, DidDelete, by)
 		}
-		var name string
-		var suspended bool
-		if err := tx.QueryRow("SELECT name, suspended_at IS NOT NULL FROM organizations WHERE id = ?", q.About).Scan(&name, &suspended); err != nil {
-			return err
-		}
-		stands, err := m.standingBy(tx.QueryRow, q.About)
+		name, err := m.mayBeDeleted(tx, q.About)
 		if err != nil {
 			return err
-		}
-		if stands.GoesOn() && !suspended {
-			return ErrPaidFor
 		}
 		if _, err := tx.Exec("INSERT INTO deletion_letters (asked, user_id, email, name, reason, at) "+
 			"SELECT ?, u.id, u.username, ?, ?, ? FROM members f JOIN users u ON u.id = f.user_id WHERE f.organization_id = ? AND f.role = ?",

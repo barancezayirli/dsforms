@@ -286,7 +286,7 @@ func New(o Options) *Sender {
 	client := reach.Client(o.Guard)
 	client.Timeout = atMost
 	// Where it leads elsewhere, the report doesn't go there.
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client.CheckRedirect = reach.Stay
 	return &Sender{o: o, client: client}
 }
 

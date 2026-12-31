@@ -19,15 +19,9 @@ func (c *Client) PaidSince(ctx context.Context, since time.Time, after string) (
 	ctx, done := within(ctx)
 	defer done()
 	params := &stripe.InvoiceListParams{Status: stripe.String(string(stripe.InvoiceStatusPaid))}
-	if after != "" {
-		if !anID.MatchString(after) {
-			return nil, "", failed(ctx, what, errUnsure)
-		}
-		params.StartingAfter = stripe.String(after)
-	}
-	params.Limit, params.Single = stripe.Int64(pageSize), true
-	list := c.sc.V1Invoices.List(ctx, params)
-	all, err := whole(ctx, list)
+	all, next, err := onePage(ctx, &params.ListParams, after,
+		func() *stripe.V1List[*stripe.Invoice] { return c.sc.V1Invoices.List(ctx, params) },
+		func(i *stripe.Invoice) string { return i.ID })
 	if err != nil {
 		return nil, "", failed(ctx, what, err)
 	}
@@ -43,9 +37,6 @@ func (c *Client) PaidSince(ctx context.Context, since time.Time, after string) (
 			at = moment(one.StatusTransitions.PaidAt)
 		}
 		some = append(some, pay.Paid{Customer: one.Customer.ID, At: at})
-	}
-	if list.Meta().HasMore && len(all) > 0 {
-		next = all[len(all)-1].ID
 	}
 	return some, next, nil
 }

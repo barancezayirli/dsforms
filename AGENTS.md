@@ -203,7 +203,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── website                     the pages of the hosted service for whoever is not signed in
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
-        ├── sender                      who wrote, the text, the cut for a list, reading an address
+        ├── sender                      who wrote, the text, the cut for a list, reading an address, what a link is
         ├── fields                      what a form accepts: any field, or the chosen ones
         ├── setup                       the rules for setting up a form, and what of it waits
         ├── freebie                     the rules for what a form gives: its file or link
@@ -717,7 +717,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `plan-head`, `extra-rows`, `extras-box`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `bare-start`/`bare-end`, `web-start`/`web-end` (the frame of every page of the website of the hosted service, with `static/website.css`), `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `plan-head`, `extra-rows`, `extras-box`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `head` (how every document begins), `bare-start`/`bare-end`, `web-start`/`web-end` (the frame of every page of the website of the hosted service, with `static/website.css`), `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be

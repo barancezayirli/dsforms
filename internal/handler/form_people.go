@@ -85,7 +85,7 @@ func (h *AdminHandler) lineOf(one store.GiftLine) giftLine {
 		line.Tags = append(line.Tags, giftTag{Text: emailSent})
 	case run.State == store.RunWaits:
 		line.Tags = append(line.Tags, giftTag{Text: emailWaits})
-		if isClaimed(run, h.Limits.Now()) {
+		if run.Claimed(h.Limits.Now()) {
 			line.Why = runs.Trying
 		} else {
 			line.Why = runs.Reason(run, h.Hosted)

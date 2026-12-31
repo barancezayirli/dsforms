@@ -33,7 +33,7 @@ func ReasonToTell(typed string) (string, error) {
 	// A line break is nothing hidden. A sign that turns the direction is one of those that nobody sees.
 	case !utf8.ValidString(why) || strings.ContainsFunc(why, func(r rune) bool { return !unicode.IsSpace(r) && sender.Hidden(r) }):
 		return "", ErrReasonHidden
-	case link.MatchString(why) || link.MatchString(shown):
+	case sender.CouldLink(why) || sender.CouldLink(shown):
 		return "", ErrReasonLink
 	}
 	return why, nil

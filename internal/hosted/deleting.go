@@ -163,12 +163,13 @@ func (a *Accounts) Delete(show ShowQuestion) http.HandlerFunc {
 			again(http.StatusOK)
 		}
 		who, back, err := a.proves(r, me, password)
+		status, atField, above, refused := handler.PasswordRefused(err)
 		switch {
-		case errors.Is(err, handler.ErrTooOften):
-			q.Error = handler.TooManyTries
-			again(http.StatusTooManyRequests)
+		case refused && atField == "":
+			q.Error = above
+			again(status)
 			return
-		case errors.Is(err, access.ErrWrongPassword):
+		case refused:
 			// An account that went a moment ago, by the same button, has no password any more.
 			_, gone := a.Store.GetUserByID(me.ID)
 			switch {

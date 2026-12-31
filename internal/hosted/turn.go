@@ -74,7 +74,7 @@ func (t terms) toConfirm() bool {
 func (b *Background) tellOfATurn(key, about string, runner, owner email, members []service.Membership) (done bool) {
 	done = b.once(key, func() bool { return b.toRunner("the email about "+about, runner) })
 	for _, one := range owners(members) {
-		done = b.once(key+"/"+one.UserID, func() bool {
+		done = b.onceAlone(key+"/"+one.UserID, func() bool {
 			return b.send("the email to an owner about "+about, one.Email, owner, "user "+one.UserID)
 		}) && done
 	}

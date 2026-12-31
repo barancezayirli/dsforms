@@ -12,7 +12,8 @@ type Piece struct {
 	Text   string
 	Strong bool
 	Href   string
-	Code   bool // something to type, as a name of a setting
+	Code   bool   // something to type, as a name of a setting
+	Short  string // the text where there is less room, "" for Text
 }
 
 // pieceAndMark is a piece with the full stop or the comma that follows it.

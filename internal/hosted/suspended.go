@@ -563,19 +563,9 @@ const deedClaimed = 10 * time.Minute
 // claimed sends under a claim that is noted before. A claim that another program left is over after
 // deedClaimed.
 func (b *Background) claimed(claim string, send func() bool) bool {
-	notes, err := b.o.Main.Warnings()
-	at, held := notes[claim]
-	if err == nil && held && b.now().Sub(at) < deedClaimed {
-		return false
-	}
-	if err == nil && held {
-		err = b.o.Main.WarningOver(claim)
-	}
-	if err == nil {
-		err = b.o.Main.NoteWarned(claim)
-	}
+	won, err := b.o.Main.ClaimNote(claim, b.now().Add(-deedClaimed))
 	b.say("the claim of an email", "", err)
-	if err != nil {
+	if !won {
 		return false
 	}
 	sent := send()

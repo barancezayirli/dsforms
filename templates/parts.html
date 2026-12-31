@@ -468,6 +468,16 @@
 </div>
 {{end}}
 
+{{/* head: how the head of every document begins: what it is written in, the icon unless NoIcon, the font
+     and the stylesheets, with that of the hosted service where Hosted. */}}
+{{define "head"}}<meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
+  {{template "styles" .AssetVer}}{{if .Hosted}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}{{end}}
+
 {{/* styles: the stylesheet, its files in their order. It is given the version
      that they are cached by. */}}
 {{define "styles"}}
@@ -507,14 +517,8 @@
 {{define "bare-start"}}<!DOCTYPE html>
 <html lang="en"{{with .Look}} data-look="{{.}}"{{end}}>
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
-  <title>{{.Title}}</title>
-  {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
-  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  {{template "styles" .AssetVer}}{{if .Hosted}}
-  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}{{if .ReadyForm}}
+  {{template "head" dict "AssetVer" .AssetVer "Hosted" .Hosted "NoIcon" .NoIcon}}
+  <title>{{.Title}}</title>{{if .ReadyForm}}
   <link rel="stylesheet" href="/static/form.css?v={{.AssetVer}}">{{end}}{{if .Scripts}}
   <script src="/static/app.js?v={{.AssetVer}}" defer></script>
   <script src="/static/panel.js?v={{.AssetVer}}" defer></script>
@@ -546,9 +550,7 @@
 {{define "web-start"}}<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
+  {{template "head" dict "AssetVer" .AssetVer "Hosted" true "NoIcon" false}}
   <title>{{.Title}} — Formward</title>
   <meta name="description" content="{{.Description}}">
   <link rel="canonical" href="{{.Site}}{{.Path}}">
@@ -557,10 +559,6 @@
   <meta property="og:description" content="{{.Description}}">
   <meta property="og:url" content="{{.Site}}{{.Path}}">
   <meta property="og:image" content="{{.Site}}/static/web/share.jpg?v={{.AssetVer}}">
-  <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
-  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  {{template "styles" .AssetVer}}
-  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">
   <link rel="stylesheet" href="/static/website.css?v={{.AssetVer}}">
 </head>
 <body>
@@ -602,10 +600,9 @@
 </main>
 <footer class="web-foot">
   <span>Formward is open source, AGPL-3.0.</span>
-  <a href="/terms">Terms</a>
-  <a href="/privacy">Privacy</a>
-  <a href="/acceptable-use">Acceptable use</a>
-  <a href="/data">Who is responsible</a>
+  {{- range legalPages}}
+  <a href="{{.Href}}">{{or .Short .Text}}</a>
+  {{- end}}
   <a href="https://github.com/barancezayirli/formward">Source code</a>
 </footer>
 </div>
