@@ -248,7 +248,7 @@ Builder: screen-builder · strict review
 - [x] LCH-AC16
 
 ### T71 · The real thing, whole
-Status: to-do
+Status: done
 Covers: LCH-AC6, LCH-AC10, LCH-AC11, LCH-AC15
 Depends on: T64, T65, T67, T68, T70, T72
 Touches: planning/qa, docs
@@ -261,7 +261,7 @@ Builder: qa-runner · strict review
 - LCH-R3: every sentence of the four texts, read once more beside the running program → true
 
 #### Criteria
-- [ ] LCH-AC6
-- [ ] LCH-AC10
-- [ ] LCH-AC11
-- [ ] LCH-AC15
+- [x] LCH-AC6
+- [x] LCH-AC10
+- [x] LCH-AC11
+- [x] LCH-AC15
