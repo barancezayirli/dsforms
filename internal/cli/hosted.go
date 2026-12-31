@@ -390,10 +390,18 @@ func (c command) exception(dir string, args []string) int {
 	}
 	e.Change = change
 	return c.onMain(dir, func(m *service.Main) int {
-		if err := m.SetException(e); err != nil {
+		lost, err := m.ReplaceException(e)
+		if err != nil {
 			return c.refused(err)
 		}
 		fmt.Fprintf(c.out, "Organization %q has this exception now.\n", id)
+		switch {
+		case lost == nil:
+		case lost.Unreadable != nil:
+			fmt.Fprintln(c.out, "The one it had could not be read.")
+		default:
+			fmt.Fprintf(c.out, "No longer holding, though they held until %s: %s\n", lost.LastDay.UTC().Format(time.DateOnly), strings.Join(said(lost.Lost), " "))
+		}
 		return 0
 	})
 }

@@ -127,12 +127,14 @@ func (m *Main) TakeBackInvite(organization, id, by string) (taken bool, err erro
 	return taken, nil
 }
 
+// peopleOfEach is people of an organization o: the moment, and the id of an invite that is left out.
+const peopleOfEach = "(SELECT COUNT(*) FROM members WHERE organization_id = o.id) + " +
+	"(SELECT COUNT(*) FROM invites WHERE organization_id = o.id AND until > ? AND id <> ?)"
+
 // people is how many an organization has as row reads it: its members, and the invites that
 // wait, but for the one with the id of but.
 func (m *Main) people(row func(string, ...any) *sql.Row, organization, but string) (n int, err error) {
-	err = row(`SELECT (SELECT COUNT(*) FROM members WHERE organization_id = o.id)
-		+ (SELECT COUNT(*) FROM invites WHERE organization_id = o.id AND until > ? AND id <> ?)
-		FROM organizations o WHERE o.id = ?`, dbconn.Timestamp(m.now()), but, organization).Scan(&n)
+	err = row("SELECT "+peopleOfEach+" FROM organizations o WHERE o.id = ?", dbconn.Timestamp(m.now()), but, organization).Scan(&n)
 	return n, err
 }
 

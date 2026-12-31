@@ -382,6 +382,13 @@ func notThere() map[string]func(f *filled) error {
 			return none(len(slices.DeleteFunc(page, func(o service.FoundOrganization) bool { return o.ID != f.id })), err)
 		},
 		"FindOrganizations, after one": func(f *filled) error { _, _, _, err := f.FindOrganizations("", f.id); return refused(err) },
+		"FindOver": func(f *filled) error {
+			f.must(f.CopyTally(f.id, f.now.Format("2006-01"), service.Tally{Accepted: 1_000_000}))
+			page, _, _, err := f.FindOver("", "")
+			return none(len(slices.DeleteFunc(page, func(o service.FoundOrganization) bool { return o.ID != f.id })), err)
+		},
+		"FindOver, after one": func(f *filled) error { _, _, _, err := f.FindOver("", f.id); return refused(err) },
+		"FindByForm":          func(f *filled) error { return refused(second(f.FindByForm("f1"))) },
 		"FindAccounts": func(f *filled) error {
 			page, _, _, err := f.FindAccounts("", "")
 			var in []string
@@ -470,7 +477,7 @@ func notThere() map[string]func(f *filled) error {
 // refusing are the writes that somebody could still ask for with what they have: each is an
 // error, whichever, and changes nothing.
 var refusing = []string{"SetRole", "RemoveMember", "CreateInvite", "TakeBackInvite", "DeclineInvite", "NewNoticeLink", "AddAddress",
-	"AskExport", "SetException", "SetLimits", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
+	"AskExport", "SetException", "ReplaceException", "SetLimits", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
 	"KeepCheckout", "KeepPaidChange", "Watch"}
 
 // TestFromTheFirstStepOnNobodyFindsIt, however long the others take: neither a page nor a

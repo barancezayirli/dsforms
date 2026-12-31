@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,11 +42,23 @@ type FoundOrganization struct {
 	Made           time.Time
 	People         int // with the invites that wait, as a plan counts them
 	Suspended      bool
+	PlanIs         string // PlanFree, PlanPaid or PlanGiven
+	PaysExtras     bool   // something is paid beside the plan
+	PaymentMissing bool
+	Over           []plan.Room // each limit of which more is used than there is
 }
 
-const foundColumns = "o.id, o.name, p.name, o.made_at, " + isSuspended
+// How an organization has its plan: it costs nothing, it is paid for, or somebody gave it one that others pay for.
+const (
+	PlanFree  = "free"
+	PlanPaid  = "paid"
+	PlanGiven = "given"
+	// PlanUnreadable is one whose plan, extras or other limits can't be read as they are kept: nobody can say what it may.
+	PlanUnreadable = "unreadable"
+)
 
-const foundFrom = " FROM organizations o JOIN plans p ON p.id = o.plan "
+// ErrFormGone is a form that was here and is deleted.
+var ErrFormGone error = missing("that form is deleted")
 
 // byName is the order of a search, and ofOrganizations what it finds: by a part of the name, or of the email
 // of somebody in it, in any capitals. What was typed is no pattern.
@@ -55,44 +68,201 @@ const (
 		"(SELECT 1 FROM members f JOIN users u ON u.id = f.user_id WHERE f.organization_id = o.id AND instr(folded(u.username), folded(?)) > 0))"
 )
 
-func (m *Main) scanFound(sc dbconn.RowScanner) (o FoundOrganization, err error) {
-	err = sc.Scan(&o.ID, &o.Name, &o.Plan, &o.Made, &o.Suspended)
+// foundRow is one organization as organizationsBy reads it: how a search gives it, and what it uses.
+type foundRow struct {
+	FoundOrganization
+	of     parts
+	used   plan.Usage // Messages are those that count toward the limit, without the held ones
+	broken error      // why it is PlanUnreadable, nil for one that can be read
+}
+
+// organizationsBy is the one query of organizations as they are told of: where says which and in what order,
+// and also is one more column, read to more. The plan is the one of this moment, not the one in the row.
+func (m *Main) organizationsBy(also string, alsoArgs []any, where string, whereArgs ...any) (query string, args []any) {
+	now := m.now()
+	month, at := plan.Month(now), dbconn.Timestamp(now)
+	query = "SELECT " + planColumns + ", " + extrasNow + ", e.organization_id IS NOT NULL, " + exceptionColumns +
+		", o.id, o.name, o.made_at, " + isSuspended +
+		", COALESCE((SELECT paid_plan FROM subscriptions WHERE organization_id = o.id), 0)" +
+		", EXISTS (SELECT 1 FROM missing_payments WHERE organization_id = o.id)" +
+		", " + formsOfEach + ", " + peopleOfEach +
+		", COALESCE(t.accepted, 0), COALESCE(t.held, 0), COALESCE(n.emails, 0), " + also +
+		" FROM organizations o" + planNow + " LEFT JOIN exceptions e ON e.organization_id = o.id" +
+		" LEFT JOIN usage t ON t.organization_id = o.id AND t.month = ?" +
+		" LEFT JOIN emails_used n ON n.organization_id = o.id AND n.month = ? WHERE " + where
+	args = append([]any{at, inNanos(now), AForm, at, ""}, alsoArgs...)
+	args = append(args, inNanos(now), inNanos(now), month, month)
+	return query, append(args, whereArgs...)
+}
+
+// scanFound reads a row of organizationsBy, its last column to also. One whose plan, extras or other limits are
+// broken in the data hides no other: it is read as PlanUnreadable and over nothing, with why in broken and in the log.
+func (m *Main) scanFound(sc dbconn.RowScanner, also any) (o foundRow, err error) {
+	var p Plan
+	var had string
+	var excepted, paid bool
+	var kept keptException
+	into := append(append(p.into(), &had, &excepted), kept.into()...)
+	into = append(into, &o.ID, &o.Name, &o.Made, &o.Suspended, &paid, &o.PaymentMissing,
+		&o.used.Forms, &o.used.Users, &o.used.Messages, &o.used.Held, &o.used.Emails, also)
+	if err := sc.Scan(into...); err != nil {
+		return foundRow{}, err
+	}
+	extras, err := readExtras(had)
+	if err == nil {
+		err = p.sound()
+	}
+	var e plan.Exception
+	if err == nil && excepted {
+		e, err = kept.exception(o.ID)
+	}
+	o.Plan, o.People = p.Name, o.used.Users
+	if err != nil {
+		o.PlanIs, o.broken = PlanUnreadable, fmt.Errorf("organization %s can't be read: %w", o.ID, err)
+		log.Print(o.broken)
+		return o, nil
+	}
+	o.of = parts{plan: p, extras: extras, exception: e, now: m.now()}
+	o.PaysExtras = len(extras) > 0
+	switch {
+	case p.Sum.Amount == 0:
+		o.PlanIs = PlanFree
+	case paid:
+		o.PlanIs = PlanPaid
+	default:
+		o.PlanIs = PlanGiven
+	}
+	may := o.of.with(p.Plan)
+	for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Emails} {
+		if room := may.Room(l, o.used); room.Used > room.Of {
+			o.Over = append(o.Over, room)
+		}
+	}
+	return o, nil
+}
+
+// oneFound is organizationsBy of one that is there, ErrNotFound for one that isn't or is being deleted.
+func (m *Main) oneFound(organization string) (foundRow, error) {
+	query, args := m.organizationsBy("0", nil, "o.id = ? AND o.leaving_at IS NULL", organization)
+	var none int
+	o, err := m.scanFound(m.db.QueryRow(query, args...), &none)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = noOrganization(organization)
+	}
 	return o, err
+}
+
+// after is the condition of an organization that comes behind the one with this id.
+const after = "(" + byName + ") > (SELECT lower(trim(name)), id FROM organizations WHERE id = ?)"
+
+// beforeOf checks that there is a page after that one.
+func (m *Main) beforeOf(last string) error {
+	if last == "" {
+		return nil
+	}
+	return m.beginsAfter("SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL", last)
 }
 
 // FindOrganizations is a page of those that find is a part of, "" for all, by name. after is "" or the last
 // id of the page before, total how many there are in all and next what to ask the next page with, "".
-func (m *Main) FindOrganizations(find, after string) (page []FoundOrganization, total int, next string, err error) {
+func (m *Main) FindOrganizations(find, last string) (page []FoundOrganization, total int, next string, err error) {
 	text, ok := searched(find)
 	if !ok {
 		return nil, 0, "", nil
 	}
 	of := []any{text, text, text}
-	where := ofOrganizations
-	args := of
-	if after != "" {
-		if err := m.beginsAfter("SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL", after); err != nil {
-			return nil, 0, "", fmt.Errorf("find organizations: %w", err)
-		}
-		where += " AND (" + byName + ") > (SELECT lower(trim(name)), id FROM organizations WHERE id = ?)"
-		args = append(append([]any{}, of...), after)
+	if err := m.beforeOf(last); err != nil {
+		return nil, 0, "", fmt.Errorf("find organizations: %w", err)
 	}
-	page, err = dbconn.All(m.db, m.scanFound, "SELECT "+foundColumns+foundFrom+"WHERE "+where+" ORDER BY "+byName+" LIMIT ?",
-		append(args, Found+1)...)
+	where, args := ofOrganizations, of
+	if last != "" {
+		where, args = where+" AND "+after, append(append([]any{}, of...), last)
+	}
+	query, args := m.organizationsBy("0", nil, where+" ORDER BY "+byName+" LIMIT ?", append(args, Found+1)...)
+	page, err = dbconn.All(m.db, func(sc dbconn.RowScanner) (FoundOrganization, error) {
+		var none int
+		o, err := m.scanFound(sc, &none)
+		return o.FoundOrganization, err
+	}, query, args...)
 	if err == nil {
 		err = m.db.QueryRow("SELECT count(*) FROM organizations o WHERE "+ofOrganizations, of...).Scan(&total)
+	}
+	if err != nil {
+		return nil, 0, "", fmt.Errorf("find organizations: %w", err)
 	}
 	if len(page) > Found {
 		page = page[:Found]
 		next = page[Found-1].ID
 	}
-	for i := 0; err == nil && i < len(page); i++ {
-		page[i].People, err = m.people(m.db.QueryRow, page[i].ID, "")
+	return page, total, next, nil
+}
+
+// FindOver is FindOrganizations of those alone that use more than a limit of theirs, and of those that nobody can
+// judge (PlanUnreadable).
+func (m *Main) FindOver(find, last string) (page []FoundOrganization, total int, next string, err error) {
+	text, ok := searched(find)
+	if !ok {
+		return nil, 0, "", nil
 	}
+	if err := m.beforeOf(last); err != nil {
+		return nil, 0, "", fmt.Errorf("find those over a limit: %w", err)
+	}
+	// What is in force is for plan.Effective to say, so each one that matches is read, and only a page is kept.
+	query, args := m.organizationsBy("? = '' OR COALESCE("+after+", 0)", []any{last, last},
+		ofOrganizations+" ORDER BY "+byName, text, text, text)
+	type row struct {
+		o     FoundOrganization
+		later bool
+	}
+	err = dbconn.Each(m.db, func(sc dbconn.RowScanner) (r row, err error) {
+		o, err := m.scanFound(sc, &r.later)
+		r.o = o.FoundOrganization
+		return r, err
+	}, func(r row) error {
+		if len(r.o.Over) == 0 && r.o.PlanIs != PlanUnreadable {
+			return nil
+		}
+		total++
+		if r.later && len(page) <= Found {
+			page = append(page, r.o)
+		}
+		return nil
+	}, query, args...)
 	if err != nil {
-		return nil, 0, "", fmt.Errorf("find organizations: %w", err)
+		return nil, 0, "", fmt.Errorf("find those over a limit: %w", err)
+	}
+	if len(page) > Found {
+		page = page[:Found]
+		next = page[Found-1].ID
 	}
 	return page, total, next, nil
+}
+
+// FindByForm is the organization that a form with exactly this id is of: ErrFormGone for one that is deleted, and
+// ErrNotFound for one that never was, is a waitlist, or goes with its organization.
+func (m *Main) FindByForm(form string) (FoundOrganization, error) {
+	none := missing("no such form")
+	// SQLite would read a text with a NUL only as far as that.
+	if len(form) > longestFind || strings.ContainsRune(form, 0) {
+		return FoundOrganization{}, none
+	}
+	var organization string
+	var gone bool
+	err := m.db.QueryRow("SELECT a.organization_id, a.gone FROM addresses a JOIN organizations o ON o.id = a.organization_id "+
+		"WHERE a.id = ? AND a.kind = ? AND o.leaving_at IS NULL", form, AForm).Scan(&organization, &gone)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return FoundOrganization{}, none
+	case err != nil:
+		return FoundOrganization{}, fmt.Errorf("find by a form: %w", err)
+	case gone:
+		return FoundOrganization{}, ErrFormGone
+	}
+	o, err := m.oneFound(organization)
+	if err != nil {
+		return FoundOrganization{}, fmt.Errorf("find by a form: %w", err)
+	}
+	return o.FoundOrganization, nil
 }
 
 // beginsAfter is ErrNoPage where what a page would begin after isn't there.
@@ -167,7 +337,8 @@ type Looked struct {
 	Forms, Waitlists       int
 	Messages, Held, Emails int // of this month; Messages counts the held ones too
 	Limits                 plan.Plan
-	LimitsLastDay          time.Time // of the exception that holds, zero without one
+	LimitsLastDay          time.Time   // of the exception that holds, zero without one
+	Other                  plan.Change // what that exception names, and nothing else
 	SuspendedSince         time.Time
 	SuspendedWhy           string
 	PaymentMissingSince    time.Time
@@ -180,42 +351,27 @@ const mostOwners = 100
 func (m *Main) Look(organization string) (Looked, error) {
 	var is Looked
 	err := func() (err error) {
-		var found sql.NullString
-		if err := m.db.QueryRow("SELECT id FROM organizations WHERE id = ? AND leaving_at IS NULL", organization).Scan(&found); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return noOrganization(organization)
-			}
+		o, err := m.oneFound(organization)
+		if err == nil {
+			err = o.broken
+		}
+		if err != nil {
 			return err
 		}
-		if is.FoundOrganization, err = m.scanFound(m.db.QueryRow("SELECT "+foundColumns+foundFrom+"WHERE o.id = ?", organization)); err != nil {
-			return err
-		}
-		if is.People, err = m.people(m.db.QueryRow, organization, ""); err != nil {
-			return err
-		}
+		is.FoundOrganization = o.FoundOrganization
 		if is.Owners, err = dbconn.All(m.db, func(sc dbconn.RowScanner) (o OwnerOf, err error) { return o, sc.Scan(&o.ID, &o.Email) },
 			"SELECT u.id, u.username FROM members f JOIN users u ON u.id = f.user_id WHERE f.organization_id = ? AND f.role = ? "+
 				"ORDER BY "+"lower(u.username), u.id LIMIT ?", organization, Owner, mostOwners); err != nil {
 			return err
 		}
-		if is.Forms, err = formsOf(m.db.QueryRow, organization); err != nil {
-			return err
-		}
+		is.Forms = o.used.Forms
 		if err := m.db.QueryRow(formsThere, organization, AWaitlist).Scan(&is.Waitlists); err != nil {
 			return err
 		}
-		used, err := m.Usage(organization)
-		if err != nil {
-			return err
-		}
-		is.Messages, is.Held, is.Emails = used.Messages+used.Held, used.Held, used.Emails
-		may, err := m.partsOf(m.db.QueryRow, organization)
-		if err != nil {
-			return err
-		}
-		is.Limits = may.with(may.plan.Plan).Plan
-		if may.exception.Holds(may.now) {
-			is.LimitsLastDay = may.exception.LastDay
+		is.Messages, is.Held, is.Emails = o.used.Messages+o.used.Held, o.used.Held, o.used.Emails
+		is.Limits = o.of.with(o.of.plan.Plan).Plan
+		if o.of.exception.Holds(o.of.now) {
+			is.LimitsLastDay, is.Other = o.of.exception.LastDay, o.of.exception.Change
 		}
 		suspended, err := m.Suspended(organization)
 		if err != nil {

@@ -1,0 +1,9 @@
+package main
+
+import "github.com/barancezayirli/formward/internal/stripepay"
+
+func init() {
+	askStripe = func(key, secret string) (*stripepay.Client, error) {
+		return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: "THE STRIPE OF THE TESTS"})
+	}
+}

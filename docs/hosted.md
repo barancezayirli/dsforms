@@ -245,7 +245,8 @@ formward org open <organization>
 - What comes over the month's number is kept for a month and comes in when there is
   more room.
 - `org exception` gives one organization more, or less, up to and including a last
-  day, in place of what its plan has. Its reason stands in `org list`.
+  day, in place of what its plan has. Its reason stands in `org list`. It replaces the
+  exception that was there, and prints which of its limits no longer hold.
 
 With [Stripe set up](#selling-plans-through-stripe), `plan set` and `org plan` are
 refused: plans are changed in Stripe. `org exception` stays.
@@ -322,12 +323,32 @@ agent was let in:
 | Stop and start | `suspend_organization`, `restore_organization`, `set_limits` |
 | Ask to delete | `ask_to_delete` |
 
+The agent is told to suspend, restore, change or ask to delete only an organization or
+an account that you have named, to do what you asked and nothing in its place, and to
+list and ask where you leave that open. Use a strong model for it: of the two that we
+tried on 2026-12-30, Claude Sonnet 5.6 did each task as asked, while the smaller Claude
+Haiku 5.5 at times said that the customer confirms a deletion, which only you can do, or
+didn't open an organization again when it was first told to.
+
+`find_organizations` searches names and members' emails. It also finds the organization
+that a form is of, by the form's id or the address of one of its pages, and those alone
+that use more than a limit of theirs (held messages count toward none). It and
+`get_organization` say how the plan is had: free (a plan without a price), paid or
+given; whether something is paid beside it; and what the organization is over. A deleted
+form is only said to be deleted. An organization whose plan or limits can't be read in
+the database is listed as `unreadable`, and the log says why; `get_organization`
+refuses it.
+`get_organization` has the limits that were set apart from the plan in `other_limits`.
+`service_status` counts today, the last 7 days and this month. `look_for_misuse` names an
+organization for its held messages only where half or more of at least 10 were held.
+
 No tool returns what is in a message, or the address of somebody who sent one. Names
 and emails that somebody else typed are marked as such for the agent. Suspending and
 restoring are the same as [by command](#suspending-an-organization), and the reason is
-refused where it has a link, an address or a domain in it. `set_limits` replaces the
-organization's [exception](#plans-and-exceptions) until a day; a new last day ends it
-early.
+refused where it has a link, an address or a domain in it. `set_limits` gives the organization other limits than its plan until a day,
+as an [exception](#plans-and-exceptions) does; a new last day ends it early. It replaces
+the ones that were there. It is refused where the organization would lose one that it has
+now, unless the agent says `drop_others`, which it is to do only where you have said so.
 
 The numbers of a day and of a month are counted by UTC days, and begin when you upgrade to a
 version that has this: nothing from before is added up. Messages count held ones,
@@ -337,7 +358,8 @@ No tool deletes anything. `ask_to_delete` answers with the address of a page, op
 day, where you delete the organization or the account with your password, or keep it.
 Only you can open it. The page says what goes with it and who owns it. The deletion goes
 as when its owner does it: what is paid has to be cancelled first, unless the organization
-is suspended, and the account of an only owner stays. The owners, or the person, are sent
+is suspended, and the account of an only owner is not asked for: the agent is told which
+organizations come first (only their number where it may not look things up). The owners, or the person, are sent
 your reason by email. The terms promise the owners notice before you delete their
 organization: write to them first.
 

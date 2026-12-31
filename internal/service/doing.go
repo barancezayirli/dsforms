@@ -18,11 +18,13 @@ type Numbers struct {
 	FailedPayments     int // each on the day it failed, also one that was paid since
 }
 
-// Doing is how the service is doing today and this month.
+// Doing is how the service is doing today, in the last seven days (today and the six before) and this month.
 type Doing struct {
-	Day, Month       string
-	Today, ThisMonth Numbers
+	Day, Month                 string
+	Today, LastDays, ThisMonth Numbers
 }
+
+const lastDays = 7
 
 // numbersFrom are those of the days from first to last, both counted.
 func (m *Main) numbersFrom(first, last string) (n Numbers, err error) {
@@ -46,6 +48,9 @@ func (m *Main) HowItIs() (Doing, error) {
 	var err error
 	d.Today, err = m.numbersFrom(d.Day, d.Day)
 	if err == nil {
+		d.LastDays, err = m.numbersFrom(now.AddDate(0, 0, 1-lastDays).Format(time.DateOnly), d.Day)
+	}
+	if err == nil {
 		d.ThisMonth, err = m.numbersFrom(d.Month+"-01", d.Day)
 	}
 	if err != nil {
@@ -58,6 +63,7 @@ const (
 	// MisuseDays is how far back misuse is looked for, today with it.
 	MisuseDays = 30
 	// fewMessages is how many messages an organization has to have before the share of held ones says anything.
+	// From half of them held on it is named.
 	fewMessages = 10
 	// manyForms is how many forms made within an hour are many.
 	manyForms = 5
@@ -94,7 +100,7 @@ func (m *Main) MayMisuse() (is Misuse, err error) {
 	since := now.AddDate(0, 0, 1-MisuseDays).Format(time.DateOnly)
 	is.MostHeld, err = dbconn.All(m.db, func(sc dbconn.RowScanner) (o HeldMuch, err error) { return o, sc.Scan(&o.ID, &o.Messages, &o.Held) },
 		"SELECT organization_id, SUM(n) AS messages, SUM(CASE what WHEN ? THEN n ELSE 0 END) AS held FROM daily "+
-			"WHERE day >= ? AND what IN (?, ?) AND "+notLeaving+" GROUP BY organization_id HAVING messages >= ? AND held > 0 "+
+			"WHERE day >= ? AND what IN (?, ?) AND "+notLeaving+" GROUP BY organization_id HAVING messages >= ? AND held * 2 >= messages "+
 			"ORDER BY held * 1.0 / messages DESC, held DESC, organization_id LIMIT ?",
 		dayHeld, since, dayAccepted, dayHeld, fewMessages, mostNamed)
 	if err == nil {

@@ -541,3 +541,26 @@ func TestTheListSaysWhichExceptionHolds(t *testing.T) { // ORG-AC17, ORG-D6
 		}
 	}
 }
+
+// TestAnExceptionThatReplacesAnotherSaysWhatNoLongerHolds: by command it is replaced as ever, and what goes with that
+// isn't unseen.
+func TestAnExceptionThatReplacesAnotherSaysWhatNoLongerHolds(t *testing.T) { // LCH-R11, ORG-AC17
+	h := newHosted(t)
+	works(t, smallPlan...)
+	id := h.organization("Boxworks", "ada@x.example")
+	sets := func(settings ...string) string {
+		return works(t, append(append([]string{"org", "exception", id}, settings...), "why=made up")...)
+	}
+	if out := sets("forms=9", "agents=no", "own-name=yes", "until=2999-03-31"); strings.Contains(out, "No longer") {
+		t.Errorf("the first one says %q", out)
+	}
+	if out, want := sets("forms=3", "users=8", "until=2999-04-30"), "No longer holding, though they held until 2999-03-31: agents=no own-name=yes\n"; !strings.Contains(out, want) {
+		t.Errorf("another says %q, want %q", out, want)
+	}
+	if _, err := h.DB().Exec("UPDATE exceptions SET last_day = 'soon'"); err != nil {
+		t.Fatal(err)
+	}
+	if out := sets("forms=3", "until=2999-04-30"); !strings.Contains(out, "could not be read") || strings.Contains(out, "soon") {
+		t.Errorf("in place of one that can't be read it says %q", out)
+	}
+}

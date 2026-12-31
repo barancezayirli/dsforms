@@ -145,9 +145,15 @@ func TestABusyDatabaseSaysWhenToComeBack(t *testing.T) { // T14-1
 // another is a connection of somebody else to the data of s, open already.
 func another(t *testing.T, s *store.Store) *sql.Conn {
 	t.Helper()
+	return anotherTo(t, s.DB())
+}
+
+// anotherTo is one to the file of whichever database this is.
+func anotherTo(t *testing.T, to *sql.DB) *sql.Conn {
+	t.Helper()
 	var seq int
 	var name, path string
-	if err := s.DB().QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
+	if err := to.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", path)
