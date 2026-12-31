@@ -20,6 +20,8 @@ type DeletionAsk struct {
 	Facts             []Fact
 	Days              int // of notice that the terms promise the owners of an organization, 0 for an account
 	Until             string
+	Read              string // the mark of the reason that stands here, which a yes sends back
+	Changed           string // said where a yes was to another reason
 	PasswordWrong     string
 	TooMany           string
 }

@@ -26,7 +26,7 @@ var (
 // saysYes asks for a deletion and says yes to it.
 func (r *running) saysYes(what, about string) {
 	r.t.Helper()
-	r.must(r.DeleteAsked(context.Background(), r.asksToDelete(what, about), r.theOwner()))
+	r.must(r.DeleteAsked(context.Background(), r.asksToDelete(what, about), readMark, r.theOwner()))
 	r.settled()
 }
 
@@ -205,7 +205,7 @@ func TestAnEmailThatComesInThePlaceOfAnotherIsStillSent(t *testing.T) { // LCH-R
 		}
 		return nil
 	})
-	f.must(first.DeleteAsked(context.Background(), f.asksToDelete(service.AskOrganization, f.ids[0]), f.theOwner()))
+	f.must(first.DeleteAsked(context.Background(), f.asksToDelete(service.AskOrganization, f.ids[0]), readMark, f.theOwner()))
 	support.Within(t, 20*time.Second, atTheServer, "the first email at the mail server")
 	second.looks()
 	places := func() string {

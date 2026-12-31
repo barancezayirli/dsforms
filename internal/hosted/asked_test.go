@@ -23,6 +23,9 @@ const (
 	itIsDone  = "delete " + service.EndDone // in the log
 )
 
+// readMark stands for the reason that a yes has read, as the page sends it.
+var readMark = service.Asked{Reason: theyAsked}.ReasonMark()
+
 // theOwner is whoever runs the service, as the page has them.
 func (f *folder) theOwner() service.By { return service.By{Person: f.ada} }
 
@@ -102,7 +105,7 @@ func TestKilledAtEachStepOfADeletionThatWasAskedFor(t *testing.T) { // LCH-R12, 
 				questions.Store(s.dir, s.asksToDelete(service.AskOrganization, s.ids[0]))
 				return s
 			}, func(r *running) {
-				_ = r.DeleteAsked(context.Background(), of(r.folder), r.theOwner())
+				_ = r.DeleteAsked(context.Background(), of(r.folder), readMark, r.theOwner())
 				r.settled()
 				r.LookAtStripe(context.Background())
 				r.turn()
@@ -125,7 +128,7 @@ func TestKilledAtEachStepOfADeletionThatWasAskedFor(t *testing.T) { // LCH-R12, 
 					if told := s.ofDeletions(); len(told) > 0 {
 						t.Errorf("LCH-R12 with nothing deleted these are told: %q", told)
 					}
-					s.must(r.DeleteAsked(context.Background(), of(s.folder), s.theOwner())) // pressed again
+					s.must(r.DeleteAsked(context.Background(), of(s.folder), readMark, s.theOwner())) // pressed again
 					r.settled()
 				}
 				s.sleeps(r)
@@ -173,7 +176,7 @@ func TestKilledAtEachStepOfTellingOfADeletion(t *testing.T) { // LCH-R12, design
 				return n
 			}
 			killedAtEach(t, f, func(r *running) {
-				_ = r.DeleteAsked(context.Background(), id, r.theOwner())
+				_ = r.DeleteAsked(context.Background(), id, readMark, r.theOwner())
 				r.settled()
 				r.LookAtChanges(context.Background())
 				r.settled()
@@ -184,7 +187,7 @@ func TestKilledAtEachStepOfTellingOfADeletion(t *testing.T) { // LCH-R12, design
 				}
 				r := f.starts(setup{})
 				if is(f.folder) {
-					f.must(r.DeleteAsked(context.Background(), id, f.theOwner()))
+					f.must(r.DeleteAsked(context.Background(), id, readMark, f.theOwner()))
 					r.settled()
 				}
 				for range 6 {
@@ -217,7 +220,7 @@ func TestStripeIsAwayAsWhatWasAskedForIsDeleted(t *testing.T) { // LCH-R12, PAY-
 	r := s.opens()
 	r.turn()
 	mended := s.stripe.Breaks("* *", stripetest.Away)
-	s.must(r.DeleteAsked(context.Background(), id, s.theOwner()))
+	s.must(r.DeleteAsked(context.Background(), id, readMark, s.theOwner()))
 	r.settled()
 	r.nobodyFinds("deleted with Stripe away", 0)
 	s.sleeps(r)
@@ -239,7 +242,7 @@ func TestTheEmailOfADeletionWaitsForTheMailServer(t *testing.T) { // LCH-R12, de
 	id := f.asksToDelete(service.AskOrganization, f.ids[0])
 	r := f.starts(setup{})
 	f.answers(func(string) error { return errors.New("the mail server is away") })
-	f.must(r.DeleteAsked(context.Background(), id, f.theOwner()))
+	f.must(r.DeleteAsked(context.Background(), id, readMark, f.theOwner()))
 	r.settled()
 	r.turn()
 	r.nights(1)

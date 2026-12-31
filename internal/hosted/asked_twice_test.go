@@ -27,7 +27,7 @@ func TestAnEmailOfADeletionThatAnotherSentIsNotSentAgain(t *testing.T) { // LCH-
 		}
 		return nil
 	})
-	f.must(first.DeleteAsked(context.Background(), id, f.theOwner()))
+	f.must(first.DeleteAsked(context.Background(), id, readMark, f.theOwner()))
 	<-atTheServer
 	second.LookAtChanges(context.Background())
 	second.settled()

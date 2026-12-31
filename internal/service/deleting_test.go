@@ -360,7 +360,7 @@ var ofNobody = map[string]string{
 	"api_tokens":            "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",
 	"checkouts":             "organization_id key plan extras prices page url until since back",
 	"deleted_organizations": "id deleted_at",
-	"deletion_letters":      "asked name reason at",                                     // the name of an organization, and why it went
+	"deletion_letters":      "id asked name reason at",                                  // the name of an organization, and why it went
 	"deletions_asked":       "id what reason agent asked_at until answered answered_at", // the reason is about what was to go, by whoever runs the service
 	"email_links":           "link_hash purpose until",
 	"emails_used":           "organization_id month emails",

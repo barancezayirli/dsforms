@@ -344,9 +344,11 @@ func writing() map[string]dbfail.Method[*filled] {
 		"AskDeletion": func(f *filled) error {
 			return second(f.AskDeletion(service.AskAccount, f.ada.ID, "Made up.", service.By{Person: f.omar.ID, Agent: "agent"}))
 		},
-		"KeepAsked":        func(f *filled) error { return f.KeepAsked(f.toKeep, service.By{Person: f.ada.ID}) },
-		"DeleteAsked":      func(f *filled) error { return f.DeleteAsked(f.question, service.By{Person: f.ada.ID}) },
-		"LetterSent":       func(f *filled) error { return f.LetterSent(service.Letter{Row: 1}) },
+		"KeepAsked": func(f *filled) error { return f.KeepAsked(f.toKeep, service.By{Person: f.ada.ID}) },
+		"DeleteAsked": func(f *filled) error {
+			return f.DeleteAsked(f.question, service.Asked{Reason: "Made up."}.ReasonMark(), service.By{Person: f.ada.ID})
+		},
+		"LetterSent":       func(f *filled) error { return f.LetterSent(service.Letter{Asked: f.question, UserID: "gone"}) },
 		"LetGoOfQuestions": func(f *filled) error { return f.LetGoOfQuestions() },
 		"CountFailedStep":  func(f *filled) error { return f.CountFailedStep(f.id, "refuses@x.example") },
 		"CountRefused":     func(f *filled) error { return f.CountRefused(f.id, "refuses@x.example") },

@@ -167,7 +167,11 @@ func (o *Organization) goes() (lines []string, err error) {
 		lines = append(lines, said)
 	}
 	line(has.Forms, "form", "forms", has.Messages, "message", "messages", "and")
-	line(has.Waitlists, "waitlist", "waitlists", people, "person on it", "people on it", "and")
+	on := "on it"
+	if has.Waitlists > 1 {
+		on = "on them"
+	}
+	line(has.Waitlists, "waitlist", "waitlists", people, "person "+on, "people "+on, "and")
 	// Of one person it is named where they have a token or a connected app here to lose.
 	with := len(members) > 1
 	if len(members) == 1 {

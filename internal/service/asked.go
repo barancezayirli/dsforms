@@ -5,7 +5,9 @@ package service
 // of the deletion, the note of whom to tell and the line of the log.
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -21,6 +23,14 @@ import (
 type Asked struct {
 	ID, What, About, Reason string
 	At, Until               time.Time
+	Answered                string // DidDelete or DidKeep, "" while nobody has
+}
+
+// ReasonMark is what stands for the reason on a page that shows it: a yes counts only for the reason that was
+// read.
+func (q Asked) ReasonMark() string {
+	sum := sha256.Sum256([]byte(q.Reason))
+	return hex.EncodeToString(sum[:])
 }
 
 // What can be asked for.
@@ -46,6 +56,8 @@ var (
 	ErrAnswered = errors.New("the question is answered already")
 	ErrTooLate  = errors.New("the question is older than a day")
 	ErrGone     = errors.New("what was asked about is not there any more")
+	// ErrReasonChanged is a yes to another reason than the question has by now.
+	ErrReasonChanged = errors.New("the reason was changed since it was read")
 )
 
 var noQuestion = missing("no such question")
@@ -87,8 +99,8 @@ func (m *Main) AskDeletion(what, about, reason string, by By) (q Asked, err erro
 		}
 		if end == EndDone {
 			q = Asked{ID: uuid.NewString(), What: what, About: about, Reason: why, At: now, Until: now.Add(questionOpen)}
-			err := tx.QueryRow("SELECT id, asked_at, until FROM deletions_asked WHERE about = ? AND what = ? AND answered = '' AND until > ?",
-				about, what, dbconn.Timestamp(now)).Scan(&q.ID, &q.At, &q.Until)
+			err := tx.QueryRow("SELECT id, asked_at, until FROM deletions_asked WHERE about = ? AND what = ? AND answered = '' AND reason <> '' AND until > ? AND until <= ?",
+				about, what, dbconn.Timestamp(now), dbconn.Timestamp(now.Add(questionOpen))).Scan(&q.ID, &q.At, &q.Until)
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 				_, err = tx.Exec("INSERT INTO deletions_asked (id, what, about, reason, person, agent, asked_at, until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -125,9 +137,8 @@ func (m *Main) Question(id string) (Asked, error) {
 
 // openQuestion is Question, read by ask.
 func (m *Main) openQuestion(ask func(string, ...any) *sql.Row, id string) (q Asked, err error) {
-	var answered string
 	err = ask("SELECT id, what, about, reason, asked_at, until, answered FROM deletions_asked WHERE id = ?", id).
-		Scan(&q.ID, &q.What, &q.About, &q.Reason, &q.At, &q.Until, &answered)
+		Scan(&q.ID, &q.What, &q.About, &q.Reason, &q.At, &q.Until, &q.Answered)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Asked{}, noQuestion
 	}
@@ -135,18 +146,22 @@ func (m *Main) openQuestion(ask func(string, ...any) *sql.Row, id string) (q Ask
 		return Asked{}, err
 	}
 	q.At, q.Until = q.At.UTC(), q.Until.UTC()
-	switch {
-	case answered != "":
+	// One that would be open for longer than a day was asked for by a clock that was ahead.
+	switch left := q.Until.Sub(m.now()); {
+	case q.Answered != "":
 		return q, ErrAnswered
-	case !m.now().Before(q.Until):
+	case left <= 0 || left > questionOpen:
 		return q, ErrTooLate
 	}
 	var is bool
 	if err := ask(there[q.What], q.About).Scan(&is); err != nil {
 		return q, err
 	}
-	if !is {
+	switch {
+	case !is:
 		return q, ErrGone
+	case q.Reason == "": // let go of, as its day seemed over
+		return q, ErrTooLate
 	}
 	return q, nil
 }
@@ -179,8 +194,9 @@ func (m *Main) KeepAsked(id string, by By) error {
 // DeleteAsked is the yes: the first step of the deletion, as DeleteOrganization and DeleteAccount do it, with
 // those who are to be told and the line of the log, in one write. An organization that pays for something that
 // goes on stays unless it is suspended (ErrPaidFor), and the account of an only owner stays (ErrLastOwner).
-// Whoever calls it goes on with the deletion as after those two.
-func (m *Main) DeleteAsked(id string, by By) error {
+// read is the mark of the reason that whoever says it has read (ErrReasonChanged). Nobody deletes their own
+// account this way (ErrNotAskable). Whoever calls it goes on with the deletion as after those two.
+func (m *Main) DeleteAsked(id, read string, by By) error {
 	asked, err := m.Question(id)
 	if err != nil {
 		return err
@@ -197,6 +213,12 @@ func (m *Main) DeleteAsked(id string, by By) error {
 		q, err := m.openQuestion(tx.QueryRow, id)
 		if err != nil {
 			return err
+		}
+		switch {
+		case q.ReasonMark() != read:
+			return ErrReasonChanged
+		case q.What == AskAccount && q.About == by.Person:
+			return ErrNotAskable
 		}
 		at := dbconn.Timestamp(m.now())
 		if q.What == AskAccount {
@@ -261,7 +283,7 @@ func (m *Main) LettersOfDeletions() ([]Letter, error) {
 		err = sc.Scan(&l.Row, &l.Asked, &l.UserID, &l.Email, &l.Name, &l.Reason, &l.At)
 		l.At = l.At.UTC()
 		return l, err
-	}, "SELECT rowid, asked, user_id, email, name, reason, at FROM deletion_letters ORDER BY at, rowid LIMIT ?", mostLetters)
+	}, "SELECT id, asked, user_id, email, name, reason, at FROM deletion_letters ORDER BY at, id LIMIT ?", mostLetters)
 	if err != nil {
 		return nil, fmt.Errorf("list whom to tell of a deletion: %w", err)
 	}
@@ -271,7 +293,7 @@ func (m *Main) LettersOfDeletions() ([]Letter, error) {
 // LetterSent removes one that went, and with it the name, the address and the reason.
 func (m *Main) LetterSent(l Letter) error {
 	err := m.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM deletion_letters WHERE rowid = ?", l.Row); err != nil {
+		if _, err := tx.Exec("DELETE FROM deletion_letters WHERE asked = ? AND user_id = ?", l.Asked, l.UserID); err != nil {
 			return err
 		}
 		_, err := tx.Exec("DELETE FROM stripe_warnings WHERE trouble = ?", l.Mark()+"/sending")
@@ -294,6 +316,10 @@ func (m *Main) LetGoOfQuestions() error {
 	err := m.write(func(tx *sql.Tx) error {
 		now := m.now()
 		if _, err := tx.Exec("UPDATE deletions_asked SET reason = '' WHERE reason <> '' AND until <= ?", dbconn.Timestamp(now)); err != nil {
+			return err
+		}
+		// One that a clock dated ahead counts from now on, so that it is kept no longer than any.
+		if _, err := tx.Exec("UPDATE deletion_letters SET at = ? WHERE at > ?", dbconn.Timestamp(now), dbconn.Timestamp(now)); err != nil {
 			return err
 		}
 		_, err := tx.Exec("DELETE FROM deletion_letters WHERE at < ?", dbconn.Timestamp(now.Add(-lettersKept)))

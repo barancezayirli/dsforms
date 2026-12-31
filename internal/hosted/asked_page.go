@@ -15,10 +15,14 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/go-chi/chi/v5"
 )
 
-const restIsNotPaidBack = "The rest of the month they paid for is not paid back."
+const (
+	restIsNotPaidBack = "The rest of the month they paid for is not paid back."
+	reasonChanged     = "The reason was changed while this page was open. Read it again before you decide."
+)
 
 // deletionNoticeDays is what the terms promise the owners before we delete their organization. The text says
 // it in words of its own (legal/texts/terms.txt), and TestThePageOfADeletionSaysWhatGoes holds the two together.
@@ -57,13 +61,14 @@ func (a *Accounts) Deletion(b *Background, never http.HandlerFunc) http.HandlerF
 
 // deletionPress is one request for that page.
 type deletionPress struct {
-	a   *Accounts
-	b   *Background
-	w   http.ResponseWriter
-	r   *http.Request
-	me  access.User
-	q   service.Asked
-	did string // what was answered, as the log says it
+	a       *Accounts
+	b       *Background
+	w       http.ResponseWriter
+	r       *http.Request
+	me      access.User
+	q       service.Asked
+	did     string // what was answered, as the log says it
+	changed bool   // the yes was to another reason than the question has
 }
 
 func (p *deletionPress) page(status int, d handler.DeletionData) {
@@ -86,24 +91,46 @@ func (p *deletionPress) logs(end string) bool {
 
 // stands answers for a question that can't be answered any more, or for why it couldn't be asked.
 func (p *deletionPress) stands(err error) {
-	closed := handler.DeletionData{Tab: "Closed", Icon: "hourglass-medium", Title: "This question is closed",
-		Words: "It was answered already, or it is older than a day. Ask your agent to prepare it again."}
+	const answered, again = "It was answered already, or it is older than a day.", "Ask your agent to prepare it again."
+	closed := func(end, words string) {
+		if p.logs(end) {
+			p.page(http.StatusOK, handler.DeletionData{Tab: "Closed", Icon: "hourglass-medium", Title: "This question is closed", Words: words})
+		}
+	}
 	switch {
 	case errors.Is(err, service.ErrAnswered):
-		if p.logs(service.EndAlready) {
-			p.page(http.StatusOK, closed)
+		// How it ended, so that a second press is told what the first one did.
+		switch p.q.Answered {
+		case service.DidDelete:
+			closed(service.EndAlready, "It was deleted.")
+		case service.DidKeep:
+			closed(service.EndAlready, "Nothing was deleted. "+again)
+		default:
+			closed(service.EndAlready, answered+" "+again)
 		}
 	case errors.Is(err, service.ErrTooLate):
-		if p.logs(service.EndRefused) {
-			p.page(http.StatusOK, closed)
-		}
+		closed(service.EndRefused, answered+" "+again)
 	case errors.Is(err, service.ErrGone):
 		if p.logs(service.EndNotThere) {
 			p.page(http.StatusOK, handler.DeletionData{Tab: "Closed", Icon: "check-circle", Title: "There is nothing left to delete",
-				Words: "It was deleted by its owner. You can close this page."})
+				Words: "It is not there any more. You can close this page."})
 		}
 	default:
 		p.a.broke(p.w, err)
+	}
+}
+
+// anew asks the question again, with the reason that it has by now.
+func (p *deletionPress) anew() {
+	q, err := p.b.o.Main.Question(p.q.ID)
+	p.q = q
+	if err != nil {
+		p.stands(err)
+		return
+	}
+	if p.logs(service.EndRefused) {
+		p.changed = true
+		p.question(http.StatusOK, "", "")
 	}
 }
 
@@ -136,7 +163,8 @@ func (p *deletionPress) keep() {
 // since is err, or, where what was asked about was not found, how the question stands by now.
 func (p *deletionPress) since(err error) error {
 	if errors.Is(err, service.ErrNotFound) {
-		if _, now := p.b.o.Main.Question(p.q.ID); now != nil {
+		if q, now := p.b.o.Main.Question(p.q.ID); now != nil {
+			p.q.Answered = q.Answered
 			return now
 		}
 	}
@@ -156,6 +184,12 @@ func (p *deletionPress) delete() {
 		}
 		return
 	}
+	// Before the password, like all that has to be read first. The write compares it again.
+	read := p.r.PostFormValue("read")
+	if read != p.q.ReasonMark() {
+		p.anew()
+		return
+	}
 	switch err := p.a.Proves(p.r, p.me, p.r.PostFormValue("password")); {
 	case errors.Is(err, access.ErrWrongPassword):
 		if p.logs(service.EndRefused) {
@@ -173,10 +207,13 @@ func (p *deletionPress) delete() {
 	}
 	name, err := p.subject()
 	if err == nil {
-		err = p.b.DeleteAsked(p.r.Context(), p.q.ID, service.By{Person: p.me.ID})
+		err = p.b.DeleteAsked(p.r.Context(), p.q.ID, read, service.By{Person: p.me.ID})
 	}
 	switch {
-	case errors.Is(err, service.ErrPaidFor), errors.Is(err, service.ErrLastOwner):
+	case errors.Is(err, service.ErrReasonChanged):
+		p.anew()
+		return
+	case errors.Is(err, service.ErrPaidFor), errors.Is(err, service.ErrLastOwner), errors.Is(err, service.ErrNotAskable):
 		// It began to be paid, or they became the only owner, a moment ago.
 		first, failed := p.first()
 		switch {
@@ -203,6 +240,11 @@ func (p *deletionPress) delete() {
 // first is the page that says what has to be done before it can be deleted, nil for nothing.
 func (p *deletionPress) first() (*handler.DeletionData, error) {
 	back := p.a.root + "/admin"
+	if p.q.What == service.AskAccount && p.q.About == p.me.ID {
+		// Somebody else asked, and whoever it is about runs the service since.
+		return &handler.DeletionData{Tab: "Delete an account", Icon: "users", Back: back, Title: "This account runs the service",
+			Words: "It is never deleted this way."}, nil
+	}
 	if p.q.What == service.AskAccount {
 		alone, err := p.b.o.Main.OnlyOwnerOf(p.q.About)
 		if err != nil || len(alone) == 0 {
@@ -219,7 +261,7 @@ func (p *deletionPress) first() (*handler.DeletionData, error) {
 		d := &handler.DeletionData{Tab: "Delete an account", Icon: "users", Back: back, Title: names[0] + " needs an owner first",
 			Words: email + " is its only owner. Somebody else has to become an owner, or the organization is deleted first."}
 		if len(names) > 1 {
-			d.Title = strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " need an owner first"
+			d.Title = sqlfile.List(names) + " need an owner first"
 			d.Words = email + " is their only owner. Somebody else has to become an owner of each, or the organizations are deleted first."
 		}
 		return d, nil
@@ -268,7 +310,10 @@ func (p *deletionPress) show() {
 
 // question shows what goes, with the numbers of now.
 func (p *deletionPress) question(status int, wrong, tooMany string) {
-	ask := &handler.DeletionAsk{ID: p.q.ID, Until: date.WithTime(p.q.Until), PasswordWrong: wrong, TooMany: tooMany}
+	ask := &handler.DeletionAsk{ID: p.q.ID, Until: date.WithTime(p.q.Until), Read: p.q.ReasonMark(), PasswordWrong: wrong, TooMany: tooMany}
+	if p.changed {
+		ask.Changed = reasonChanged
+	}
 	d := handler.DeletionData{Tab: "Delete an organization", Ask: ask}
 	var err error
 	if p.q.What == service.AskAccount {

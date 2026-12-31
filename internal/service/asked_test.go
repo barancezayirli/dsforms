@@ -15,7 +15,7 @@ func (w *world) deletesAsked(what, about string, by service.By) {
 	w.t.Helper()
 	q, err := w.AskDeletion(what, about, "Made up.", by)
 	w.must(err)
-	w.must(w.DeleteAsked(q.ID, by))
+	w.must(w.DeleteAsked(q.ID, q.ReasonMark(), by))
 }
 
 // owed are the emails of deletions that are still to go, as "mia@x.example Hers".
@@ -90,7 +90,7 @@ func TestNobodyDeletesTheirOwnAccountByAYes(t *testing.T) { // LCH-R12, design E
 	eve, mia := w.account("eve"), w.account("mia")
 	q, err := w.AskDeletion(service.AskAccount, mia.ID, "Made up.", service.By{Person: eve.ID})
 	w.must(err)
-	if err := w.DeleteAsked(q.ID, service.By{Person: mia.ID}); err == nil || errors.Is(err, service.ErrNotFound) {
+	if err := w.DeleteAsked(q.ID, q.ReasonMark(), service.By{Person: mia.ID}); err == nil || errors.Is(err, service.ErrNotFound) {
 		t.Errorf("LCH-R12 whoever runs the service says yes to their own account, and is answered %v", err)
 	}
 	if _, err := w.GetUserByID(mia.ID); err != nil {

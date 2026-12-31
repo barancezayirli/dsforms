@@ -14,9 +14,9 @@ import (
 )
 
 // DeleteAsked carries out what a question asks for, once whoever runs the service has said yes to it on its page.
-// It returns once nobody finds what goes any more. The errors are those of service.DeleteAsked, and nothing is
-// changed then.
-func (b *Background) DeleteAsked(ctx context.Context, id string, by service.By) error {
+// read is the mark of the reason that they read. It returns once nobody finds what goes any more. The errors are
+// those of service.DeleteAsked, and nothing is changed then.
+func (b *Background) DeleteAsked(ctx context.Context, id, read string, by service.By) error {
 	q, err := b.o.Main.Question(id)
 	if err != nil {
 		return err
@@ -40,7 +40,7 @@ func (b *Background) DeleteAsked(ctx context.Context, id string, by service.By) 
 			b.askNow(ctx, q.About)
 		}
 	}
-	if err := b.o.Main.DeleteAsked(id, by); err != nil {
+	if err := b.o.Main.DeleteAsked(id, read, by); err != nil {
 		return err
 	}
 	if q.What == service.AskAccount {
@@ -76,10 +76,8 @@ func (b *Background) tellDeletions() {
 // sent it, and a stop may have come before it was taken off.
 func (b *Background) tellDeleted(one service.Letter) {
 	e := b.o.Accounts.deletedLetter(one.Name, one.Reason, one.At)
-	if b.once(one.Mark(), func() bool {
-		return b.claimed(one.Mark()+"/sending", func() bool {
-			return b.send("the email of a deletion", one.Email, e, "person "+one.UserID)
-		})
+	if b.onceInGaps(one.Mark(), func() bool {
+		return b.send("the email of a deletion", one.Email, e, "person "+one.UserID)
 	}) {
 		b.say("the emails of a deletion", "", b.o.Main.LetterSent(one))
 	}

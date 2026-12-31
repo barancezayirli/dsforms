@@ -100,15 +100,24 @@ func dict(pairs ...any) (map[string]any, error) {
 }
 
 // breakable is a text for a page on which an address in it may go on to the next
-// line after its "@". <wbr> is not copied with the text. A text without an "@" is
-// given back as it is, for the template to escape as it does any other.
+// line after its "@" and after each of its dots. <wbr> is not copied with the text.
+// A text without an "@" is given back as it is, for the template to escape as it
+// does any other.
 func breakable(typed string) any {
 	if !strings.Contains(typed, "@") {
 		return typed
 	}
 	// Escaped here, and only then given the one element of ours.
-	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
+	return template.HTML(anAddress.ReplaceAllStringFunc(template.HTMLEscapeString(typed), func(address string) string {
+		return strings.ReplaceAll(dotInside.ReplaceAllString(address, ".<wbr>$1"), "@", "@<wbr>")
+	}))
 }
+
+// anAddress is a word with an "@", and dotInside a dot with more of the word after it.
+var (
+	anAddress = regexp.MustCompile(`\S*@\S*`)
+	dotInside = regexp.MustCompile(`\.([^.,;:!?&)\x{2069}])`)
+)
 
 // breakBeforeAt is breakable for an address that stays on one line but for one place:
 // before its "@".

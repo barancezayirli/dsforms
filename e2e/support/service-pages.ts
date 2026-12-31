@@ -1723,6 +1723,14 @@ export const ofTheService: ServiceState[] = [
     await button(here.page, 'Keep it').click();
     await heading(here.page, 'Nothing was deleted');
   } },
+  { name: 'a deletion that an agent asked for, of whoever runs the service by now', template: 'service_delete.html', who: owner, drawn: 'service.delete.runs', act: async (here) => {
+    await asksToDelete(here, member);
+    // As after SERVICE_OWNER was set to them: the question is about whoever looks at it.
+    beside(join(here.hosted.folder, 'hosted', 'service.db'), (db) => { db.prepare('UPDATE deletions_asked SET about = (SELECT id FROM users WHERE username = ?)').run(owner); });
+    await here.page.reload();
+    await heading(here.page, 'This account runs the service');
+    await says(here.page, 'It is never deleted this way.');
+  } },
   { name: 'a deletion that an agent asked for, and nobody answered for a day', template: 'service_delete.html', who: owner, drawn: 'service.delete.old', act: async (here) => {
     await asksToDelete(here, first);
     beside(join(here.hosted.folder, 'hosted', 'service.db'), (db) => { db.exec("UPDATE deletions_asked SET until = '2026-01-01 00:00:00'"); });

@@ -28,7 +28,13 @@ ORDER BY name COLLATE NOCASE, id`, userID)
 // u is as CheckPassword gave it: where the password is another by now it is ErrWrongPassword.
 // The only owner of an organization stays: ErrLastOwner. One that is gone is ErrNotFound.
 func (m *Main) DeleteAccount(u access.User) error {
-	err := m.write(func(tx *sql.Tx) error { return deleteAccount(tx, u) })
+	err := m.write(func(tx *sql.Tx) error {
+		// Whoever goes by their own hand is written to no more.
+		if _, err := tx.Exec("DELETE FROM deletion_letters WHERE user_id = ?", u.ID); err != nil {
+			return err
+		}
+		return deleteAccount(tx, u)
+	})
 	if err != nil {
 		return failed("delete account", err)
 	}
@@ -45,7 +51,7 @@ func deleteAccount(tx *sql.Tx, u access.User) error {
         AND email NOT IN (SELECT username FROM users WHERE id <> ?1))`, u.ID); err != nil {
 		return err
 	}
-	for _, of := range []string{"oauth_looks", "owner_looks", "deletion_letters"} {
+	for _, of := range []string{"oauth_looks", "owner_looks"} {
 		if _, err := tx.Exec("DELETE FROM "+of+" WHERE user_id = ?", u.ID); err != nil {
 			return err
 		}

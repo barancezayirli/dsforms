@@ -165,6 +165,7 @@ type Background struct {
 	senders        map[string]*broadcaster.Worker // of the organizations that are open
 	sending        map[string]bool                // that have emails to send now
 	failed         map[string]string              // what the log said last of each that fails
+	unsent         map[string]triedMail           // the emails that did not go (mail_again.go)
 
 	// awaited is closed by the next look of an organization's sender, for whoever opened
 	// it for that look.

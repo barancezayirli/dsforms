@@ -3,13 +3,14 @@
 {{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true "Hosted" true "Wide" .Ask)}}
 {{with .Ask}}
 <form class="card stack bare-deletion" method="POST" action="/service/deletions/{{.ID}}">
-  {{with .TooMany}}{{template "notice" (dict "Kind" "error" "Text" . "Focus" true)}}{{end}}
+  <input type="hidden" name="read" value="{{.Read}}">
+  {{with or .TooMany .Changed}}{{template "notice" (dict "Kind" "error" "Text" . "Focus" true)}}{{end}}
   <h1>{{breakable .Title}}</h1>
   <p class="muted">Your agent asks for this. Nothing is deleted until you say so.</p>
-  <div class="field-grid">
-    {{range .Facts}}<div class="field-key">{{.Key}}</div><div class="field-val" dir="auto">{{breakable .Value}}</div>
+  <dl class="field-grid">
+    {{range .Facts}}<dt class="field-key">{{.Key}}</dt><dd class="field-val" dir="auto">{{breakable .Value}}</dd>
     {{end}}
-  </div>
+  </dl>
   {{with .Days}}<p class="muted">Our terms promise its owners at least {{.}} days' notice, unless the law forbids it or others would be harmed. Write to them first.</p>{{end}}
   {{/* Not required, so that "Keep it" asks for none. */}}
   {{template "field" (dict "Name" "password" "Label" "Your password" "Type" "password" "Autocomplete" "current-password" "Autofocus" (ne .PasswordWrong "") "Error" .PasswordWrong)}}
