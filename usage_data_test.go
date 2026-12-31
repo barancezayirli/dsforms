@@ -632,17 +632,13 @@ func TestTheProgramSendsItThroughTheProxyOfItsEnvironment(t *testing.T) { // LCH
 	site = p.start(t) // which looks at once
 	v = signedInAt(t, strings.TrimPrefix(site, "http://"))
 	var page answer
-	support.Comes(t, "the page to say that the first report arrived, or never left", func() (any, bool) {
+	// While a report is made, the page says for a moment what it says of one that never left: only the proxy knows.
+	support.Comes(t, "the proxy to be asked for the first report", func() (any, bool) {
 		page = plainly(mainOf(must(t, v.get(theUsageData), http.StatusOK)))
-		return page.words, strings.Contains(page.words, "last sent") && !strings.Contains(page.words, nobodyKnows) || strings.Contains(page.words, didNotGo)
+		return page.words, len(came) > 0
 	})
-	select {
-	case one := <-came:
-		if one != "POST "+service {
-			t.Errorf("LCH-R8 the proxy was asked for %q", one)
-		}
-	default:
-		t.Errorf("LCH-R8 the proxy was asked for nothing, and the page says %s", page.words)
+	if one := <-came; one != "POST "+service {
+		t.Errorf("LCH-R8 the proxy was asked for %q", one)
 	}
 }
 

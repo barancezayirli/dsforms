@@ -319,9 +319,7 @@ func TestNobodyHearsOfANoteBeforeItIsKept(t *testing.T) { // T32, ACT-AC14
 	}
 	callers, goOn := w.behind(c, asks...)
 	letGo := c.HoldWith(goOn) // the write of the notes, all of it done but the last
-	if n := waitFor(callers); n != len(callers) {
-		t.Errorf("T32 before the notes are kept %d of %d who asked for one have heard of it", len(callers)-n, len(callers))
-	}
+	allWait(t, callers)       // whoever has heard of it never waits again, and the one that writes is on its way to where it is held
 	letGo()
 	for i, one := range callers {
 		want := error(nil)
