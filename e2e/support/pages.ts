@@ -308,21 +308,32 @@ const submits = (path: string, fields: Record<string, string>, status: number) =
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 };
 type Leaving = Pick<At, 'page' | 'app'> & { d: Pick<Seeded, 'waitlist'> };
-/** Turns the usage data of an install on, and has its last reports stand so: one that arrived on December 15, and one after it that didn't. */
-const reported = (arrived: boolean, failed: boolean) => async ({ page, app }: Pick<At, 'page' | 'app'>) => {
+/** How the last reports of an install stand, as internal/store/usage_data.go keeps them: the first of December 15, and what is said below it. */
+const report = '{\n  "version": "4.0.0",\n  "forms": 4,\n  "messages": 214,\n  "features": ["waitlists", "agents"]\n}'; // as drawn
+const ofDecember15 = { usage_data_sent: report, usage_data_sent_at: '2026-12-15 09:30:00' };
+const reports = {
+  none: { stands: {}, shown: false, says: 'Nothing has been sent yet. The first one goes out within an hour.' },
+  arrived: { stands: { ...ofDecember15, usage_data_arrived: 'yes', usage_data_turn: 'zz', usage_data_tried: '2026-12-15 09:30:00' }, shown: true, says: '' },
+  unknown: { stands: { usage_data_going: report, usage_data_turn: 'zz', usage_data_tried: '2026-12-15 09:30:00' }, shown: true, says: 'We don’t know whether the last one arrived. It is tried again within a day.' },
+  'not gone': { stands: { usage_data_turn: 'zz', usage_data_tried: '2026-12-22 10:00:00' }, shown: false, says: 'The last one couldn’t be sent. It is tried again within a day.' },
+  'arrived, and the next not gone': { stands: { ...ofDecember15, usage_data_turn: 'zz', usage_data_tried: '2026-12-22 10:00:00' }, shown: true, says: 'The one after it couldn’t be sent. It is tried again within a day.' },
+};
+/** Turns the usage data of an install on, and has its last reports stand so. */
+const reported = (how: keyof typeof reports) => async ({ page, app }: Pick<At, 'page' | 'app'>) => {
+  const { stands, shown, says: sentence } = reports[how];
   await main(page).getByRole('switch', { name: 'Send usage data' }).click();
   await expect(main(page).getByRole('switch', { name: 'Send usage data' })).toHaveAttribute('aria-checked', 'true');
-  const report = '{\n  "version": "4.0.0",\n  "forms": 4,\n  "messages": 214,\n  "features": ["waitlists", "agents"]\n}'; // as drawn
-  const stands = { ...(arrived && { usage_data_sent: report, usage_data_sent_at: '2026-12-15 09:30:00' }), ...(failed && { usage_data_failed: 'yes' }), ...((arrived || failed) && { usage_data_tried: '2026-12-22 10:00:00' }) };
   const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
   for (const [name, value] of Object.entries(stands)) db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)').run(name, value);
   db.close();
   await page.reload();
-  if (arrived) await says(page, 'last sent, December 15');
-  if (failed) await says(page, 'The last one couldn’t be sent.');
-  if (!arrived && !failed) await says(page, 'Nothing has been sent yet.');
-  await expect(main(page).locator('pre')).toHaveCount(arrived ? 1 : 0);
-  if (arrived) expect(await main(page).locator('pre').textContent()).toBe(report);
+  if (sentence) await says(page, sentence);
+  await expect(main(page).locator('pre')).toHaveCount(shown ? 1 : 0);
+  if (!shown) return;
+  await says(page, 'last sent, December 15');
+  const box = main(page).locator('pre');
+  expect(await box.textContent()).toBe(report);
+  if (sentence) expect((await main(page).getByText(sentence).boundingBox())!.y, 'it stands below the report').toBeGreaterThan((await box.boundingBox())!.y);
 };
 
 /** Opens the link by which the one person of the waitlist leaves it, with the key that an email would have made. */
@@ -460,11 +471,12 @@ export const states: State[] = [
     await main(page).getByRole('switch', { name: /Made with Formward/ }).click();
     await expect(main(page).getByRole('switch', { name: /Made with Formward/ })).toHaveAttribute('aria-checked', 'true');
   } },
-  // What an install sends once a week (T70 of phase 6, settings.analytics.on), before the first one, and where one didn't arrive.
-  { name: 'the usage data, on and nothing sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(false, false) },
-  { name: 'the usage data, on and sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(true, false) },
-  { name: 'the usage data, on and not arrived', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(false, true) },
-  { name: 'the usage data, on, sent and then not arrived', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(true, true) },
+  // What an install sends once a week (T70 of phase 6, settings.analytics.on), before the first one, and with each end of the last one.
+  { name: 'the usage data, on and nothing sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('none') },
+  { name: 'the usage data, on and sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('arrived') },
+  { name: 'the usage data, on and never left', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('not gone') },
+  { name: 'the usage data, on, sent, and the next never left', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('arrived, and the next not gone') },
+  { name: 'the usage data, on, and nobody knows whether it arrived', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('unknown') },
   { name: 'thanks of a form, with our name', template: 'thanks.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
     await showsName(page, true);
     await page.goto(`/f/${d.form.id}/thanks`);

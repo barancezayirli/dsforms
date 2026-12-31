@@ -44,7 +44,7 @@ func (c *counting) ofInstalls() []usagetest.Came {
 	return slices.DeleteFunc(c.came(), func(one usagetest.Came) bool { return one.Name != usage.InstallReport })
 }
 
-// TestAReportOfAnInstallReachesOpenPanel, as one event with a number of its own, and without whoever sent it.
+// TestAReportOfAnInstallReachesOpenPanel, as one event of nobody: without a number, and without whoever sent it.
 func TestAReportOfAnInstallReachesOpenPanel(t *testing.T) { // LCH-R8, LCH-R6, E18
 	t.Parallel()
 	c := thatCounts(t)
@@ -66,8 +66,8 @@ func TestAReportOfAnInstallReachesOpenPanel(t *testing.T) { // LCH-R8, LCH-R6, E
 			t.Errorf("LCH-R6 OpenPanel was told of whoever sent it: %+v", one)
 		}
 	}
-	if all[0].Number == all[1].Number || all[0].Number == "" {
-		t.Errorf("LCH-R6 two reports have the numbers %q and %q, want one of its own for each", all[0].Number, all[1].Number)
+	if all[0].Body != all[1].Body || strings.Contains(all[0].Body, "eviceId") {
+		t.Errorf("LCH-R6 two reports of one install are sent as\n%s\nand\n%s\nwant them the same, and no number in them", all[0].Body, all[1].Body)
 	}
 	for _, one := range all {
 		if wrong := one.Wrong(site); wrong != "" {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/usage/usagetest"
 	"github.com/barancezayirli/formward/internal/weekly"
 )
@@ -13,9 +14,10 @@ import (
 
 var aReport = weekly.Report{Version: "4.0.0", Forms: 4, Messages: 214, Features: []weekly.Feature{weekly.Waitlists, weekly.Agents}}
 
-// TestAReportIsAnEventOfNobody: each has a number of its own, so two of one install are not known to be of one.
+// TestAReportIsAnEventOfNobody: it goes as from a server, without a number, so no visitor is counted for it, and two of one install are
+// not known to be of one. What number OpenPanel gives back for it is nothing to us, and the log has no word of it.
 func TestAReportIsAnEventOfNobody(t *testing.T) { // LCH-R8, LCH-R6, E18
-	t.Parallel()
+	said := ownprocess.LogOf(t)
 	c := newCounts(t)
 	const many = 20
 	for range many {
@@ -31,18 +33,19 @@ func TestAReportIsAnEventOfNobody(t *testing.T) { // LCH-R8, LCH-R6, E18
 		t.Fatalf("E18 of %d reports %d came", many+1, len(all))
 	}
 	c.allMayBeSent()
-	numbers := map[string]bool{}
 	for _, one := range all[:many] {
-		numbers[one.Number] = true
 		if one.Name != "install_report" || one.Version != "4.0.0" || one.Forms != "4" || one.Messages != "214" || one.Features != "waitlists,agents" {
 			t.Errorf("E18 a report is sent as %s", one.Body)
 		}
-	}
-	if len(numbers) != many {
-		t.Errorf("E18 %d reports have %d numbers, want one of its own for each", many, len(numbers))
+		if one.Body != all[0].Body {
+			t.Errorf("LCH-R6 two reports that say the same are not the same: %s and %s", one.Body, all[0].Body)
+		}
 	}
 	if none := all[many]; none.Version != "dev" || none.Forms != "0" || none.Messages != "0" || none.Features != "" {
 		t.Errorf("E18 the report of an install with nothing is sent as %s", none.Body)
+	}
+	if said.String() != "" {
+		t.Errorf("E18 all were taken, and the log says %.400s", said)
 	}
 }
 

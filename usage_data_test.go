@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/weekly"
@@ -29,21 +31,23 @@ import (
 
 // The page on which the owner of an install turns its usage data on and off (T70 of phase 6; LCH-R8, LCH-R16, LCH-AC8, E18). What
 // is sent, and when, is tested in internal/weekly, what is kept in internal/store, and what the hosted service takes in
-// hosted_weekly_test.go. What is expected comes from the pictures settings.analytics.on and .off, and from E18. The pictures
-// have no word for "nothing was sent yet" and "the last one didn't arrive": those two are the test author's.
+// hosted_weekly_test.go. What is expected comes from the pictures settings.analytics.on and .off, from E18, and from
+// planning/design/screens.md, which has the sentences that aren't in a picture of the first drawing.
 
 const (
-	theUsageData  = "/admin/settings/usage"
-	nothingYet    = "Nothing has been sent yet. The first one goes out within a day."
-	didNotGo      = "The last one couldn’t be sent. It is tried again within a day."
-	drawnReport   = "{\n  \"version\": \"4.0.0\",\n  \"forms\": 4,\n  \"messages\": 214,\n  \"features\": [\"waitlists\", \"agents\"]\n}"
-	drawnLastSent = "last sent, December 15"
+	theUsageData = "/admin/settings/usage"
+	nothingYet   = "Nothing has been sent yet. The first one goes out within an hour."
+	didNotGo     = "The last one couldn’t be sent. It is tried again within a day."
+	nextDidNotGo = "The one after it couldn’t be sent. It is tried again within a day."
+	nobodyKnows  = "We don’t know whether the last one arrived. It is tried again within a day."
+	drawnReport  = "{\n  \"version\": \"4.0.0\",\n  \"forms\": 4,\n  \"messages\": 214,\n  \"features\": [\"waitlists\", \"agents\"]\n}"
 )
 
 // whatIsSent are the words of the page however the switch stands.
 var whatIsSent = []string{"Settings", "Usage data", "Send usage data", "Off unless you turn it on. It helps us see what people use.",
 	"What is sent, once a week", "The version of Formward", "How many forms and messages there are", "Which features are on",
-	"Never sent", "What is in a message", "Names, email and IP addresses", "The address of your server"}
+	"Never sent", "What is in a message", "Names, email and IP addresses", "The address of your server",
+	"We see the internet address it comes from, as with every request, and don’t keep it."}
 
 // telling is an install whose owner looks at that page.
 type telling struct {
@@ -78,7 +82,7 @@ func (v *telling) theSwitch() aSwitch {
 func (v *telling) turns(on bool) {
 	v.t.Helper()
 	if s := v.theSwitch(); s.on != on {
-		if a := v.lands(v.pressesSwitch(s)); a.status != http.StatusOK || a.path != theUsageData {
+		if a := v.lands(v.pressesSwitch(s)); a.status != http.StatusOK || strings.SplitN(a.path, "?", 2)[0] != theUsageData {
 			v.t.Fatalf("E18 the switch leads to %s, which answers %d", a.path, a.status)
 		}
 	}
@@ -98,17 +102,24 @@ func (v *telling) stands(when string, on bool) weekly.State {
 	return is
 }
 
-// sent has one go on its way, and arrive or not, as internal/weekly does it.
-func (v *telling) sent(at time.Time, body string) {
+// sent has one have its turn, and end so, as internal/weekly does it: Unknown is where nothing more was noted, and NoneYet where the
+// program was ended before the report was made.
+func (v *telling) sent(at time.Time, body string, end weekly.Outcome) {
 	v.t.Helper()
-	mine, err := v.s.TakeWeekly(at)
-	if err == nil && body != "" {
-		err = v.s.KeepWeekly(body, at)
-	} else if err == nil {
-		err = v.s.FailWeekly()
+	turn, err := v.s.TakeWeekly(at)
+	goes := turn != ""
+	if err == nil && end != weekly.NoneYet {
+		goes, err = v.s.GoesWeekly(turn, body)
 	}
-	if err != nil || !mine {
-		v.t.Fatalf("one on %v: its turn %v, %v", at, mine, err)
+	switch {
+	case err != nil:
+	case end == weekly.Arrived:
+		err = v.s.KeepWeekly(turn)
+	case end == weekly.NotGone:
+		err = v.s.FailWeekly(turn)
+	}
+	if err != nil || !goes {
+		v.t.Fatalf("one on %v: it goes: %v, %v", at, goes, err)
 	}
 }
 
@@ -132,72 +143,93 @@ func shownReport(t *testing.T, page answer) string {
 
 // ---- how it looks ----
 
-// TestThePageOfTheUsageDataSaysHowItStands: off, on with nothing sent yet, on with the last report as it went out, and on where
-// the last one didn't arrive, before which one may have. It never says that something was sent that wasn't.
+// TestThePageOfTheUsageDataSaysHowItStands: off, on with nothing sent yet, on with the last report as it went out, whatever is known of
+// it, and on where the last one never left, before which one may have. It never says that something was sent that wasn't.
+// What is said of the last one stands below the report, and where that is an earlier one, it is said of the one after it.
 func TestThePageOfTheUsageDataSaysHowItStands(t *testing.T) { // LCH-R8, LCH-AC8, settings.analytics.on, .off
 	t.Parallel()
-	at := time.Date(2026, time.December, 15, 23, 59, 59, 0, time.UTC)
+	at := time.Now().UTC()
+	next := at.AddDate(0, 0, 8)
+	lastSent := func(at time.Time) string { return "last sent, " + at.Format("January 2") }
+	const another = "{\n  \"version\": \"4.0.1\",\n  \"forms\": 5,\n  \"messages\": 215,\n  \"features\": []\n}"
 	for what, tt := range map[string]struct {
 		does   func(v *telling)
 		on     bool
-		says   []string
+		sentOn time.Time // of the report that is shown
 		report string
+		says   string
 	}{
-		"off": {func(*telling) {}, false, nil, ""},
-		"on":  {func(v *telling) { v.turns(true) }, true, []string{nothingYet}, ""},
-		"on, and one was sent": {func(v *telling) {
-			v.turns(true)
-			v.sent(at, drawnReport)
-		}, true, []string{drawnLastSent}, drawnReport},
-		"on, and the first didn't arrive": {func(v *telling) {
-			v.turns(true)
-			v.sent(at, "")
-		}, true, []string{didNotGo}, ""},
-		"on, and the second didn't arrive": {func(v *telling) {
-			v.turns(true)
-			v.sent(at, drawnReport)
-			v.sent(at.AddDate(0, 0, 8), "")
-		}, true, []string{drawnLastSent, didNotGo}, drawnReport},
-		"on, with one that the program was ended at": {func(v *telling) {
-			v.turns(true)
-			if mine, err := v.s.TakeWeekly(at); err != nil || !mine {
-				v.t.Fatal(mine, err)
-			}
-		}, true, []string{nothingYet}, ""},
+		"off":                             {on: false},
+		"on":                              {func(*telling) {}, true, time.Time{}, "", nothingYet},
+		"one was sent":                    {func(v *telling) { v.sent(at, drawnReport, weekly.Arrived) }, true, at, drawnReport, ""},
+		"the first never left":            {func(v *telling) { v.sent(at, drawnReport, weekly.NotGone) }, true, time.Time{}, "", didNotGo},
+		"the first couldn't be made":      {func(v *telling) { v.sent(at, "", weekly.NoneYet) }, true, time.Time{}, "", didNotGo},
+		"nobody knows whether it arrived": {func(v *telling) { v.sent(at, drawnReport, weekly.Unknown) }, true, at, drawnReport, nobodyKnows},
+		"one was sent, and the next never left": {func(v *telling) {
+			v.sent(at, drawnReport, weekly.Arrived)
+			v.sent(next, another, weekly.NotGone)
+		}, true, at, drawnReport, nextDidNotGo},
+		"one was sent, and the next couldn't be made": {func(v *telling) {
+			v.sent(at, drawnReport, weekly.Arrived)
+			v.sent(next, "", weekly.NoneYet)
+		}, true, at, drawnReport, nextDidNotGo},
+		"nobody knows of one, and the next never left": {func(v *telling) {
+			v.sent(at, drawnReport, weekly.Unknown)
+			v.sent(next, another, weekly.NotGone)
+		}, true, at, drawnReport, nextDidNotGo},
+		"one was sent, and nobody knows of the next": {func(v *telling) {
+			v.sent(at, drawnReport, weekly.Arrived)
+			v.sent(next, another, weekly.Unknown)
+		}, true, next, another, nobodyKnows},
+		"one never left, and the next was sent": {func(v *telling) {
+			v.sent(at, drawnReport, weekly.NotGone)
+			v.sent(next, another, weekly.Arrived)
+		}, true, next, another, ""},
 		// The picture of off has nothing of the last one.
 		"off, and one was sent": {func(v *telling) {
-			v.turns(true)
-			v.sent(at, drawnReport)
+			v.sent(at, drawnReport, weekly.Arrived)
 			v.turns(false)
-		}, false, nil, ""},
-		"off, and one didn't arrive": {func(v *telling) {
-			v.turns(true)
-			v.sent(at, "")
+		}, false, time.Time{}, "", ""},
+		"off, and one never left": {func(v *telling) {
+			v.sent(at, drawnReport, weekly.NotGone)
 			v.turns(false)
-		}, false, nil, ""},
+		}, false, time.Time{}, "", ""},
 		"off and on again": {func(v *telling) {
-			v.turns(true)
-			v.sent(at, drawnReport)
+			v.sent(at, drawnReport, weekly.Arrived)
 			v.turns(false)
 			v.turns(true)
-		}, true, []string{nothingYet}, ""},
+		}, true, time.Time{}, "", nothingYet},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			v := newTelling(t)
-			tt.does(v)
+			if tt.does != nil {
+				v.turns(true)
+				tt.does(v)
+			}
 			v.stands(what, tt.on)
 			page := v.page()
 			main := plainly(mainOf(page))
 			main.saysAll(t, "settings.analytics", whatIsSent...)
-			main.saysAll(t, "settings.analytics "+what, tt.says...)
-			for _, one := range []string{nothingYet, didNotGo, drawnLastSent} {
-				if !slices.Contains(tt.says, one) {
+			for _, one := range []string{nothingYet, didNotGo, nextDidNotGo, nobodyKnows} {
+				if one == tt.says {
+					main.saysAll(t, "settings.analytics "+what, one)
+				} else {
 					main.saysNone(t, "settings.analytics "+what, one)
 				}
 			}
 			if tt.report == "" {
 				main.saysNone(t, "LCH-AC8 "+what, "last sent", "\"version\"")
+			} else {
+				main.saysAll(t, "settings.analytics "+what, lastSent(tt.sentOn))
+				if n := strings.Count(main.words, "last sent"); n != 1 {
+					t.Errorf("LCH-AC8 %s: \"last sent\" stands there %d times", what, n)
+				}
+				over, _, _ := strings.Cut(page.body, "<pre")
+				_, below, _ := strings.Cut(page.body, "</pre>")
+				if !strings.Contains(over, "last sent") || tt.says != "" && !strings.Contains(html.UnescapeString(below), tt.says) {
+					t.Errorf("settings.analytics %s: want the day over the report, and %q below it", what, tt.says)
+				}
 			}
 			if got := shownReport(t, page); got != tt.report {
 				t.Errorf("LCH-AC8 %s: the page shows\n%s\nwant what went out\n%s", what, got, tt.report)
@@ -242,8 +274,18 @@ func TestUsageDataIsOffOnEveryInstallThatNobodyTurnedItOnFor(t *testing.T) { // 
 		from := newTelling(t)
 		aForm(t, from.s, "f1", "Of the copy")
 		from.turns(true)
-		from.sent(time.Now().Add(-time.Hour), drawnReport)
+		from.sent(time.Now().Add(-time.Hour), drawnReport, weekly.Arrived)
 		copied := must(t, from.get("/admin/backups/export"), http.StatusOK)
+		from.stands("after a copy was downloaded", true)
+
+		// Put in the place of the data by hand, and started.
+		byHand := filepath.Join(t.TempDir(), "own.db")
+		if err := os.WriteFile(byHand, []byte(copied.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if is := tellingAt(t, byHand).stands("started on a copy", false); is != (weekly.State{}) {
+			t.Errorf("E18 of a copy that is started there stands %+v", is)
+		}
 
 		to := newTelling(t)
 		to.turns(true)
@@ -268,7 +310,7 @@ func TestAPressSaysHowTheUsageDataShallStand(t *testing.T) { // LCH-R8, LCH-AC8
 	v := newTelling(t)
 	toOn := v.theSwitch()
 	v.turns(true)
-	v.sent(time.Now().Add(-time.Hour), drawnReport)
+	v.sent(time.Now().Add(-time.Hour), drawnReport, weekly.Arrived)
 	toOff := v.theSwitch()
 	v.pressesSwitch(toOn) // the other tab
 	if is := v.stands("after a second press on on", true); is.Sent != drawnReport {
@@ -359,6 +401,36 @@ func TestAPressThatCanNotBeKeptSaysSo(t *testing.T) { // LCH-R8
 	}
 }
 
+// TestTheLogSaysWhoTurnedUsageDataOnAndOff, by the id of their account alone: a line for each.
+func TestTheLogSaysWhoTurnedUsageDataOnAndOff(t *testing.T) { // LCH-R8, E18
+	said := ownprocess.LogOf(t)
+	v := newTelling(t)
+	who, err := v.s.GetUserByUsername("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{true, false} {
+		press := v.theSwitch()
+		said.Reset()
+		if a := v.pressesSwitch(press); a.status != http.StatusSeeOther {
+			t.Fatalf("the press is answered %d", a.status)
+		}
+		var lines []string
+		for line := range strings.Lines(said.String()) {
+			if strings.Contains(strings.ToLower(line), "usage data") {
+				lines = append(lines, line)
+			}
+		}
+		want := regexp.MustCompile(`(?i)\b` + map[bool]string{true: "on", false: "off"}[on] + `\b`)
+		if len(lines) != 1 || !want.MatchString(lines[0]) || !strings.Contains(lines[0], who.ID) {
+			t.Errorf("E18 turned on %v by the account %s, the log says %q, want one line with both", on, who.ID, lines)
+		}
+		if strings.Contains(strings.ReplaceAll(said.String(), "/admin/", ""), "admin") {
+			t.Errorf("E18 the log names whoever turned it: %s", said)
+		}
+	}
+}
+
 // ---- nothing but that page turns it on ----
 
 // aUseOf finds a use of what has this name, of a package or of a value.
@@ -414,8 +486,27 @@ func TestOnlyThePageTurnsUsageDataOn(t *testing.T) { // LCH-R8, LCH-R16, E18
 		Positive: map[string]string{"a name": "package p\nconst a = \"usage_data\"", "of the environment": inside("os.Getenv(\"USAGE_DATA\")")},
 		Negative: map[string]string{"a template": "package p\nvar a = \"usage_data.html\"", "a word": "package p\nvar a = \"usage data\""},
 	}
-	if in := whereFound(t, names); !slices.Equal(in, []string{"internal/store/usage_data.go"}) {
-		t.Errorf("LCH-R16 the setting is named in %q, want internal/store/usage_data.go alone", in)
+	// A backup takes it out of a copy, and may name it for that. It turns nothing on.
+	in := whereFound(t, names)
+	in = slices.DeleteFunc(in, func(file string) bool { return file == "internal/backup/backup.go" })
+	if !slices.Equal(in, []string{"internal/store/usage_data.go"}) {
+		t.Errorf("LCH-R16 the setting is named in %q, want internal/store/usage_data.go, and at most what takes it out of a copy", in)
+	}
+	if said := contentOf(t, "internal/backup/backup.go"); regexp.MustCompile(`(?i)(INSERT|REPLACE|UPDATE)[^\n]*usage_data`).MatchString(said) {
+		t.Error("LCH-R16 internal/backup/backup.go writes the setting, want that it only takes it out")
+	}
+}
+
+// TestWhatIsEndedInACopyIsEndedInOneWay: the copy is opened, statements run, and it is closed, in one place for all that is ended
+// there: the emails that wait, the steps that wait, and the usage data.
+func TestWhatIsEndedInACopyIsEndedInOneWay(t *testing.T) { // T70
+	t.Parallel()
+	opens := aUseOf("OpenFile")
+	opens.Name = "the opening of a data file"
+	for _, file := range whereFound(t, opens) {
+		if slices.Contains([]string{"internal/store/broadcasts.go", "internal/store/runs.go", "internal/store/usage_data.go"}, file) {
+			t.Errorf("T70 %s opens a copy by itself, want the one helper for it", file)
+		}
 	}
 }
 
@@ -468,7 +559,7 @@ func TestTheProgramSendsWhatItsPageShows(t *testing.T) { // LCH-AC8, LCH-R8, LCH
 	t.Cleanup(service.Close)
 	got := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(came) }
 
-	tells := &build{name: "an-install-that-tells", callsHere: true, set: map[string]string{"usageDataAt": service.URL + weekly.Path}}
+	tells := &build{name: "an-install-that-tells", set: map[string]string{"usageDataAt": service.URL + weekly.Path}}
 	p := installed(t, tells)
 	p.sql(t, "INSERT INTO sessions (token_hash, user_id, expires_at) SELECT '"+fmt.Sprintf("%x", sha256.Sum256([]byte("open")))+"', id, datetime('now', '+200 days') FROM users WHERE username = 'ada'")
 	runs := func(does func(owner *visitor)) { // it is asked to end, as at an update
@@ -512,12 +603,72 @@ func TestTheProgramSendsWhatItsPageShows(t *testing.T) { // LCH-AC8, LCH-R8, LCH
 	})
 }
 
+// TestTheProgramSendsItThroughTheProxyOfItsEnvironment, as an install's other requests go: behind one there is no other way out. The
+// name of the service here leads nowhere, so that nothing gets there but through it.
+func TestTheProgramSendsItThroughTheProxyOfItsEnvironment(t *testing.T) { // LCH-R8, E18
+	t.Parallel()
+	came := make(chan string, 10)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		came <- r.Method + " " + r.RequestURI
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(proxy.Close)
+	const service = "http://service.invalid" + weekly.Path
+	p := installed(t, &build{name: "an-install-behind-a-proxy", set: map[string]string{"usageDataAt": service}})
+	p.env = append(p.env, "HTTP_PROXY="+proxy.URL, "http_proxy="+proxy.URL, "NO_PROXY=", "no_proxy=")
+	p.sql(t, "INSERT INTO sessions (token_hash, user_id, expires_at) SELECT '"+fmt.Sprintf("%x", sha256.Sum256([]byte("open")))+"', id, datetime('now', '+200 days') FROM users WHERE username = 'ada'")
+	site := p.start(t)
+	v := signedInAt(t, strings.TrimPrefix(site, "http://"))
+	if a := v.pressesSwitch(oneSwitch(t, "LCH-R8", must(t, v.get(theUsageData), http.StatusOK), regexp.MustCompile(`^Send usage data$`))); a.status != http.StatusSeeOther {
+		t.Fatalf("LCH-R8 the press is answered %d", a.status)
+	}
+	p.stops(t, site, syscall.SIGTERM)
+	p.ends(t)
+	site = p.start(t) // which looks at once
+	v = signedInAt(t, strings.TrimPrefix(site, "http://"))
+	var page answer
+	support.Comes(t, "the page to say that the first report arrived, or never left", func() (any, bool) {
+		page = plainly(mainOf(must(t, v.get(theUsageData), http.StatusOK)))
+		return page.words, strings.Contains(page.words, "last sent") && !strings.Contains(page.words, nobodyKnows) || strings.Contains(page.words, didNotGo)
+	})
+	select {
+	case one := <-came:
+		if one != "POST "+service {
+			t.Errorf("LCH-R8 the proxy was asked for %q", one)
+		}
+	default:
+		t.Errorf("LCH-R8 the proxy was asked for nothing, and the page says %s", page.words)
+	}
+}
+
 // TestNoSettingTurnsUsageDataOn: there is none, and the guide says what is sent.
 func TestNoSettingTurnsUsageDataOn(t *testing.T) { // LCH-R16, LCH-R8
 	t.Parallel()
 	doc := contentOf(t, "docs/configuration.md")
 	if !strings.Contains(doc, "Usage data") {
 		t.Error("LCH-R8 docs/configuration.md says nothing of the usage data")
+	}
+	for page, says := range map[string]map[string][]string{
+		"docs/configuration.md": {
+			"that anybody who signs in to the install can turn it on": {`(?i)\busage data\b|\bturn(?:s|ed)? it on\b`, `(?i)\b(?:anybody|anyone|everybody|everyone|whoever)\b`, `(?i)\bsigns? in\b|\baccount\b`, `(?i)\bon\b`},
+		},
+		"docs/operations.md": {
+			"that a copy a backup makes has it off, and a raw copy of the file keeps it": {`(?i)\busage data\b`, `(?i)\boff\b`, `(?i)\bcp\b|\braw copy\b|\bcop(?:y|ied)\b[^.]*\b(?:by hand|yourself|the file)\b`, `(?i)\bon\b|\bkeeps?\b`},
+		},
+		"docs/hosted.md": {
+			"where the reports of installs stand in OpenPanel: as events, and not among the visitors":                             {"`install_report`", `(?i)\bevents?\b`, `(?i)\b(?:no|not|without|never)\b`, `(?i)\b(?:visitors?|profiles?)\b`},
+			"that the web server in front keeps no address for longer than the page about privacy says, and none for the reports": {"`/usage/weekly`", `(?i)\baddress(?:es)?\b`, `(?i)\blogs?\b`, `(?i)\bprivacy\b`, `(?i)\b(?:in front|proxy)\b`, `(?i)\b(?:no|none|not|never)\b`},
+		},
+	} {
+		pieces := strings.Split(contentOf(t, page), "\n\n")
+		for what, words := range says {
+			if !slices.ContainsFunc(pieces, func(piece string) bool {
+				piece = strings.Join(strings.Fields(piece), " ")
+				return !slices.ContainsFunc(words, func(one string) bool { return !regexp.MustCompile(one).MatchString(piece) })
+			}) {
+				t.Errorf("E18 %s has no paragraph that says %s", page, what)
+			}
+		}
 	}
 	for _, file := range []string{"docs/configuration.md", ".env.example", "internal/config/config.go"} {
 		if found := regexp.MustCompile(`\b[A-Z]*(USAGE|TELEMETRY|ANALYTICS)[A-Z_]*\s*=`).FindString(contentOf(t, file)); found != "" {

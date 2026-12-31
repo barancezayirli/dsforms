@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -31,10 +32,20 @@ func usage(t *testing.T, s *Store) weekly.State {
 }
 
 // takes has s take the turn, and fails unless that says want.
-func takes(t *testing.T, s *Store, when string, now time.Time, want bool) {
+func takes(t *testing.T, s *Store, when string, now time.Time, want bool) (turn string) {
 	t.Helper()
-	if mine, err := s.TakeWeekly(now); err != nil || mine != want {
-		t.Errorf("E18 %s: the turn is had: %v, %v, want %v", when, mine, err, want)
+	turn, err := s.TakeWeekly(now)
+	if err != nil || turn != "" != want {
+		t.Errorf("E18 %s: the turn is %q, %v, want one: %v", when, turn, err, want)
+	}
+	return turn
+}
+
+// goes has the report of a turn kept before it goes, and fails unless that says want.
+func goes(t *testing.T, s *Store, when, turn, body string, want bool) {
+	t.Helper()
+	if still, err := s.GoesWeekly(turn, body); err != nil || still != want {
+		t.Errorf("E18 %s: it may go: %v, %v, want %v", when, still, err, want)
 	}
 }
 
@@ -64,7 +75,7 @@ func TestUsageDataIsOffUntilItIsTurnedOn(t *testing.T) { // LCH-R8, LCH-AC8, E18
 		again := openAt(t, path)
 		for _, one := range []*Store{s, again} {
 			is := usage(t, one)
-			if is.On != want.On || is.Sent != want.Sent || is.Failed != want.Failed || !is.SentAt.Equal(want.SentAt) || !is.Tried.Equal(want.Tried) {
+			if is.On != want.On || is.Sent != want.Sent || is.Last != want.Last || !is.SentAt.Equal(want.SentAt) || !is.Tried.Equal(want.Tried) {
 				t.Errorf("E18 %s there stands %+v, want %+v", when, is, want)
 			}
 		}
@@ -77,24 +88,46 @@ func TestUsageDataIsOffUntilItIsTurnedOn(t *testing.T) { // LCH-R8, LCH-AC8, E18
 
 	must(s.SendUsageData(true))
 	stands("turned on", weekly.State{On: true})
-	takes(t, s, "the first", aMorning, true)
-	stands("with one on its way", weekly.State{On: true, Tried: aMorning})
+	const first, second = "{\n  \"zz\": 1\n}", "{\n  \"zz\": 2\n}"
+	turn := takes(t, s, "the first", aMorning, true)
+	stands("where it was ended before the report was made", weekly.State{On: true, Tried: aMorning, Last: weekly.NotGone})
 	takes(t, s, "with one on its way", aMorning, false)
-	must(s.KeepWeekly("{\n  \"zz\": 1\n}", aMorning.Add(3*time.Second)))
-	taken := weekly.State{On: true, Sent: "{\n  \"zz\": 1\n}", SentAt: aMorning.Add(3 * time.Second), Tried: aMorning}
-	stands("once it was taken", taken)
+	goes(t, s, "the first", turn, first, true)
+	left := weekly.State{On: true, Sent: first, SentAt: aMorning, Tried: aMorning, Last: weekly.Unknown}
+	stands("where it was ended with one on its way", left)
+	goes(t, s, "the first, asked once more", turn, first, true)
+	stands("asked once more", left)
+	must(s.KeepWeekly(turn))
+	left.Last = weekly.Arrived
+	stands("once it was taken", left)
 
 	later := aMorning.AddDate(0, 0, 8)
-	takes(t, s, "a week later", later, true)
-	must(s.FailWeekly())
-	taken.Tried, taken.Failed = later, true
-	stands("once the next one failed", taken)
-	takes(t, s, "the day after it", later.Add(25*time.Hour), true)
-	must(s.KeepWeekly("{}", later.Add(25*time.Hour)))
-	stands("once that was taken", weekly.State{On: true, Sent: "{}", SentAt: later.Add(25 * time.Hour), Tried: later.Add(25 * time.Hour)})
+	turn = takes(t, s, "a week later", later, true)
+	left.Tried, left.Last = later, weekly.NotGone
+	stands("where the next was ended before it was made", left)
+	goes(t, s, "a week later", turn, second, true)
+	stands("with the next on its way", weekly.State{On: true, Sent: second, SentAt: later, Tried: later, Last: weekly.Unknown})
+	must(s.FailWeekly(turn))
+	stands("once the next found no connection", left)
+
+	third := later.Add(25 * time.Hour)
+	turn = takes(t, s, "the day after it", third, true)
+	goes(t, s, "the day after it", turn, second, true)
+	fourth := third.Add(25 * time.Hour) // nobody knows of the third, and nothing had to be noted for that
+	turn = takes(t, s, "the day after one that nobody knows of", fourth, true)
+	stands("where the one after it was ended before it was made", weekly.State{On: true, Sent: second, SentAt: third, Tried: fourth, Last: weekly.NotGone})
+	goes(t, s, "the fourth", turn, "{}", true)
+	must(s.FailWeekly(turn))
+	stands("once the one after it found no connection", weekly.State{On: true, Sent: second, SentAt: third, Tried: fourth, Last: weekly.NotGone})
+	later = fourth.Add(25 * time.Hour)
+	turn = takes(t, s, "and the next day", later, true)
+	goes(t, s, "and the next day", turn, "{}", true)
+	must(s.KeepWeekly(turn))
+	left = weekly.State{On: true, Sent: "{}", SentAt: later, Tried: later, Last: weekly.Arrived}
+	stands("once that was taken", left)
 
 	must(s.SendUsageData(true))
-	stands("turned on where it was on", weekly.State{On: true, Sent: "{}", SentAt: later.Add(25 * time.Hour), Tried: later.Add(25 * time.Hour)})
+	stands("turned on where it was on", left)
 	must(s.SendUsageData(false))
 	if is := usage(t, s); is.On {
 		t.Errorf("E18 turned off there stands %+v", is)
@@ -104,27 +137,92 @@ func TestUsageDataIsOffUntilItIsTurnedOn(t *testing.T) { // LCH-R8, LCH-AC8, E18
 	stands("turned on again", weekly.State{On: true})
 }
 
-// TestWhatComesLateTurnsNothingOn: the owner turned it off while one was on its way.
-func TestWhatComesLateTurnsNothingOn(t *testing.T) { // LCH-R8, E18
+// TestWhatComesLateTurnsNothingOn, and leaves nothing: the owner turned it off while one was on its way, or off and on again, and
+// then a new one may have begun already. Each turn has a name that no other had.
+func TestWhatComesLateTurnsNothingOn(t *testing.T) { // LCH-R8, LCH-AC8, E18
 	t.Parallel()
-	for what, late := range map[string]func(s *Store) error{
-		"it was taken": func(s *Store) error { return s.KeepWeekly("{}", aMorning) },
-		"it failed":    (*Store).FailWeekly,
+	press := func(t *testing.T, s *Store, on bool) {
+		t.Helper()
+		if err := s.SendUsageData(on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for what, late := range map[string]func(s *Store, turn string) error{
+		"it is about to go": func(s *Store, turn string) error {
+			still, err := s.GoesWeekly(turn, "{zz-old}")
+			if still {
+				return errors.New("it may go")
+			}
+			return err
+		},
+		"it was taken":  (*Store).KeepWeekly,
+		"it never left": (*Store).FailWeekly,
 	} {
-		s := openAt(t, dbfail.NewFile(t))
-		if err := s.SendUsageData(true); err != nil {
-			t.Fatal(err)
+		for _, kept := range []bool{false, true} {
+			for since, pressed := range map[string]func(t *testing.T, s *Store) weekly.State{
+				"off": func(t *testing.T, s *Store) weekly.State { press(t, s, false); return weekly.State{} },
+				"off and on": func(t *testing.T, s *Store) weekly.State {
+					press(t, s, false)
+					press(t, s, true)
+					return weekly.State{On: true}
+				},
+				"off and on, and the next began": func(t *testing.T, s *Store) weekly.State {
+					press(t, s, false)
+					press(t, s, true)
+					takes(t, s, "the next", aMorning, true) // in the same second
+					return weekly.State{On: true, Tried: aMorning, Last: weekly.NotGone}
+				},
+				"off and on, and the next is on its way": func(t *testing.T, s *Store) weekly.State {
+					press(t, s, false)
+					press(t, s, true)
+					goes(t, s, "the next", takes(t, s, "the next", aMorning, true), "{}", true)
+					return weekly.State{On: true, Sent: "{}", SentAt: aMorning, Tried: aMorning, Last: weekly.Unknown}
+				},
+			} {
+				t.Run(fmt.Sprintf("%s, kept before %v, since then %s", what, kept, since), func(t *testing.T) {
+					t.Parallel()
+					s := openAt(t, dbfail.NewFile(t))
+					press(t, s, true)
+					turn := takes(t, s, what, aMorning, true)
+					if kept {
+						goes(t, s, what, turn, "{zz-old}", true)
+					}
+					want := pressed(t, s)
+					if err := late(s, turn); err != nil {
+						t.Errorf("E18 %s, turned %s since: %v", what, since, err)
+					}
+					if is := usage(t, s); is.On != want.On || is.Sent != want.Sent || is.Last != want.Last || !is.SentAt.Equal(want.SentAt) || !is.Tried.Equal(want.Tried) {
+						t.Errorf("E18 %s, turned %s since, and there stands %+v, want %+v", what, since, is, want)
+					}
+				})
+			}
 		}
-		takes(t, s, what, aMorning, true)
-		if err := s.SendUsageData(false); err != nil {
-			t.Fatal(err)
+	}
+	// Nor is a turn that nobody had one, or one of before that is over.
+	s := openAt(t, dbfail.NewFile(t))
+	press(t, s, true)
+	for _, none := range []string{"", "zz"} {
+		goes(t, s, "with a turn that nobody had", none, "{zz-old}", false)
+		if err := errors.Join(s.KeepWeekly(none), s.FailWeekly(none)); err != nil {
+			t.Error(err)
 		}
-		if err := late(s); err != nil {
-			t.Errorf("E18 %s after it was turned off: %v", what, err)
-		}
-		if is := usage(t, s); is.On {
-			t.Errorf("E18 %s, and it is on again: %+v", what, is)
-		}
+	}
+	if is := usage(t, s); is != (weekly.State{On: true}) {
+		t.Errorf("E18 with a turn that nobody had there stands %+v", is)
+	}
+	turn := takes(t, s, "the first", aMorning, true)
+	goes(t, s, "the first", turn, "{}", true)
+	next := takes(t, s, "the next day", aMorning.Add(25*time.Hour), true)
+	if next == turn {
+		t.Errorf("E18 two turns have one name, %q", turn)
+	}
+	want := usage(t, s)
+	goes(t, s, "the first, a day later", turn, "{zz-old}", false)
+	if err := errors.Join(s.KeepWeekly(turn), s.FailWeekly(turn)); err != nil {
+		t.Error(err)
+	}
+	if is := usage(t, s); is != want {
+		t.Errorf("E18 the end of the first, a day later, leaves %+v, want %+v", is, want)
 	}
 }
 
@@ -142,13 +240,13 @@ func TestOfManyAtOnceOneHasTheTurn(t *testing.T) { // LCH-R8, E18
 		had := 0
 		for n := range 8 {
 			all.Go(func() {
-				mine, err := both[n%2].TakeWeekly(aMorning.AddDate(0, 0, 8*week))
+				turn, err := both[n%2].TakeWeekly(aMorning.AddDate(0, 0, 8*week))
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {
 					t.Error(err)
 				}
-				if mine {
+				if turn != "" {
 					had++
 				}
 			})
@@ -181,10 +279,12 @@ func TestACopyThatIsPutBackIsOff(t *testing.T) { // LCH-R8, E18
 						if err := s.SendUsageData(true); err != nil {
 							t.Fatal(err)
 						}
-						takes(t, s, "before the copy", aMorning, true)
-						if err := s.KeepWeekly("{}", aMorning); err != nil {
+						turn := takes(t, s, "before the copy", aMorning, true)
+						goes(t, s, "before the copy", turn, "{}", true)
+						if err := s.KeepWeekly(turn); err != nil {
 							t.Fatal(err)
 						}
+						takes(t, s, "and one of which nobody knows", aMorning.AddDate(0, 0, 8), true)
 					}
 					if err := s.Close(); err != nil {
 						t.Fatal(err)

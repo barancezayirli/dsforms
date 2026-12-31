@@ -146,35 +146,53 @@ func TestWhenAReportIsDue(t *testing.T) { // LCH-R8, LCH-AC8, E18
 	now := time.Date(2026, time.December, 22, 9, 0, 0, 0, time.UTC)
 	const day, week = 24 * time.Hour, 7 * 24 * time.Hour
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
-	taken := func(d time.Duration) State { return State{On: true, Sent: "{}", SentAt: ago(d), Tried: ago(d)} }
+	taken := func(d time.Duration) State {
+		return State{On: true, Sent: "{}", SentAt: ago(d), Tried: ago(d), Last: Arrived}
+	}
+	unknown := func(d time.Duration) State {
+		return State{On: true, Sent: "{}", SentAt: ago(d), Tried: ago(d), Last: Unknown}
+	}
+	notGone := func(d time.Duration) State { return State{On: true, Tried: ago(d), Last: NotGone} }
 	for what, tt := range map[string]struct {
 		s    State
 		want bool
 	}{
-		"off, never on":                         {State{}, false},
-		"off, one was taken long ago":           {State{Sent: "{}", SentAt: ago(9 * week), Tried: ago(9 * week)}, false},
-		"off, one failed":                       {State{Tried: ago(3 * day), Failed: true}, false},
-		"on, none went":                         {State{On: true}, true},
-		"one was taken now":                     {taken(0), false},
-		"a day ago":                             {taken(day), false},
-		"a second less than a week ago":         {taken(week - time.Second), false},
-		"a week ago":                            {taken(week), true},
-		"a year ago, the program didn't run":    {taken(52 * week), true},
-		"one failed now":                        {State{On: true, Tried: now, Failed: true}, false},
-		"a second less than a day ago":          {State{On: true, Tried: ago(day - time.Second), Failed: true}, false},
-		"one failed a day ago":                  {State{On: true, Tried: ago(day), Failed: true}, true},
-		"after one that was taken, a day ago":   {State{On: true, Sent: "{}", SentAt: ago(week + day), Tried: ago(day), Failed: true}, true},
-		"after one that was taken, an hour ago": {State{On: true, Sent: "{}", SentAt: ago(week + time.Hour), Tried: ago(time.Hour), Failed: true}, false},
-		// The program was killed with it on its way: nobody knows whether it arrived.
-		"one began an hour ago and never ended": {State{On: true, Tried: ago(time.Hour)}, false},
-		"one began a day ago and never ended":   {State{On: true, Tried: ago(day)}, true},
+		"off, never on":                      {State{}, false},
+		"off, one was taken long ago":        {State{Sent: "{}", SentAt: ago(9 * week), Tried: ago(9 * week), Last: Arrived}, false},
+		"off, one never left":                {State{Tried: ago(3 * day), Last: NotGone}, false},
+		"on, none went":                      {State{On: true}, true},
+		"one was taken now":                  {taken(0), false},
+		"a day ago":                          {taken(day), false},
+		"a second less than a week ago":      {taken(week - time.Second), false},
+		"a week ago":                         {taken(week), true},
+		"a year ago, the program didn't run": {taken(52 * week), true},
+		"one never left now":                 {notGone(0), false},
+		"one never left 22 hours ago":        {notGone(22 * time.Hour), false},
+		// The looks are an hour apart: due only after a whole day, it would come after up to 25 hours.
+		"one never left 23 hours ago": {notGone(23 * time.Hour), true},
+		"one never left a day ago":    {notGone(day), true},
+		"after one that was taken, a day ago": {
+			State{On: true, Sent: "{}", SentAt: ago(week + day), Tried: ago(day), Last: NotGone}, true},
+		"after one that was taken, an hour ago": {
+			State{On: true, Sent: "{}", SentAt: ago(week + time.Hour), Tried: ago(time.Hour), Last: NotGone}, false},
+		"one left an hour ago, and nobody knows more": {unknown(time.Hour), false},
+		"one left 22 hours ago":                       {unknown(22 * time.Hour), false},
+		"one left 23 hours ago":                       {unknown(23 * time.Hour), true},
 		// The clock was set back since.
 		"one was taken in an hour from now": {taken(-time.Hour), false},
 		"one was taken in a year from now":  {taken(-52 * week), true},
-		"one failed in a year from now":     {State{On: true, Tried: ago(-52 * week), Failed: true}, true},
+		"one never left in a year from now": {notGone(-52 * week), true},
 	} {
 		if got := tt.s.Due(now); got != tt.want {
 			t.Errorf("E18 %s: due is %v, want %v", what, got, tt.want)
+		}
+	}
+	// A clock that says a day before there was this release is wrong, whatever stands there: many a small computer begins in 1970.
+	for _, wrong := range []time.Time{{}, time.Unix(0, 0), time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.November, 30, 23, 59, 59, 0, time.UTC)} {
+		for what, s := range map[string]State{"none went": {On: true}, "one was taken": taken(0), "one never left": notGone(0), "one left": unknown(0), "one was taken a year before": {On: true, Sent: "{}", SentAt: wrong.AddDate(-1, 0, 0), Tried: wrong.AddDate(-1, 0, 0), Last: Arrived}} {
+			if s.Due(wrong) {
+				t.Errorf("E18 at %v, where %s: it is due, by a clock that is wrong", wrong, what)
+			}
 		}
 	}
 	for days := range 60 {

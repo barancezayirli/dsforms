@@ -26,9 +26,9 @@ type usageDataData struct {
 	PageData
 	Organization, Data bool // of the tabs of settings, which on an install have neither
 	On                 bool
-	Sent               string // the last report that was taken, byte for byte, "" for none
+	Sent               string // the last report that left, byte for byte, "" for none
 	SentOn             string // the day of that
-	Failed             bool   // the last one was not taken
+	Says               string // what is to be said of the last one, or before the first
 }
 
 // Page shows how it stands.
@@ -38,7 +38,7 @@ func (h *UsageDataHandler) Page(w http.ResponseWriter, r *http.Request) {
 		h.Broke(w, err)
 		return
 	}
-	d := usageDataData{PageData: h.Shell(w, r, "Settings", "settings"), On: is.On, Sent: is.Sent, Failed: is.Failed}
+	d := usageDataData{PageData: h.Shell(w, r, "Settings", "settings"), On: is.On, Sent: is.Sent}
 	if is.Sent != "" {
 		d.SentOn = date.Day(is.SentAt)
 	}

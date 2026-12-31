@@ -308,8 +308,10 @@ export const actions: Record<string, Action[]> = {
         const one = main(page).getByRole('switch', { name: /Made with Formward/ });
         await one.click();
         await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await expect(one, 'after a press the keyboard is where it was').toBeFocused();
         await page.goto('/admin/settings/branding'); // it is saved, and not only drawn
         await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await expect(one, 'whoever only opens the page begins at its top').not.toBeFocused();
         await page.goto(`/f/${d.form.id}/thanks`);
         await expect(page.getByText('Made with Formward')).toHaveCount(on ? 1 : 0);
       }
@@ -322,8 +324,10 @@ export const actions: Record<string, Action[]> = {
         await expect(send).toHaveAttribute('aria-checked', `${!on}`);
         await send.click();
         await expect(send).toHaveAttribute('aria-checked', `${on}`);
+        await expect(send, 'after a press the keyboard is where it was').toBeFocused();
         await page.goto('/admin/settings/usage'); // it is saved, and not only drawn
         await expect(send).toHaveAttribute('aria-checked', `${on}`);
+        await expect(send, 'whoever only opens the page begins at its top').not.toBeFocused();
         await expect(main(page).getByText('Nothing has been sent yet.')).toHaveCount(on ? 1 : 0);
       }
     } },

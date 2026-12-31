@@ -25,8 +25,6 @@
     </div>
     {{if .On}}
     <hr class="hr">
-    {{if .Failed}}<p class="muted">The last one couldn’t be sent. It is tried again within a day.</p>
-    {{else if not .Sent}}<p class="muted">Nothing has been sent yet. The first one goes out within a day.</p>{{end}}
     {{with .Sent}}<span class="muted">last sent, {{$.SentOn}}</span>
     {{template "code" (dict "Text" . "Wrap" true "Still" true)}}{{end}}
     {{end}}

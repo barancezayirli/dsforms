@@ -88,8 +88,17 @@ All new, and all hosted.
 | `settings.domain` | Your own domain: add it, what to set, check it | none, waiting, working, stopped working | hosted | new | F44 |
 | `settings.branding` | Take the Formward name off | on, off, not in the plan | both | new | F45 |
 | `settings.backups` | Download a copy, restore one | ready, file picked, restored, refused, failed and put back | self-hosted | live | F20 |
-| `settings.analytics` | Send usage or not, and exactly what is sent | off, on | self-hosted | new | F53 |
+| `settings.analytics` | Send usage or not, and exactly what is sent | off, on, nothing sent yet, the first never left, the next one never left, nobody knows whether it arrived | self-hosted | new | F53 |
 | `email.digest` | What was held today | a few, many | both | grows | F12 |
+
+Sentences of `settings.analytics` that are newer than its first drawing, all (default):
+
+- Under "Never sent", in every state: "We see the internet address it comes from, as with every request, and don’t keep it." (default)
+- Nothing sent yet: "Nothing has been sent yet. The first one goes out within an hour." (default)
+- The first never left, since no connection came about: "The last one couldn’t be sent. It is tried again within a day." (default)
+- An earlier one left, and the next never did: the earlier one stays, with its day over it, and below it stands "The one after it couldn’t be sent. It is tried again within a day." (default)
+- One left, and nobody knows whether it arrived: it is shown, with its day over it, and below it stands "We don’t know whether the last one arrived. It is tried again within a day." (default)
+- The day of one that is not of this year has its year: "last sent, December 15, 2026". (default)
 
 ## Batch 5: waitlists
 

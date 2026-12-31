@@ -62,8 +62,18 @@ Z=dict(title='Settings',active='settings',where='self-hosted')
 pg('settings.branding.on','On',head('Settings')+tabs(SN,'Branding')+narrow(br(True)),**Z); pg('settings.branding.off','Off',head('Settings')+tabs(SN,'Branding')+narrow(br(False)),**Z)
 pg('settings.branding.hosted','Hosted',head('Boxworks','You are the owner.')+tabs(OT,'Branding')+narrow(br(True)),**D)
 pg('settings.branding.plan','Not in the plan (hosted)',head('Boxworks','You are the owner.')+tabs(OT,'Branding')+narrow(LIM('Taking the name off is not in your plan','Upgrade to show only your own name.','paint-brush'),br(True,'disabled')),**D)
-an=lambda on: head('Settings')+tabs(SN,'Usage data')+narrow(card(toggle('Send usage data','Off unless you turn it on. It helps us see what people use.',on)+'<hr class="hr">'+'<div class="pair"><div><strong>What is sent, once a week</strong><ul class="plain"><li>The version of Formward</li><li>How many forms and messages there are</li><li>Which features are on</li></ul></div><div><strong>Never sent</strong><ul class="plain"><li>What is in a message</li><li>Names, email and IP addresses</li><li>The address of your server</li></ul></div></div>'+('<hr class="hr"><span class="field-key">last sent, December 15</span>'+f'<pre class="code">{html.escape(chr(123)+chr(10)+"  "+chr(34)+"version"+chr(34)+": "+chr(34)+"4.0.0"+chr(34)+","+chr(10)+"  "+chr(34)+"forms"+chr(34)+": 4,"+chr(10)+"  "+chr(34)+"messages"+chr(34)+": 214,"+chr(10)+"  "+chr(34)+"features"+chr(34)+": ["+chr(34)+"waitlists"+chr(34)+", "+chr(34)+"agents"+chr(34)+"]"+chr(10)+chr(125))}</pre>' if on else ''),'Usage data'))
-pg('settings.analytics.off','Off',an(False),**Z); pg('settings.analytics.on','On',an(True),**Z)
+REPORT='{\n  "version": "4.0.0",\n  "forms": 4,\n  "messages": 214,\n  "features": ["waitlists", "agents"]\n}'
+LISTS='<div class="pair"><div><strong>What is sent, once a week</strong><ul class="plain"><li>The version of Formward</li><li>How many forms and messages there are</li><li>Which features are on</li></ul></div><div><strong>Never sent</strong><ul class="plain"><li>What is in a message</li><li>Names, email and IP addresses</li><li>The address of your server</li></ul><p class="muted">We see the internet address it comes from, as with every request, and don’t keep it.</p></div></div>'
+def an(on,shown=False,says=''):
+    last=('<hr class="hr">'+(f'<span class="field-key">last sent, December 15</span><pre class="code">{html.escape(REPORT)}</pre>' if shown else '')+(f'<p class="muted">{says}</p>' if says else '')) if on else ''
+    return head('Settings')+tabs(SN,'Usage data')+narrow(card(toggle('Send usage data','Off unless you turn it on. It helps us see what people use.',on)+'<hr class="hr">'+LISTS+last,'Usage data'))
+AGAIN=' It is tried again within a day.'
+for n,l,a in (('off','Off',(False,)),('on','On',(True,True)),
+    ('first','On, nothing sent yet',(True,False,'Nothing has been sent yet. The first one goes out within an hour.')),
+    ('unsent','The first never left',(True,False,'The last one couldn’t be sent.'+AGAIN)),
+    ('next','The next one never left',(True,True,'The one after it couldn’t be sent.'+AGAIN)),
+    ('unknown','Nobody knows whether it arrived',(True,True,'We don’t know whether the last one arrived.'+AGAIN))):
+    pg('settings.analytics.'+n,l,an(*a),**Z)
 # backups
 B=dict(title='Backups',active='backups',where='self-hosted'); 
 get=card(facts(('File','formward.db'),('Size','508.6 KB'),('In it','4 forms, 214 messages, 2 waitlists'))+acts(btn('Download a copy','primary','download-simple'))+'<p class="form-hint" style="margin-top:10px">Safe while people are using it. Access tokens and sign-ins are left out. Keep the file private: the messages are in it.</p>','Your data')

@@ -13,11 +13,13 @@ import (
 // The usage data that an install sends once a week (internal/weekly), among the settings. A name that isn't there is off,
 // or never was. An organization of the hosted service has none of it.
 const (
-	usageData   = "usage_data"         // "on", from the press that turned it on
-	usageSent   = "usage_data_sent"    // the last report that was taken, byte for byte
-	usageSentAt = "usage_data_sent_at" // when that was, as dbconn.Timestamp has it
-	usageTried  = "usage_data_tried"   // when the last one went on its way
-	usageFailed = "usage_data_failed"  // "yes" where that one was not taken
+	usageData    = "usage_data"         // "on", from the press that turned it on
+	usageTurn    = "usage_data_turn"    // whose turn the last one was
+	usageTried   = "usage_data_tried"   // when that was, as dbconn.Timestamp has it
+	usageGoing   = "usage_data_going"   // the report of that turn, from before it goes until it is known what became of it
+	usageSent    = "usage_data_sent"    // the last one before that, or it once it arrived, byte for byte
+	usageSentAt  = "usage_data_sent_at" // when that one had its turn
+	usageArrived = "usage_data_arrived" // "yes" where the last turn's arrived
 )
 
 var _ weekly.Data = (*Store)(nil)
@@ -32,9 +34,9 @@ func (s *Store) UsageData() (weekly.State, error) {
 }
 
 // usageNames are all the settings of it, for a statement that asks for them.
-var usageNames = []any{usageData, usageSent, usageSentAt, usageTried, usageFailed}
+var usageNames = []any{usageData, usageTurn, usageTried, usageGoing, usageSent, usageSentAt, usageArrived}
 
-const ofUsage = " FROM settings WHERE name IN (?, ?, ?, ?, ?)"
+const ofUsage = " FROM settings WHERE name IN (?, ?, ?, ?, ?, ?, ?)"
 
 func usageIn(from interface {
 	Query(query string, args ...any) (*sql.Rows, error)
@@ -56,7 +58,7 @@ func usageIn(from interface {
 		return weekly.State{}, err
 	}
 	return weekly.State{On: kept[usageData] == "on", Sent: kept[usageSent], SentAt: dbconn.TimeValue(kept[usageSentAt]),
-		Tried: dbconn.TimeValue(kept[usageTried]), Failed: kept[usageFailed] == "yes"}, nil
+		Tried: dbconn.TimeValue(kept[usageTried])}, nil
 }
 
 // SendUsageData turns it on or off. What is on already stays as it is, with what was sent. Turned on, it begins anew.
@@ -87,17 +89,7 @@ func endUsageData(path string) (err error) {
 }
 
 // TakeWeekly is weekly.Data's: of all programs on this data one has the turn.
-func (s *Store) TakeWeekly(now time.Time) (mine bool, err error) {
-	err = s.write("take the turn of the usage data", func(tx *sql.Tx) error {
-		is, err := usageIn(tx)
-		if err != nil || !is.Due(now) {
-			return err
-		}
-		mine = true
-		return keepSetting(tx, usageTried, dbconn.Timestamp(now))
-	})
-	return mine && err == nil, err
-}
+func (s *Store) TakeWeekly(now time.Time) (turn string, err error) { panic("todo") }
 
 // InUse is weekly.Data's.
 func (s *Store) InUse() (weekly.Report, error) {
@@ -128,28 +120,11 @@ func (s *Store) InUse() (weekly.Report, error) {
 	return r, nil
 }
 
+// GoesWeekly is weekly.Data's.
+func (s *Store) GoesWeekly(turn, body string) (goes bool, err error) { panic("todo") }
+
 // KeepWeekly is weekly.Data's.
-func (s *Store) KeepWeekly(body string, at time.Time) error {
-	return s.whileOn("keep the usage data that was sent", map[string]string{usageSent: body, usageSentAt: dbconn.Timestamp(at), usageFailed: ""})
-}
+func (s *Store) KeepWeekly(turn string) error { panic("todo") }
 
 // FailWeekly is weekly.Data's.
-func (s *Store) FailWeekly() error {
-	return s.whileOn("note that the usage data was not taken", map[string]string{usageFailed: "yes"})
-}
-
-// whileOn keeps these settings in one write, which is left out where it was turned off meanwhile.
-func (s *Store) whileOn(what string, keep map[string]string) error {
-	return s.write(what, func(tx *sql.Tx) error {
-		is, err := usageIn(tx)
-		if err != nil || !is.On {
-			return err
-		}
-		for name, value := range keep {
-			if err := keepSetting(tx, name, value); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
+func (s *Store) FailWeekly(turn string) error { panic("todo") }

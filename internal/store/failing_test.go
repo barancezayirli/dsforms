@@ -105,8 +105,9 @@ func aWorld(t *testing.T) *world {
 	w.leftLink, err = s.LeaveKey("w1", "dana@example.com")
 	must(err)
 	must(s.Leave("w1", w.leftLink, time.Now()))
-	// Its usage data is on, and the last report was taken long ago.
-	_, err = s.DB().Exec("INSERT INTO settings (name, value) VALUES (?, 'on'), (?, '{}'), (?, '2026-01-02 03:04:05'), (?, '2026-01-02 03:04:05')", usageData, usageSent, usageSentAt, usageTried)
+	// Its usage data is on, one report was taken long ago, and the one of the turn zz-turn is on its way for as long.
+	_, err = s.DB().Exec("INSERT INTO settings (name, value) VALUES (?, 'on'), (?, '{}'), (?, '2026-01-02 03:04:05'), (?, '2026-01-10 03:04:05'), (?, 'zz-turn'), (?, '{zz}')",
+		usageData, usageSent, usageSentAt, usageTried, usageTurn, usageGoing)
 	must(err)
 	return w
 }
@@ -439,8 +440,9 @@ func methods() map[string]dbfail.Method[*world] {
 		"EmailKey":      func(w *world) error { return second(w.EmailKey("s0")) },
 		"SendUsageData": func(w *world) error { return w.SendUsageData(false) },
 		"TakeWeekly":    func(w *world) error { return second(w.TakeWeekly(time.Now())) },
-		"KeepWeekly":    func(w *world) error { return w.KeepWeekly("{zz}", time.Now()) },
-		"FailWeekly":    func(w *world) error { return w.FailWeekly() },
+		"KeepWeekly":    func(w *world) error { return w.KeepWeekly("zz-turn") },
+		"FailWeekly":    func(w *world) error { return w.FailWeekly("zz-turn") },
+		"GoesWeekly":    func(w *world) error { return second(w.GoesWeekly("zz-turn", "{zz2}")) },
 		"SendFreebieAgain": func(w *world) error {
 			_, _, err := w.SendFreebieAgain("f1", "s0", time.Now())
 			return err

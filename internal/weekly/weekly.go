@@ -191,11 +191,22 @@ func features(in *json.Decoder) (all []Feature, ok bool) {
 // State is how the usage data of an install stands.
 type State struct {
 	On     bool
-	Sent   string    // the last report that was taken since it was turned on, byte for byte
-	SentAt time.Time // when that was
-	Tried  time.Time // when the last one went on its way, whatever became of it
-	Failed bool      // that one was not taken
+	Sent   string    // the last report that left since it was turned on, or may have, byte for byte
+	SentAt time.Time // when that one had its turn
+	Tried  time.Time // when the last one had its turn, whatever became of it
+	Last   Outcome   // what became of the last one
 }
+
+// Outcome is what became of the last report. Of one that the program was ended at it says so by itself: the turn is noted
+// before anything else, and the report before it goes.
+type Outcome string
+
+const (
+	NoneYet Outcome = ""          // none had its turn since it was turned on
+	Arrived Outcome = "arrived"   // the service took it
+	NotGone Outcome = "not gone"  // no connection came about, so nothing left. Sent is the one before it
+	Unknown Outcome = "not known" // it left, or may have, and nobody knows whether it arrived. Sent is that one
+)
 
 // How long it is until the next one: after one that was taken, and after any other. ahead is how far in the future
 // the last one may seem to be, the clock set back since, before the next goes all the same.
@@ -213,7 +224,7 @@ func (s State) Due(now time.Time) bool {
 	}
 	wait := afterOther
 	// One that began and never ended has nothing as late as it that was taken.
-	if !s.Failed && !s.SentAt.IsZero() && !s.SentAt.Before(s.Tried) {
+	if s.Last == Arrived && !s.SentAt.IsZero() && !s.SentAt.Before(s.Tried) {
 		wait = afterTaken
 	}
 	since := now.Sub(s.Tried)
@@ -223,14 +234,18 @@ func (s State) Due(now time.Time) bool {
 // Data is the data of an install (internal/store).
 type Data interface {
 	UsageData() (State, error)
-	// TakeWeekly takes the turn to send: it notes that one goes on its way now, where State.Due says so. mine is false
-	// where it is not due, or somebody else had the turn.
-	TakeWeekly(now time.Time) (mine bool, err error)
+	// TakeWeekly takes the turn to send, where State.Due says so. turn is one that nobody had before, and "" where it is
+	// not due, or somebody else had it.
+	TakeWeekly(now time.Time) (turn string, err error)
 	// InUse is the report of today, but for its version and for what the settings turn on.
 	InUse() (Report, error)
-	// KeepWeekly notes that the report on its way was taken, FailWeekly that it was not. Neither turns anything on.
-	KeepWeekly(body string, at time.Time) error
-	FailWeekly() error
+	// GoesWeekly keeps the report of this turn before it goes. goes is false where the turn is over: it was turned off since,
+	// also where it is on again. It may be asked again, up to the moment in which the connection begins.
+	GoesWeekly(turn, body string) (goes bool, err error)
+	// KeepWeekly notes that the report of this turn arrived, FailWeekly that it never left. Where the turn is over, neither
+	// changes anything. Of one that left, and of which nobody knows whether it arrived, nothing has to be noted.
+	KeepWeekly(turn string) error
+	FailWeekly(turn string) error
 }
 
 // Options is what a Sender is made of.
@@ -278,33 +293,33 @@ func (s *Sender) Look() {
 	}
 	// The turn is noted before the report goes, so that two programs don't both send one, and so that
 	// one that may have arrived is not sent again soon.
-	mine, err := s.o.Data.TakeWeekly(now)
+	turn, err := s.o.Data.TakeWeekly(now)
 	if err != nil {
 		log.Printf("usage data: %v", err)
 	}
-	if !mine {
+	if turn == "" {
 		return
 	}
 	r, err := s.o.Data.InUse()
 	if err != nil {
 		log.Printf("usage data: not sent: %v", err)
-		s.failed()
+		s.failed(turn)
 		return
 	}
 	r.Version, r.Features = s.o.Version, append(r.Features, s.o.Also...)
 	body := r.Body()
 	if err := s.post(body); err != nil {
 		log.Printf("usage data: not sent: %v", err)
-		s.failed()
+		s.failed(turn)
 		return
 	}
-	if err := s.o.Data.KeepWeekly(body, s.o.Now()); err != nil {
+	if err := s.o.Data.KeepWeekly(turn); err != nil {
 		log.Printf("usage data: sent, and not noted: %v", err)
 	}
 }
 
-func (s *Sender) failed() {
-	if err := s.o.Data.FailWeekly(); err != nil {
+func (s *Sender) failed(turn string) {
+	if err := s.o.Data.FailWeekly(turn); err != nil {
 		log.Printf("usage data: %v", err)
 	}
 }
