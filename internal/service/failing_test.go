@@ -67,6 +67,8 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(err)
 	f.tokenID = made.ID
 	f.code = w.code(f.id, f.omar, f.client)
+	// It lives a minute by today's clock, and what is done with all this takes longer where it is watched for races.
+	w.exec("UPDATE oauth_auth_codes SET expires_at = ?", dbconn.Timestamp(time.Now().Add(time.Hour)))
 	w.lets(f.omar) // an agent of the owner of the service, as this account would have one
 	f.reset, f.change = w.link(f.ada.ID, service.ResetPassword, time.Hour), w.link(f.ada.ID, service.ChangeEmail, time.Hour)
 	_, err = w.CreateSession(f.ada, time.Hour)

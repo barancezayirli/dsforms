@@ -568,6 +568,9 @@ func TestTheProgramSendsWhatItsPageShows(t *testing.T) { // LCH-AC8, LCH-R8, LCH
 		does(signedInAt(t, strings.TrimPrefix(site, "http://")))
 		p.stops(t, site, syscall.SIGTERM)
 		p.ends(t)
+		// Where the look of the start came after the press, the stop can have cut its report off before it left. It has its next
+		// turn a day later, for which this test doesn't wait.
+		p.sql(t, "DELETE FROM settings WHERE name IN ('usage_data_turn', 'usage_data_tried') AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'usage_data_going' OR name = 'usage_data_arrived' AND value = 'yes')")
 	}
 	press := func(v *visitor, on bool) {
 		t.Helper()
@@ -624,6 +627,8 @@ func TestTheProgramSendsItThroughTheProxyOfItsEnvironment(t *testing.T) { // LCH
 	}
 	p.stops(t, site, syscall.SIGTERM)
 	p.ends(t)
+	// Whatever a late look of that start did, the next one has its turn.
+	p.sql(t, "DELETE FROM settings WHERE name LIKE 'usage_data_%'")
 	site = p.start(t) // which looks at once
 	v = signedInAt(t, strings.TrimPrefix(site, "http://"))
 	var page answer
