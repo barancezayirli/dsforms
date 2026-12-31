@@ -52,6 +52,8 @@ const (
 	PlanFree  = "free"
 	PlanPaid  = "paid"
 	PlanGiven = "given"
+	// PlanUnreadable is one whose plan, extras or other limits can't be read as they are kept: nobody can say what it may.
+	PlanUnreadable = "unreadable"
 )
 
 // ErrFormGone is a form that was here and is deleted.

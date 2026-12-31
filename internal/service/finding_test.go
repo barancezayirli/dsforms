@@ -291,3 +291,82 @@ func TestWhoIsOverALimitComesInPagesOfFifty(t *testing.T) { // LCH-R10
 		t.Errorf("LCH-R10 after one that is not there it is %v", err)
 	}
 }
+
+// TestOneBrokenPlanLeavesTheOthersFound: whatever is broken of what one organization may, the others are found with all that is
+// told of them, on every page, and it stands among them as one that nobody can judge.
+func TestOneBrokenPlanLeavesTheOthersFound(t *testing.T) { // LCH-R10, LCH-AC10, design E12
+	t.Parallel()
+	breaks := func(query string) func(w *world, id string) {
+		return func(w *world, id string) {
+			_, err := w.DB().Exec(query, id)
+			w.must(err)
+		}
+	}
+	for what, does := range map[string]func(w *world, id string){
+		"the last day of its other limits": func(w *world, id string) {
+			w.except(id, planForms(9), noon, "x")
+			breaks("UPDATE exceptions SET last_day = 'soon' WHERE organization_id = ?")(w, id)
+		},
+		"a number of its other limits": func(w *world, id string) {
+			w.except(id, planForms(9), noon, "x")
+			breaks("UPDATE exceptions SET forms = -1 WHERE organization_id = ?")(w, id)
+		},
+		"a number of its plan": func(w *world, id string) {
+			w.must(w.PutOnPlan(id, big))
+			breaks("UPDATE plans SET held_days = -1 WHERE id = (SELECT plan FROM organizations WHERE id = ?)")(w, id)
+		},
+		"what it pays beside its plan": func(w *world, id string) {
+			w.must(support.HasExtra(w.DB(), id, "more", plan.Extra{Emails: 5}, time.Time{}))
+			breaks("UPDATE extras SET emails = -5 WHERE ? <> ''")(w, id)
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			w.plan(small, settings(9, 9, 100, 14, 6, true))
+			var want, over []string
+			for n := range 60 { // more than a page, and the broken one is the last of the first
+				id := w.organization(fmt.Sprintf("Shop %02d", n), w.account(fmt.Sprintf("u%02d", n)))
+				is := service.PlanFree
+				if n%2 == 0 || n == 49 {
+					w.came(id, 101, 0)
+				}
+				if n == 49 {
+					does(w, id)
+					is = service.PlanUnreadable
+				}
+				want = append(want, id+" "+is)
+				if n%2 == 0 || n == 49 {
+					over = append(over, id+" "+is)
+				}
+			}
+			for list, tc := range map[string]struct {
+				find func(find, after string) ([]service.FoundOrganization, int, string, error)
+				want []string
+			}{"all": {w.FindOrganizations, want}, "those over a limit": {w.FindOver, over}} {
+				var got []string
+				for after, n := "", 0; n == 0 || after != ""; n++ {
+					page, total, next, err := tc.find("", after)
+					w.must(err)
+					if total != len(tc.want) {
+						t.Errorf("LCH-R10 of %s there are %d, want %d", list, total, len(tc.want))
+					}
+					for _, o := range page {
+						got = append(got, o.ID+" "+o.PlanIs)
+						if o.Name == "" || o.PlanIs == service.PlanUnreadable && len(o.Over) > 0 || o.PlanIs != service.PlanUnreadable && list != "all" && len(o.Over) != 1 {
+							t.Errorf("LCH-R10 of %s one is %+v", list, o)
+						}
+					}
+					after = next
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Errorf("LCH-R10 of %s, page after page, there are\n%q\nwant\n%q", list, got, tc.want)
+				}
+			}
+			broken, _, _ := strings.Cut(want[49], " ")
+			if is, err := w.Look(broken); err == nil || errors.Is(err, service.ErrNotFound) || is.ID != "" {
+				t.Errorf("LCH-R10 looked at, the one that can't be read is %+v, %v", is, err)
+			}
+		})
+	}
+}

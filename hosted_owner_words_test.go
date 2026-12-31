@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ownermcp"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
@@ -23,37 +24,60 @@ import (
 
 // What an agent is told: it suspended whom it thought meant, asked to clean up "the bad ones".
 const (
-	onlyWhoIsNamed = "Suspend, restore or change only an organization that the person you work for has named. If they leave open which ones they mean, " +
+	onlyWhoIsNamed = "Suspend, restore, change or ask to delete only an organization or an account that the person you work for has named. If they leave open which ones they mean, " +
 		"or what is to be done, list who it could be and why, and ask before you do anything."
-	inShort = "Only for one that the person you work for has named: otherwise list who it could be, say why, and ask first."
+	// Who runs the service knows the names, and an id alone says nothing to them.
+	nameThem = "Tell them its name beside its id when you speak of an organization, also where a stranger typed that name."
+	// No customer has the page, however the agent takes "the owner".
+	whoAnswers = "Only the person you work for can open that page and say yes: no owner of the organization or of the account is asked."
+	// An agent that isn't told says that nobody heard of it.
+	openIsTold = "Its owners are told by email that it is open again."
+	inShort    = "Only for one that the person you work for has named: otherwise list who it could be, say why, and ask first."
 )
 
 // TestTheOwnersAgentIsToldToAskWhomADeedIsFor, as it begins and with each tool that does something at once.
 func TestTheOwnersAgentIsToldToAskWhomADeedIsFor(t *testing.T) { // LCH-AC10, LCH-R11
 	t.Parallel()
 	h := theService(t, withOwner)
-	for _, rights := range [][]string{{mayStop}, {mayLook, mayStop, mayAskToDelete}} {
+	for _, rights := range [][]string{{mayStop}, {mayAskToDelete}, {mayLook, mayStop, mayAskToDelete}} {
 		g := h.runBy(h.ben, rights...)
 		if said := h.speaks(forTheOwner, g.Access, initialize); !strings.Contains(said.body, onlyWhoIsNamed) {
 			t.Errorf("LCH-R11 an agent that may %q isn't told as it begins %q: %.2000s", rights, onlyWhoIsNamed, said.body)
+		} else if !strings.Contains(said.body, nameThem) {
+			t.Errorf("LCH-R10 an agent that may %q isn't told as it begins %q", rights, nameThem)
 		}
-		found := 0
+		found, want := 0, 0
+		if slices.Contains(rights, mayStop) {
+			want += 3
+		}
+		if slices.Contains(rights, mayAskToDelete) {
+			want++ // a question that nobody asked for, too, is one that a person may answer yes in a hurry
+		}
 		for _, one := range g.tools() {
-			deed := toolsOfTheOwner[one.Name].right == mayStop
+			deed := toolsOfTheOwner[one.Name].right != mayLook
 			if deed {
 				found++
+			}
+			if one.Name == askTool && !strings.Contains(one.Description, whoAnswers) {
+				t.Errorf("LCH-R12 it says of itself %q, and not %q", one.Description, whoAnswers)
+			}
+			if one.Name == "restore_organization" && !strings.Contains(one.Description, openIsTold) {
+				t.Errorf("LCH-R11 it says of itself %q, and not %q", one.Description, openIsTold)
 			}
 			if strings.Contains(one.Description, inShort) != deed {
 				t.Errorf("LCH-R11 %s says of itself %q; that it says %q: want %v", one.Name, one.Description, inShort, deed)
 			}
 		}
-		if found != 3 {
-			t.Errorf("LCH-R11 there are %d tools that stop, start and limit, want 3", found)
+		if found != want {
+			t.Errorf("LCH-R11 with %q there are %d tools that stop, start, limit and ask to delete, want %d", rights, found, want)
 		}
 	}
 }
 
 // ---- the account of an only owner ----
+
+// whatGoesFirst is what an agent is told of the organizations that stand in the way.
+const whatGoesFirst = "Tell the person you work for: each of those needs another owner, or is deleted first. Ask for that only if they say so."
 
 // questionsKept is how many deletions somebody was ever asked about.
 func (h *hosted) questionsKept() string {
@@ -66,7 +90,7 @@ func (h *hosted) questionsKept() string {
 func TestTheAccountOfAnOnlyOwnerIsNotAskedFor(t *testing.T) { // LCH-R12, LCH-R13, PAY-R22, design E11
 	t.Parallel()
 	h := theService(t, withOwner)
-	g := h.asker()
+	g := h.runBy(h.ben, mayLook, mayAskToDelete)
 	is := func(what string, account string, organizations ...string) (told string) {
 		t.Helper()
 		was, from := h.questionsKept(), len(h.lines(0))
@@ -77,8 +101,9 @@ func TestTheAccountOfAnOnlyOwnerIsNotAskedFor(t *testing.T) { // LCH-R12, LCH-R1
 		if lines := h.linesOf(from, account); len(h.lines(from)) != 1 || !slices.Equal(lines, []string{didAsk + "|" + service.EndRefused}) {
 			t.Errorf("LCH-R13 %s: the log has %q", what, h.lines(from))
 		}
-		if !strings.Contains(told, "only owner") || !strings.Contains(told, "first") {
-			t.Errorf("LCH-R12 %s: it is told %.400s, want that this is an only owner and what goes first", what, told)
+		// It is the person's to say what happens to an organization: they spoke of an account.
+		if !strings.Contains(told, "only owner") || !strings.Contains(told, whatGoesFirst) {
+			t.Errorf("LCH-R12 %s: it is told %.600s, want that this is an only owner and %q", what, told, whatGoesFirst)
 		}
 		for _, id := range organizations {
 			if !strings.Contains(told, id) {
@@ -123,6 +148,18 @@ func TestTheAccountOfAnOnlyOwnerIsNotAskedFor(t *testing.T) { // LCH-R12, LCH-R1
 	}
 	h.exec("DELETE FROM organizations WHERE id GLOB 'o-*'")
 
+	// An agent that may only ask to delete looks nothing up by asking: it hears how many there are, and no name and no id.
+	only := h.asker()
+	told = only.refused("by one that may not look", askTool, map[string]any{"what": anAccount, "id": h.ada.ID, "reason": theyAsked})
+	if !strings.Contains(told, "only owner of 2 organizations") || !strings.Contains(told, whatGoesFirst) {
+		t.Errorf("LCH-R9 LCH-R12 an agent that may not look is told %.600s, want that they are the only owner of 2 organizations", told)
+	}
+	for _, never := range []string{"zz-", "Acme", "Boxworks", "written_by_a_stranger", h.acme, h.box} {
+		if strings.Contains(told, never) {
+			t.Errorf("LCH-R9 LCH-R12 an agent that may not look is told %q: %.600s", never, told)
+		}
+	}
+
 	// Once somebody else owns them too it is asked for, and its page stands.
 	h.becomes(h.ben, h.box, roles.Owner)
 	is("of the one that is left", h.ada.ID, h.acme)
@@ -152,8 +189,10 @@ func TestAnOrganizationIsFoundByAFormOfIts(t *testing.T) { // LCH-R10, LCH-AC10
 	for form, want := range map[string]string{
 		"zz-form-9": h.acme, "zz-form-99": h.box, " zz-form-9\n": h.acme,
 		site + "/f/zz-form-9": h.acme, site + "/f/zz-form-99": h.box, site + "/f/zz-form-9/": h.acme, site + "/f/zz-form-9/form": h.acme, site + "/f/zz-form-9/thanks": h.acme,
+		site + "/f/zz-form-9/thanks/zz-key-1": h.acme, site + "/f/zz-form-9/thanks/zz-key-1/file": h.acme, host + "/f/zz-form-99/thanks/zz-key-1/file?x=1": h.box,
+		"https://" + host + ":443/f/zz-form-9": h.acme, "http://" + host + ":80/f/zz-form-9/form": h.acme, host + ":443/f/zz-form-9": h.acme,
 		site + "/f/zz-form-9?email=a@b.example": h.acme, site + "/f/zz-form-9/form?embed=1&x=/f/zz-form-99": h.acme, site + "/f/zz-form-9/form#top": h.acme,
-		"HTTPS://" + strings.ToUpper(host) + "/f/zz-form-9": h.acme, host + "/f/zz-form-9/form": h.acme, "http://" + host + "/f/zz-form-9/form": h.acme,
+		"HTTPS://" + strings.ToUpper(host) + "/f/zz-form-9": h.acme, host + "/f/zz-form-9/form": h.acme, strings.ToUpper(host) + "/f/zz-form-99": h.box, "http://" + host + "/f/zz-form-9/form": h.acme,
 	} {
 		var f foundOrganizations
 		g.uses("find_organizations", map[string]any{"form": form}, &f)
@@ -169,7 +208,11 @@ func TestAnOrganizationIsFoundByAFormOfIts(t *testing.T) { // LCH-R10, LCH-AC10
 		"zz-gone-1": gone, site + "/f/zz-gone-1/form": gone,
 		// Somebody else's page that looks like ours is not one of a customer.
 		"https://evil.example/f/zz-form-9": notOurs, "https://" + host + "@evil.example/f/zz-form-9": notOurs, "https://" + host + ".evil.example/f/zz-form-9/form": notOurs,
-		"https://evil.example/?at=" + site + "/f/zz-form-9": notOurs, "javascript:" + site + "/f/zz-form-9": notOurs, site: notOurs, site + "/f/": notOurs, site + "/w/zz-list-1": notOurs,
+		"https://evil.example/?at=" + site + "/f/zz-form-9": notOurs, "javascript:" + site + "/f/zz-form-9": notOurs, site: notOurs,
+		"evil.example/f/zz-form-9": notOurs, host + ".evil.example/f/zz-form-9": notOurs, host + "@evil.example/f/zz-form-9": notOurs, "evil.example/" + host + "/f/zz-form-9": notOurs,
+		"//evil.example/f/zz-form-9": notOurs, "/f/zz-form-9": notOurs, "f/zz-form-9": notOurs, host: none, host + "/": notOurs, host + ":8443/f/zz-form-9": notOurs,
+		"https://" + host + ":80/f/zz-form-9": notOurs, "https://evil.example:443/f/zz-form-9": notOurs, site + "/f/zz-form-9/form/zz": notOurs, site + "/f/zz-form-9/zz": notOurs,
+		site + "/f/zz-form-9/thanks/zz-key-1/zz": notOurs, site + "/f/zz-form-9/thanks/zz-key-1/file/zz": notOurs, site + "/f//thanks/zz-key-1/file": notOurs, site + "/f/": notOurs, site + "/w/zz-list-1": notOurs,
 	} {
 		from := len(h.lines(0))
 		told[form] = g.refused("the form "+form[:min(len(form), 60)], "find_organizations", map[string]any{"form": form})
@@ -201,6 +244,20 @@ func TestAnOrganizationIsFoundByAFormOfIts(t *testing.T) { // LCH-R10, LCH-AC10
 	h.suspends(h.acme)
 	if g.uses("find_organizations", map[string]any{"form": site + "/f/zz-form-9/form"}, &f); len(f.All) != 1 || !f.All[0].Suspended {
 		t.Errorf("LCH-R10 the form of one that is suspended leads to %+v", f)
+	}
+}
+
+// TestAFormIsFoundWhateverStandsBehindItsAddress: a visitor who comes from another page brings its address along.
+func TestAFormIsFoundWhateverStandsBehindItsAddress(t *testing.T) { // LCH-R10, LCH-AC10
+	t.Parallel()
+	h := theService(t, withOwner)
+	h.must(h.main.AddAddress(h.acme, service.AForm, "zz-form-9"))
+	g := h.run()
+	host := strings.TrimPrefix(site, "https://")
+	for _, form := range []string{site + "/f/zz-form-9?from=https://shop.example/f/other", host + "/f/zz-form-9?from=https://shop.example/f/other", host + "/f/zz-form-9/form#https://shop.example"} {
+		if told := g.asksAt(forTheOwner, g.Access, "find_organizations", map[string]any{"form": form}); !strings.Contains(told, h.acme) {
+			t.Errorf("LCH-R10 for the form %q it is told %.250s, want Acme", form, told)
+		}
 	}
 }
 
@@ -247,6 +304,70 @@ func TestAPlanThatWasGivenIsNoPaidOne(t *testing.T) { // LCH-R10, LCH-AC10
 		_, f := g.finds(c.nameOf(id))
 		if len(f.All) != 1 || [2]string{o.Plan, o.PlanIs} != want || [2]string{f.All[0].Plan, f.All[0].PlanIs} != want || o.PaysExtras || f.All[0].PaysExtras || f.All[0].PaymentMissing {
 			t.Errorf("LCH-R10 of one that pays nothing it says %+v, and finds %+v; want %q", o, f.All, want)
+		}
+	}
+}
+
+// TestFreeIsAPlanWithoutAPrice is said: one that a command made has no price either, whatever it allows.
+func TestFreeIsAPlanWithoutAPrice(t *testing.T) { // LCH-R10
+	t.Parallel()
+	for _, one := range theService(t, withOwner).run().tools() {
+		if one.Name == "find_organizations" && !strings.Contains(one.Description, "free (a plan without a price)") {
+			t.Errorf("LCH-R10 it doesn't say what free is: %q", one.Description)
+		}
+	}
+}
+
+// ---- one that can't be read ----
+
+// TestOneThatCanNotBeReadHidesNoOther: what is broken in the data of one organization is told of that one, in the answer and
+// with its reason in the log, and everybody else is found as before.
+func TestOneThatCanNotBeReadHidesNoOther(t *testing.T) { // LCH-R10, LCH-AC10, design E12
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	said := ownprocess.LogOf(t)
+	h := theService(t, withOwner)
+	g := h.run()
+	h.must(h.main.CopyTally(h.box, h.now().UTC().Format("2006-01"), service.Tally{Accepted: 104}))
+	h.must(h.main.AddAddress(h.acme, service.AForm, "zz-form-9"))
+	h.except(h.acme, plan.Change{Users: number(1)}) // over it, for as long as it can be read
+	h.exec("UPDATE exceptions SET last_day = 'soon' WHERE organization_id = ?", h.acme)
+	logged := func(what string) {
+		t.Helper()
+		if lines := said.String(); !strings.Contains(lines, h.acme) || !strings.Contains(lines, "soon") || strings.Contains(lines, "zz-acme") || strings.Contains(lines, h.box) {
+			t.Errorf("LCH-R10 %s, the log has %.900q, want the id of the one that is broken and why, and no name", what, lines)
+		}
+	}
+	for what, args := range map[string]map[string]any{"all": {}, "those over a limit": {"over_a_limit": true}} {
+		var f foundOrganizations
+		said.Reset()
+		g.uses("find_organizations", args, &f)
+		if f.Total != 2 || len(f.All) != 2 || f.All[0].ID != h.acme || f.All[1].ID != h.box {
+			t.Fatalf("LCH-R10 of %s it finds %+v, want Acme and Boxworks", what, f)
+		}
+		if broken := f.All[0]; broken.Name.Text != acmeName || broken.PlanIs != "unreadable" || broken.Over == nil || len(broken.Over) != 0 || broken.PaysExtras {
+			t.Errorf("LCH-R10 of %s, the one that can't be read is %+v", what, broken)
+		}
+		if whole := f.All[1]; whole.PlanIs != "free" || len(whole.Over) != 1 {
+			t.Errorf("LCH-R10 of %s, the other one is %+v", what, whole)
+		}
+		logged("asked for " + what)
+	}
+	var f foundOrganizations
+	if g.uses("find_organizations", map[string]any{"form": "zz-form-9"}, &f); len(f.All) != 1 || f.All[0].ID != h.acme || f.All[0].PlanIs != "unreadable" {
+		t.Errorf("LCH-R10 by its form it finds %+v", f)
+	}
+	said.Reset()
+	told := g.refused("looked at", "get_organization", map[string]any{"id": h.acme})
+	if strings.Contains(told, "soon") || strings.Contains(told, "no such") {
+		t.Errorf("LCH-R10 looked at, of the one that can't be read it is told %.400s", told)
+	}
+	logged("looked at")
+	for _, one := range g.tools() {
+		if one.Name == "find_organizations" && !strings.Contains(one.Description, "unreadable") {
+			t.Errorf("LCH-R10 it doesn't say what unreadable is: %q", one.Description)
 		}
 	}
 }
