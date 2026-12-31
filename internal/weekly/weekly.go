@@ -393,7 +393,7 @@ func (s *Sender) post(turn, body string) (left bool, why error) {
 	over = true
 	if err != nil {
 		if refused != nil {
-			return false, refused
+			return connected.Load(), refused // another address may have been reached before
 		}
 		return connected.Load(), errors.New(reach.Reason(err))
 	}

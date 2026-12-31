@@ -264,7 +264,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
   from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, `handler`, which
-  asks it about an address before it is saved, `usage` and `weekly`, for its words of why a call failed, and the program's root, which says what the guard guards
+  asks it about an address before it is saved, `usage`, for its words of why a call failed, `weekly`, for these, its client and its question just before a connection, and the program's root, which says what the guard guards
 - `twenty` (alone knows Twenty: its requests, what each answer means, the step that saves a person
   there and the turns of all who call it) → reach, sender, steps, store.
   `handler` imports it for the pages of the connection and of the step; the program's root makes the

@@ -62,7 +62,6 @@
 .step-switch:disabled { cursor: not-allowed; opacity: .55; }
 .switch-row { display: flex; align-items: flex-start; gap: 10px; }
 .preview-box { text-align: center; }
-/* Two short lists beside each other, on a phone too. */
 /* Beside each other where the words of both have room, in em, so that larger letters ask for more of it. */
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7em), 1fr)); gap: 18px; overflow-wrap: anywhere; }
 .pair ul { margin: 8px 0 0; padding-left: 18px; font-size: 14.5px; line-height: 1.7; color: var(--ink-2); }
