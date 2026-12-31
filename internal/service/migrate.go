@@ -18,6 +18,10 @@ func migrate(tx *sql.Tx) error {
 	if err := access.MigrateShared(tx); err != nil {
 		return err
 	}
+	// The same tables once more, under other names, for the agents that run the service (agents.go).
+	if err := access.MigrateShared(dbconn.Renamed(tx, agentNames)); err != nil {
+		return fmt.Errorf("make the tables of the agents that run the service: %w", err)
+	}
 	if _, err := tx.Exec(tables); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
@@ -62,6 +66,8 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE exceptions ADD COLUMN own_name INTEGER",
 		"ALTER TABLE notice_addresses ADD COLUMN said_no DATETIME",
 		"ALTER TABLE notice_addresses ADD COLUMN end_key TEXT",
+		"ALTER TABLE organizations ADD COLUMN suspended_at DATETIME",
+		"ALTER TABLE organizations ADD COLUMN suspended_why TEXT NOT NULL DEFAULT ''",
 	}, nil); err != nil {
 		return err
 	}
@@ -73,6 +79,9 @@ func migrate(tx *sql.Tx) error {
 	}
 	if err := keyChanges(tx); err != nil {
 		return fmt.Errorf("give each subscription its own change: %w", err)
+	}
+	if err := keyTerms(tx); err != nil {
+		return fmt.Errorf("give each accepted version its own row: %w", err)
 	}
 	if err := numberEmails(tx); err != nil {
 		return fmt.Errorf("give the plans their number of emails: %w", err)

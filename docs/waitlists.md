@@ -119,10 +119,13 @@ A link that no longer works says so.
 A mail program can show its own button to leave. That needs your Formward to
 be on `https`.
 
+**Removing somebody yourself** takes their name and address off the list and out of
+the record of the emails that were sent to it. The numbers of that record stay.
+
 ## Broadcasting
 
 Open a waitlist and click **Write to everyone**. It looks like the confirmation and
-takes the same template variables, filled in for each person. The queue is restart-safe: if the
+takes the same template variables, filled in for each person. What you type under **Where can people write to you?** stands at the end of that email and of every later one to a waitlist, until you empty the field; you can leave it empty. The queue is restart-safe: if the
 server dies mid-send it resumes where it stopped rather than starting over or
 double-sending. A delivery the mail server did not confirm is marked failed,
 with that reason, and is not sent again. After a backup is restored, an email
@@ -132,4 +135,4 @@ that was still going out in it has ended: see
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BROADCAST_THROTTLE_MS` | `200` | Pause in ms between sends |
-| `BROADCAST_MAX_ATTEMPTS` | `3` | Retries before marking a recipient failed |
+| `BROADCAST_MAX_ATTEMPTS` | `4` | Tries before a recipient is marked failed. An email that is not taken for now waits 1 minute, then 10, then 30 before each further try |

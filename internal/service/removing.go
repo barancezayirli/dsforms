@@ -46,27 +46,23 @@ var atTheFirstStep = []string{
 	"DELETE FROM mail_due WHERE organization_id = ?",
 	"DELETE FROM steps_due WHERE organization_id = ?",
 	"DELETE FROM exceptions WHERE organization_id = ?",
+	"DELETE FROM daily WHERE organization_id = ?",
 	"DELETE FROM to_look_at WHERE organization_id = ?",
+	"UPDATE deletions_asked SET reason = '' WHERE about = ?",
 }
 
 // DeleteOrganization is the first step of deleting an organization, in one write: from then on
 // nobody finds it by anything they have, and nobody joins it or adds anything to it. by has to be
 // an owner of it at that moment (ErrMayNot, also where there is none such), what is paid has to
-// have an end (ErrPaidFor), and typed has to be its name (ErrOtherName), asked in that order. What
+// have an end unless it is suspended (ErrPaidFor), and typed has to be its name (ErrOtherName), asked in that order. What
 // it still holds goes with OrganizationGone. It is nobody's free organization any more.
 //
 // typed is the name where the letters are the same: blanks at its ends and how many stand
 // between two words don't matter, as nobody sees them on a page.
 func (m *Main) DeleteOrganization(id, typed, by string) error {
+	var moved planStep
 	err := m.write(func(tx *sql.Tx) error {
-		var name string
-		err := tx.QueryRow("SELECT name FROM organizations WHERE id = ? AND leaving_at IS NULL", id).Scan(&name)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrMayNot
-		}
-		if err != nil {
-			return err
-		}
+		// Asked first: who may not delete is told nothing else. Of one that isn't there nobody may.
 		asks, _, err := whoIs(tx, id, by)
 		if err != nil {
 			return err
@@ -74,35 +70,70 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if !asks.Can(roles.DeleteOrganization) {
 			return ErrMayNot
 		}
-		stands, err := m.standingBy(tx.QueryRow, id)
+		name, err := m.mayBeDeleted(tx, id)
+		if errors.Is(err, sql.ErrNoRows) { // one that is being deleted has its members still
+			return ErrMayNot
+		}
 		if err != nil {
 			return err
-		}
-		if stands.GoesOn() {
-			return ErrPaidFor
 		}
 		if strings.Join(strings.Fields(typed), " ") != strings.Join(strings.Fields(name), " ") {
 			return ErrOtherName
 		}
-		// First, so that nothing that goes with a member finds it any more.
-		if _, err := tx.Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", dbconn.Timestamp(m.now()), id); err != nil {
-			return err
-		}
-		// From here on what Stripe has for it may be ended for being nobody's.
-		if err := noteDeleted(tx, id, m.now()); err != nil {
-			return err
-		}
-		for _, statement := range atTheFirstStep {
-			if _, err := tx.Exec(statement, id); err != nil {
-				return err
-			}
-		}
-		return nil
+		moved, err = m.removeOrganization(tx, id)
+		return err
 	})
 	if err != nil {
 		return failed("delete organization", err)
 	}
+	m.stepped(moved.step, moved.number, moved.plan)
 	return nil
+}
+
+// mayBeDeleted says whether an organization that is there may be deleted now, by whoever may delete it, and
+// gives its name: ErrPaidFor while what is paid goes on, and sql.ErrNoRows where there is none to delete.
+func (m *Main) mayBeDeleted(tx *sql.Tx, id string) (name string, err error) {
+	var suspended bool
+	if err := tx.QueryRow("SELECT name, suspended_at IS NOT NULL FROM organizations WHERE id = ? AND leaving_at IS NULL", id).Scan(&name, &suspended); err != nil {
+		return "", err
+	}
+	stands, err := m.standingBy(tx.QueryRow, id)
+	if err != nil {
+		return "", err
+	}
+	// Of a suspended one the deletion ends what is paid: nobody can cancel it before.
+	if stands.GoesOn() && !suspended {
+		return name, ErrPaidFor
+	}
+	return name, nil
+}
+
+// removeOrganization is the first step itself, in the write it is given, for whoever may delete it: an owner,
+// or whoever runs the service (asked.go). moved is the end of a plan that was paid and is there yet, to be
+// told once the write is done: nothing is settled of one that is being deleted.
+func (m *Main) removeOrganization(tx *sql.Tx, id string) (moved planStep, err error) {
+	var had string
+	if err := tx.QueryRow("SELECT COALESCE((SELECT o.plan FROM organizations o JOIN subscriptions b ON b.organization_id = o.id "+
+		"WHERE o.id = ? AND b.paid_plan = 1), '')", id).Scan(&had); err != nil {
+		return moved, err
+	}
+	if moved, err = planMoved(tx, id, had, ""); err != nil {
+		return moved, err
+	}
+	// First, so that nothing that goes with a member finds it any more.
+	if _, err := tx.Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", dbconn.Timestamp(m.now()), id); err != nil {
+		return moved, err
+	}
+	// From here on what Stripe has for it may be ended for being nobody's.
+	if err := noteDeleted(tx, id, m.now()); err != nil {
+		return moved, err
+	}
+	for _, statement := range atTheFirstStep {
+		if _, err := tx.Exec(statement, id); err != nil {
+			return moved, err
+		}
+	}
+	return moved, nil
 }
 
 // BeingDeleted are those whose first step is done and whose last one is not.

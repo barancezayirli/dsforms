@@ -36,7 +36,15 @@
     </div>
   </div>
 </form>
-{{- if .Hosted}}{{template "delete-card" .}}{{end}}
+{{- template "service-agents" (dict "Title" "Agents that run the service" "Grants" .Agents)}}
+{{- if .Hosted}}{{template "delete-card" .}}
+
+<nav class="cluster narrow legal-links" aria-label="Legal pages">
+  {{- range legalPages}}
+  <a class="link" href="{{.Href}}">{{.Text}}</a>
+  {{- end}}
+</nav>
+{{- end}}
 {{- end}}
 {{end}}
 

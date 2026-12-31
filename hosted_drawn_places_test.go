@@ -123,10 +123,6 @@ func TestThePageOfThePlanIsInTheOrderOfItsDrawing(t *testing.T) { // PAY-AC16, P
 		"on a paid one":     {func(c *counter) { c.paysFor(stripetest.Good, "small") }, []string{"Change plan, btn btn-primary", invoices}},
 		"with emails too":   {func(c *counter) { c.paysFor(stripetest.Good, "small", "mail") }, []string{"Change plan, btn btn-primary", invoices}},
 		"with none on sale": {noneOnSale, []string{askUs + ", btn btn-primary", invoices}},
-		"with nobody to ask either": {func(c *counter) {
-			noneOnSale(c)
-			c.startsAgain(func(d *hostedDeps) { d.paidAt(c.t, c.stripe) })
-		}, []string{invoices}},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()

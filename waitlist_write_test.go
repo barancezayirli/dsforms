@@ -25,10 +25,15 @@ func theLetter() url.Values {
 	return url.Values{"subject": {`We "open" <b>Monday</b> & later`}, "body": {"Hi {{name}},\n\n</textarea><i>you</i> are {{position}}."}}
 }
 
-// sendsLetter writes a letter on the page to write, as it was given, and sends it.
+// sendsLetter writes a letter on the page to write, as it was given, and sends it. Where the page asks for a
+// postal address (LCH-AC16) and the letter says nothing of one, it is given one.
 func sendsLetter(t *testing.T, v *visitor, page answer, letter url.Values) answer {
 	t.Helper()
-	return v.post(page.path, merged(filled(t, must(t, page, 200), page.path), letter))
+	form := filled(t, must(t, page, 200), page.path)
+	if asksForPostal(page) && !letter.Has("postal") {
+		form.Set("postal", aPostalAddress)
+	}
+	return v.post(page.path, merged(form, letter))
 }
 
 func TestAMessageGoesToAsManyAsThePageAndTheQuestionSay(t *testing.T) { // GRD-AC27, waitlist.write

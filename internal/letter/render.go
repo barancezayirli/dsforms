@@ -4,8 +4,11 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 //go:embed letter.html
@@ -22,14 +25,15 @@ type piece struct {
 
 // Render writes both versions of an email.
 func Render(l Letter) (text, html string, err error) {
-	l = tidy(l)
+	l = tidy(l).marked()
 	var b strings.Builder
 	if err := page.Execute(&b, struct {
 		Letter
 		Pieces []piece
+		Parts  []part
 		Last   *Link
 		Named  string
-	}{l, pieces(l.Body), l.last(), madeWith}); err != nil {
+	}{l, pieces(l.Body), l.parts(), l.last(), madeWith}); err != nil {
 		return "", "", fmt.Errorf("render the email: %w", err)
 	}
 	return plain(l), b.String(), nil
@@ -41,9 +45,10 @@ func tidy(l Letter) Letter {
 	s := func(v string) string {
 		return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.ToValidUTF8(v, "\uFFFD"))
 	}
-	for _, v := range []*string{&l.Brand, &l.By, &l.Title, &l.Intro, &l.MoreFacts, &l.MoreBody, &l.MoreItems, &l.After, &l.Foot} {
+	for _, v := range []*string{&l.Brand, &l.By, &l.Title, &l.Intro, &l.MoreFacts, &l.MoreBody, &l.MoreItems, &l.After, &l.Long, &l.Foot, &l.Organization, &l.Postal} {
 		*v = s(*v)
 	}
+	l.Organization = sender.OneLine(l.Organization, sender.Breaks)
 	l.Facts = append([]Fact(nil), l.Facts...)
 	for i, f := range l.Facts {
 		l.Facts[i] = Fact{Name: s(f.Name), Value: s(f.Value)}
@@ -80,14 +85,18 @@ func plain(l Letter) string {
 		}
 	}
 	add(l.Brand)
-	add(strings.TrimSpace(l.By + " " + l.Title))
+	heading := strings.TrimSpace(l.By + " " + l.Title)
+	if l.By != "" {
+		heading = Line(strings.TrimSpace(Apart(l.By) + " " + l.Title))
+	}
+	add(heading)
 	add(l.Intro)
 	var facts []string
 	for _, f := range l.Facts {
 		if f.Name == "" {
 			facts = append(facts, f.Value)
 		} else {
-			facts = append(facts, f.Name+": "+f.Value)
+			facts = append(facts, labelled(f.Name, f.Value))
 		}
 	}
 	add(facts...)
@@ -106,10 +115,13 @@ func plain(l Letter) string {
 		add(l.Button.Text + ": " + l.Button.URL)
 	}
 	add(l.After)
+	add(strings.TrimSpace(l.Long))
 	foot := []string{l.Foot}
 	if l.FootLink != nil {
 		foot = append(foot, l.FootLink.Text+": "+l.FootLink.URL)
 	}
+	// The address line by line, so that an empty one makes no part of its own.
+	foot = append(append(foot, l.Organization), strings.Split(l.Postal, "\n")...)
 	if last := l.last(); last != nil {
 		foot = append(foot, last.Text+": "+last.URL)
 	}
@@ -118,6 +130,34 @@ func plain(l Letter) string {
 		add(madeWith)
 	}
 	return strings.Join(parts, "\n\n") + "\n"
+}
+
+// part is one paragraph of the long text as it is drawn: a heading, a list or running text.
+type part struct {
+	Heading bool
+	Words   []piece
+	Items   [][]piece
+}
+
+// parts are the paragraphs of the long text. Where an address stands in one of our own, it can be clicked.
+func (l Letter) parts() []part {
+	if strings.TrimSpace(l.Long) == "" {
+		return nil
+	}
+	linked := func(s string) []piece { return pieces([]Span{{Text: s, Own: l.LongOwn}}) }
+	var all []part
+	for i, words := range strings.Split(strings.TrimSpace(l.Long), "\n\n") {
+		p := part{Heading: slices.Contains(l.LongHeadings, i)}
+		if list, is := strings.CutPrefix(words, "- "); is && !p.Heading {
+			for _, item := range strings.Split(list, "\n- ") {
+				p.Items = append(p.Items, linked(item))
+			}
+		} else {
+			p.Words = linked(words)
+		}
+		all = append(all, p)
+	}
+	return all
 }
 
 // blank stands for what was filled in, while the owner's text is searched for

@@ -1,5 +1,5 @@
 import type { Frame, Page } from '@playwright/test';
-import { phone, wide } from './support/expect.ts';
+import { phone, twiceTheLetters, wide } from './support/expect.ts';
 import { showsName, type Row } from './support/made.ts';
 import { drawn, drawnFields, fillIn, isMissing, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
 import { signIn } from './support/signin.ts';
@@ -223,10 +223,7 @@ test('ACT-AC28: the frame grows and shrinks with what is in it, without a bar to
   expect(pulled).toBeGreaterThan(errors + 400);
   await labelled(formIn(page), 'Message').evaluate((el) => (el.style.height = ''));
   expect(await fits(page, 'and small again')).toBe(errors);
-  await frame.evaluate(() => { // as a browser does whose letters alone are made larger
-    const all = [...document.querySelectorAll<HTMLElement>('body, body *')].map((el) => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
-    for (const [el, size] of all) el.style.fontSize = `${size * 2}px`;
-  });
+  await twiceTheLetters(frame);
   expect(await fits(page, 'with letters twice as large')).toBeGreaterThan(errors);
   await page.setViewportSize({ width: 320, height: 256 }); // 1280 by 1024 at 400%
   await page.goto(site.url);

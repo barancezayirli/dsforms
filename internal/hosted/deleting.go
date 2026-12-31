@@ -88,8 +88,16 @@ func (a *Accounts) question(userID string) (q handler.DeleteQuestion, err error)
 	}
 	for _, one := range alone {
 		root, _ := urlsafe.Root(one.ID)
-		q.Owned = append(q.Owned, handler.OwnedAlone{Name: one.Name, Members: root + "/admin/members",
-			Delete: root + "/admin/organization/delete"})
+		owned := handler.OwnedAlone{Name: one.Name, Delete: root + "/admin/organization/delete"}
+		// Of a suspended one the page of its members is closed.
+		is, err := a.Store.Suspended(one.ID)
+		if err != nil {
+			return q, err
+		}
+		if is.At.IsZero() {
+			owned.Members = root + "/admin/members"
+		}
+		q.Owned = append(q.Owned, owned)
 	}
 	if len(alone) > 0 {
 		return q, nil
@@ -154,19 +162,14 @@ func (a *Accounts) Delete(show ShowQuestion) http.HandlerFunc {
 			q.Wrong = handler.Mistakes{{Field: "password", Text: handler.NotCurrentPassword}}
 			again(http.StatusOK)
 		}
-		// Counted with those of signing in.
-		back, ok := a.Try(r, me.Username)
-		if !ok {
-			q.Error = handler.TooManyTries
-			again(http.StatusTooManyRequests)
+		who, back, err := a.proves(r, me, password)
+		status, atField, above, refused := handler.PasswordRefused(err)
+		switch {
+		case refused && atField == "":
+			q.Error = above
+			again(status)
 			return
-		}
-		who, err := a.Store.CheckPassword(me.Username, password)
-		// The session names the person, and the name alone may be another's by now.
-		if err == nil && who.ID != me.ID {
-			err = access.ErrWrongPassword
-		}
-		if errors.Is(err, access.ErrWrongPassword) {
+		case refused:
 			// An account that went a moment ago, by the same button, has no password any more.
 			_, gone := a.Store.GetUserByID(me.ID)
 			switch {
@@ -177,16 +180,10 @@ func (a *Accounts) Delete(show ShowQuestion) http.HandlerFunc {
 				back()
 				a.broke(w, gone)
 			default:
-				// Nothing typed is nothing tried.
-				if password == "" {
-					back()
-				}
 				notCurrent()
 			}
 			return
-		}
-		back()
-		if err != nil {
+		case err != nil:
 			a.broke(w, err)
 			return
 		}

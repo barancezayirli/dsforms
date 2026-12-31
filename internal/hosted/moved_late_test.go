@@ -165,3 +165,29 @@ func TestALatePurchaseIsUndoneOnceByTheOneWhoseItIs(t *testing.T) { // PAY-R8, P
 		}
 	}
 }
+
+// TestALatePurchaseIsUndoneThoughItIsSuspendedMeanwhile: the one that is newer holds once it is restored, and nothing of
+// the late one is left.
+func TestALatePurchaseIsUndoneThoughItIsSuspendedMeanwhile(t *testing.T) { // LCH-R14, PAY-R8, PAY-AC13, phase 6 design E8, E8c
+	t.Parallel()
+	for name, of := range map[string]aLate{"a cheaper one": cheaperLate, "a dearer one": dearerLate} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := cameLate(t, of, noPost)
+			if is := x.itemsThere(x.subscription); is != of.older {
+				t.Fatalf("Stripe has %q, want %q, or this tests nothing", is, of.older)
+			}
+			x.suspends(0)
+			x.r.turn()
+			x.mended()
+			x.goesOnTo(x.r, x.now().Add(2*day))
+			x.restores(0)
+			x.goesOnTo(x.r, x.now().Add(2*day))
+			x.is("PAY-AC13 restored, Stripe has", x.itemsThere(x.subscription), of.newer)
+			x.is("PAY-AC13 restored, it has", x.gets(0), has([]string{of.newer}))
+			if left := x.balance(); left != 0 {
+				t.Errorf("PAY-R8 restored, the balance is %d, want 0", left)
+			}
+		})
+	}
+}

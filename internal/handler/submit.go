@@ -368,6 +368,9 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		given = h.keyOfSent(formID, key, data)
 	}
 	taken(given)
+	if told, ok := h.Limits.(FirstMessages); ok && where != store.Again {
+		told.Arrived(sub.ID)
+	}
 
 	// After the answer, which waits for no step. One that waits for room has none yet: it
 	// gets them when it is let in.

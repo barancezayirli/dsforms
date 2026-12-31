@@ -28,11 +28,15 @@ const hostedUsage = `
 Usage:
   formward                      start the server
   formward plan <cmd> [args]    list, set, check
-  formward org <cmd> [args]     list, plan, exception, restore
+  formward org <cmd> [args]     list, plan, exception, restore, suspend, open
   formward backup <cmd>         create
+  formward tell <file>          email a text to the owners
 `
 
 const (
+	orgSuspendUsage = "Usage: formward org suspend <organization> why=<reason>"
+	orgOpenUsage    = "Usage: formward org open <organization>"
+
 	planSetUsage = "Usage: formward plan set <plan> <setting=value>...\n" +
 		"  settings: name forms users messages held-days emails agents twenty freebie own-name, and first=yes\n" +
 		"  messages and emails are for one month. agents, twenty, freebie and own-name are yes or no.\n" +
@@ -45,6 +49,8 @@ const (
 // hosted runs a command where the hosted service is, in dir.
 func (c command) hosted(dir, name string, args []string) int {
 	switch name {
+	case "tell":
+		return c.tell(dir, args)
 	case "plan":
 		return c.plans(dir, args)
 	case "org":
@@ -228,7 +234,7 @@ func yes(on bool) string {
 func (c command) organizations(dir string, args []string) int {
 	switch {
 	case len(args) == 0:
-		return c.fail("Usage: formward org <list|plan|exception|restore>")
+		return c.fail("Usage: formward org <list|plan|exception|restore|suspend|open>")
 	case args[0] == "list":
 		return c.onMain(dir, c.listOrganizations)
 	case args[0] == "plan" && sellsThroughStripe():
@@ -252,9 +258,57 @@ func (c command) organizations(dir string, args []string) int {
 		return c.fail("Error: formward org extra is called formward org exception now. Nothing was changed.\n%s", orgExceptionUsage)
 	case args[0] == "restore":
 		return c.restore(dir, args[1:])
+	case args[0] == "suspend":
+		return c.suspendOrganization(dir, args[1:])
+	case args[0] == "open":
+		return c.openOrganization(dir, args[1:])
 	default:
 		return c.fail("Unknown command: org %s", args[0])
 	}
+}
+
+// suspendOrganization and openOrganization do a deed, which the running service then reads in the log: it stops or goes on with the
+// charges at Stripe, and tells the owners. Whoever types a command is nobody of the service.
+func (c command) suspendOrganization(dir string, args []string) int {
+	if len(args) != 2 {
+		return c.fail(orgSuspendUsage)
+	}
+	why, ok := strings.CutPrefix(args[1], "why=")
+	if !ok {
+		return c.fail(orgSuspendUsage)
+	}
+	return c.onMain(dir, func(m *service.Main) int {
+		changed, err := m.Suspend(args[0], why, service.By{})
+		switch {
+		case errors.Is(err, service.ErrNoReason):
+			return c.fail("Error: why=<reason> is empty, and its owners are told the reason")
+		case err != nil:
+			return c.refused(err)
+		case !changed:
+			fmt.Fprintf(c.out, "Organization %q was suspended already: the reason of before stays.\n", args[0])
+		default:
+			fmt.Fprintf(c.out, "Organization %q is suspended now.\n", args[0])
+		}
+		return 0
+	})
+}
+
+func (c command) openOrganization(dir string, args []string) int {
+	if len(args) != 1 {
+		return c.fail(orgOpenUsage)
+	}
+	return c.onMain(dir, func(m *service.Main) int {
+		changed, err := m.Restore(args[0], service.By{})
+		switch {
+		case err != nil:
+			return c.refused(err)
+		case !changed:
+			fmt.Fprintf(c.out, "Organization %q was open already.\n", args[0])
+		default:
+			fmt.Fprintf(c.out, "Organization %q is open again.\n", args[0])
+		}
+		return 0
+	})
 }
 
 // listOrganizations shows one on each line. A name is typed by anybody, so it and a reason
@@ -279,7 +333,15 @@ func (c command) listOrganizations(m *service.Main) int {
 	}
 	fmt.Fprintf(c.out, "%-36s %-12s %s\n", "ID", "PLAN", "NAME, AND ITS EXCEPTION")
 	for _, o := range organizations {
-		fmt.Fprintf(c.out, "%-36s %-12s %q%s\n", o.ID, o.Plan, o.Name, agreed[o.ID])
+		is, err := m.Suspended(o.ID)
+		if err != nil && !errors.Is(err, service.ErrNotFound) { // one that is being deleted is still listed
+			return c.fail("Error: %v", err)
+		}
+		shut := ""
+		if !is.At.IsZero() {
+			shut = "  suspended"
+		}
+		fmt.Fprintf(c.out, "%-36s %-12s %q%s%s\n", o.ID, o.Plan, o.Name, shut, agreed[o.ID])
 	}
 	return 0
 }
@@ -328,10 +390,18 @@ func (c command) exception(dir string, args []string) int {
 	}
 	e.Change = change
 	return c.onMain(dir, func(m *service.Main) int {
-		if err := m.SetException(e); err != nil {
+		lost, err := m.ReplaceException(e)
+		if err != nil {
 			return c.refused(err)
 		}
 		fmt.Fprintf(c.out, "Organization %q has this exception now.\n", id)
+		switch {
+		case lost == nil:
+		case lost.Unreadable != nil:
+			fmt.Fprintln(c.out, "The one it had could not be read.")
+		default:
+			fmt.Fprintf(c.out, "No longer holding, though they held until %s: %s\n", lost.LastDay.UTC().Format(time.DateOnly), strings.Join(said(lost.Lost), " "))
+		}
 		return 0
 	})
 }

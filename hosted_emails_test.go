@@ -347,3 +347,41 @@ func TestTheGuideOfTheServiceHasTheNumberOfEmails(t *testing.T) { // PAY-R17, PA
 		}
 	}
 }
+
+// TestEveryEmailIsWrittenWhereItsDirectionIsAsked: each of these places has a test that writes its emails with a name that is
+// written from right to left (Email.RunsRight).
+func TestEveryEmailIsWrittenWhereItsDirectionIsAsked(t *testing.T) { // T10-S1, ORG-AC32
+	t.Parallel()
+	const of = "package p\nimport \"github.com/barancezayirli/formward/internal/letter\"\n"
+	found := whereFound(t, astcheck.Detector{
+		Name: "an email that is written",
+		Match: func(f *ast.File) bool {
+			names := astcheck.ImportedAs(f, "github.com/barancezayirli/formward/internal/letter")
+			return anyNode(func(n ast.Node) bool {
+				made, ok := n.(*ast.CompositeLit)
+				if !ok {
+					return false
+				}
+				if own, ok := made.Type.(*ast.Ident); ok {
+					return f.Name.Name == "letter" && own.Name == "Letter" && len(made.Elts) > 0
+				}
+				what, ok := made.Type.(*ast.SelectorExpr)
+				if !ok {
+					return false
+				}
+				from, ok := what.X.(*ast.Ident)
+				return ok && names[from.Name] && what.Sel.Name == "Letter" && len(made.Elts) > 0
+			})(f)
+		},
+		Positive: map[string]string{
+			"another package": of + "var l = letter.Letter{Title: x}",
+			"its address":     of + "var l = &letter.Letter{Title: x}",
+			"its own":         "package letter\nfunc a() Letter { return Letter{Title: x} }",
+		},
+		Negative: map[string]string{"none": of + "func a() letter.Letter { return letter.Letter{} }", "a button": of + "var l = letter.Link{Text: x}"},
+	})
+	want := []string{"internal/handler/digest.go", "internal/hosted/letters.go", "internal/letter/letter.go", "internal/mail/new_message.go"}
+	if !slices.Equal(found, want) {
+		t.Errorf("T10-S1 emails are written in %q, want %q: give another place a test with RunsRight, and name it here", found, want)
+	}
+}

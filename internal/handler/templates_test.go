@@ -281,7 +281,8 @@ func populatedPageDataAt(root string) map[string]any {
 			accessFields: newAccessFields(
 				accessChoice{Scopes: []string{"read"}, Forms: []string{"f1"}, AllForms: false},
 				[]store.FormSummary{{Form: form}})},
-		"backups.html": backupPageData{PageData: shell},
+		"backups.html":    backupPageData{PageData: shell},
+		"usage_data.html": usageDataData{PageData: shell, On: true, Sent: "{}", SentOn: "December 15", Says: "Of the last one."},
 		// One card of each kind: with its file, and with who can.
 		"skills.html": skillsData{PageData: shell, How: true, Approves: true, Ask: "Sort my new messages.", Box: limitBox{"Kind": "info", "Text": "box"},
 			Off:    map[string]any{"Kind": "info", "Text": "off"},
@@ -343,9 +344,12 @@ func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
 		}
 		text := page.String()
 		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
-		visitors := file == "success.html" || file == "form_gone.html" || file == "public_form.html" || file == "thanks.html" || file == "leave.html" || file == "oauth_consent.html" || file == "reset.html"
+		visitors := file == "success.html" || file == "form_gone.html" || file == "public_form.html" || file == "thanks.html" || file == "leave.html" || file == "oauth_consent.html" || file == "service_approve.html" || file == "service_delete.html" || file == "reset.html"
 		if file == "invite.html" && all == 0 { // the letter's page is below no organization, and may have none
 			visitors = true
+		}
+		if strings.HasPrefix(file, "web_") { // the website's "Sign in" is below no organization
+			all, visitors = all-strings.Count(text, `href="/admin/login"`), true
 		}
 		if all != inside || (all == 0) != visitors || strings.Count(text, "/o/") != inside {
 			t.Errorf("ORG-AC10 %s, %s: %d addresses of the app, %d of them in the organization", file, part, all, inside)
@@ -419,6 +423,7 @@ var pageMarkers = map[string][]string{
 	// No populated/empty split: these render the same shape whatever the data,
 	// so a marker would pin nothing. Stated rather than omitted, so the next
 	// person adding a page has to make the same decision explicitly.
+	"usage_data.html":    {`action="/admin/settings/usage"`, `aria-checked="true"`, "last sent, December 15", "<pre", "Of the last one."},
 	"backups.html":       {}, // one conditional, on DB.Size, which the shell sets
 	"form_new.html":      {}, // a form; no collections
 	"form_edit.html":     {}, // a form; no collections

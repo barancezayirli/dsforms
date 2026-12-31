@@ -15,6 +15,7 @@ import { focused, tabInto } from './support/read.ts';
 import { notComeTo } from './support/seen.ts';
 import { tooOften } from './support/service-pages.ts';
 import { signsIn } from './support/signin.ts';
+import { inBothLooks } from './support/state.ts';
 
 // The organizations of the hosted service and their people in a browser (ORG-R5, ORG-R6): what each state says as
 // it is drawn (org.create, org.switch, org.settings, org.members, org.invite, org.accept, org.leave), and the ways through
@@ -118,10 +119,9 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(menu.locator('[aria-current]')).toHaveText(/Acme/);
 
       if (javaScriptEnabled) {
-        for (const colorScheme of ['light', 'dark'] as const) {
-          await page.emulateMedia({ colorScheme });
+        await inBothLooks(page, async () => {
           await expectAccessible(page, underTheList);
-        }
+        });
         await expectNoSidewaysScroll(page);
         // A name that is cut can be read whole.
         const last = menu.getByRole('link').filter({ hasText: long });
@@ -271,8 +271,7 @@ test.describe('the menu as it is drawn', () => {
       await page.setViewportSize(size);
       await page.goto(hosted.at('Boxworks', '/admin/forms'));
       await opensTheMenu(page);
-      for (const colorScheme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme });
+      await inBothLooks(page, async (colorScheme) => {
         const { card, opens, sidebar, covers, entries, ink, sheet, paper } = await drawnMenu(page);
         const at = `${size.width} px, ${colorScheme}`;
         expect.soft(card, `the card, ${at}`).toMatchObject({ withWhatOpensIt: false, background: sheet });
@@ -298,7 +297,7 @@ test.describe('the menu as it is drawn', () => {
         ]);
         expect.soft(await tooPale(page, '.sidebar'), `too pale, ${at}`).toEqual([]);
         await expectAccessible(page, { ...underTheList, contrast: false });
-      }
+      });
       await expectNoSidewaysScroll(page);
       if (size === narrow) await expectFitForAFinger(switcher(page), { atLeast: 6 });
     }
@@ -333,8 +332,7 @@ test.describe('the menu as it is drawn', () => {
     test(`ORG-AC10, org.switch.several: the shadow of the list ends softly, in ${name}`, async ({ as, hosted }) => {
       const page = await as(mia);
       await page.setViewportSize(size);
-      for (const colorScheme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme });
+      await inBothLooks(page, async (colorScheme) => {
         await page.goto(hosted.at('Boxworks', '/admin/forms'));
         if (small && colorScheme === 'light') await menuButton(page).click(); // it stays so
         if (small) await expect(page.locator('body')).toHaveClass(/\brail\b/);
@@ -342,7 +340,7 @@ test.describe('the menu as it is drawn', () => {
         const { strongest, cuts } = await shadowOfTheList(page);
         expect.soft(strongest, `the list has a shadow, ${colorScheme}`).toBeGreaterThanOrEqual(4);
         expect.soft(cuts, `where it ends at once, ${colorScheme}`).toEqual([]);
-      }
+      });
     });
   }
 
@@ -458,8 +456,7 @@ test.describe('with emails of every length', () => {
         for (const saves of [false, true]) {
           if (saves) for (const select of await rows(page).getByRole('combobox').all()) await select.selectOption(await select.inputValue() === 'admin' ? 'member' : 'admin');
           if (saves) await expect(rowOf(page, mia).getByRole('button', { name: /^Save/ })).toBeVisible();
-          for (const colorScheme of ['light', 'dark'] as const) {
-            await page.emulateMedia({ colorScheme });
+          await inBothLooks(page, async (colorScheme) => {
             const { people, choices, gaps, columns } = await drawnMembers(page);
             const at = `${who.slice(0, 12)}, ${size.width} px, ${colorScheme}, ${saves ? 'with' : 'without'} "Save"`;
             expect(people.map((one) => one.says).sort(), at).toEqual([ada, mia, middling, wordy].sort());
@@ -494,11 +491,11 @@ test.describe('with emails of every length', () => {
                 expect.soft([save.left - cell.left, cell.right - save.right].map((px) => px >= -0.5), `"Save" is inside its column, ${at}`).toEqual([true, true]);
               }
             }
-            if (size === narrow) continue; // there each row is a card
+            if (size === narrow) return; // there each row is a card
             expect.soft(columns, `the columns, ${at}`).toEqual(before.columns);
             expect.soft(choices.map((one) => Math.round(one.choice.left)), `where the choices begin, ${at}`).toEqual(before.choices.map((one) => Math.round(one.choice.left)));
             expect.soft(Math.min(...gaps), `px between two columns, ${at}: ${gaps.map(Math.round).join(', ')}`).toBeGreaterThanOrEqual(12);
-          }
+          });
           expect.soft(await stickOut(rows(page).first()), `${who}, ${size.width} px`).toEqual([]);
           await expectNoSidewaysScroll(page);
           expect.soft(await pushedSideways(main(page)), `scrolls by itself, ${who}, ${size.width} px`).toEqual([]);
@@ -837,6 +834,7 @@ const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'an invite to an address that a member has had since': ['You are in', 'Go to Home'],
   'said where something is paid, for which Stripe has to answer: TestAPaidPlanIsCancelledFirst': ['Open payment'],
   'no sentence, but the tab of an error page': ['Page not found'],
+  'said to whoever runs the service alone: owner.spec.ts': ['Agents that run the service'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.

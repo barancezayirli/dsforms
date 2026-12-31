@@ -37,6 +37,7 @@ type WaitlistStore interface {
 	CountSubscribed(waitlistID string) (int, error)
 	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)
+	Postal() (string, error)
 	CreateWaitlist(wl store.Waitlist) error
 	DeleteEntry(waitlistID, id string) error
 	DeleteWaitlist(id string) error
@@ -45,6 +46,7 @@ type WaitlistStore interface {
 	GetWaitlist(id string) (store.Waitlist, error)
 	ListBroadcasts(waitlistID string) ([]store.BroadcastSummary, error)
 	ListFailedDeliveries(broadcastID string, limit int) ([]store.Delivery, error)
+	NextTries(broadcastID string, now time.Time) (store.NextTries, error)
 	ListEntries(waitlistID string) ([]store.WaitlistEntry, error)
 	ListEntriesPaged(waitlistID string, limit, offset int) ([]store.WaitlistEntry, error)
 	ListWaitlists() ([]store.WaitlistSummary, error)

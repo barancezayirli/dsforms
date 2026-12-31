@@ -1,0 +1,8 @@
+token /mcp after restore: {"forms":[{"created_at":"2026-12-31T07:3
+app /mcp after restore: {"ttlMs":0,"cacheScope":"private","tools
+owner dashboard after restore: 200
+Stripe after restore: active pause null
+step after restore ("Not spam" on a message posted after restore, held for repeat submissions from one IP): [Formward] New submission: Acme quotes
+paying organization deleted by its owner while suspended: its subscription at Stripe is canceled
+invoices of Zed Works (suspended from Jan 16 to past Mar 1, then deleted): 2027-03-01 void 1300; 2027-02-01 void 1300; 2027-01-14 paid 751
+invoices of Acme Samples (open), for comparison: 2027-03-01 paid 1300; 2027-02-01 paid 1300; 2027-01-12 paid 835

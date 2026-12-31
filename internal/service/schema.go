@@ -7,6 +7,7 @@ const (
 	saysOneOnFirstPlan = "formward: one on the first plan"
 	saysMayNotInvite   = "formward: may not invite"
 	saysAlreadyMember  = "formward: a member already"
+	saysLogStays       = "formward: the log is only added to"
 	saysNoMember       = "formward: no member"
 	saysNotAnEmail     = "formward: not an email"
 	saysOwnersInvite   = "formward: the invite of an owner"
@@ -19,10 +20,45 @@ const counts = `leaving_at IS NULL AND (as_made = 1 OR plan = (SELECT id FROM pl
 const tables = `
 
 -- Written before the account, in the same write, so that there is no account without it.
+-- One row for each version that somebody accepted: the earlier ones stay.
 CREATE TABLE IF NOT EXISTS terms_accepted (
-    user_id     TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     version     TEXT NOT NULL,
-    accepted_at DATETIME NOT NULL
+    accepted_at DATETIME NOT NULL,
+    PRIMARY KEY (user_id, version)
+);
+
+-- What many are told by email, each once: new terms, another text about privacy, a company that
+-- helps to run the service, a text of whoever runs it. subject and text are kept of what the
+-- program can't write again; of a text about privacy and a company that helps, subject is the day
+-- from which it holds. dropped is what a newer one took the place of.
+CREATE TABLE IF NOT EXISTS announcements (
+    id      TEXT PRIMARY KEY,
+    kind    TEXT NOT NULL CHECK (kind IN ('terms', 'privacy', 'helper', 'text')),
+    subject TEXT NOT NULL DEFAULT '',
+    text    TEXT NOT NULL DEFAULT '',
+    dropped INTEGER NOT NULL DEFAULT 0
+);
+
+-- Whom one of them is for, and what became of their email. told_at is when the email that went
+-- was written, or, where none did, the first that the mail server refused.
+CREATE TABLE IF NOT EXISTS announced_to (
+    announcement  TEXT NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    claimed_until TEXT NOT NULL DEFAULT '',
+    tries         INTEGER NOT NULL DEFAULT 0,
+    settled       INTEGER NOT NULL DEFAULT 0,
+    sent          INTEGER NOT NULL DEFAULT 0,
+    told_at       DATETIME,
+    PRIMARY KEY (announcement, user_id)
+);
+
+-- What the program was started with before, so that only what is new is told. A row without a
+-- name says that its kind has been seen, also where there was nothing of it.
+CREATE TABLE IF NOT EXISTS announced_before (
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (kind, name)
 );
 
 -- One link of each kind for an account: a newer one takes the place of the earlier.
@@ -64,7 +100,9 @@ CREATE TABLE IF NOT EXISTS organizations (
     made_at DATETIME NOT NULL,
     as_made INTEGER NOT NULL DEFAULT 1,
     to_make INTEGER NOT NULL DEFAULT 0, -- its database was never opened yet
-    leaving_at DATETIME -- since when it is being deleted: nobody finds it from then on
+    leaving_at DATETIME, -- since when it is being deleted: nobody finds it from then on
+    suspended_at DATETIME, -- since when it is suspended (suspended.go)
+    suspended_why TEXT NOT NULL DEFAULT '' -- the reason that its owners were last told
 );
 CREATE INDEX IF NOT EXISTS idx_organizations_made_by ON organizations(made_by);
 
@@ -91,6 +129,25 @@ CREATE TABLE IF NOT EXISTS invites (
     UNIQUE (organization_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_invites_email ON invites(email);
+
+-- What is counted of an account's use (counted.go): the number by which its steps are told,
+-- '' for none yet, whether it said at its sign-up that it isn't to be counted, and whether
+-- its sign-up is over.
+CREATE TABLE IF NOT EXISTS counted_accounts (
+    user_id   TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    number    TEXT NOT NULL DEFAULT '',
+    refused   INTEGER NOT NULL DEFAULT 0,
+    signed_up INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_counted_accounts_number ON counted_accounts(number) WHERE number <> '';
+
+-- Which first steps of an organization are over: told, or not to be told, since it had such
+-- a thing before. It is here, so that a copy that is put back takes no step again.
+CREATE TABLE IF NOT EXISTS counted_organizations (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    first_form      INTEGER NOT NULL DEFAULT 0,
+    first_message   INTEGER NOT NULL DEFAULT 0
+);
 
 -- Who is out of an organization and whose address its forms may still write to.
 CREATE TABLE IF NOT EXISTS leavers (
@@ -221,6 +278,24 @@ CREATE TABLE IF NOT EXISTS second_subscriptions (
 CREATE TABLE IF NOT EXISTS stripe_warnings (
     trouble TEXT PRIMARY KEY,
     told_at DATETIME NOT NULL
+);
+
+-- What the nightly look at what was paid keeps of each organization (paid_checks.go), and when
+-- the last night began that was whole. Times are nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS paid_checks (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    looked          INTEGER NOT NULL DEFAULT 0,
+    due             INTEGER NOT NULL DEFAULT 0,
+    differs         TEXT NOT NULL DEFAULT '',
+    month           INTEGER NOT NULL DEFAULT 0,
+    told            INTEGER NOT NULL DEFAULT 0,
+    owed            TEXT NOT NULL DEFAULT '',
+    months          TEXT NOT NULL DEFAULT '' -- as JSON, written with how the subscription stands
+);
+
+CREATE TABLE IF NOT EXISTS paid_night (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    whole INTEGER NOT NULL
 );
 
 -- The organizations that an owner deleted (deleted.go). Kept when the rest of them is gone.
@@ -424,6 +499,60 @@ CREATE TABLE IF NOT EXISTS payment_emails (
     sent            INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (organization_id, since, user_id)
 );
+
+-- The numbers of a day (daily.go): no name, no address and no text. mark tells apart the addresses that
+-- refused an email, and is 0 for everything else.
+CREATE TABLE IF NOT EXISTS daily (
+    day             TEXT NOT NULL,
+    what            TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '',
+    mark            INTEGER NOT NULL DEFAULT 0,
+    n               INTEGER NOT NULL,
+    PRIMARY KEY (day, what, organization_id, mark)
+);
+CREATE INDEX IF NOT EXISTS idx_daily_organization ON daily(organization_id);
+
+-- A deletion that the agent of whoever runs the service asked for (asked.go). about is the id of the
+-- organization or the account, and stays; the reason goes once it is answered or too old.
+CREATE TABLE IF NOT EXISTS deletions_asked (
+    id          TEXT PRIMARY KEY,
+    what        TEXT NOT NULL CHECK (what IN ('organization', 'account')),
+    about       TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    person      TEXT NOT NULL,
+    agent       TEXT NOT NULL DEFAULT '',
+    asked_at    DATETIME NOT NULL,
+    until       DATETIME NOT NULL,
+    answered    TEXT NOT NULL DEFAULT '' CHECK (answered IN ('', 'delete', 'keep')),
+    answered_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_deletions_asked_about ON deletions_asked(about);
+
+-- Who is still to be told of such a deletion, by email. Nothing of what was deleted is left to say it, so the
+-- row has the address, the name and the reason, and goes once the email went.
+CREATE TABLE IF NOT EXISTS deletion_letters (
+    id      INTEGER PRIMARY KEY, -- a key of its own: the rows of a copy keep it
+    asked   TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    email   TEXT NOT NULL,
+    name    TEXT NOT NULL DEFAULT '', -- of the organization, '' where it was their account
+    reason  TEXT NOT NULL,
+    at      DATETIME NOT NULL,
+    UNIQUE (asked, user_id)
+);
+
+-- What whoever runs the service did, and what the server did at Stripe for it (suspended.go). It
+-- is only added to, and stays when what it is about is gone.
+CREATE TABLE IF NOT EXISTS service_log (
+    at     DATETIME NOT NULL,
+    person TEXT NOT NULL DEFAULT '',
+    agent  TEXT NOT NULL DEFAULT '',
+    did    TEXT NOT NULL,
+    about  TEXT NOT NULL DEFAULT '',
+    ended  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_service_log_about ON service_log(about);
+CREATE INDEX IF NOT EXISTS idx_service_log_did ON service_log(did, about);
 `
 
 // ownersInvite says whether an invite i is an owner's: one whose sender is an owner now,
@@ -479,6 +608,11 @@ var indexes = []string{
 // that a corrected one reaches a database that is there.
 var triggers = append(append(emailTriggers(),
 	noted("organizations_to_look_at", "UPDATE OF plan ON organizations", "id = NEW.id"),
+	noted("suspended_to_look_at", "UPDATE OF suspended_at ON organizations", "id = NEW.id"),
+	`CREATE TRIGGER service_log_is_not_changed BEFORE UPDATE ON service_log
+BEGIN SELECT RAISE(ABORT, '`+saysLogStays+`'); END`,
+	`CREATE TRIGGER service_log_is_not_deleted BEFORE DELETE ON service_log
+BEGIN SELECT RAISE(ABORT, '`+saysLogStays+`'); END`,
 	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_changed_to_look_at", "UPDATE ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_ended_to_look_at", "DELETE ON exceptions", "id = OLD.organization_id"),
@@ -488,6 +622,15 @@ var triggers = append(append(emailTriggers(),
 	noted("extras_had_ended_to_look_at", "DELETE ON subscription_extras", "id = OLD.organization_id"),
 	noted("extras_to_look_at", "UPDATE OF forms, users, messages, emails ON extras",
 		"id IN (SELECT organization_id FROM subscription_extras WHERE extra = NEW.id)")),
+	// An account that gets another email is no more the one that was named to run the service, and what
+	// its agents were given doesn't come back with the email. With the account it goes anyway.
+	`CREATE TRIGGER users_another_email_ends_agents AFTER UPDATE OF username ON users
+WHEN OLD.username <> NEW.username COLLATE NOCASE
+BEGIN
+    DELETE FROM owner_tokens WHERE user_id = NEW.id;
+    DELETE FROM owner_auth_codes WHERE user_id = NEW.id;
+    DELETE FROM owner_grants WHERE user_id = NEW.id;
+END`,
 	`CREATE TRIGGER users_accept_terms BEFORE INSERT ON users
 WHEN NOT EXISTS (SELECT 1 FROM terms_accepted WHERE user_id = NEW.id)
 BEGIN SELECT RAISE(ABORT, '`+saysNoTerms+`'); END`,

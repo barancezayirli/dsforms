@@ -54,7 +54,7 @@ func New(g reach.Guard, address, key string, now func() time.Time) *Client {
 	// A key that was pasted often brings blanks or a line break.
 	key = strings.TrimSpace(key)
 	// The key is for the address that was typed, and no other one.
-	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	h.CheckRedirect = reach.Stay
 	return &Client{address: address, key: func() string { return key }, open: g.Open, now: now, http: h}
 }
 

@@ -93,7 +93,7 @@ func besideThe(t *testing.T, path string) *sql.DB {
 // service does with Acme when nobody asks.
 func TestNobodyWaitsForTheDatabaseOfAnotherInTheBackground(t *testing.T) { // ORG-AC30, ORG-AC19, E3, E4
 	t.Parallel()
-	h := theService(t, withContact)
+	h := theService(t, func(d *hostedDeps) { withContact(d); staysOpen(d) })
 	dbfail.Unsynced(t, h.main.DB())
 	ada := h.as(h.ada, h.acme)
 	h.waitsSince(1, "zz-acme-f", "", 3)

@@ -14,6 +14,8 @@ import (
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/legal"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -63,6 +65,10 @@ type BackgroundOptions struct {
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
 	Site     string // the service's own address, for the links to leave a waitlist and to end emails
+	// Texts are the legal texts of now, the terms first, and Helpers the companies that help to run
+	// the service: whoever is to hear of a new one is told by email. Nil tells nobody.
+	Texts   []legal.Page
+	Helpers []legal.Helper
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
@@ -109,6 +115,9 @@ type Background struct {
 	o     BackgroundOptions
 	now   func() time.Time
 	turns *broadcaster.Turns
+	// telling says that emails to many are being sent: a pass of each minute, and one of a
+	// night, which tries again what was refused.
+	telling [2]atomic.Bool
 	// freed is told when an organization has nothing left to send, so that the next
 	// one that has can be opened.
 	freed chan struct{}
@@ -157,6 +166,7 @@ type Background struct {
 	senders        map[string]*broadcaster.Worker // of the organizations that are open
 	sending        map[string]bool                // that have emails to send now
 	failed         map[string]string              // what the log said last of each that fails
+	unsent         map[string]triedMail           // the emails that did not go (mail_again.go)
 
 	// awaited is closed by the next look of an organization's sender, for whoever opened
 	// it for that look.
@@ -194,6 +204,8 @@ type dueNote struct {
 	writing int
 	// counted is how often something of the steps began or ended to be coming.
 	counted int
+	// came is how often of those it was one that is coming: its data is read anew after that.
+	came int
 }
 
 // noteOf is the dueNote of an organization in notes, held: whoever asks for it lets go of it.
@@ -328,10 +340,18 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	// What the privacy page gives a time goes by it, whatever else the night does, and holds up nothing
+	// of it while another writes.
+	b.o.Work.Go("", func() {
+		if err := errors.Join(b.o.Main.LetGoOfDays(), b.o.Main.LetGoOfQuestions()); err != nil {
+			log.Printf("night: %v", err)
+		}
+	})
 	// First, so that what waits is let in by the limits that are sold now. What Stripe says of
 	// each customer goes on beside the night, which lets in by the limits that are known then: a
 	// Stripe that hangs holds up nothing but the deleting of what a payment could have kept.
 	b.soldAtStripe(ctx, true)
+	b.tellMany(ctx, store.SendTries-1)
 	stripe := make(chan struct{})
 	defer func() { <-stripe }()
 	var found compared
@@ -648,6 +668,9 @@ func (b *Background) takeBack(o *orgs.Org) error {
 // and says how many went in. Each piece goes by what is in force right before it. a says that
 // a round has seen to the note of steps already (noted); nil, as for a page, has it made here.
 func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error, a *ahead) (n int, err error) {
+	if b.suspendedNow(limits.id) {
+		return 0, nil // what waits stays, until it is restored
+	}
 	b.notesSteps(limits) // whatever lets in notes it, as a page does
 	months := map[string]bool{}
 	at := limits.now() // of all the pieces, which are one release
@@ -691,6 +714,9 @@ func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(mon
 // owed, in turn with the others. It runs beside all else: the claim of each keeps it from
 // whoever else sends. tried is how often a confirmation may have failed.
 func (b *Background) tell(ctx context.Context, id string, tried int, count *handler.Count) error {
+	if b.suspendedNow(id) {
+		return nil
+	}
 	var broken error // of one, which keeps no other from being told of
 	note := func(err error) {
 		if broken == nil {
@@ -760,8 +786,12 @@ func (b *Background) notesSteps(l *Limits) {
 func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over func()) {
 	note := b.noteOf(b.stepNotes, organization)
 	defer note.letGo()
-	*of(note)++
+	n := of(note)
+	*n++
 	note.counted++
+	if n == &note.coming {
+		note.came++
+	}
 	note.none = false
 	return func() {
 		note := b.noteOf(b.stepNotes, organization)
@@ -769,6 +799,9 @@ func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over
 		*of(note)--
 		// A look that read before this was stored is worth nothing either.
 		note.counted++
+		if of(note) == &note.coming {
+			note.came++
+		}
 		b.takeStepsNote(organization, note)
 	}
 }
@@ -803,22 +836,29 @@ func (b *Background) noteNext(due service.DueNote, next time.Time, seen int) err
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
 // note of its steps away where nothing does, so that nobody opens it for nothing. It opens
 // none: the caller has it open. Where something was counted while it looked, the look is
-// worth nothing, and whoever counted it looks after.
+// worth nothing. Where one came or was coming, that one looks after. Where a note alone was
+// written it looks again, as nobody else does: the end of that write looks at nothing.
 func (b *Background) stepsOver(organization string, s *store.Store) {
-	of := b.noteOf(b.stepNotes, organization)
-	counted := of.counted
-	of.letGo()
-	_, waits, err := s.NextRun()
-	if err != nil {
-		log.Printf("organization %s: %v", organization, err)
-		return
-	}
-	of = b.noteOf(b.stepNotes, organization)
-	defer of.letGo()
-	if of.counted == counted {
-		// One that is coming may be stored after this look.
-		of.none = !waits && of.coming == 0
-		b.takeStepsNote(organization, of)
+	for {
+		of := b.noteOf(b.stepNotes, organization)
+		counted, came := of.counted, of.came
+		of.letGo()
+		_, waits, err := s.NextRun()
+		if err != nil {
+			log.Printf("organization %s: %v", organization, err)
+			return
+		}
+		of = b.noteOf(b.stepNotes, organization)
+		same, another := of.counted == counted, of.came != came || of.coming > 0
+		if same {
+			// One that is coming may be stored after this look.
+			of.none = !waits && !another
+			b.takeStepsNote(organization, of)
+		}
+		of.letGo()
+		if same || another {
+			return
+		}
 	}
 }
 
@@ -856,11 +896,12 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
 	r := handler.NewStepRunner(notifier, b.o.Webhook, handler.Doing{
-		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site},
+		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site, Foot: b.foot(o)},
 		Twenty:    handler.TwentyDoer{Of: o.Store, Turns: b.o.Turns}}, o.Store, limits, o.Work, true)
 	handler.SendsFreebies(r, confirms, o.Store, b.o.Site, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
+	r.Stale = func(lastDue time.Time, never bool) bool { return b.stale(o.ID, lastDue, never) }
 	r.Trouble = func(err error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -1016,6 +1057,13 @@ func (b *Background) beginSteps(ctx context.Context, due []service.DueNote) {
 		b.stepping[id] = true
 		b.mu.Unlock()
 		if at {
+			<-b.steppingPlaces
+			continue
+		}
+		if b.suspendedNow(id) { // not opened: its note stays for when it is restored
+			b.mu.Lock()
+			delete(b.stepping, id)
+			b.mu.Unlock()
 			<-b.steppingPlaces
 			continue
 		}
@@ -1202,8 +1250,10 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
-	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Until: b.o.Until,
-		Halted: func() bool { return b.o.Orgs.Removing(o.ID) }}
+	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Foot: b.foot(o), Until: b.o.Until,
+		Halted: func() bool { return b.o.Orgs.Removing(o.ID) || b.suspendedNow(o.ID) },
+		Stale:  func(came time.Time) bool { return b.stale(o.ID, came.Add(steps.LastAfter()), true) },
+		Failed: NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now).SendFailed}
 	return owed.Send(id, b.now, tried, count)
 }
 
@@ -1217,6 +1267,9 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	b.tellDeeds()
+	b.tellDeletions()
+	b.tellMany(ctx, 0)
 	looks, err := b.o.Main.ToLookAt()
 	if err != nil {
 		log.Printf("changes: %v", err)
@@ -1480,7 +1533,7 @@ func (b *Background) sendDue(ctx context.Context, of func(string) bool) {
 		// One that may not send now is not opened: it would keep others from their place.
 		room, err := roomOf(b.o.Main, id, plan.Emails)
 		b.say("may an email go out", id, err)
-		if err != nil || room.Full() {
+		if err != nil || room.Full() || b.suspendedNow(id) {
 			b.o.Orgs.LeaveLine(id) // it will not ask for the place
 			continue
 		}
@@ -1570,14 +1623,18 @@ func (b *Background) wake(organization string) {
 // of it goes once it has nothing left to send.
 func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	id := o.ID
-	w.Turns, w.Store = b.turns, noting{w.Store, b, o}
+	w.Turns, w.Store, w.Now = b.turns, noting{w.Store, b, o}, b.now
 	w.Mailer = handler.Signed(w.Mailer, b.MadeWith(o).Sign)
+	w.Failed = NewLimits(b.o.Main, id, o.Store, o.Work, b.o.Now).SendFailed
 	o.WhenUsual(w.Notify)
 	// Of the one email that May let through: one goroutine sends, one after another.
 	var went func(handed bool)
 	w.May = func() (bool, error) {
 		emails, err := b.mayMail(id)
 		var one func(bool)
+		if err == nil && b.suspendedNow(id) {
+			err = errSuspended
+		}
 		if err == nil {
 			one, err = b.oneEmail(id, emails)
 		}
@@ -1606,6 +1663,19 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 		}
 	})
 	w.Start()
+}
+
+// From gives the name of an organization as it is now, which stands in each email to its waitlists.
+func (b *Background) From(id string) func() (string, error) {
+	return func() (string, error) {
+		of, err := b.o.Main.Organization(id)
+		return of.Name, err
+	}
+}
+
+// foot is the foot of an email to a waitlist of o.
+func (b *Background) foot(o *orgs.Org) func(*letter.Letter) error {
+	return letter.Foot(b.From(o.ID), o.Store.Postal)
 }
 
 // MadeWith is whether the visitors of o see our name: by its switch, and by its plan, which
@@ -1660,6 +1730,22 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 	all, err := n.Store.NextPendingDeliveries(limit)
 	switch {
 	case err != nil:
+	case len(all) > 0 && all[0].Waits(n.b.now()):
+		// All that is left waits for its next try: nothing is to be done with the organization
+		// before the first of them is due, which the note says from here on.
+		if noted && !note.Due.Equal(all[0].WaitsUntil) {
+			if err := n.b.o.Main.MailNext(note, all[0].WaitsUntil); err != nil {
+				// The note stays due, and SendMail comes to it again. Whoever waits for a place
+				// is not told: SendMail would come right back, without end.
+				log.Printf("organization %s: %v", id, err)
+				n.b.later(id)
+				n.org.Leave()
+				return nil, nil
+			}
+		}
+		n.b.release(id)
+		n.org.Leave()
+		return nil, nil
 	case len(all) > 0:
 		n.b.mu.Lock()
 		// One whose organization is being closed sends nothing more, and is not
@@ -1724,26 +1810,68 @@ func (b *Background) release(organization string) {
 // database has noted that this organization has one to send, and wakes its sender where it is
 // open. Without the note nothing is put there. The error is why it is not queued.
 func (b *Background) Queue(organization string, queue func() error) error {
+	return b.write(organization, true, queue)
+}
+
+// Ending has remove take somebody off a waitlist of s, by the owner or by their own leaving.
+// Where an email is on its way, that may end it, so the main database notes first that there is
+// something to look at: the sender then finds that nothing is left, also after a restart. A note
+// that can't be written holds up nobody who goes.
+func (b *Background) Ending(organization string, s any, remove func() error) error {
+	if one, can := s.(interface{ ListSendingBroadcasts() ([]string, error) }); can {
+		// One that can't be asked counts as sending.
+		if sending, err := one.ListSendingBroadcasts(); err == nil && len(sending) == 0 {
+			return remove()
+		}
+	}
+	return b.write(organization, false, remove)
+}
+
+// write has write change what an organization has to send, with the main database told first and
+// the sender woken after. needed says that nothing is written without the note.
+func (b *Background) write(organization string, needed bool, write func() error) error {
 	count := func(under int) {
 		of := b.noteOf(b.notes, organization)
 		defer of.letGo()
 		of.coming += under
 		of.none = false
 	}
-	count(1)
-	defer count(-1)
-	if err := b.o.Main.MailDue(organization, b.now()); err != nil {
-		return err
-	}
-	if err := queue(); err != nil {
+	// Under way until it is written, so that no sender takes the note meanwhile.
+	err := func() error {
+		count(1)
+		defer count(-1)
+		if err := b.o.Main.MailDue(organization, b.now()); err != nil {
+			if needed {
+				return err
+			}
+			log.Printf("organization %s: %v", organization, err)
+		}
+		return write()
+	}()
+	if err != nil {
 		return err
 	}
 	b.wake(organization)
 	return nil
 }
 
+// Leaving is what the address to leave by uses of an organization: leaving goes through Ending.
+func (b *Background) Leaving(organization string, s handler.LeaveStore) handler.LeaveStore {
+	return left{s, b, organization}
+}
+
+type left struct {
+	handler.LeaveStore
+	b            *Background
+	organization string
+}
+
+func (l left) Leave(waitlistID, key string, now time.Time) error {
+	return l.b.Ending(l.organization, l.LeaveStore, func() error { return l.LeaveStore.Leave(waitlistID, key, now) })
+}
+
 // Waitlists is the waitlists of an organization as its pages use them: an email that is
-// written to one goes through Queue.
+// written to one goes through Queue, and none is written where no postal address is kept.
 func (b *Background) Waitlists(organization string, s handler.WaitlistStore) handler.WaitlistStore {
 	return queued{s, b, organization}
 }
@@ -1754,7 +1882,12 @@ type queued struct {
 	organization string
 }
 
+func (q queued) DeleteEntry(waitlistID, id string) error {
+	return q.b.Ending(q.organization, q.WaitlistStore, func() error { return q.WaitlistStore.DeleteEntry(waitlistID, id) })
+}
+
 func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err error) {
+	one.NeedsPostal = true
 	err = q.b.Queue(q.organization, func() error {
 		var err error
 		n, err = q.WaitlistStore.BroadcastToWaitlist(one, shown)

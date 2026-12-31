@@ -23,6 +23,11 @@ const (
 // more is refused with a *plan.FullError: what is in force is read in the write that adds
 // the address, so of two that ask for the last place one gets it. Waitlists have no number.
 func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
+	return m.addAddress(organization, of, id, nil)
+}
+
+// addAddress is AddAddress, with what else is done in its write once the address has its place.
+func (m *Main) addAddress(organization string, of AddressOf, id string, also func(*sql.Tx) error) error {
 	err := m.write(func(tx *sql.Tx) error {
 		res, err := tx.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) SELECT ?, id, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
 			id, of, dbconn.Timestamp(m.now()), organization)
@@ -35,7 +40,10 @@ func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
 		if of != AForm {
 			return nil
 		}
-		return m.roomForAForm(tx, organization)
+		if err := m.roomForAForm(tx, organization); err != nil || also == nil {
+			return err
+		}
+		return also(tx)
 	})
 	if err != nil {
 		return failed("add address", err)
@@ -64,6 +72,9 @@ const markGone = "UPDATE addresses SET gone = ? WHERE id = ? AND organization_id
 
 // formsThere counts the forms of an organization that are not gone: the organization, AForm.
 const formsThere = "SELECT COUNT(*) FROM addresses WHERE organization_id = ? AND kind = ? AND gone = 0"
+
+// formsOfEach is formsThere of an organization o, as a part of a query of many: AForm.
+const formsOfEach = "(SELECT COUNT(*) FROM addresses WHERE organization_id = o.id AND kind = ? AND gone = 0)"
 
 // formsOf is how many forms an organization has, as formsThere counts them.
 func formsOf(queryRow func(string, ...any) *sql.Row, organization string) (n int, err error) {
@@ -126,10 +137,16 @@ func (m *Main) AddressFound(organization, id string) error {
 	return nil
 }
 
-// OrganizationAt is whose a form or a waitlist is or was.
-func (m *Main) OrganizationAt(id string) (organization string, err error) {
-	if err := m.db.QueryRow("SELECT organization_id FROM addresses WHERE id = ?", id).Scan(&organization); err != nil {
+// OrganizationAt is whose a form or a waitlist is or was. suspended, where one is given, says whether that
+// organization is: in the one question, so that nothing more has to be read before a visitor is answered.
+func (m *Main) OrganizationAt(id string, suspended ...*bool) (organization string, err error) {
+	var shut bool
+	if err := m.db.QueryRow("SELECT a.organization_id, "+isSuspended+" FROM addresses a "+
+		"LEFT JOIN organizations o ON o.id = a.organization_id WHERE a.id = ?", id).Scan(&organization, &shut); err != nil {
 		return "", fmt.Errorf("organization at an address: %w", err)
+	}
+	for _, one := range suspended {
+		*one = shut
 	}
 	return organization, nil
 }

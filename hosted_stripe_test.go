@@ -36,11 +36,40 @@ const newsAt = "/stripe/news"
 // aStripe has a first plan, another plan and an extra that are set up rightly.
 func aStripe(t *testing.T) (s *stripetest.Stripe, small string) {
 	t.Helper()
+	return sellsHere(stripetest.New(t))
+}
+
+// aStripeOfToday is one whose clock begins now, for a program of its own, which goes by today: the two have to agree
+// on when the month turns.
+func aStripeOfToday(t *testing.T) (s *stripetest.Stripe, small string) {
+	t.Helper()
 	s = stripetest.New(t)
+	s.Begins(time.Now())
+	return sellsHere(s)
+}
+
+func sellsHere(s *stripetest.Stripe) (_ *stripetest.Stripe, small string) {
 	s.Sells("Start", 0, map[string]string{"formward": "plan", "first": "yes", "place": "1", "forms": "3", "users": "2", "submissions": "70", "held_days": "9", "emails": "0", "agents": "no"})
 	small, _ = s.Sells("Small", 1100, map[string]string{"formward": "plan", "place": "2", "forms": "13", "users": "12", "submissions": "170", "held_days": "19", "emails": "40", "agents": "yes"})
 	s.Sells("Email", 700, map[string]string{"formward": "extra", "place": "1", "emails": "430"})
 	return s, small
+}
+
+// hearsFrom gives what has Stripe tell what it has not told yet, and the service do all that follows.
+func (h *hosted) hearsFrom(shop *stripetest.Stripe) (hears func()) {
+	told := 0
+	return func() {
+		h.t.Helper()
+		all := shop.News()
+		for _, n := range all[told:] {
+			if a := h.hearsOf(n.Body, stripetest.Proof(n.Body, stripetest.Secret, h.now()), nil); a.status != http.StatusOK {
+				h.t.Fatalf("news of Stripe are answered %d", a.status)
+			}
+		}
+		told = len(all)
+		h.behind.LookAtStripe(context.Background())
+		h.settled()
+	}
 }
 
 // paidAt has the service sell what is set up in a Stripe of the test's.

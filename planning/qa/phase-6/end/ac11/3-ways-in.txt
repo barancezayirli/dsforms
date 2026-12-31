@@ -1,0 +1,37 @@
+waitlist emails "Suspension run" sent so far: 6
+owner email: [Formward] New submission: Acme quotes
+POST /f/…: 403 This form is closed This form is closed Your message was not sent. What you typed may still be in the form: go back to c
+  as JSON-accepting: 403 {"error":"form is closed"}
+
+POST /w/…: 403 This list is closed This list is closed Your sign-up was not sent. What you typed may still be in the form: go back to c
+  as JSON-accepting: 403 {"error":"waitlist is closed"}
+
+GET /f/{form}: 405 "This address only takes forms Go back to the website and fill in the form there."
+GET /f/{form}/thanks: 403 "This form is closed It does not accept messages right now."
+customer token /mcp: HTTP 403 the organization is suspended
+
+customer app /mcp: HTTP 403 the organization is suspended
+
+ada dashboard: 403 [/o/786d361b-9596-4aa1-9590-05e92a1383be/admin] Formward
+Acme Samples is suspended
+Its forms do not accept messages for now. Nothing is deleted. We sent the reason to ada@acme.example.
+Write to us
+Export everything
+Delete organization
+Change organization
+·
+Sign out
+mia dashboard: 403 [/o/786d361b-9596-4aa1-9590-05e92a1383be/admin] Formward
+Acme Samples is suspended
+Its forms do not accept messages for now. Nothing is deleted. Ask ada@acme.example, the owner, what happened.
+Leave 
+Acme Samples
+Change organization
+·
+Sign out
+ada /admin/forms: 403 "Formward Acme Samples is suspended Its forms do not accept messages fo"
+ada /admin/plan: 403 "Formward Acme Samples is suspended Its forms do not accept messages fo"
+ada /admin/tokens: 403 "Formward Acme Samples is suspended Its forms do not accept messages fo"
+ada /admin/waitlists: 403 "Formward Acme Samples is suspended Its forms do not accept messages fo"
+ada /admin/organization/data: 200 "Formward Acme Samples is suspended. Go back Acme Samples You are the o"
+Stripe subscriptions: [{"status":"active","meta":{"organization":"ead0e9c7-1cfa-4328-83bf-1cdeeb0074d4"}},{"status":"active","meta":{"organization":"786d361b-9596-4aa1-9590-05e92a1383be"}}]

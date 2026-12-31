@@ -306,7 +306,7 @@ func TestNoAddressOfAStepIsToldToWhoeverMayNot(t *testing.T) { // ACT-AC10, ACT-
 	pages, _ := eachPageOf(t, mia, func(string) bool { return true }, func(path, _ string, a answer) {
 		showsNoPart(t, "ACT-AC10", "a member's page "+path, a.body, append(hidden, "zz-first", "zz-second")...)
 	})
-	if pages < 8 {
+	if pages < 73 { // as many as there were in phase 6
 		t.Errorf("ACT-AC10 a member has %d pages, so this looks at little", pages)
 	}
 	list := ada.theList("f9")

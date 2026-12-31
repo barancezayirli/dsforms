@@ -61,12 +61,17 @@ func (f *folder) notesClaimsBack(n int, table string) {
 
 func (f *folder) givesClaimsBack(n, times int, ids ...string) {
 	f.t.Helper()
-	support.Comes(f.t, fmt.Sprintf("the claims of %v to be given back %d times each", ids, times), func() (any, bool) {
+	what, is := f.claimsBack(n, times, ids...)
+	support.Comes(f.t, what, is)
+}
+
+func (f *folder) claimsBack(n, times int, ids ...string) (what string, is func() (any, bool)) {
+	return fmt.Sprintf("the claims of %v to be given back %d times each", ids, times), func() (any, bool) {
 		back := strings.Split(f.list(n, "SELECT id FROM zz_back"), ", ")
 		return back, !slices.ContainsFunc(ids, func(id string) bool {
 			return len(slices.DeleteFunc(slices.Clone(back), func(one string) bool { return one != id })) < times
 		})
-	})
+	}
 }
 
 // standInEveryPlace is takesEveryPlace with nothing locked: one message more than there are places comes to
@@ -306,7 +311,8 @@ func (f *folder) waitsForAPlace(r *running, ids ...string) (letGo func(), ended 
 	f.t.Helper()
 	letGo = r.standInEveryPlace(0, 2)
 	ended = begins(func() { r.Round(context.Background()) })
-	f.givesClaimsBack(0, 1, ids...)
+	what, is := f.claimsBack(0, 1, ids...)
+	support.ComesUnheld(f.t, what, is) // nothing is locked here
 	return letGo, ended
 }
 

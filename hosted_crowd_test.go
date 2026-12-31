@@ -57,10 +57,11 @@ type size struct {
 }
 
 // What the process may have, by design E12: with 500 open, and with the 1,000 that visitors can
-// have open at most, where it is what was measured in T15 and a quarter more. Memory is in MB.
+// have open at most, where it is what was measured and a quarter more. Memory is in MB. Each
+// connection keeps the description of its tables, and an organization has more of them than in T15.
 const (
-	filesUsually, memoryUsually = 3500, 500
-	filesAtMost, memoryAtMost   = 6000, 800
+	filesUsually, memoryUsually = 3500, 600
+	filesAtMost, memoryAtMost   = 6000, 1000
 )
 
 var (
@@ -150,7 +151,7 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 	// its own.
 	first := &crowded{mark: fmt.Sprintf("zz%05d", 0), kind: kind(0)}
 	first.owner = first.mark + "@people.example"
-	ada, err := main.CreateAccount(first.owner, theirPassphrase, "2027-04")
+	ada, err := main.CreateAccount(first.owner, theirPassphrase, termsNow)
 	ok(err)
 	made, err := main.CreateOrganization("Number "+first.mark, ada.ID)
 	ok(err)

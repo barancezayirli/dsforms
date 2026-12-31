@@ -41,6 +41,9 @@ type why struct {
 	// lost collects, for a round, those for which Stripe has no such subscription: they are
 	// judged when all have been looked at. nil is a look by itself.
 	lost *[]unfound
+	// found, where it is not nil, gets those of the organization that go on, as they were read
+	// before anything was done. It stays nil where how it stands couldn't be read and written.
+	found *[]pay.Subscription
 }
 
 // orgTurn has the looks at one organization take turns. It is a channel of one, for the reason
@@ -136,21 +139,45 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 // askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
 // left of a change that was chosen.
 func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
-	chosen, beside, err := b.ask(ctx, organization, reason)
+	d, err := b.deedsOf(organization)
 	if err != nil {
 		return err
+	}
+	var found []pay.Subscription
+	asker := reason.found
+	reason.found = &found
+	chosen, beside, err := b.ask(ctx, organization, reason)
+	if err != nil {
+		// Also where it can't be said how it stands, and never can: a suspended one is not charged, and one
+		// that was opened again is.
+		if _, is := d.suspended(); (is || d.owes == service.DidCharge) && !b.o.Work.Stopped() {
+			_, stopped := b.forDeed(ctx, organization, d, pay.Subscription{}, nil)
+			return errors.Join(err, stopped)
+		}
+		return errors.Join(err, b.waitsForDeed(organization, d))
+	}
+	// Given also where a later step fails: how it stands is read and written by now.
+	if asker != nil {
+		*asker = append([]pay.Subscription{}, found...)
 	}
 	// Each step goes by itself: what one of them is refused, or can't do now, keeps no other
 	// from its turn.
 	owed := b.owed(ctx, organization)
+	// Before anything else at Stripe: what a suspension or its end asks for.
+	held, forDeed := b.forDeed(ctx, organization, d, chosen, found)
 	// Where what was found isn't believed yet (lost), nothing is done about money either.
 	acted, missing := b.whatIsMissing(ctx, organization, chosen)
 	if acted {
 		_, more, err := b.ask(ctx, organization, why{})
 		missing = errors.Join(missing, more, err)
 	}
+	missing = errors.Join(missing, forDeed)
 	var taken []string
-	wrote, finished := b.finish(ctx, organization, reason.listed != nil, &taken)
+	var wrote bool
+	var finished error
+	if !held { // nothing that was chosen is done at Stripe meanwhile
+		wrote, finished = b.finish(ctx, organization, reason.listed != nil, &taken)
+	}
 	// Whether a look after it failed, which no row keeps.
 	var unseen error
 	if wrote {
@@ -264,6 +291,9 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	b.mu.Lock()
 	delete(b.till.lostSince, organization)
 	b.mu.Unlock()
+	if reason.found != nil {
+		*reason.found = found
+	}
 
 	// Only what can be taken over stands beside others, and only that is ended. Where nothing
 	// can, what is wrong with it is Settle's to say.
@@ -426,17 +456,14 @@ func counts(found []pay.Subscription, kept string, at time.Time) (chosen pay.Sub
 // of them or an error.
 func (b *Background) subscriptions(ctx context.Context, customer string) ([]pay.Subscription, error) {
 	all := []pay.Subscription{} // not nil: that says that nobody asked
-	for after := ""; ; {
-		some, next, err := b.o.Till.Subscriptions(ctx, customer, after)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, some...)
-		if next == "" {
-			return all, nil
-		}
-		after = next
+	err := pay.EveryPage(func(after string) ([]pay.Subscription, string, error) {
+		return b.o.Till.Subscriptions(ctx, customer, after)
+	},
+		func(some []pay.Subscription) { all = append(all, some...) })
+	if err != nil {
+		return nil, err
 	}
+	return all, nil
 }
 
 // theirs are the subscriptions of one customer. One that this account never had has none: it

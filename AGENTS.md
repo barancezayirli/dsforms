@@ -187,7 +187,9 @@ main.go        config, store, start — no logic; routes.go builds the handlers
   │            constructs mail, webhook and broadcaster, and routes.go wires
   │            them into handler through the interfaces handler declares.
   │            hosted.go is the hosted service's front door: it asks service
-  │            who may, and has orgs open that organization's routes()
+  │            who may, and has orgs open that organization's routes().
+  │            hosted_owner.go is the door of the agent of whoever runs it,
+  │            below /service/, with the tools of ownermcp on service
   └── handler  HTTP: request → store/domain calls → template
         ├── auth                        sessions, on top of access
         ├── backup                      copies and restores a database; on dbconn and sqlfile
@@ -198,9 +200,10 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── screen                      the hold/accept decision, sealed
         ├── roles                       what each role may do in an organization
         ├── mcpserver                   the MCP surface; owns the token scopes
+        ├── website                     the pages of the hosted service for whoever is not signed in
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
-        ├── sender                      who wrote, the text, the cut for a list, reading an address
+        ├── sender                      who wrote, the text, the cut for a list, reading an address, what a link is
         ├── fields                      what a form accepts: any field, or the chosen ones
         ├── setup                       the rules for setting up a form, and what of it waits
         ├── freebie                     the rules for what a form gives: its file or link
@@ -225,7 +228,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, tags, twenty, underway, urlsafe
+- `handler` → access, auth, backup, date, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, tags, twenty, underway, urlsafe, weekly
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
@@ -234,31 +237,41 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe,
+  usage, date, legal, weekly
+- `ownermcp` (the tools of the agent that runs the hosted service) → mcpserver, plan, sender, service, sqlfile.
+  `hosted_owner.go` alone wires it
+- `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
+  Stripe) → handler, legal. `hosted.go` wires it
+- `usage` (what the hosted service tells OpenPanel of visits and steps: what is cut off, the numbers,
+  the queue) → reach, underway, weekly. Only `internal/hosted` imports it
+- `weekly` (the usage data of an install, for both ends: what a report is, its checking, and the sender of
+  an install) → reach, underway. `store`, `handler`, `usage`, `hosted` and the program's root import it
+- `legal` (the four legal texts of the hosted service, filled in) → date
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
   built in; a new one is a file there and a card in `internal/handler/tokens_skills.go`) imports nothing.
   `handler` imports it
-- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags, weekly · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, letter, plan, reach, screen, sender, store, tags, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
-- `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
+- `screen` → sender · `config` → screen, sender, sqlfile · `broadcaster` → letter, steps, store, underway
 - `mcpserver` → access, dbconn, fields, logline, plan, redact, roles, screen, sender, setup, steps, store, tags
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → fields, letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
   from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, `handler`, which
-  asks it about an address before it is saved, and the program's root, which says what the guard guards
+  asks it about an address before it is saved, `usage`, for its words of why a call failed, `weekly`, for these, its client and its question just before a connection, and the program's root, which says what the guard guards
 - `twenty` (alone knows Twenty: its requests, what each answer means, the step that saves a person
   there and the turns of all who call it) → reach, sender, steps, store.
   `handler` imports it for the pages of the connection and of the step; the program's root makes the
   `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
-- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
+- `date` (how a day is written in a sentence), `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
 - `pay` → plan (for the number of days a held message may be kept, which both judge)
 
 `backup` used to import `store`, for the one parameter of a restore, which called
@@ -323,9 +336,9 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout` or `internal/hosted`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout`, `internal/hosted`, `internal/ownermcp`, `internal/website`, `internal/legal` or `internal/usage`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
-  of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
+  of the rest only `hosted.go`, `hosted_owner.go`, `hosted_usage.go` and `internal/hosted` import them, and `ownermcp` `service`. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.
   A start makes anew each trigger that has another text, so a corrected one is
@@ -425,7 +438,8 @@ github.com/modelcontextprotocol/go-sdk
 github.com/stripe/stripe-go       (in internal/stripepay alone)
 ```
 
-The fifth was a discussion, and this paragraph is its record. The MCP server in
+The fifth was a discussion, and this paragraph is its record. (`internal/ownermcp`, the tools of the
+agent that runs the hosted service, is built on it too.) The MCP server in
 `internal/mcpserver` speaks a versioned wire protocol to third-party clients, so
 the alternative was owning a JSON-RPC and Streamable-HTTP implementation whose
 correctness is judged by someone else's clients against a spec that revises on
@@ -703,7 +717,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `bare-start`/`bare-end`, `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `plan-head`, `extra-rows`, `extras-box`, `stops`, `question`, `styles`, `step`, `step-kind`, `connection`, `run-for`, `settings-tabs`, `made-with`, `head` (how every document begins), `bare-start`/`bare-end`, `web-start`/`web-end` (the frame of every page of the website of the hosted service, with `static/website.css`), `pay-shut`, `card-note`, `cost-unknown`, `change-waits`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
@@ -836,6 +850,9 @@ internal/
   hosted/                the hosted service's own pages (sign up, verify, reset, another
                          email, their letters) and an organization's limits
   takeout/               everything of an organization as one zip
+  website/               the website of the hosted service
+  usage/                 what the hosted service tells OpenPanel of visits and steps
+  weekly/                what an install tells once a week, where its owner turned that on
   plan/                  what a plan of the hosted service allows
   pay/                   the words of paying: what is sold, bought and paid
   stripepay/             the calls to Stripe and its news; stripetest/ is a
@@ -867,7 +884,8 @@ internal/
   handler/               HTTP
 skills/                  the three ready-made skills for a person's own agent, built in
 e2e/                     the browser tests. support/agentruns/ tries the ready-made skills
-                         with a real agent on a throwaway install, by hand and never by
+                         with a real agent on a throwaway install, and the tools of
+                         internal/ownermcp on a throwaway service, by hand and never by
                          CI: `go run ./e2e/support/agentruns/run -keep <folder>`
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

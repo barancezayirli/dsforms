@@ -1,12 +1,14 @@
 package hosted
 
 import (
+	"go/ast"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/flash"
 )
 
@@ -106,5 +108,35 @@ func TestAQuestionOfNobodysMakingIsNotLedTo(t *testing.T) { // ORG-AC15, ORG-AC3
 				t.Errorf("ORG-AC15 %s, it leads to %.120q", what, got)
 			}
 		})
+	}
+}
+
+// TestWhatTheCookieOfAQuestionKeepsLastsAsLong: the page about privacy says one number for the question of an app and for
+// the plan that was chosen, so both are kept by its constant and not by another that happens to be as long today.
+func TestWhatTheCookieOfAQuestionKeepsLastsAsLong(t *testing.T) { // LCH-R3
+	t.Parallel()
+	_, files := astcheck.Package(t, ".")
+	kept := 0
+	for path, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, is := n.(*ast.CallExpr)
+			if !is || len(call.Args) < 3 {
+				return true
+			}
+			if name, is := call.Args[1].(*ast.Ident); !is || name.Name != "questionCookie" {
+				return true
+			}
+			if of, is := call.Fun.(*ast.SelectorExpr); !is || of.Sel.Name != "cookie" {
+				return true
+			}
+			kept++
+			if life, is := call.Args[2].(*ast.Ident); !is || life.Name != "questionFor" {
+				t.Errorf("LCH-R3 %s keeps the cookie of a question by something else than questionFor", path)
+			}
+			return true
+		})
+	}
+	if kept < 2 {
+		t.Errorf("%d places keep that cookie, want that of a question and that of a plan: this looks past them", kept)
 	}
 }

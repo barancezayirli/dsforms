@@ -131,7 +131,7 @@ func joinScopes(scopes []string) string {
 // the admin form sends nil when the operator leaves it at "All forms".
 func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string, expiry time.Duration) (string, APIToken, error) {
 	if !s.shared {
-		raw, tok, err := insertAPIToken(s.conn(), userID, name, scopes, formIDs, expiry, "", stamp{})
+		raw, tok, err := insertAPIToken(s.conn(), s.now(), userID, name, scopes, formIDs, expiry, "", stamp{})
 		if err != nil {
 			return "", APIToken{}, fmt.Errorf("create api token: %w", err)
 		}
@@ -143,13 +143,13 @@ func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string,
 	err := dbconn.Write(s.conn(), "create api token", func(tx *sql.Tx) (err error) {
 		var there int
 		if err := tx.QueryRow("SELECT count(*) FROM api_tokens WHERE user_id = ? AND organization_id = ? AND grant_id = '' AND "+unexpired,
-			userID, s.asking()).Scan(&there); err != nil {
+			userID, s.asking(), s.moment()).Scan(&there); err != nil {
 			return fmt.Errorf("create api token: %w", err)
 		}
 		if there >= MostTokens {
 			return ErrManyTokens
 		}
-		if raw, tok, err = insertAPIToken(tx, userID, name, scopes, formIDs, expiry, "", s.stamp(s.asking())); err != nil {
+		if raw, tok, err = insertAPIToken(tx, s.now(), userID, name, scopes, formIDs, expiry, "", s.stamp(s.asking())); err != nil {
 			return fmt.Errorf("create api token: %w", err)
 		}
 		return nil
@@ -164,7 +164,7 @@ func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string,
 // OAuth grant, so a token from either path is the same thing to everything
 // that reads it. q is the database or a transaction. grantID is "" for a token
 // minted by hand. of says whose it is where that is asked.
-func insertAPIToken(q dbconn.ExecQuerier, userID, name string, scopes, formIDs []string, expiry time.Duration, grantID string, of stamp) (string, APIToken, error) {
+func insertAPIToken(q dbconn.ExecQuerier, at time.Time, userID, name string, scopes, formIDs []string, expiry time.Duration, grantID string, of stamp) (string, APIToken, error) {
 	if userID == "" {
 		// The foreign key would not catch this: '' is a value, not a missing
 		// one, and no users row has it — but neither does anything else, so the
@@ -183,7 +183,7 @@ func insertAPIToken(q dbconn.ExecQuerier, userID, name string, scopes, formIDs [
 		Name:      sender.TrimBlank(name),
 		Scopes:    splitScopes(joinScopes(scopes)),
 		FormIDs:   splitScopes(joinScopes(formIDs)),
-		CreatedAt: time.Now().UTC().Truncate(time.Second),
+		CreatedAt: at.UTC().Truncate(time.Second),
 	}
 	// Written explicitly rather than left to the column default, so the returned
 	// struct carries the same instant as the stored row.
@@ -222,7 +222,7 @@ func (s *Accounts) GetAPIToken(raw string) (APIToken, error) {
 	mine, of := s.mine("organization_id")
 	tok, err := scanAPIToken(s.conn().QueryRow(
 		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE "+liveToken+mine,
-		append([]any{hashToken(raw)}, of...)...,
+		append([]any{hashToken(raw), s.moment()}, of...)...,
 	))
 	if err != nil {
 		return APIToken{}, fmt.Errorf("get api token: %w", err)
@@ -233,8 +233,8 @@ func (s *Accounts) GetAPIToken(raw string) (APIToken, error) {
 // liveToken is what finds a token by the hash of its raw value, while it has not expired.
 const liveToken = "token_hash = ? AND " + unexpired
 
-// unexpired says of a token that it has not run out.
-const unexpired = "(expires_at = '' OR expires_at > datetime('now'))"
+// unexpired says of a token that it has not run out, at the moment that is sent with it.
+const unexpired = "(expires_at = '' OR expires_at > ?)"
 
 // ListAPITokens returns one user's hand-made tokens, newest first. It cannot
 // return another user's, and there is no unscoped variant on purpose.
@@ -339,5 +339,23 @@ func recordUse(tx dbconn.ExecQuerier, id string, at time.Time) error {
 // has all tokens that were used meanwhile, and records the last use there was of
 // each when its turn comes. A stop waits for it.
 func (s *Accounts) TouchAPITokenLater(id string) {
-	s.uses.Later(s.Work, "token use", id, time.Now(), s.recordUses)
+	s.uses.Later(s.Work, "token use", id, s.now(), s.recordUses)
+}
+
+// EndedToken says whether raw is a token of this person's that is there and has run out. Whoever holds one is
+// told to renew it, and is no stranger.
+func (s *Accounts) EndedToken(userID, raw string) (ended bool, err error) {
+	mine, of := s.mine("organization_id")
+	err = s.conn().QueryRow("SELECT EXISTS (SELECT 1 FROM api_tokens WHERE token_hash = ? AND user_id = ? AND NOT "+
+		unexpired+mine+")", append([]any{hashToken(raw), userID, s.moment()}, of...)...).Scan(&ended)
+	if err != nil {
+		return false, fmt.Errorf("whether a token has run out: %w", err)
+	}
+	return ended, nil
+}
+
+// TouchAPIToken is TouchAPITokenLater that has written when it returns: for a token that is used seldom,
+// whose person sees at once that it was.
+func (s *Accounts) TouchAPIToken(id string) error {
+	return dbconn.Write(s.conn(), "record the last use", func(tx *sql.Tx) error { return recordUse(tx, id, s.now()) })
 }

@@ -86,6 +86,8 @@ func beTheProgram(m *testing.M, set string) {
 			askStripe = func(key, secret string) (*stripepay.Client, error) {
 				return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: value})
 			}
+		case name == "usageDataAt": // the hosted service of a test, in the place of the real one
+			usageDataTo = value
 		case name == "slowToClose": // the disk, and no variable of the program
 			dbfail.SlowToClose(howLong(value))
 		default:

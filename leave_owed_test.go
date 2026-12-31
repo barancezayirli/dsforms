@@ -30,7 +30,8 @@ import (
 type thanks struct {
 	sync.Mutex
 	asked map[string]int
-	bad   []string // those without a way out
+	feet  map[string]string // of the newest to somebody: "<who sends it>|<the postal address>"
+	bad   []string          // those without a way out
 	says  func(to string, n int) error
 }
 
@@ -38,10 +39,11 @@ func (k *thanks) SendLetter(to, _ string, l letter.Letter) error {
 	k.Lock()
 	defer k.Unlock()
 	if k.asked == nil {
-		k.asked = map[string]int{}
+		k.asked, k.feet = map[string]int{}, map[string]string{}
 	}
 	to = strings.ToLower(to)
 	k.asked[to]++
+	k.feet[to] = l.Organization + "|" + l.Postal
 	if !strings.Contains(l.Leave, "/leave/") {
 		k.bad = append(k.bad, to)
 	}
@@ -190,7 +192,7 @@ func TestNobodyGetsAnOwedConfirmationTwiceHoweverTheProgramEnds(t *testing.T) { 
 				box, reached := silentFrom(t, at)
 				p.last = mailingBy(box)
 				site := p.start(t)
-				p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached.Load(), fmt.Sprint(len(box.Got()), " arrived") })
+				p.until(t, "the second confirmation to be that far", func() (bool, string) { return reached(), fmt.Sprint(len(box.Got()), " arrived") })
 				if killed {
 					p.stop()
 					// Whoever was at it when it was killed has it for some time, which is over.

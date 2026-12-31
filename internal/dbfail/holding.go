@@ -55,8 +55,16 @@ func Holding(t testing.TB, db *sql.DB, words ...string) (those []string) {
 // it was, and when, so that a payment for it that comes later is known for what it is.
 const StaysOfADeleted = "deleted_organizations.id"
 
-// Left is Holding without that, for one that was deleted.
+// StaysInTheLog is what whoever runs the service did to it, by its id: lines are only added there.
+const StaysInTheLog = "service_log.about"
+
+// StaysOfTheQuestion is which one a deletion was asked for, by its id: the page of the question stays closed.
+const StaysOfTheQuestion = "deletions_asked.about"
+
+// Left is Holding without those three, for one that was deleted.
 func Left(t testing.TB, db *sql.DB, words ...string) []string {
 	t.Helper()
-	return slices.DeleteFunc(Holding(t, db, words...), func(column string) bool { return column == StaysOfADeleted })
+	return slices.DeleteFunc(Holding(t, db, words...), func(column string) bool {
+		return column == StaysOfADeleted || column == StaysInTheLog || column == StaysOfTheQuestion
+	})
 }

@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { Frame, Locator, Page } from '@playwright/test';
 import { expect } from './test.ts';
 
 export const phone = { width: 390, height: 844 };
 export const tablet = { width: 768, height: 1024 };
 export const wide = { width: 1280, height: 800 };
+/** What the website is drawn at. */
+export const desk = { width: 1440, height: 900 };
 export const narrow = { width: 320, height: 640 };
 
 /** Fails when the page can be scrolled sideways in its window, naming both widths and what sticks out. */
@@ -89,6 +91,39 @@ export async function expectFitForAFinger(part: Locator, { more = [], atLeast = 
   expect(small).toEqual([]);
 }
 
+/**
+ * The reason at the first field that is wrong, where whoever sent the page does not see all of it: it is out of the window,
+ * or under something. A script may still bring it there, so it is given a while. `part` is what lies in front (inFront).
+ */
+export async function reasonOutOfSight(page: Page, part = 'main'): Promise<string[]> {
+  const unseen = () => page.locator(part).first().evaluate((el) => {
+    const field = [...el.querySelectorAll('[aria-invalid="true"]')].find((one) => one.checkVisibility());
+    const reasons = (field?.getAttribute('aria-describedby') ?? '').split(/\s+/).flatMap((id) => (id && document.getElementById(id)) || []).filter((one) => one.checkVisibility() && one.textContent!.trim());
+    return reasons.flatMap((reason) => {
+      const box = reason.getBoundingClientRect();
+      const what = `"${reason.textContent!.trim().slice(0, 60)}" from ${Math.round(box.top)} to ${Math.round(box.bottom)}, in a window of ${innerHeight}`;
+      if (box.top < 0 || box.bottom > innerHeight) return [what];
+      const over = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      return over && (reason.contains(over) || over.contains(reason)) ? [] : [`${what}, under something`];
+    }).join('; ');
+  });
+  let last = '';
+  await expect.poll(async () => (last = await unseen()), { timeout: 2_000 }).toBe('').catch(() => {});
+  return last ? [last] : [];
+}
+
+/**
+ * What a page that asks before something is done lacks for it: the box, and the scripts that put the question into it.
+ * Without them the attribute is ignored in silence, and what should have been asked about is done at once.
+ */
+export const asksNothing = (page: Page) =>
+  page.evaluate(() => {
+    const first = document.querySelector('[data-confirm], [data-confirm-named]');
+    if (!first) return [];
+    const needs = { 'the box of the question': '.question:not([aria-modal])', 'question.js': 'script[src^="/static/question.js"]', 'app.js': 'script[src^="/static/app.js"]' };
+    return Object.entries(needs).flatMap(([what, at]) => (document.querySelector(at) ? [] : [`"${first.getAttribute('data-confirm-title') ?? first.textContent!.trim().slice(0, 40)}" is not asked without ${what}`]));
+  });
+
 /** The buttons in the head of a page that stand on more than one row, though there is room for all of them on one. */
 export const headApart = (page: Page) =>
   page.locator('.header-actions').evaluateAll((all) =>
@@ -106,6 +141,13 @@ export const headApart = (page: Page) =>
  */
 export const slides = 'nav[aria-label="Filter by tag"]';
 
+/** Makes all letters of a page, or of a frame in it, twice as large and nothing else, as a browser does whose letters alone are made larger. */
+export const twiceTheLetters = (page: Page | Frame) =>
+  page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('body, body *')].map((el) => [el, parseFloat(getComputedStyle(el).fontSize)] as const);
+    for (const [el, size] of all) el.style.fontSize = `${size * 2}px`;
+  });
+
 /** What scrolls sideways inside a part of the page, or is cut at its edge without "…". A field moves its own text along. */
 export const pushedSideways = (part: Locator) =>
   part.evaluate((el, slides) =>
@@ -115,6 +157,19 @@ export const pushedSideways = (part: Locator) =>
         return e.checkVisibility() && s.overflowX !== 'visible' && s.textOverflow !== 'ellipsis' && !e.closest('.code') && e.tagName !== 'INPUT' && !(e.matches(slides) && ['auto', 'scroll'].includes(s.overflowX)) && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1;
       })
       .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`), slides);
+
+/** The buttons at the foot of the cards that run out of the room their card has, or lie on each other. */
+export const buttonsOutOfCard = (page: Page) =>
+  page.locator('.card-actions').evaluateAll((rows) =>
+    rows.filter((row) => row.checkVisibility()).flatMap((row) => {
+      const card = row.closest('.card')!;
+      const [edge, style] = [card.getBoundingClientRect(), getComputedStyle(card)];
+      const [left, right] = [edge.left + parseFloat(style.paddingLeft), edge.right - parseFloat(style.paddingRight)];
+      const all = [...row.children].filter((b) => b.checkVisibility()).map((b) => ({ name: b.textContent!.trim() || b.getAttribute('aria-label'), box: b.getBoundingClientRect(), needs: b.scrollWidth - b.clientWidth }));
+      const out = all.filter(({ box, needs }) => box.left < left - 1 || box.right > right + 1 || needs > 1).map(({ name, box, needs }) => `"${name}" from ${Math.round(box.left)} to ${Math.round(box.right)}, in ${Math.round(left)} to ${Math.round(right)}, with ${needs} px more in it`);
+      const over = all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1 && a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1).map((b) => `"${a.name}" lies on "${b.name}"`));
+      return [...out, ...over];
+    }));
 
 /** The words of a part of the page that stick out of the cell, card, button, tag or notice they stand in. */
 export const stickOut = (part: Locator) =>

@@ -63,7 +63,12 @@ var credentialTables = []string{
 // does something for them. Every table of that database is in a list of the tests, so a new
 // one that is in neither is noticed. The rows of a purchase that is looked for are not kept in
 // a copy: it is looked for an hour at most, and out of a copy what Stripe has is asked anew.
-var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases"}
+var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases",
+	// The agents of whoever runs the service: each signs in again after a restore, as every app does.
+	"owner_tokens", "owner_clients", "owner_auth_codes", "owner_grants", "owner_refresh_tokens", "owner_looks",
+	// A deletion that waits for a person's yes does not come back with a copy: the agent asks again. The emails of
+	// one that was done do, as all mail that is still to be sent.
+	"deletions_asked"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
 // yes of an address is kept, and no copy can say one. So is its end_key, the key of the link that
@@ -278,6 +283,9 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 			"cleared rows would not be written to the file", path, mode)
 	}
 
+	if err := noUsageData(db); err != nil {
+		return fmt.Errorf("stripping credentials: turning off the usage data: %w", err)
+	}
 	for _, table := range slices.Concat(credentialTables, also) {
 		// Skipped when absent rather than failing.
 		//
@@ -311,6 +319,18 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 		return fmt.Errorf("stripping credentials: rewriting %s: %w", path, err)
 	}
 	return nil
+}
+
+// noUsageData takes out of a copy whether an install tells its usage data, and what it sent, so that a copy that is
+// started on tells nothing until somebody turns it on there (internal/store keeps these among the settings).
+func noUsageData(db *sql.DB) error {
+	// A file of an older version has no settings, and one that is not sound may have them without their names.
+	var has bool
+	if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('settings') WHERE name = 'name' COLLATE NOCASE)").Scan(&has); err != nil || !has {
+		return err
+	}
+	_, err := db.Exec("DELETE FROM settings WHERE name GLOB 'usage_data*'")
+	return err
 }
 
 // rejected wraps a refusal that came before the live database was touched, and

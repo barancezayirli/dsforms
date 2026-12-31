@@ -302,7 +302,7 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 		"plan|set|small|own_name=yes":                       {"own_name"}, // as Stripe calls it
 		"plan|set|small|twenty=yes|twenty=no":               {"twenty", "twice"},
 
-		"org":                       {"Usage: formward org <list|plan|exception|restore>"},
+		"org":                       {"Usage: formward org <list|plan|exception|restore|suspend|open>"},
 		"org|lst":                   {"Unknown command: org lst"},
 		"org|plan":                  {"Usage: formward org plan <organization> <plan>"},
 		"org|plan|" + id:            {"Usage: formward org plan <organization> <plan>"},
@@ -404,7 +404,7 @@ func TestAStrangersWordsStayOnTheirLine(t *testing.T) { // ORG-AC16
 // the help names neither, and no database is made (ORG-R18).
 func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC29
 	in := newInstall(t)
-	words := []string{"plan", "plan|list", "plan|check", strings.Join(smallPlan, "|"), "org", "org|list", "org|restore|a|b", "org|plan|a|b", "org|exception|a|none"}
+	words := []string{"plan", "plan|list", "plan|check", strings.Join(smallPlan, "|"), "org", "org|list", "org|restore|a|b", "org|plan|a|b", "org|exception|a|none", "org|suspend|a|why=b", "org|open|a"}
 	for _, set := range []string{"not set", "empty"} {
 		t.Setenv("HOSTED_DIR", "")
 		if set == "not set" {
@@ -428,7 +428,7 @@ func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC
 	if code != 1 || !strings.HasPrefix(errOut, "Formward: unknown command \"plann\"\n") {
 		t.Errorf("ORG-AC16 on the hosted service a wrong word ends with %d and %q", code, errOut)
 	}
-	for _, line := range []string{"  formward plan <cmd> [args]    list, set, check\n", "  formward org <cmd> [args]     list, plan, exception, restore\n",
+	for _, line := range []string{"  formward plan <cmd> [args]    list, set, check\n", "  formward org <cmd> [args]     list, plan, exception, restore, suspend, open\n",
 		"  formward backup <cmd>         create\n"} {
 		if !strings.Contains(errOut, line) {
 			t.Errorf("ORG-AC16 on the hosted service the help has no %q:\n%s", line, errOut)
@@ -446,7 +446,7 @@ func TestACommandForPlansWithoutItsDatabase(t *testing.T) { // ORG-AC29, E15
 	for what, dir := range map[string]string{"a folder that isn't there": filepath.Join(folder, "typo"), "organizations without the main database": lost} {
 		t.Setenv("HOSTED_DIR", dir)
 		before := dirstate.Of(t, folder)
-		for _, args := range [][]string{{"plan", "list"}, smallPlan, {"org", "list"}, {"org", "plan", "a", "b"}, {"org", "exception", "a", "none"}} {
+		for _, args := range [][]string{{"plan", "list"}, smallPlan, {"org", "list"}, {"org", "plan", "a", "b"}, {"org", "exception", "a", "none"}, {"org", "suspend", "a", "why=b"}, {"org", "open", "a"}} {
 			out, errOut, code := run(args...)
 			if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, dir) {
 				t.Errorf("E15 with %s %q ended with %d, %q, %q; want 1 and the folder named", what, args, code, out, errOut)
@@ -539,5 +539,28 @@ func TestTheListSaysWhichExceptionHolds(t *testing.T) { // ORG-AC17, ORG-D6
 				t.Errorf("ORG-AC17 at %s the list says of one that holds %q", at, theirs)
 			}
 		}
+	}
+}
+
+// TestAnExceptionThatReplacesAnotherSaysWhatNoLongerHolds: by command it is replaced as ever, and what goes with that
+// isn't unseen.
+func TestAnExceptionThatReplacesAnotherSaysWhatNoLongerHolds(t *testing.T) { // LCH-R11, ORG-AC17
+	h := newHosted(t)
+	works(t, smallPlan...)
+	id := h.organization("Boxworks", "ada@x.example")
+	sets := func(settings ...string) string {
+		return works(t, append(append([]string{"org", "exception", id}, settings...), "why=made up")...)
+	}
+	if out := sets("forms=9", "agents=no", "own-name=yes", "until=2999-03-31"); strings.Contains(out, "No longer") {
+		t.Errorf("the first one says %q", out)
+	}
+	if out, want := sets("forms=3", "users=8", "until=2999-04-30"), "No longer holding, though they held until 2999-03-31: agents=no own-name=yes\n"; !strings.Contains(out, want) {
+		t.Errorf("another says %q, want %q", out, want)
+	}
+	if _, err := h.DB().Exec("UPDATE exceptions SET last_day = 'soon'"); err != nil {
+		t.Fatal(err)
+	}
+	if out := sets("forms=3", "until=2999-04-30"); !strings.Contains(out, "could not be read") || strings.Contains(out, "soon") {
+		t.Errorf("in place of one that can't be read it says %q", out)
 	}
 }

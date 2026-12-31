@@ -1,5 +1,7 @@
 package handler
 
+import "strings"
+
 // What the templates of the hosted service's own pages are given (internal/hosted makes
 // it). It is here beside the templates' other data, so that the tests that run every
 // template run them with their real types. Root is empty for these pages, which are below
@@ -10,7 +12,36 @@ type Piece struct {
 	Text   string
 	Strong bool
 	Href   string
-	Code   bool // something to type, as a name of a setting
+	Code   bool   // something to type, as a name of a setting
+	Short  string // the text where there is less room, "" for Text
+}
+
+// pieceAndMark is a piece with the full stop or the comma that follows it.
+type pieceAndMark struct {
+	Piece
+	Mark string
+}
+
+// withMarks takes a full stop or a comma that follows a name or an address to it, so that a page
+// can hold the two together at the end of a line.
+func withMarks(words []Piece) (all []pieceAndMark) {
+	for _, one := range words {
+		if n := len(all); n > 0 && all[n-1].Strong && one.Text != "" && strings.Contains(".,", one.Text[:1]) {
+			all[n-1].Mark, one.Text = one.Text[:1], one.Text[1:]
+		}
+		all = append(all, pieceAndMark{Piece: one})
+	}
+	return all
+}
+
+// TermsData is the page that asks for the new terms: what is new, the version that it shows,
+// where it leads once they are accepted (To), and the ways out. Export is "" for whoever owns
+// nothing. Send is where the form goes.
+type TermsData struct {
+	Send, AssetVer, Day, Changed, Version, To, Wrong, Export, Delete string
+	Words                                                            []Piece
+	Also                                                             []Piece // which pages that are part of the terms are new too
+	Out                                                              string  // where "Sign out" sends
 }
 
 // SignUpData is signup.html.
@@ -22,6 +53,7 @@ type SignUpData struct {
 	Email    string
 	Ticked   bool
 	Terms    []Piece // the words beside the box, with their links
+	Privacy  []Piece // what is said under it of the page about privacy
 	Error    string  // over the form
 	Mistakes
 }
@@ -64,12 +96,23 @@ type StateData struct {
 	Disabled           bool
 	Secondary          bool // the button or the link is not the page's main one
 	Link, LinkText     string
-	AskPassword        bool // the form asks for the password
+	LinkIcon           string // the icon on the link
+	Also, AlsoText     string // a second link under the first, not the page's main one
+	Quiet, QuietText   string // a third, which nobody is led to
+	SignOut            bool   // the foot has the button that signs out, beside FootLink
+	AskPassword        bool   // the form asks for the password
 	Mistakes
 
 	Delete *DeleteQuestion // the page asks whether an account is to be deleted
+	Leave  *LeaveBox       // the button that leaves an organization, after its question
 
 	Foot, FootLink, FootLinkText string
+}
+
+// LeaveBox is the button by which somebody leaves an organization, and what is asked first.
+type LeaveBox struct {
+	Name string
+	Ask  Question
 }
 
 // DeleteQuestion is what is asked before somebody deletes their account.
@@ -84,5 +127,5 @@ type DeleteQuestion struct {
 }
 
 // OwnedAlone is an organization that somebody is the only owner of, its people, and the question
-// before deleting it.
+// before deleting it. Members is "" where its page is closed, as nobody else can be made an owner then.
 type OwnedAlone struct{ Name, Members, Delete string }

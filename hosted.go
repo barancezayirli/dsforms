@@ -24,6 +24,7 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	ofservice "github.com/barancezayirli/formward/internal/hosted"
+	"github.com/barancezayirli/formward/internal/legal"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/orgs"
@@ -40,6 +41,7 @@ import (
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/internal/website"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 )
@@ -242,6 +244,21 @@ func sentByOthers(path string) bool {
 		path == oauth.PathRegister || path == oauth.PathToken // an app, from anywhere, with no cookie
 }
 
+// tellsHTTPSAlone has every answer of a service that is reached with https tell the browser to
+// come with https alone for a year. The domains below this one are not the service's to decide
+// about.
+func tellsHTTPSAlone(base string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if !strings.HasPrefix(base, "https://") {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // fromItsOwnPages refuses what a browser says another site's page sent: a POST made there
 // would act here with whatever this browser keeps, or leave it something to keep. One that
 // says nothing of where it comes from is let through. base is trusted by name, for a proxy
@@ -282,6 +299,8 @@ type hostedDeps struct {
 	// many bytes are free in a folder; nil asks the system.
 	takeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
 	room    func(dir string) (free uint64, err error)
+	// texts fills in the legal texts, the terms first; nil is legalPages.
+	texts func(config.Config) ([]legal.Page, error)
 }
 
 // door answers for the whole service.
@@ -344,9 +363,34 @@ func (noCounts) NavCounts(access.FormScope) (store.NavCounts, error) { return st
 // testSendsAMinute is how many test messages of its chat addresses an organization may send.
 const testSendsAMinute = 10
 
+// legalPages are the legal texts, filled in: who runs the service and who helps from the
+// settings, and each number from what keeps to it.
+func legalPages(cfg config.Config) ([]legal.Page, error) {
+	of, helpers := cfg.Hosted, helpersOf(cfg)
+	var since time.Time
+	const day = 24 * time.Hour
+	return legal.Pages(legal.Values{
+		Name: of.Name, Kind: "a " + of.Kind, Address: of.Address, Contact: of.Contact, Site: cfg.BaseURL, Law: of.Law, Currency: of.Currency,
+		Helpers: helpers, NoticeDays: legal.NoticeDays, BackupDays: of.KeepBackups, LogDays: of.KeepLogs, VisitDays: of.KeepVisits,
+		TriesAgainDays: int(pay.TriesAgain(since).Sub(since) / day), UnpaidEndsDays: int(pay.EndsUnpaid(since).Sub(since) / day),
+		SessionDays: int(auth.SessionLife / day), KnownBrowserDays: ofservice.KnownBrowserDays, InviteDays: ofservice.InviteDays,
+		ExportDays: ofservice.ExportDays, Counts: of.OpenPanelURL != "", VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes, MarkDays: service.MisuseDays, LetterDays: service.LetterDays,
+	})
+}
+
+// helpersOf are the companies that help to run the service, as the settings name them.
+func helpersOf(cfg config.Config) []legal.Helper {
+	helpers := make([]legal.Helper, len(cfg.Hosted.Helpers))
+	for i, one := range cfg.Hosted.Helpers {
+		helpers[i] = legal.Helper(one)
+	}
+	return helpers
+}
+
 // newDoor opens no organization yet, and doesn't listen.
 func newDoor(d hostedDeps) *door {
 	d.main.Work = d.work
+	d.main.Agents.Work, d.main.Key = d.work, []byte(d.cfg.SecretKey)
 	asOnTheService(d.templates)
 	// What visitors and members type is theirs: the log of the service has none of it.
 	d.work.HideWords()
@@ -360,18 +404,33 @@ func newDoor(d hostedDeps) *door {
 	// Whoever signs up chooses the address a webhook calls.
 	d.guard.Own = d.cfg.Hosted.Own
 
+	// The settings were checked at the start, so what is left to go wrong is in the program.
+	if d.texts == nil {
+		d.texts = legalPages
+	}
+	pages, err := d.texts(d.cfg)
+	if err != nil {
+		panic(err)
+	}
+	clock := d.now
+	if clock == nil {
+		clock = time.Now
+	}
+	// What OpenPanel is told: from here on, so that no step of this start is missed.
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
-		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
-		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
+		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, Terms: pages[0].Version, Texts: pages, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
+	counting := countsSteps(d, clock, &options)
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
 	options.Open = func(ctx context.Context, id string, do func(*orgs.Org) error) error { return h.orgs.Use(ctx, id, do) }
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
+		m.ReplyTo = d.cfg.Hosted.Contact // of the service's own emails; an organization's have no such head
 		options.Mailer = m
 	}
 	// Wrong passwords are counted once for the whole service: every organization's
 	// address leads to the same accounts.
+	options.Agents = func(userID string) ([]access.OAuthGrant, error) { return h.serviceAgents(userID) }
 	accounts := ofservice.New(options)
 
 	if d.beyond == 0 {
@@ -397,10 +456,6 @@ func newDoor(d hostedDeps) *door {
 		turns:        &twenty.Turns{Guard: d.guard},
 		judge:        judgeBy(d.guard),
 	}
-	clock := d.now
-	if clock == nil {
-		clock = time.Now
-	}
 	h.tests = ratelimit.Running(testSendsAMinute, testSendsAMinute, clock, d.work)
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
@@ -409,7 +464,7 @@ func newDoor(d hostedDeps) *door {
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
 		// As long as a night may take: the others of the night are done long before.
 		ComparingFor: time.Hour,
-		Webhook:      h.webhook, Turns: h.turns, Accounts: h.accounts, Site: d.cfg.BaseURL, Exports: h.exports, Till: d.till, Until: d.sending,
+		Webhook:      h.webhook, Turns: h.turns, Accounts: h.accounts, Site: d.cfg.BaseURL, Exports: h.exports, Till: d.till, Until: d.sending, Texts: pages, Helpers: helpersOf(d.cfg),
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -422,12 +477,13 @@ func newDoor(d hostedDeps) *door {
 			return nil
 		}})
 
-	r := newRouterFor(d.work, databaseAnswers(d.work, d.main), d.templates, root, true, handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
+	r := newRouterFor(d.work, databaseAnswers(d.work, d.main), d.templates, root, true, tellsHTTPSAlone(d.cfg.BaseURL), handler.CountByPlace, fromItsOwnPages(d.cfg.BaseURL))
 	var success handler.AdminHandler
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		h.leaving(&handler.LeaveHandler{Pages: h.visitors}),
-		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
+		// The ready-made form is loaded by customers' pages, and is no page to be found by itself.
+		posted{through: chi.Middlewares{noIndex}, do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
 		h.thanks(), staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
@@ -439,10 +495,32 @@ func newDoor(d hostedDeps) *door {
 			h.apps(r)
 		}
 	}
+	// What was given under another setting of SERVICE_OWNER ends here, before anything is answered.
+	if err := h.endAgentsOfBefore(); err != nil {
+		panic(err)
+	}
+	if d.cfg.Hosted.Owner != "" {
+		h.mountOwner(r, r.NotFoundHandler())
+	}
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
 	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
-	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), paying, true) })
+	// At "/" whoever is not signed in gets the website, and whoever is the app.
+	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL, Legal: pages, Counts: d.cfg.Hosted.OpenPanelURL != ""}
+	if d.till != nil {
+		site.ForSale = func() (handler.ForSale, error) { return ofservice.ForSale(d.main) }
+	}
+	countsVisits(&site, counting, d.cfg.BaseURL)
+	site.Routes(r)
+	// Written out: the browser tests read the addresses. An install sends one a week, and tries again a day later.
+	fewReports := rateLimitMiddleware(limit(reportsAtOnce, reportsAMinute))
+	handler.Open(r.With(fewReports), "an install whose owner turned it on").Post("/usage/weekly", counting.TakeReport)
+	r.Group(func(r chi.Router) {
+		gate := h.gate(h.leadOn)
+		gate.home = h.websiteOr(site.Home, gate.home)
+		handler.Open(r, signingIn).Head("/", gate.home)
+		appRoutes(r, gate, paying, true)
+	})
 	r.Route("/o/{org}", func(r chi.Router) {
 		r.Use(h.members)
 		appRoutes(r, h.gate(h.notThere), paying, true)
@@ -482,7 +560,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
-			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
+			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts, Agents: h.serviceAgents}
 			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page),
 				ask: h.accounts.AskDelete(page.ShowDeleting), delete: h.accounts.Delete(page.ShowDeleting)}
 		},
@@ -497,13 +575,10 @@ func (h *hosting) ready(o *orgs.Org) error {
 				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete,
 				head: page.SettingsHead}
 		},
-		limits:  h.behind.Limits(o),
-		judge:   h.judge,
-		unknown: h.unknown,
-		from: func() (string, error) {
-			of, err := h.main.Organization(o.ID)
-			return of.Name, err
-		},
+		limits:   h.behind.Limits(o),
+		judge:    h.judge,
+		unknown:  h.unknown,
+		from:     h.behind.From(o.ID),
 		named:    h.behind.MadeWith(o),
 		consents: h.accounts.Consents(h.behind, o.ID),
 		// The list of what follows a submit asks of all its addresses at once.
@@ -523,8 +598,9 @@ func (h *hosting) ready(o *orgs.Org) error {
 		d.mailer, d.confirms, d.sendMailer = planned, planned, m
 	}
 	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
+	worker.Organization = d.from
 	h.behind.StartSender(o, worker)
-	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
+	d.worker, d.waitlists, d.leaving = worker, h.behind.Waitlists(o.ID, o.Store), h.behind.Leaving(o.ID, o.Store)
 	d.sending = h.sending
 	o.Serves = routes(d)
 	return nil
@@ -633,6 +709,7 @@ func (h *hosting) stripeTells(w http.ResponseWriter, r *http.Request) {
 // visitor hands a post to the organization whose form or waitlist it is for.
 func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 	return h.whose(param,
+		func(w http.ResponseWriter, r *http.Request) { h.visitors.Closed(w, r, waitlist) },
 		func(w http.ResponseWriter, r *http.Request) { h.visitors.Gone(w, r, waitlist) },
 		func(w http.ResponseWriter, r *http.Request) { h.visitors.Unavailable(w, r, waitlist) },
 		func(w http.ResponseWriter, r *http.Request) { h.visitors.TooManyPosts(w, r, waitlist) })
@@ -640,19 +717,29 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 
 // leaving is visitor for the link to leave a waitlist, answered as its own handler answers.
 func (h *hosting) leaving(page *handler.LeaveHandler) http.HandlerFunc {
-	return h.whose("waitlistID", page.Nobody, page.Unavailable, page.TooMany)
+	return h.whose("waitlistID", nil, page.Nobody, page.Unavailable, page.TooMany)
 }
 
-// whose hands what a visitor asks on to the organization that the address in param is of.
-func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
-	return h.whoseWithin(nil, param, gone, unavailable, tooMany)
+// whose hands what a visitor asks on to the organization that the address in param is of. closed
+// answers for one that is suspended; nil is what goes on also then.
+func (h *hosting) whose(param string, closed, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
+	return h.whoseWithin(nil, param, closed, gone, unavailable, tooMany)
+}
+
+// noIndex asks search engines to keep an answer out of what they list.
+func noIndex(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // whoseWithin is whose with so many at once of one organization, counted once it is known whose
 // the address is; nil counts none.
-func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
+func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, closed, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
+		var suspended bool
+		id, err := h.main.OrganizationAt(chi.URLParam(r, param), &suspended)
 		switch {
 		case errors.Is(err, service.ErrNotFound):
 			if !h.unknown.Allow(handler.CountedAs(r)) {
@@ -664,6 +751,10 @@ func (h *hosting) whoseWithin(ofOne *ratelimit.AtOnce, param string, gone, unava
 			log.Printf("front door: %v", err)
 			unavailable(w, r)
 		default:
+			if closed != nil && suspended {
+				closed(w, r)
+				return
+			}
 			if ofOne != nil {
 				over, ok := ofOne.Take(id)
 				if !ok {
@@ -722,8 +813,8 @@ const downloadsOfOneOrganization = 16
 
 // thanks asks the organization of a form for its page of thanks.
 func (h *hosting) thanks() thanksRoutes {
-	whose := posted{do: h.whose("formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
-	file := posted{do: h.whoseWithin(&ratelimit.AtOnce{Most: downloadsOfOneOrganization}, "formID", h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
+	whose := posted{do: h.whose("formID", h.visitors.ThanksClosed, h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
+	file := posted{do: h.whoseWithin(&ratelimit.AtOnce{Most: downloadsOfOneOrganization}, "formID", h.visitors.ThanksClosed, h.visitors.ThanksGone, h.visitors.ThanksUnavailable, h.visitors.ThanksTooMany)}
 	file.through = fewAtOnce(h.visitors.ThanksTooMany)
 	return thanksRoutes{whose, file, whose}
 }
@@ -774,8 +865,11 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			return
 		}
 		var who roles.Who
+		var suspended bool // read with the membership, and handed on to the page
 		if err == nil {
-			who, err = inOrganization{h.main, id}.Who(userID)
+			var role service.Role
+			role, err = h.main.Role(id, userID, &suspended)
+			who = roles.As(roles.Role(role))
 			if errors.Is(err, service.ErrNotFound) {
 				// An account that was deleted a moment ago has no session any more: that is for
 				// the sign-in, and no missing page.
@@ -805,19 +899,57 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		}
 		// Where an old link leads. It lets nobody in, so a failure keeps nobody out.
 		h.main.SetLastUsedLater(id, userID)
+		if h.asksTerms(w, r, root, userID) {
+			return
+		}
+		ctx := roles.With(r.Context(), who)
+		if suspended {
+			if !goesOnSuspended(r, root, who) {
+				h.accounts.ShutPage(r.Context(), w, id, userID)
+				return
+			}
+			// What goes on is shown without the menu, and says whose it is.
+			of, err := h.main.Organization(id)
+			if err != nil {
+				log.Printf("front door: organization %s: %v", id, err)
+				h.trouble(w)
+				return
+			}
+			ctx = handler.WithSuspended(ctx, of.Name)
+		}
 		// An upload takes its time, and reads it itself.
 		var body *coming
 		if !readsItsOwnBody(root)(r.URL.Path) {
 			body = follow(r)
 			defer h.keep(r, id, maxBody)()
 		}
-		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() {
+		h.serve(w, r.WithContext(ctx), id, body, func() {
 			if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/delete" && h.accounts.ReadsDeleted(w, r, id, userID) {
 				return
 			}
 			h.notThere(w, r)
 		}, func() { h.trouble(w) })
 	})
+}
+
+// goesOnSuspended says of a request of a member whether it is answered for a suspended organization as for
+// any other (design E6): what is about a person, and taking everything along, leaving, deleting and beginning
+// another. Whoever may not take it along or delete it is told that it is suspended.
+func goesOnSuspended(r *http.Request, root string, who roles.Who) bool {
+	path, ok := strings.CutPrefix(r.URL.Path, root+"/admin/")
+	switch {
+	case !ok:
+		return false
+	case path == "account" || strings.HasPrefix(path, "account/"), path == "organizations/new":
+		return true
+	case path == "organization/leave":
+		return r.Method == http.MethodPost
+	case path == "organization/data" || path == "organization/data/file":
+		return who.Can(roles.TakeAll)
+	case path == "organization/delete":
+		return who.Can(roles.DeleteOrganization)
+	}
+	return false
 }
 
 // gate is the sign-in of the whole service, at the root that the request names: "" at an
@@ -860,10 +992,46 @@ func (h *hosting) gate(beyond http.HandlerFunc) signInGate {
 	}
 }
 
+// websiteOr answers with the website for whoever is not signed in, and with app for whoever
+// is. A sign-in that can't be checked is neither.
+func (h *hosting) websiteOr(website, app http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := auth.GetSessionToken(r)
+		if !ok {
+			website(w, r)
+			return
+		}
+		switch _, err := h.main.GetSession(token); {
+		case errors.Is(err, service.ErrNotFound):
+			website(w, r)
+		case err != nil:
+			log.Printf("front door: can't check who is asking: %v", err)
+			h.trouble(w)
+		default:
+			app(w, r)
+		}
+	}
+}
+
+// lastUsedFor is the organization that leadOn leads to: the one used last, and for the page
+// before a payment the one used last of those whose plan they may change.
+func (h *hosting) lastUsedFor(r *http.Request, userID string) (string, error) {
+	var payers []roles.Role
+	if strings.HasPrefix(r.URL.Path, h.signIns.Root+"/admin/plan/choose/") {
+		payers = slices.DeleteFunc(slices.Clone(roles.All), func(role roles.Role) bool {
+			return !roles.As(role).Can(roles.ChangePlan)
+		})
+	}
+	return h.main.LastUsed(userID, payers...)
+}
+
 // leadOn sends an old link, from a bookmark or an email, on to the organization used
 // last. Nothing is done at one: which organization it would be done in is a guess.
 func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
+	if ok && h.asksTerms(w, r, h.signIns.Root, user.ID) {
+		return
+	}
 	// The one thing that is done outside an organization: naming one.
 	if ok && r.Method == http.MethodPost && r.URL.Path == h.signIns.Root+"/admin/organizations/new" {
 		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(http.HandlerFunc(h.accounts.CreateFirst)).ServeHTTP(w, r)
@@ -879,7 +1047,7 @@ func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 		h.notThere(w, r)
 		return
 	}
-	id, err := h.main.LastUsed(user.ID)
+	id, err := h.lastUsedFor(r, user.ID)
 	if errors.Is(err, service.ErrNotFound) {
 		if deleting {
 			h.accounts.AskDelete(h.accounts.BareQuestion)(w, r)
@@ -910,6 +1078,17 @@ func (h *hosting) agents() http.HandlerFunc {
 			id, _, err := h.main.OrganizationOfToken(f[1])
 			switch {
 			case err == nil:
+				// The token stays: opened again, it works again.
+				switch is, err := ofservice.IsSuspended(h.main, id); {
+				case err != nil:
+					log.Printf("mcp: organization %s: %v", id, err)
+					w.Header().Set("Retry-After", auth.RetryAfter)
+					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
+					return
+				case is:
+					http.Error(w, "the organization is suspended", http.StatusForbidden)
+					return
+				}
 				body := follow(r)
 				defer h.keep(r, id, mcpserver.MaxRequestBody)()
 				unread := func() {
@@ -939,13 +1118,7 @@ func (h *hosting) apps(r chi.Router) {
 		Base:    h.signIns.Base,
 		Store:   organizationStore{h.main.Accounts, nil}, // which lists no organization's forms
 		Consent: oauth.NewConsentSigner(h.cfg.SecretKey, time.Now),
-		Keep: func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
-			c, err := access.RegisterFrom(h.main.Accounts, place, name, redirectURIs, grantTypes, appsFromOnePlace, appsTogether)
-			if errors.Is(err, access.ErrPlaceFull) {
-				return c, handler.ErrTooOften
-			}
-			return c, err
-		},
+		Keep:    keepApps(h.main.Accounts),
 	}
 	pages.MountForApps(r, limit(registerBurst, registerPerMinute), limit(mcpRateBurst, mcpRatePerMinute))
 
@@ -957,6 +1130,17 @@ func (h *hosting) apps(r chi.Router) {
 		asking.Post(oauth.PathAuthorize, h.approving(pages))
 	})
 	log.Printf("MCP OAuth enabled: clients sign in at %s%s", h.cfg.BaseURL, oauth.PathAuthorize)
+}
+
+// keepApps keeps an app that registers from a place, among those of accounts.
+func keepApps(accounts *access.Accounts) func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
+	return func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error) {
+		c, err := access.RegisterFrom(accounts, place, name, redirectURIs, grantTypes, appsFromOnePlace, appsTogether)
+		if errors.Is(err, access.ErrPlaceFull) {
+			return c, handler.ErrTooOften
+		}
+		return c, err
+	}
 }
 
 // keepingTheQuestion notes the question of an app that somebody signed out was asked, or with
@@ -982,6 +1166,9 @@ func (h *hosting) keepingTheQuestion(next http.Handler) http.Handler {
 func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, _ := auth.UserFromContext(r.Context())
+		if h.asksTerms(w, r, h.signIns.Root, user.ID) {
+			return
+		}
 		// The organization is chosen on the page. An app may have a parameter of its own
 		// by that name in its question, which is ignored (RFC 6749, 3.1).
 		var sent url.Values
@@ -1017,7 +1204,12 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 		case len(asked) == 1 && is(asked[0]):
 			chosen = asked[0]
 		case len(asked) == 0 && r.Method != http.MethodPost:
-			chosen, err = h.main.LastUsed(user.ID)
+			// Of the open ones, so that a suspended one keeps no app from the others. Where none
+			// is open, it is the one used last, and its page says so.
+			chosen, err = h.main.LastUsedOpen(user.ID)
+			if errors.Is(err, service.ErrNotFound) {
+				chosen, err = h.main.LastUsed(user.ID)
+			}
 			if err != nil && !errors.Is(err, service.ErrNotFound) {
 				log.Printf("front door: approving: %v", err)
 				h.trouble(w)
@@ -1028,6 +1220,15 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			}
 		default:
 			pages.Refuse(w)
+			return
+		}
+		switch is, err := ofservice.IsSuspended(h.main, chosen); {
+		case err != nil:
+			log.Printf("front door: approving: %v", err)
+			h.trouble(w)
+			return
+		case is:
+			h.accounts.ShutPage(r.Context(), w, chosen, user.ID)
 			return
 		}
 		who, err := inOrganization{h.main, chosen}.Who(user.ID)

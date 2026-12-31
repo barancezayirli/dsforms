@@ -123,7 +123,16 @@ func TestTheMainDatabaseHasNoTableForMessages(t *testing.T) { // ORG-AC29
 		"addresses", "plans", "exceptions", "usage", "rounds", "to_look_at", "mail_due", "steps_due", "leavers", "former_emails", "limit_emails", "notice_addresses",
 		"extras", "subscription_extras", "stopped_extras", "emails_used", "exports", "checkouts", "changes", "watched_purchases", "missing_payments", "payment_emails",
 		// What Stripe told, by its ids, and what whoever runs the service has typed wrongly there.
-		"stripe_news", "stripe_mistakes", "subscriptions", "deleted_organizations", "second_subscriptions", "stripe_warnings"}, access.Tables...)
+		"stripe_news", "stripe_mistakes", "subscriptions", "deleted_organizations", "second_subscriptions", "stripe_warnings", "paid_checks", "paid_night",
+		// What the agent of whoever runs the service asked to delete, and who is still to be told that it went.
+		"deletions_asked", "deletion_letters",
+		"service_log", "daily",
+		// What is counted of use: a number that says nothing of anybody, and which first steps are over.
+		"counted_accounts", "counted_organizations",
+		// The apps and tokens of the agents that run the service, apart from everybody's.
+		"owner_tokens", "owner_clients", "owner_auth_codes", "owner_grants", "owner_refresh_tokens", "owner_looks",
+		// What many are told by email, and whom of them it has still to reach.
+		"announcements", "announced_to", "announced_before"}, access.Tables...)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("ORG-AC29 the main database has the tables %q, want %q", got, want)

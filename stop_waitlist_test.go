@@ -32,18 +32,18 @@ import (
 // silentFrom is a mail server that takes the first email it gets, and from this step
 // of the second on says nothing: "" is before its first word, "RCPT" when it is told
 // the address, "." when it has the email, "QUIT" when it has said that it took it.
-func silentFrom(t *testing.T, at string) (box *postbox.Box, reached *atomic.Bool) {
+func silentFrom(t *testing.T, at string) (box *postbox.Box, reached func() bool) {
 	t.Helper()
 	var emails atomic.Int32
-	reached = new(atomic.Bool)
+	var said atomic.Bool
 	says := func(step string) string {
 		if emails.Load() != 2 || step != at {
 			return ""
 		}
-		reached.Store(true)
+		said.Store(true)
 		return "hold"
 	}
-	return postbox.Start(t, &postbox.Box{
+	box = postbox.Start(t, &postbox.Box{
 		Step: func(step string) string {
 			if step == "" {
 				emails.Add(1) // each comes on a connection of its own
@@ -51,7 +51,9 @@ func silentFrom(t *testing.T, at string) (box *postbox.Box, reached *atomic.Bool
 			return says(step)
 		},
 		Answer: func(postbox.Mail) string { return says(".") },
-	}), reached
+	})
+	// An email that it holds is counted only after it was asked what to answer.
+	return box, func() bool { return said.Load() && (at != "." || len(box.Held()) > 0) }
 }
 
 // aboutTheEmail starts the program once more and reads the page about the email to all.
@@ -106,7 +108,7 @@ func TestNobodyGetsAnEmailTwiceHoweverTheProgramEnds(t *testing.T) { // F7, S1
 				box, reached := silentFrom(t, point.at)
 				p.last = append(mailingBy(box), "BROADCAST_THROTTLE_MS=1")
 				site := p.start(t)
-				p.until(t, "the second email to be that far", func() (bool, string) { return reached.Load(), "not yet" })
+				p.until(t, "the second email to be that far", func() (bool, string) { return reached(), "not yet" })
 				end(t, p, site)
 
 				had := map[string]int{}
@@ -162,6 +164,14 @@ func inARow(t *testing.T, rounds int, once func() (int, error)) {
 			t.Logf("a round of the worker: %v", err)
 		}
 	}
+}
+
+// byItsOwnClock gives a worker a clock that stands, but for each later: then more time went by than an email waits for its next
+// try (internal/broadcaster/later_test.go).
+func byItsOwnClock(w *broadcaster.Worker) (later func()) {
+	now := time.Now()
+	w.Now = func() time.Time { return now }
+	return func() { now = now.Add(31 * time.Minute) }
 }
 
 const (
@@ -251,6 +261,7 @@ func TestWhileTheDataRefusesWritesNobodyGetsTwo(t *testing.T) { // F7, U1
 				}})
 				made <- s
 				worker.MaxAttempts = tt.tries
+				later := byItsOwnClock(worker)
 				aWaitlist(t, s, "w1", "Launch", 3)
 				v := admin(t, r)
 				sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
@@ -259,6 +270,7 @@ func TestWhileTheDataRefusesWritesNobodyGetsTwo(t *testing.T) { // F7, U1
 				}
 				// Each time the data takes writes again there is at most one email more.
 				for range 6*tt.tries + 2 {
+					later()
 					inARow(t, rounds, worker.RunOnce)
 					page := must(t, v.get(sent.to), 200)
 					if got := readSent(t, page); tt.sent && (got["failed"] != "0" || len(whysOf(page)) > 0) {

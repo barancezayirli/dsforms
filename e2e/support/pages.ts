@@ -60,6 +60,7 @@ export const pages: PageEntry[] = [
   { name: 'new token', route: '/admin/tokens/new', path: '/admin/tokens/new', ...empty },
   { name: 'account', route: '/admin/account', path: '/admin/account', ...empty },
   { name: 'the name before visitors', route: '/admin/settings/branding', path: '/admin/settings/branding', ...empty },
+  { name: 'the usage data', route: '/admin/settings/usage', path: '/admin/settings/usage', ...empty },
   { name: 'backups', route: '/admin/backups', path: '/admin/backups', ...empty },
   { name: 'consent, app not registered', route: '/oauth/authorize', path: '/oauth/authorize?client_id=nobody', ...on('empty', true, 400) },
 
@@ -114,7 +115,7 @@ export const templates: Record<string, string> = {
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
   '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html', '/admin/skills': 'skills.html',
-  '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html', '/admin/twenty': 'twenty.html',
+  '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html', '/admin/settings/usage': 'usage_data.html', '/admin/twenty': 'twenty.html',
 };
 
 /** What a state has to work with. `d` is what `fill` made, or in an app of its own what `seed` did. */
@@ -307,6 +308,34 @@ const submits = (path: string, fields: Record<string, string>, status: number) =
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 };
 type Leaving = Pick<At, 'page' | 'app'> & { d: Pick<Seeded, 'waitlist'> };
+/** How the last reports of an install stand, as internal/store/usage_data.go keeps them: the first of December 15, and what is said below it. */
+const report = '{\n  "version": "4.0.0",\n  "forms": 4,\n  "messages": 214,\n  "features": ["waitlists", "agents"]\n}'; // as drawn
+const ofDecember15 = { usage_data_sent: report, usage_data_sent_at: '2026-12-15 09:30:00' };
+const reports = {
+  none: { stands: {}, shown: false, says: 'Nothing has been sent yet. The first one goes out within an hour.' },
+  arrived: { stands: { ...ofDecember15, usage_data_arrived: 'yes', usage_data_turn: 'zz', usage_data_tried: '2026-12-15 09:30:00' }, shown: true, says: '' },
+  unknown: { stands: { usage_data_going: report, usage_data_turn: 'zz', usage_data_tried: '2026-12-15 09:30:00' }, shown: true, says: 'We don’t know whether the last one arrived. It is tried again within a day.' },
+  'not gone': { stands: { usage_data_turn: 'zz', usage_data_tried: '2026-12-22 10:00:00' }, shown: false, says: 'The last one couldn’t be sent. It is tried again within a day.' },
+  'arrived, and the next not gone': { stands: { ...ofDecember15, usage_data_turn: 'zz', usage_data_tried: '2026-12-22 10:00:00' }, shown: true, says: 'The one after it couldn’t be sent. It is tried again within a day.' },
+};
+/** Turns the usage data of an install on, and has its last reports stand so. */
+const reported = (how: keyof typeof reports) => async ({ page, app }: Pick<At, 'page' | 'app'>) => {
+  const { stands, shown, says: sentence } = reports[how];
+  await main(page).getByRole('switch', { name: 'Send usage data' }).click();
+  await expect(main(page).getByRole('switch', { name: 'Send usage data' })).toHaveAttribute('aria-checked', 'true');
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  for (const [name, value] of Object.entries(stands)) db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)').run(name, value);
+  db.close();
+  await page.reload();
+  if (sentence) await says(page, sentence);
+  await expect(main(page).locator('pre')).toHaveCount(shown ? 1 : 0);
+  if (!shown) return;
+  await says(page, 'last sent, December 15');
+  const box = main(page).locator('pre');
+  expect(await box.textContent()).toBe(report);
+  if (sentence) expect((await main(page).getByText(sentence).boundingBox())!.y, 'it stands below the report').toBeGreaterThan((await box.boundingBox())!.y);
+};
+
 /** Opens the link by which the one person of the waitlist leaves it, with the key that an email would have made. */
 const leaves = async ({ page, app, d }: Leaving, everyone = false) => {
   const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
@@ -442,6 +471,12 @@ export const states: State[] = [
     await main(page).getByRole('switch', { name: /Made with Formward/ }).click();
     await expect(main(page).getByRole('switch', { name: /Made with Formward/ })).toHaveAttribute('aria-checked', 'true');
   } },
+  // What an install sends once a week (T70 of phase 6, settings.analytics.on), before the first one, and with each end of the last one.
+  { name: 'the usage data, on and nothing sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('none') },
+  { name: 'the usage data, on and sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('arrived') },
+  { name: 'the usage data, on and never left', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('not gone') },
+  { name: 'the usage data, on, sent, and the next never left', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('arrived, and the next not gone') },
+  { name: 'the usage data, on, and nobody knows whether it arrived', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported('unknown') },
   { name: 'thanks of a form, with our name', template: 'thanks.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
     await showsName(page, true);
     await page.goto(`/f/${d.form.id}/thanks`);
@@ -989,6 +1024,20 @@ export const states: State[] = [
     await expect(at.page.getByRole('dialog')).toContainText(at.d.form.name);
   } },
   { name: 'new email, with mistakes, after others', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcast`, data: 'full', act: send({ Subject: '   ', Text: '   ' }, 'Send to 54 people', 'Type a text.') },
+  { name: 'new email, an address that is refused', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async ({ page }) => {
+    await fills(page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\nboxworks.example' });
+    await button(page, 'Send to 1 person').click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+    await says(page, 'Leave out links and email addresses. If there is none, put a space after each dot or colon.');
+  } },
+  { name: 'new email, an address is kept', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
+    await fills(at.page, { Subject: 'We open', Text: 'Today.', 'Postal address': '1 Sample Street\n00000 Exampletown' });
+    await button(at.page, 'Send to 1 person').click();
+    await at.page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+    await at.page.waitForURL(/\/broadcasts\/[^/]+$/);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcast`);
+    await expect(field(at.page, 'Postal address')).toHaveValue('1 Sample Street\n00000 Exampletown');
+  } },
   { name: 'new email, nobody to get it', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.emptyWaitlist.id}/broadcast`, data: 'full' },
   { name: 'new email, the people can not be counted', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
     await breaks('waitlist_entries')(at);
@@ -998,7 +1047,22 @@ export const states: State[] = [
     await breaks('broadcasts')(at);
     await says(at.page, "What was sent before can't be read right now.");
   } },
+  { name: 'new email, the postal address can not be read', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.waitlist.id}/broadcast`, data: 'own', act: async (at) => {
+    await breaks('settings')(at);
+    await says(at.page, "The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read.");
+  } },
   { name: 'email to a waitlist, not to everyone', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.failed}`, data: 'full' },
+  { name: 'email to a waitlist, some not taken yet', template: 'broadcast_detail.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    // What only a mail server makes: two who were told to try later, and wait for an hour.
+    const db = new DatabaseSync(join(at.app.folder, 'app.db'), { timeout: 5_000 });
+    try {
+      db.prepare("INSERT INTO broadcasts (id, waitlist_id, subject, body, status) VALUES ('waiting', ?, 'We open', 'Today.', 'sending')").run(at.d.waitlist.id);
+      const delivery = db.prepare("INSERT INTO deliveries (id, broadcast_id, email, status, attempts, error, waits_until) VALUES (?, 'waiting', ?, 'pending', 1, 'send mail: RCPT: 451 4.7.1 try again later', datetime('now', '+1 hour'))");
+      for (const n of [1, 2]) delivery.run(`waiting-${n}`, `later${n}@example.com`);
+    } finally { db.close(); }
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcasts/waiting`);
+    await says(at.page, '2 were not taken yet: the mail server said to try later. The next try is at ');
+  } },
   { name: 'email to a waitlist, everyone removed', template: 'broadcast_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcasts/${d.sent.nobody}`, data: 'full' },
 
   // Users, tokens, the account and backups.

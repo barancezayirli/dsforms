@@ -312,12 +312,12 @@ func visitorsPlaces() []aVisitorsPlace {
 		{name: `the page of "See the email"`, look: func(w *aWorld) (*answer, *postbox.Email) {
 			return aPageOf(must(w.t, w.owner.get(w.owner.root+"/admin/forms/"+w.newForm(true)+"/freebie/email"), http.StatusOK))
 		}},
-		{name: "the confirmation of a sign-up", from: []string{"internal/letter/letter.go ForWaitlist"}, look: func(w *aWorld) (*answer, *postbox.Email) {
+		{name: aConfirmation, from: []string{"internal/letter/letter.go ForWaitlist"}, look: func(w *aWorld) (*answer, *postbox.Email) {
 			e := mailTo(w.t, w.box, w.signsUp(), 1)
 			e.Says(w.t, "You are in", "You get this because you joined Launch", leaveIt)
 			return anEmailOf(e)
 		}},
-		{name: "an email to everyone on a list", look: func(w *aWorld) (*answer, *postbox.Email) {
+		{name: toEveryone, look: func(w *aWorld) (*answer, *postbox.Email) {
 			who := w.signsUp()
 			mailTo(w.t, w.box, who, 1)
 			w.writes(fmt.Sprint("News-", w.came))
@@ -351,10 +351,19 @@ func (a answer) says(t *testing.T, all ...string) {
 	}
 }
 
-// goesBy looks at every place there is, with the switch as it stands.
-func goesBy(t *testing.T, w *aWorld, when string, on bool) {
+// These two are the places of the emails to a waitlist, which wait for its postal address.
+const (
+	toEveryone    = "an email to everyone on a list"
+	aConfirmation = "the confirmation of a sign-up"
+)
+
+// goesBy looks at every place there is, with the switch as it stands, but for those that are named.
+func goesBy(t *testing.T, w *aWorld, when string, on bool, but ...string) {
 	t.Helper()
 	for _, place := range visitorsPlaces() {
+		if slices.Contains(but, place.name) {
+			continue
+		}
 		item, on := fmt.Sprintf("ACT-AC41 %s, %s:", when, place.name), on
 		if place.never != nil && place.never(w) != "" {
 			on = false
@@ -568,6 +577,8 @@ var otherAddresses = map[string]string{
 var ownPeoplesPages = map[string]string{
 	"templates/login.html":             "whoever signs in",
 	"templates/oauth_consent.html":     "whoever is signed in, and connects a client",
+	"templates/service_approve.html":   "whoever runs the service, and lets an agent help with it",
+	"templates/service_delete.html":    "whoever runs the service, and says whether something is deleted",
 	"templates/404.html":               "an address that nobody gave out: a visitor's link has its own page",
 	"templates/500.html":               "the pages behind the sign-in; a visitor's says it without the name (TestAPageForVisitorsThatBreaksHasNoName)",
 	"templates/signup.html":            "whoever opens an account of the service",
@@ -576,10 +587,16 @@ var ownPeoplesPages = map[string]string{
 	"templates/account_state.html":     "whoever has an account of the service",
 	"templates/organization_name.html": "whoever has an account of the service",
 	"templates/invite.html":            "whoever is invited to an organization",
+	"templates/terms.html":             "whoever has an account of the service",
+	"templates/web_home.html":          "whoever reads our own website",
+	"templates/web_selfhost.html":      "whoever reads our own website",
+	"templates/web_pricing.html":       "whoever reads our own website",
+	"templates/web_legal.html":         "whoever reads our own website",
+	"templates/web_dontcount.html":     "whoever reads our own website",
 }
 
 var (
-	beginsAPage = regexp.MustCompile(`(?i)\{\{-?\s*template\s+"bare-start"|<html\b`) // it begins a page, below no menu
+	beginsAPage = regexp.MustCompile(`(?i)\{\{-?\s*template\s+"(?:bare|web)-start"|<html\b`) // it begins a page, below no menu
 	noIcon      = regexp.MustCompile(`\{\{-?\s*template\s+"bare-start"\s[^}]*"NoIcon"\s+true`)
 	itsMark     = regexp.MustCompile(`"Brand"`)
 	asksPart    = regexp.MustCompile(`\{\{-?\s*template\s+"made-with"[\s}]`)
@@ -664,7 +681,7 @@ func TestEveryPlaceForVisitorsAsksTheOnePart(t *testing.T) { // ACT-AC41
 		!asksPart.MatchString(`{{template "made-with" .}}`) || asksPart.MatchString(`{{template "made-without" .}}`) {
 		t.Fatal("a page for visitors, or one that asks the part, is not known")
 	}
-	for source, is := range map[string]bool{`{{template "bare-start" (dict "Title" "New — Formward" "Brand" true)}}`: true, `{{- template "bare-start" .}}`: true, `<!doctype html><HTML lang="en">`: true, `{{define "content"}}<p>Formward</p>{{end}}`: false} {
+	for source, is := range map[string]bool{`{{template "bare-start" (dict "Title" "New — Formward" "Brand" true)}}`: true, `{{- template "bare-start" .}}`: true, `{{template "web-start" .}}`: true, `<!doctype html><HTML lang="en">`: true, `{{define "content"}}<p>Formward</p>{{end}}`: false} {
 		if beginsAPage.MatchString(source) != is {
 			t.Fatalf("%s is a page without the menu: %v, want %v", source, !is, is)
 		}

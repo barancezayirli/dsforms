@@ -30,6 +30,8 @@ type WaitlistDoer struct {
 	Store WaitlistStepStore
 	Mail  ConfirmationMailer // nil where there is no mail server
 	Site  string             // where the link to leave leads
+	// Foot is the foot of an email to a waitlist (letter.Foot); nil adds none.
+	Foot func(*letter.Letter) error
 }
 
 // What a step says of a person, beside the words of why it was not done.
@@ -103,7 +105,7 @@ func (d WaitlistDoer) Do(ctx context.Context, run store.Run, m runs.Message) run
 
 // handOver has the confirmation sent, and gives what came of the step.
 func (d WaitlistDoer) handOver(ctx context.Context, list store.Waitlist, entry store.WaitlistEntry, position int, key, said string, m runs.Message) runs.Outcome {
-	err := Confirm(lettersWithin(ctx, d.Mail), list, entry.Email, sender.NameTyped(entry.Data), position,
+	err := Confirm(footed(lettersWithin(ctx, d.Mail), d.Foot), list, entry.Email, sender.NameTyped(entry.Data), position,
 		letter.LeaveAt(d.Site, list.ID, key))
 	var until *HeldBackFor
 	switch {
@@ -117,6 +119,7 @@ func (d WaitlistDoer) handOver(ctx context.Context, list store.Waitlist, entry s
 		return out
 	}
 	out := runs.Result(err)
+	out.To = entry.Email
 	if out.Is == runs.Done {
 		out.Said = said
 	}

@@ -219,7 +219,7 @@ func (a *Accounts) inviteData(o opened) (d handler.InviteData, err error) {
 	says := saysOf[o.invite.Role]
 	d = handler.InviteData{AssetVer: a.AssetVer, Root: a.root, ID: o.invite.ID, Notice: o.notice, Organization: organization.Name,
 		Title: "Join " + handler.Isolate(organization.Name), Icon: "envelope-open", By: by.Username,
-		Email: o.invite.Email, SignedInAs: o.who.Username, Terms: a.signUpData().Terms,
+		Email: o.invite.Email, SignedInAs: o.who.Username, Terms: a.signUpData().Terms, Privacy: a.signUpData().Privacy,
 		SignIn: a.root + "/admin/login?next=" + url.QueryEscape(a.inviteAt(o.invite.ID)),
 		Words: []handler.Piece{{Text: by.Username, Strong: true}, {Text: " invites you to "}, {Text: organization.Name, Strong: true},
 			{Text: " as " + says.one + ". " + says.sentence}}}
@@ -382,7 +382,12 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	}
 	takeBack := a.keepAnswered(o, "join")
-	u, _, err := a.Store.JoinAnew(o.secret, password, a.Terms)
+	// Who is invited did not come by a visit: their number is made by chance.
+	counted := a.visitCounted(r)
+	for i := range counted {
+		counted[i].Number = ""
+	}
+	u, _, err := a.Store.JoinAnew(o.secret, password, a.Terms, counted...)
 	switch {
 	case errors.Is(err, service.ErrEmailTaken):
 		takeBack()
@@ -390,6 +395,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	case err == nil:
 		a.signIn(w, r, u, u)
+		a.mailTerms(u)
 		o.who = u
 	}
 	a.joined(w, r, o, takeBack, err)
@@ -432,6 +438,6 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, take
 	default:
 		a.keepAnswered(o, "join") // once more: another press that failed may have taken it
 		a.forgetInvite(w, r, o.invite.ID)
-		http.Redirect(w, r, a.Onward(w, r, root+"/admin"), http.StatusSeeOther)
+		http.Redirect(w, r, a.joinedOnward(w, r, o.invite.Role, root), http.StatusSeeOther)
 	}
 }

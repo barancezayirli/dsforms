@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,9 +27,22 @@ func standalonePageData() map[string][]any { return standalonePageDataAt("") }
 // standalonePageDataAt is that for the pages of the organization at root.
 func standalonePageDataAt(root string) map[string][]any {
 	wrong := map[string]any{"AssetVer": "a", "Root": root}
+	ofTheWebsite := map[string]any{"AssetVer": "a", "Site": "https://forms.example.com"}
+	aText := map[string]any{"Path": "/terms", "Title": "Terms", "Changed": "The first version.", "From": time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC), "HTML": template.HTML("<p>These are the terms.</p>")}
+	aLegalPage := map[string]any{"AssetVer": "a", "Site": "https://forms.example.com", "Page": aText, "Pages": []any{aText}}
 	return map[string][]any{
 		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
 			Host: "forms.example.com", Next: root + "/admin/tokens", Root: root}},
+		"service_approve.html": {
+			consentData{AssetVer: "a", ClientName: "Claude", RedirectHost: "client.example.com", RedirectURI: oauthRedirect,
+				Rights: []rightBox{{Right{Value: "look", Label: "Look things up", Text: "t"}, true}}},
+			consentData{AssetVer: "a", ClientName: "Claude", Wrong: "bad", Rights: []rightBox{{Right{Value: "look", Label: "Look things up", Text: "t"}, false}}},
+		},
+		"service_delete.html": {
+			DeletionData{AssetVer: "a", Tab: "T", Ask: &DeletionAsk{ID: "q1", Title: "T", Button: "B", Facts: []Fact{{Key: "Email", Value: "a@x.example"}}, Days: 14, Until: "u",
+				PasswordWrong: "bad", TooMany: "bad"}},
+			DeletionData{AssetVer: "a", Tab: "T", Icon: "check-circle", Title: "T", Words: "a@x.example", Back: "/"},
+		},
 		"oauth_consent.html": {
 			consentData{Version: "v1", AssetVer: "a", Username: "admin", ClientName: "Claude",
 				RedirectHost: "client.example.com", RedirectURI: oauthRedirect, AskedFor: "read, write",
@@ -40,13 +54,17 @@ func standalonePageDataAt(root string) map[string][]any {
 			Error: "bad", Mistakes: Mistakes{{Field: "email", Text: "bad"}}}},
 		"forgot.html": {ForgotData{AssetVer: "a", Root: root, Email: "a@x.example", Error: "bad"}},
 		"reset.html":  {ResetData{AssetVer: "a", Root: root, Secret: "s", Mistakes: Mistakes{{Field: "new_password", Text: "bad"}}}},
+		"terms.html": {TermsData{Send: "/account/terms", AssetVer: "a", Day: "January 15", Changed: "zz", Version: "2030-01-15", To: root + "/admin", Export: root + "/admin/organization/data",
+			Delete: root + "/admin/account/delete", Words: []Piece{{Text: "I accept the new "}, {Text: "terms", Href: "/terms"}}},
+			TermsData{Send: "/account/terms", AssetVer: "a", Day: "January 15", Changed: "zz", Version: "2030-01-15", To: root + "/admin", Wrong: "bad", Delete: root + "/admin/account/delete"}},
 		"account_state.html": {
 			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "check-circle", Do: "logout", Button: "Sign out", Foot: "f"},
 			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}},
 				Link: root + "/admin", LinkText: "Go on", AskPassword: true, Do: "again", Button: "B"},
 		},
 		"organization_name.html": {NameData{AssetVer: "a", Root: root, Notice: "n", Typed: "t", Mistakes: Mistakes{{Field: "name", Text: "bad"}}},
-			NameData{AssetVer: "a", Root: root, Box: MoreBox("buildings", "", "t", "a@x.example")}},
+			NameData{AssetVer: "a", Root: root, Box: MoreBox("buildings", "", "t", "a@x.example")},
+			NameData{AssetVer: "a", Root: root, Agents: []grantRow{{ID: "g1", ClientName: "Claude", RedirectHost: "x.example", Connected: "Dec 30, 2026 09:00", LastUsed: "Never", End: "/service/apps/g1/disconnect"}}}},
 		"invite.html": {
 			InviteData{AssetVer: "a", Root: root, State: "join", ID: "i1", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}}, SignedInAs: "a@x.example"},
 			InviteData{AssetVer: "a", Root: root, State: "new", Title: "T", Icon: "envelope-open", Email: "a@x.example", Terms: []Piece{{Text: "terms"}},
@@ -64,6 +82,13 @@ func standalonePageDataAt(root string) map[string][]any {
 			readyPage{AssetVer: "a", State: "closed"}, readyPage{AssetVer: "a", State: "unshown"}},
 		"leave.html": {LeavePage{AssetVer: "a", Named: true, State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", Named: true, State: LeaveDone, List: "Launch", Email: "a@x.example"},
 			LeavePage{AssetVer: "a", Named: true, State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", Named: true, State: LeaveNoOne}},
+		// What internal/website gives each of its pages, by the names it has there.
+		"web_home.html": {ofTheWebsite}, "web_selfhost.html": {ofTheWebsite}, "web_legal.html": {aLegalPage},
+		"web_dontcount.html": {ofTheWebsite, map[string]any{"AssetVer": "a", "Site": "https://forms.example.com", "Paused": true}},
+		"web_pricing.html": {map[string]any{"AssetVer": "a", "Site": "https://x.example", "ForSale": ForSale{}},
+			map[string]any{"AssetVer": "a", "Site": "https://x.example", "Own": []PlanLine{{Text: "No limits", In: true}}, "ForSale": ForSale{OwnPrice: "$0",
+				Plans:  []PlanCard{{ID: "p0", Name: "Small", Price: "$0", Free: true, Choose: "/signup", Lines: []PlanLine{{Text: "Agents"}}}},
+				Extras: []ExtraOffer{{ID: "x0", Icon: "envelope-simple", Name: "Email", Gives: "5 emails", Price: "$1.00"}}}}},
 	}
 }
 
@@ -109,8 +134,13 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 	for name, pages := range shown {
 		for _, page := range pages {
 			// Every page of the shell has the shell's own script, which the list
-			// keeps for base.html.
-			for _, problem := range oldname.Unkept("templates/base.html", page) {
+			// keeps for base.html. The website shows the command to install, with the
+			// volume that the README has, which the list keeps for that page alone.
+			place := "templates/base.html"
+			if name == "web_selfhost.html" {
+				place = "templates/" + name
+			}
+			for _, problem := range oldname.Unkept(place, page) {
 				t.Errorf("GRD-AC1 %s, shown: %s", name, problem)
 			}
 			// A visitor's pages do not name the product (GRD-AC29, GRD-D9, GRD-R17;
@@ -129,6 +159,48 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 				t.Errorf("GRD-R1 %s does not say Formward below its title", name)
 			}
 		}
+	}
+}
+
+// asks is an element that has to be pressed twice: the script puts the question of its attribute in between.
+var asks = regexp.MustCompile(`<[^>]*\sdata-confirm(?:-named)?\s*=[^>]*>`)
+
+// TestEveryPageThatAsksFirstLoadsWhatAsks: a page with a question and without the box or the script for it does at once
+// what it should have asked about, and nobody notices. How it asks is e2e/owner.spec.ts, and look.ts for every state.
+func TestEveryPageThatAsksFirstLoadsWhatAsks(t *testing.T) { // LCH-AC9, GRD-AC42
+	t.Parallel()
+	templates, asking := allTemplates(t), 0
+	look := func(name, part string, data any) {
+		t.Helper()
+		var page bytes.Buffer
+		if err := templates[name].ExecuteTemplate(&page, part, data); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		first := asks.FindString(page.String())
+		if first == "" {
+			return
+		}
+		asking++
+		for what, there := range map[string]*regexp.Regexp{
+			"the box of the question":     regexp.MustCompile(`<dialog\b[^>]*\bclass="question"[^>]*\shidden`),
+			"the script that asks":        regexp.MustCompile(`<script\b[^>]*\bsrc="/static/question\.js`),
+			"the script that one goes by": regexp.MustCompile(`<script\b[^>]*\bsrc="/static/app\.js`),
+		} {
+			if !there.MatchString(page.String()) {
+				t.Errorf("LCH-AC9 %s has %.200s and doesn't load %s", name, first, what)
+			}
+		}
+	}
+	for name, data := range populatedPageData() {
+		look(name, "base", data)
+	}
+	for name, states := range standalonePageData() {
+		for _, data := range states {
+			look(name, name, data)
+		}
+	}
+	if asking < 10 {
+		t.Errorf("only %d pages ask first, so this test sees too few", asking)
 	}
 }
 

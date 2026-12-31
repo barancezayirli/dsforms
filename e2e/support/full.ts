@@ -71,7 +71,7 @@ export async function fill(app: App, asking: Asking): Promise<Full> {
     db.exec('PRAGMA foreign_keys = ON');
     for (const [id, subject] of [[sent.failed, 'We are open'], [sent.nobody, 'We open soon']]) db.prepare("INSERT INTO broadcasts (id, waitlist_id, subject, body, status) VALUES (?, ?, ?, 'Come and see.', 'done')").run(id, crowd, subject);
     const delivery = db.prepare('INSERT INTO deliveries (id, broadcast_id, email, status, attempts, error) VALUES (?, ?, ?, ?, 3, ?)');
-    for (let i = 0; i < 120; i++) delivery.run(`full-${i}`, sent.failed, `friend${i}@example.com`, i < 5 ? 'sent' : 'failed', i < 5 ? '' : i === 5 ? `550 ${unbroken('w')}` : '550 no such mailbox');
+    for (let i = 0; i < 120; i++) delivery.run(`full-${i}`, sent.failed, i === 6 ? '' : `friend${i}@example.com`, i < 5 ? 'sent' : 'failed', i < 5 || i === 6 ? '' : i === 5 ? `550 ${unbroken('w')}` : '550 no such mailbox'); // the seventh was removed from the list since
     db.prepare("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, expires_at) SELECT 'full-ended', id, 'Last year', 'full-ended', 'read,write,delete', '2020-01-01 00:00:00' FROM users WHERE username = 'admin'").run();
     db.prepare("INSERT INTO filter_rules (id, kind, type, value) VALUES ('full-dead', 'block', 'domain', 'Not A Domain')").run();
     // One that scored less than it takes, and one from before scores were kept.

@@ -100,10 +100,9 @@ func (a answer) saysNone(t *testing.T, item string, any ...string) {
 // link is where the link with these words leads.
 func (a answer) link(t *testing.T, words string) string {
 	t.Helper()
-	for _, piece := range strings.Split(a.body, "<a ")[1:] {
-		piece, _, _ = strings.Cut("<a "+piece, "</a>")
-		if els, says := readHTML(piece); says == words {
-			return els[0].attr("href")
+	for _, link := range linksIn(a.body) {
+		if link.words == words {
+			return link.attr("href")
 		}
 	}
 	t.Fatalf("%s has no link %q: %.600s", a.path, words, a.reads())
@@ -203,7 +202,7 @@ func chosenIn(after []element) (value string, any bool) {
 }
 
 // terms is the tick of the sign-up, as its label reads.
-const terms = "I accept the terms and the privacy policy"
+const terms = "I accept the terms"
 
 // typing is what somebody types, by the label of the field. "on" ticks a box.
 type typing map[string]string

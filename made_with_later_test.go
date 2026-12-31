@@ -184,6 +184,9 @@ func TestASendingGoesByTheSwitchAtEachEmail(t *testing.T) { // ACT-R19
 }
 
 // TestWhereTheSwitchCanNotBeReadNothingIsLost: the page, the form and each email come, without the name.
+// An email to a waitlist waits meanwhile, and so does the confirmation of a sign-up: the postal address at their foot is with the
+// settings, and none goes without knowing it (T72 and T71 of phase 6, TestAnEmailWaitsForWhatStandsAtItsFoot and
+// TestAConfirmationWaitsForWhatStandsAtItsFoot).
 func TestWhereTheSwitchCanNotBeReadNothingIsLost(t *testing.T) { // ACT-R19
 	t.Parallel()
 	eachWorld(t, func(t *testing.T, w *aWorld) {
@@ -197,7 +200,7 @@ func TestWhereTheSwitchCanNotBeReadNothingIsLost(t *testing.T) { // ACT-R19
 			})
 		}
 		renames("settings", "zz_settings")
-		goesBy(t, w, "while the switch can't be read", false)
+		goesBy(t, w, "while the switch can't be read", false, toEveryone, aConfirmation)
 		// Whoever has the switch is told that, and not how it might stand.
 		if a := w.owner.get(w.owner.root + theBranding); a.status < 500 || strings.Contains(a.body, `role="switch"`) {
 			t.Errorf("ACT-R19 the page of a switch that can't be read is answered %d", a.status)

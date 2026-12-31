@@ -106,8 +106,8 @@ func TestHalfOrWrongSettingsOfStripeDoNotStart(t *testing.T) { // PAY-R15
 		})
 	}
 	// Beside others that are missing, all of them are named in one go.
-	_, _, refused := hostedWith(t, map[string]string{"STRIPE_KEY": madeUpKey, "STRIPE_WEBHOOK_SECRET": "", "TERMS_URL": ""})
-	for _, name := range []string{"STRIPE_WEBHOOK_SECRET", "TERMS_URL"} {
+	_, _, refused := hostedWith(t, map[string]string{"STRIPE_KEY": madeUpKey, "STRIPE_WEBHOOK_SECRET": "", "SERVICE_NAME": ""})
+	for _, name := range []string{"STRIPE_WEBHOOK_SECRET", "SERVICE_NAME"} {
 		if !strings.Contains(refused, name) {
 			t.Errorf("%s is not named in %q", name, hidden(refused, madeUpKey))
 		}

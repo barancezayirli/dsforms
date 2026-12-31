@@ -87,11 +87,11 @@ func (s *troubled) MarkDeliverySent(id string) error {
 	return s.Store.MarkDeliverySent(id)
 }
 
-func (s *troubled) MarkDeliveryFailed(id, why string, most int) error {
+func (s *troubled) MarkDeliveryFailed(id, why string, most int, next time.Time) error {
 	if err := s.ask("answer"); err != nil {
 		return err
 	}
-	return s.Store.MarkDeliveryFailed(id, why, most)
+	return s.Store.MarkDeliveryFailed(id, why, most, next)
 }
 
 func (s *troubled) ReturnDelivery(id string) error {
@@ -354,14 +354,14 @@ func TestAStopEndsThePauseBetweenTwoEmails(t *testing.T) { // T15-AC2, F7
 }
 
 // Whoever starts the program sets none of this but the tries, and 0 is how the default
-// is asked for.
-func TestAWorkerWithoutSettingsTriesThreeTimesAndLooksEveryFiveSeconds(t *testing.T) { // T15-AC2
+// is asked for: as many as there are waits between them, a minute, 10 and 30 (later_test.go), and one.
+func TestAWorkerWithoutSettingsTriesFourTimesAndLooksEveryFiveSeconds(t *testing.T) { // T15-AC2, LCH-R3
 	t.Parallel()
 	for _, set := range []int{0, -1} {
 		synctest.Test(t, func(t *testing.T) {
 			w, s, box := atWork(t, 1)
 			w.Idle, w.MaxAttempts = 0, set
-			box.says = func(string) error { return errors.New("550 no such mailbox") }
+			box.says = func(string) error { return noSuchMailbox }
 			w.Start()
 			synctest.Wait()
 			writes(t, s, "b1")
@@ -372,8 +372,8 @@ func TestAWorkerWithoutSettingsTriesThreeTimesAndLooksEveryFiveSeconds(t *testin
 			}
 			time.Sleep(200 * time.Millisecond)
 			synctest.Wait()
-			if failed, err := s.ListFailedDeliveries("b1", 9); err != nil || len(failed) != 1 || failed[0].Attempts != 3 {
-				t.Errorf("T15-AC2 with %d after five seconds these are given up: %+v (%v), want one after 3 tries", set, failed, err)
+			if failed, err := s.ListFailedDeliveries("b1", 9); err != nil || len(failed) != 1 || failed[0].Attempts != 4 {
+				t.Errorf("T15-AC2 with %d after five seconds these are given up: %+v (%v), want one after 4 tries", set, failed, err)
 			}
 		})
 	}

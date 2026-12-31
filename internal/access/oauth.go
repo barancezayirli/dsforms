@@ -111,7 +111,7 @@ type TokenPair struct {
 // which is safe only because every URI has passed oauth.ValidateRedirectURI:
 // url.Parse refuses control characters, so none can contain a newline.
 func (s *Accounts) CreateOAuthClient(name string, redirectURIs, grantTypes []string) (OAuthClient, error) {
-	c, err := insertOAuthClient(s.conn(), name, redirectURIs, grantTypes)
+	c, err := insertOAuthClient(s.conn(), s.now(), name, redirectURIs, grantTypes)
 	if err != nil {
 		return OAuthClient{}, fmt.Errorf("create oauth client: %w", err)
 	}
@@ -119,13 +119,13 @@ func (s *Accounts) CreateOAuthClient(name string, redirectURIs, grantTypes []str
 }
 
 // insertOAuthClient is the one way an oauth_clients row is written.
-func insertOAuthClient(q dbconn.ExecQuerier, name string, redirectURIs, grantTypes []string) (OAuthClient, error) {
+func insertOAuthClient(q dbconn.ExecQuerier, at time.Time, name string, redirectURIs, grantTypes []string) (OAuthClient, error) {
 	c := OAuthClient{
 		ID:           uuid.New().String(),
 		Name:         name,
 		RedirectURIs: redirectURIs,
 		GrantTypes:   grantTypes,
-		CreatedAt:    time.Now().UTC().Truncate(time.Second),
+		CreatedAt:    at.UTC().Truncate(time.Second),
 	}
 	_, err := q.Exec(
 		"INSERT INTO oauth_clients (id, name, redirect_uris, grant_types, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -188,7 +188,7 @@ func (s *Accounts) CreateAuthCode(c AuthCode) (string, error) {
 		"INSERT INTO oauth_auth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, scopes, form_ids, expires_at"+of.column+") "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?"+of.mark+")",
 		append([]any{hashToken(raw), c.ClientID, c.UserID, c.RedirectURI, c.CodeChallenge, c.Resource,
-			joinScopes(c.Scopes), joinScopes(c.FormIDs), dbconn.Timestamp(time.Now().Add(AuthCodeTTL))}, of.args...)...,
+			joinScopes(c.Scopes), joinScopes(c.FormIDs), dbconn.Timestamp(s.now().Add(AuthCodeTTL))}, of.args...)...,
 	)
 	if err != nil {
 		return "", fmt.Errorf("create auth code: %w", err)
@@ -234,8 +234,8 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	only, asking := s.onlyWhenAsked("organization_id")
 	err = tx.QueryRow(
 		"SELECT client_id, user_id, redirect_uri, code_challenge, resource, scopes, form_ids, grant_id, "+
-			"used_at != '', expires_at > datetime('now') FROM oauth_auth_codes WHERE code_hash = ?"+only,
-		append([]any{hash}, asking...)...,
+			"used_at != '', expires_at > ? FROM oauth_auth_codes WHERE code_hash = ?"+only,
+		append([]any{s.moment(), hash}, asking...)...,
 	).Scan(&c.ClientID, &c.UserID, &c.RedirectURI, &c.CodeChallenge, &c.Resource, &scopes, &formIDs, &grantID, &used, &live)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
@@ -253,7 +253,7 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	// Single use rests on the row, not on lock timing: only the request whose
 	// UPDATE changes it may go on.
 	res, err := tx.Exec("UPDATE oauth_auth_codes SET used_at = ? WHERE code_hash = ? AND used_at = ''",
-		dbconn.Timestamp(time.Now()), hash)
+		s.moment(), hash)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
@@ -285,7 +285,7 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	grantID = uuid.New().String()
 	if _, err := tx.Exec(
 		"INSERT INTO oauth_grants (id, client_id, user_id, redirect_uri, scopes, form_ids, created_at"+of.column+") VALUES (?, ?, ?, ?, ?, ?, ?"+of.mark+")",
-		append([]any{grantID, c.ClientID, c.UserID, c.RedirectURI, scopes, formIDs, dbconn.Timestamp(time.Now())}, of.args...)...,
+		append([]any{grantID, c.ClientID, c.UserID, c.RedirectURI, scopes, formIDs, s.moment()}, of.args...)...,
 	); err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
@@ -346,8 +346,8 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	err = tx.QueryRow(
 		"SELECT r.grant_id, g.client_id, r.used_at != '' FROM oauth_refresh_tokens r "+
 			"JOIN oauth_grants g ON g.id = r.grant_id "+
-			"WHERE r.token_hash = ? AND r.expires_at > datetime('now')"+only,
-		append([]any{hash}, asking...)...,
+			"WHERE r.token_hash = ? AND r.expires_at > ?"+only,
+		append([]any{hash, s.moment()}, asking...)...,
 	).Scan(&grantID, &grantClient, &used)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
@@ -361,7 +361,7 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	}
 
 	res, err := tx.Exec("UPDATE oauth_refresh_tokens SET used_at = ? WHERE token_hash = ? AND used_at = ''",
-		dbconn.Timestamp(time.Now()), hash)
+		s.moment(), hash)
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
 	}
@@ -396,7 +396,7 @@ func (s *Accounts) mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
 	if err != nil {
 		return TokenPair{}, err
 	}
-	access, _, err := insertAPIToken(tx, userID, clientName, splitScopes(scopes), splitScopes(formIDs), AccessTokenTTL, grantID, s.stamp(organization))
+	access, _, err := insertAPIToken(tx, s.now(), userID, clientName, splitScopes(scopes), splitScopes(formIDs), AccessTokenTTL, grantID, s.stamp(organization))
 	if err != nil {
 		return TokenPair{}, err
 	}
@@ -406,7 +406,7 @@ func (s *Accounts) mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
 	}
 	if _, err := tx.Exec(
 		"INSERT INTO oauth_refresh_tokens (token_hash, grant_id, expires_at) VALUES (?, ?, ?)",
-		hashToken(refresh), grantID, dbconn.Timestamp(time.Now().Add(RefreshTokenTTL)),
+		hashToken(refresh), grantID, dbconn.Timestamp(s.now().Add(RefreshTokenTTL)),
 	); err != nil {
 		return TokenPair{}, err
 	}
@@ -525,30 +525,41 @@ func (s *Accounts) RevokeOAuthGrant(userID, id string) (gone bool, err error) {
 //
 // Every statement runs even if an earlier one fails, so one bad table cannot
 // stop the client pruning that keeps registration open.
-func (s *Accounts) CleanExpiredOAuth() error {
-	codeCutoff := dbconn.Timestamp(time.Now().Add(-SpentCodeRetention))
-	clientCutoff := dbconn.Timestamp(time.Now().Add(-UnusedClientTTL))
+func (s *Accounts) CleanExpiredOAuth() error { return s.clean(0) }
+
+// CleanKeepingAccess is CleanExpiredOAuth that keeps an app's access for so long after it ran out, so that the
+// app can still be told that it did, and renews it.
+func CleanKeepingAccess(s *Accounts, after time.Duration) error { return s.clean(after) }
+
+func (s *Accounts) clean(accessKept time.Duration) error {
+	codeCutoff := dbconn.Timestamp(s.now().Add(-SpentCodeRetention))
+	clientCutoff := dbconn.Timestamp(s.now().Add(-UnusedClientTTL))
 	// In a shared database an app stays as long as somebody may still let it in, and
 	// from its code to its access.
 	clients := "DELETE FROM oauth_clients WHERE created_at < ? AND id NOT IN (SELECT client_id FROM oauth_grants)"
 	if s.shared {
 		clients = "DELETE FROM oauth_clients WHERE created_at < ? AND " + waitsToBeLetIn + " AND " + notLookedAt
 	}
+	clientArgs := []any{clientCutoff}
+	if s.shared {
+		clientArgs = append(clientArgs, s.moment(), s.moment())
+	}
 	stmts := []struct {
 		query string
 		args  []any
 	}{
 		{"DELETE FROM oauth_auth_codes WHERE expires_at <= ?", []any{codeCutoff}},
-		{"DELETE FROM oauth_refresh_tokens WHERE expires_at <= datetime('now')", nil},
-		{"DELETE FROM api_tokens WHERE grant_id != '' AND expires_at != '' AND expires_at <= datetime('now')", nil},
-		{clients, []any{clientCutoff}},
+		{"DELETE FROM oauth_refresh_tokens WHERE expires_at <= ?", []any{s.moment()}},
+		{"DELETE FROM api_tokens WHERE grant_id != '' AND expires_at != '' AND expires_at <= ?",
+			[]any{dbconn.Timestamp(s.now().Add(-accessKept))}},
+		{clients, clientArgs},
 	}
 	var errs []error
 	if s.shared {
 		stmts = append(stmts, struct {
 			query string
 			args  []any
-		}{"DELETE FROM oauth_looks WHERE until <= datetime('now')", nil})
+		}{"DELETE FROM oauth_looks WHERE until <= ?", []any{s.moment()}})
 	}
 	for _, st := range stmts {
 		if _, err := s.conn().Exec(st.query, st.args...); err != nil {

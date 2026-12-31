@@ -13,7 +13,9 @@ import (
 )
 
 const (
-	verifyFor = 24 * time.Hour
+	// VerifyHours is how long the link that confirms an address works.
+	VerifyHours = 24
+	verifyFor   = VerifyHours * time.Hour
 	// A browser can ask for the email again this long after it last did.
 	againAfter = time.Minute
 	// The page to wait on waits this long to say what became of the email.
@@ -75,7 +77,8 @@ func (a *Accounts) about(token string, change func(*signUp)) {
 
 func (a *Accounts) signUpData() handler.SignUpData {
 	return handler.SignUpData{AssetVer: a.AssetVer, Root: a.root, Terms: []handler.Piece{
-		{Text: "I accept the "}, {Text: "terms", Href: a.TermsURL}, {Text: " and the "}, {Text: "privacy policy", Href: a.PrivacyURL}}}
+		{Text: "I accept the "}, {Text: "terms", Href: "/terms"}}, Privacy: []handler.Piece{
+		{Text: "See what we keep about you in our "}, {Text: "privacy policy", Href: "/privacy"}, {Text: "."}}}
 }
 
 // signUpAgain is where the button of a link that is too old leads a browser that waits for
@@ -83,7 +86,7 @@ func (a *Accounts) signUpData() handler.SignUpData {
 const signUpAgain = "/signup?again=1"
 
 func (a *Accounts) signUpPage(w http.ResponseWriter, r *http.Request) {
-	if a.closed(w, r) {
+	if a.closed(w, r) || a.chooses(w, r) {
 		return
 	}
 	data := a.signUpData()
@@ -133,7 +136,7 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, link, err := a.Store.SignUp(email, password, a.Terms, a.Now().Add(verifyFor))
+	u, link, err := a.Store.SignUp(email, password, a.Terms, a.Now().Add(verifyFor), a.visitCounted(r)...)
 	taken := errors.Is(err, service.ErrEmailTaken)
 	switch {
 	case taken:
@@ -174,7 +177,7 @@ func (a *Accounts) waitingPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.awaitEmail(r, b.token)
-	a.showWaiting(w, http.StatusOK, b, "")
+	a.showWaiting(w, r, http.StatusOK, b, "")
 }
 
 // awaitEmail waits a while for what becomes of the last email, so that the page says it
@@ -215,7 +218,7 @@ func (s signUp) onItsWay() bool {
 	}
 }
 
-func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, problem string) {
+func (a *Accounts) showWaiting(w http.ResponseWriter, r *http.Request, status int, b waiting, problem string) {
 	var s signUp
 	a.about(b.token, func(kept *signUp) {
 		s = *kept
@@ -225,6 +228,9 @@ func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, pro
 	d := handler.StateData{Root: a.root, Tab: "Check your email", Icon: "envelope-simple", Title: "Check your email", Error: problem,
 		Do: "again", To: b.email, Button: "Send it again", Secondary: true,
 		Foot: "Wrong address?", FootLink: "/signup", FootLinkText: "Start again"}
+	if _, chose := a.chosen(r); chose {
+		d.FootLink = "/signup?" + startOver
+	}
 	if s.failed {
 		d.Tab, d.Title = "Email not sent", "The email was not sent"
 		d.Words = []handler.Piece{{Text: "The email to "}, address, {Text: couldNotBeSent}}
@@ -261,7 +267,7 @@ func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page names an address: the cookie can be that of another sign-up by now.
 	if named := r.PostFormValue("email"); named != "" && named != b.email {
-		a.showWaiting(w, http.StatusOK, b, anotherSignUp)
+		a.showWaiting(w, r, http.StatusOK, b, anotherSignUp)
 		return
 	}
 	var cooling bool
@@ -273,7 +279,7 @@ func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if refusal := a.mayAsk(r, signUpEmail, b.email); refusal != "" {
-		a.showWaiting(w, http.StatusTooManyRequests, b, refusal)
+		a.showWaiting(w, r, http.StatusTooManyRequests, b, refusal)
 		return
 	}
 	// Renewed only when an email goes out, so that it never outlasts the link in it.

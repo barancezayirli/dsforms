@@ -1,7 +1,7 @@
 # Development
 
 ```bash
-# Run locally (needs Go 1.25+)
+# Run locally (needs Go 1.27+)
 cp .env.example .env
 SECRET_KEY=dev SMTP_HOST=localhost SMTP_PORT=1025 SMTP_FROM="Dev <dev@test.com>" go run .
 

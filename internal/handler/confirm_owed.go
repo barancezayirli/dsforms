@@ -34,10 +34,17 @@ type Confirmations struct {
 	Mail  ConfirmationMailer // nil where there is no mail server
 	Work  *underway.Work
 	Site  string
+	// Foot is the foot of an email to a waitlist (letter.Foot); nil adds none.
+	Foot  func(*letter.Letter) error
 	Until context.Context // ends the writing of what was sent; nil ends none
 	// Halted says that nothing more is to be written of this data: it is being deleted. A
 	// stop is not that. nil is never.
 	Halted func() bool
+	// Stale says of a sign-up that came then that it is not written to any more; it stays on its list. nil
+	// says it of none.
+	Stale func(came time.Time) bool
+	// Failed is told of a confirmation that could not be handed over, nil for nobody.
+	Failed func(to string, err error)
 	// Rounds says that All is what tries again, and so has to wait between two tries.
 	Rounds bool
 
@@ -64,7 +71,7 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 	if err != nil {
 		return errors.Join(err, c.Store.UnclaimEntry(entry.ID))
 	}
-	if c.Mail == nil || list.ConfirmSubject == "" {
+	if c.Mail == nil || list.ConfirmSubject == "" || c.Stale != nil && c.Stale(entry.CreatedAt) {
 		return c.Store.EntrySent(entry.ID)
 	}
 	done := c.Work.Begin("email")
@@ -82,7 +89,7 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 	err = safe.Error(func() error {
 		ctx, cancel := context.WithTimeout(cmp.Or(c.Until, context.Background()), runs.EmailTime)
 		defer cancel()
-		return runs.TimeUp(ctx, Confirm(lettersWithin(ctx, c.Mail), list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
+		return runs.TimeUp(ctx, Confirm(footed(lettersWithin(ctx, c.Mail), c.Foot), list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
 			letter.LeaveAt(c.Site, list.ID, key)))
 	})
 	var broke *safe.Panic
@@ -97,6 +104,9 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 			return c.claim(claimed, now).Keep(true, func() error { return c.Store.EntrySent(entry.ID) })
 		},
 		func() (int, error) {
+			if c.Failed != nil {
+				c.Failed(entry.Email, err)
+			}
 			// No try will change a clear no.
 			if runs.Result(err).Is == runs.Refused {
 				return 1, c.claim(claimed, now).Keep(true, func() error { return c.Store.EntrySent(entry.ID) })

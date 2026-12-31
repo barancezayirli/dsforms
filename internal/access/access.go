@@ -22,6 +22,9 @@ type Accounts struct {
 	// Work counts what is done in the background. Set it before use; nil
 	// counts nothing.
 	Work *underway.Work
+	// Clock says what time it is, for what is made and what has run out; nil is the computer's.
+	// Set it before use.
+	Clock func() time.Time
 
 	db *sql.DB
 
@@ -37,6 +40,16 @@ type Accounts struct {
 func In(db *sql.DB) *Accounts {
 	return &Accounts{db: db, uses: &underway.Gathered[string, time.Time]{}}
 }
+
+func (s *Accounts) now() time.Time {
+	if s.Clock != nil {
+		return s.Clock()
+	}
+	return time.Now()
+}
+
+// moment is now as it is stored, to stand beside a time in a statement.
+func (s *Accounts) moment() string { return dbconn.Timestamp(s.now()) }
 
 // conn is what the queries of this package go through.
 func (s *Accounts) conn() *dbconn.DB { return dbconn.Queued(s.db) }

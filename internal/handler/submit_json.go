@@ -29,8 +29,8 @@ type badField struct {
 
 func (b *badField) Error() string { return "a field in JSON " + b.what }
 
-// saysJSON says whether a post says that it is JSON.
-func saysJSON(r *http.Request) bool {
+// SaysJSON says whether a post says that it is JSON.
+func SaysJSON(r *http.Request) bool {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	return err == nil && kind == "application/json"
 }

@@ -62,6 +62,12 @@ const (
 // name, the account and the mark of its password.
 const passCookie = "formward_pass"
 
+// passLife is how long it is kept, and KnownBrowserDays the same in days.
+const (
+	passLife         = auth.SessionLife
+	KnownBrowserDays = int(passLife / (24 * time.Hour))
+)
+
 var _ handler.SignInRules = (*Accounts)(nil)
 
 // count is one count that a wrong password is added to.
@@ -157,7 +163,7 @@ func (a *Accounts) SignedIn(w http.ResponseWriter, r *http.Request, u access.Use
 	if own, ok := a.fromCookie(r, passCookie, 3); ok && a.holds(own, u) {
 		name = own[0]
 	}
-	a.cookie(w, passCookie, auth.SessionLife, name, u.ID, a.mark(u))
+	a.cookie(w, passCookie, passLife, name, u.ID, a.mark(u))
 }
 
 // mayAsk takes one email off what may be asked, of a kind, by this place and for this

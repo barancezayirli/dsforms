@@ -1,0 +1,13 @@
+Write to everyone
+Secretname launch
+Subject
+Text
+You can use {{name}}, {{email}} and {{position}}.
+Where can people write to you?
+It stands at the end of every email to a waitlist, and of the one that confirms a sign-up, next to the link to leave it. The law asks for it.
+Postal address
+Type the address people can write to.
+Send to 2 people
+It goes on after you leave this page.
+Sent before
+Nothing sent yet.

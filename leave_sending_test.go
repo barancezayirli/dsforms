@@ -234,6 +234,7 @@ func TestASendingThatGoesOnLeavesOutWhoLeft(t *testing.T) { // ACT-AC45
 			}})
 			l.writesToAll("News")
 			worker := l.worker(5)
+			later := byItsOwnClock(worker)
 			if failed {
 				inARow(t, 1, worker.RunOnce)
 			}
@@ -245,6 +246,7 @@ func TestASendingThatGoesOnLeavesOutWhoLeft(t *testing.T) { // ACT-AC45
 			if !failed {
 				worker = l.worker(5)
 			}
+			later()
 			inARow(t, 3, worker.RunOnce)
 			for who, want := range map[string]int{"p1@example.com": 1, "p2@example.com": 0, "p3@example.com": 1} {
 				l.got("ACT-AC45 "+name, who, want)

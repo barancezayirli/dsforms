@@ -22,6 +22,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/legal"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -35,7 +36,7 @@ import (
 type Store interface {
 	FreeOneOwned(userID string) (string, error)
 	WithEachPlan(organization string) (plan.InForce, []plan.InForce, error)
-	SignUp(email, password, terms string, until time.Time) (access.User, string, error)
+	SignUp(email, password, terms string, until time.Time, as ...service.Counted) (access.User, string, error)
 	Verify(link string) (access.User, error)
 	SetPasswordByLink(link, password string) (access.User, error)
 	SetEmailByLink(link string) (access.User, string, error)
@@ -57,7 +58,9 @@ type Store interface {
 	// FirstPlan is the plan of who is new, without which nobody signs up.
 	FirstPlan() (service.Plan, error)
 	// LastUsed is where whoever leaves an organization is led.
-	LastUsed(userID string) (string, error)
+	LastUsed(userID string, preferred ...service.Role) (string, error)
+	// OnSale is what can be chosen now.
+	OnSale() ([]service.Plan, []service.Extra, error)
 
 	NoticeAddress(organization, key string) (service.NoticeAddress, error)
 	NoticeAddresses(organization string, keys []string) (map[string]service.NoticeAddress, error)
@@ -71,13 +74,19 @@ type Store interface {
 	InvitesTo(userID string) ([]service.Invite, error)
 	Join(secret, userID string) (service.Membership, error)
 	JoinInvited(id, userID string) (service.Membership, error)
-	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
+	JoinAnew(secret, password, terms string, as ...service.Counted) (access.User, service.Membership, error)
 	DeclineInvite(id, userID string) error
 	MembershipsOf(userID string) ([]service.Membership, error)
+	Members(organization string) ([]service.Membership, error)
+	Suspended(organization string) (service.Suspension, error)
 
 	OnlyOwnerOf(userID string) ([]service.Organization, error)
 	AddressesOf(organization, userID string) ([]string, error)
 	DeleteAccount(u access.User) error
+
+	ToldOfTerms(userID, version string) (accepted bool, told time.Time, err error)
+	AcceptedTerms(userID string) (service.Terms, error)
+	AcceptTerms(userID, version string) error
 }
 
 // Mailer sends an email.
@@ -95,8 +104,8 @@ type Options struct {
 	SecretKey string
 	BaseURL   string // the address every link is made of
 
-	TermsURL, PrivacyURL string
-	Terms                string // which version of both somebody accepts
+	Terms string       // which version of the terms somebody accepts
+	Texts []legal.Page // the legal texts of now, the terms first: asked for again once they change, and sent to whoever is new
 
 	// Left takes the address of somebody who deleted their account off the forms of the
 	// organizations they were in, behind the answer.
@@ -110,6 +119,21 @@ type Options struct {
 	Make    func(id string) error // makes the database of a new organization
 
 	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now
+
+	// Counted is what is known of whoever makes an account with a request, for the count of
+	// use. nil is nothing.
+	Counted func(*http.Request) service.Counted
+
+	// Agents lists the agents that run the service for this person: none but its owner's. nil is none.
+	Agents func(userID string) ([]access.OAuthGrant, error)
+}
+
+// visitCounted is what is known of whoever makes an account with this request.
+func (a *Accounts) visitCounted(r *http.Request) []service.Counted {
+	if a.Options.Counted == nil {
+		return nil
+	}
+	return []service.Counted{a.Options.Counted(r)}
 }
 
 // Accounts answers the pages.
@@ -118,6 +142,10 @@ type Accounts struct {
 	// root is what stands before /admin in the addresses these pages lead to: they are
 	// below no organization.
 	root string
+
+	// agreed holds, by the id of a person, the version of the terms that they are known to have
+	// accepted (terms.go).
+	agreed sync.Map
 
 	// emails and places count wrong passwords.
 	emails, places *ratelimit.LoginGuard
@@ -242,6 +270,7 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open := handler.Open(r, signedInToNothing)
 		open.Get("/signup", a.signUpPage)
 		open.Post("/signup", a.createAccount)
+		open.Post(termsPage, a.acceptTerms)
 		open.Get("/forgot", a.forgotPage)
 		open.Post("/forgot", a.forgot)
 		open.Get("/verify", a.waitingPage)

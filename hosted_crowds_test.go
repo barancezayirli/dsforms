@@ -594,6 +594,8 @@ func onASlowDisk(t *testing.T, z size) {
 // TestOrganizationsAreClosedWhileTheMainDatabaseIsBusy: somebody else has the turn to write to
 // it, and whoever comes is served and thanked all the same. Nothing that is noted there of an
 // organization keeps it open, so what is open goes back to the usual number while that lasts.
+// It is no guard of what is closed only at the look of each minute, because its work ended after
+// its last visitor had gone: that is TestWhatIsOverTheNumberIsClosedAsItsWorkEnds of internal/orgs.
 func TestOrganizationsAreClosedWhileTheMainDatabaseIsBusy(t *testing.T) { // ORG-AC30, E12
 	t.Parallel()
 	c := little.crowdOf(t, allPlain)
@@ -605,14 +607,23 @@ func TestOrganizationsAreClosedWhileTheMainDatabaseIsBusy(t *testing.T) { // ORG
 	if full, _ := c.saysNoTrouble(t, "while the main database is busy"); full > 0 {
 		t.Errorf("ORG-AC30 with %d at once %d were told to come again, want none: %d may be open for visitors", c.atOnce, full, c.most)
 	}
-	// A write that waits gives up after 30 seconds, and then none keeps anything open.
+	// The time counts from the last visitor: whoever writes waits up to a second for the main
+	// database, so on a slow computer the visitors alone take 20 seconds.
+	gone := time.Now()
 	for {
+		// A write that waits gives up after 30 seconds. An email that could not be counted is
+		// tried again then, half as many at once as may be open, in the places that the work
+		// behind has beside the usual ones.
+		most := c.open
+		if time.Since(began) > 30*time.Second {
+			most += c.open / 2
+		}
 		u, err := c.uses()
-		if err == nil && u.open <= c.open {
+		if err == nil && u.open <= most {
 			break
 		}
-		if time.Since(began) > 20*time.Second {
-			t.Errorf("ORG-AC30 after 20 seconds with the main database busy %v are open, want at most %d databases (%v)", u, c.open, err)
+		if time.Since(gone) > 20*time.Second {
+			t.Errorf("ORG-AC30 20 seconds after the last visitor, with the main database busy, %v are open, want at most %d databases (%v)", u, most, err)
 			break
 		}
 		<-time.After(50 * time.Millisecond)

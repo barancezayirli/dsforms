@@ -191,7 +191,7 @@ var notInTheFile = map[string]string{
 	"waitlist_entries.confirm_owed": onItsWay, "waitlist_entries.send_tries": onItsWay, "waitlist_entries.sending_until": onItsWay,
 	"waitlist_entries.leave_key": "whoever has it takes that person off the list",
 	"waitlist_left.waitlist_id":  ofRemoved, "waitlist_left.person": ofRemoved, "waitlist_left.left_at": ofRemoved,
-	"waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",
+	"deliveries.waits_until": "when a sender next tries an email, which it needs only while one waits", "waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",
 	"settings.name": ofThePage, "settings.value": ofThePage,
 	"tally.month": "what the plan counted, on the plan's page", "tally.accepted": "as the month", "tally.held": "as the month",
 }
@@ -199,7 +199,10 @@ var notInTheFile = map[string]string{
 // ofTheMain are the tables of the main database that say something of an organization: where it
 // stands in the file, or why it doesn't.
 var ofTheMain = map[string]string{
-	"organizations": "in the file: about.txt", "members": "in the file: members.csv",
+	"daily":                 "numbers of days, by which misuse of the service is looked for; they go after 62",
+	"counted_organizations": "whether its first form and message were counted; both are in the file themselves",
+	"paid_checks":           "what the service has to do: it compares each night what was paid",
+	"organizations":         "in the file: about.txt", "members": "in the file: members.csv",
 	"invites": "whoever is invited is no member yet, and a link of an invite lets somebody in", "leavers": "an address of who is no member any more",
 	"former_emails": "an address that somebody has no more, which is theirs", "notice_addresses": "which address said yes; the address itself is in forms.csv",
 	"addresses": "the ids of forms and waitlists, which are in their files", "exceptions": "of the plan", "subscription_extras": "of the plan", "usage": "of the plan",

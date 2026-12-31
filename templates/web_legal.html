@@ -1,0 +1,14 @@
+{{template "web-start" (dict "AssetVer" .AssetVer "Site" .Site "Path" .Page.Path "Title" .Page.Title "Description" .Page.Summary)}}
+<div class="web-legal">
+  <nav aria-label="Legal pages">
+    {{- range .Pages}}
+    <a href="{{.Path}}"{{if eq .Path $.Page.Path}} aria-current="page"{{end}}>{{.Title}}</a>
+    {{- end}}
+  </nav>
+  <article>
+    <h1>{{.Page.Title}}</h1>
+    <p>From {{.Page.Day}}</p>
+    {{.Page.HTML}}
+  </article>
+</div>
+{{template "web-end" (dict "CTA" false)}}

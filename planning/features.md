@@ -31,7 +31,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 ### Waitlists
 - **F15** Waitlists: collect signups by email, each with a position; joining twice returns the same position. Remove a signup.
 - **F16** Confirmation email: write what each new signup receives, with their name, email and position filled in.
-- **F17** Broadcast: email everyone on a waitlist, watch sent, pending and failed, and have it retry and resume after a restart.
+- **F17** Broadcast: email everyone on a waitlist, watch sent, pending and failed, and have it retry and resume after a restart. Each email names a postal address, which the hosted service asks for.
 
 ### Running it
 - **F18** Users: add and remove people who can sign in, and change your own password, which signs out every device; a warning shows while the default password is in use.
@@ -87,10 +87,10 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 - **F50** Skill, forms built by an agent: describe a form and get it with its actions and freebie set up. (FW-11)
 
 ### Phase 6: ready to launch
-- **F51** Website: what Formward is, plans, self-hosted beside hosted. (FW-1) · screens: landing, pricing, self-hosted or hosted
+- **F51** Website: what Formward is, plans, self-hosted beside hosted. (FW-1, hosted only) · screens: landing, pricing, self-hosted or hosted
 - **F52** Legal pages: terms, privacy, acceptable use and, if needed, cookies, for the hosted service, linked from the website and the app. (FW-8, hosted only) · screens: one layout for all
-- **F53** Analytics: the service owner sees how people find and use the hosted version, never what is in a submission; a self-hosted install sends nothing unless its owner turns that on. (FW-7) · screens: a setting for self-hosted
-- **F54** Running the service from an agent: only the service owner can find, suspend, restore and delete accounts, create and change plans, see how the service is doing and stop misuse, with every action logged and a confirmation before anything is deleted or charged. (FW-9, hosted only) · screens: what a suspended organization sees
+- **F53** Analytics: the service owner sees how people find and use the hosted version, never what is in a submission; a self-hosted install sends nothing unless its owner turns that on, and then a few numbers a week. (FW-7) · screens: a setting for self-hosted
+- **F54** Running the service from an agent: only the service owner can find, suspend and restore organizations, give one other limits, see how the service is doing and stop misuse, with every action logged. Deleting needs a person's yes on a page. Plans and prices are made in Stripe (owner, 2026-12-30). Each night what was paid is compared with what each organization has. (FW-9, hosted only) · screens: what a suspended organization sees
 
 ### After launch
 - **F55** Lifetime deal: redeem a code for a plan that does not expire. (FW-6, hosted only) `[later]` (owner, 2026-12-21) · screens: redeem a code

@@ -1,0 +1,95 @@
+{{template "web-start" (dict "AssetVer" .AssetVer "Site" .Site "Path" "/" "Title" "Forms for your website" "Description" "Point any HTML form at Formward. It keeps your messages, holds the spam, and passes the real ones on to the tools you use.")}}
+<section class="web-hero">
+  <div>
+    <h1>Your website's forms, taken care of</h1>
+    <div>
+      <p>Point any HTML form at Formward. It keeps your messages, holds the spam, and passes the real ones on to the tools you use.</p>
+      <div class="cluster">
+        <a class="btn btn-primary" href="/signup">Start free</a>
+        <a class="btn btn-secondary" href="/self-hosting">Host it yourself</a>
+      </div>
+    </div>
+  </div>
+  <picture class="web-shot">
+    <source srcset="/static/web/message-phone-dark.webp?v={{.AssetVer}}" media="screen and (max-width: 640px) and (prefers-color-scheme: dark)" width="390" height="920">
+    <source srcset="/static/web/message-phone-light.webp?v={{.AssetVer}}" media="(max-width: 640px)" width="390" height="920">
+    <source srcset="/static/web/message-dark.webp?v={{.AssetVer}}" media="screen and (prefers-color-scheme: dark)" width="1440" height="900">
+    <img src="/static/web/message-light.webp?v={{.AssetVer}}" alt="A message open in Formward, with its tags and what happened after it arrived" width="1440" height="900">
+  </picture>
+</section>
+<section class="web-sec web-split">
+  <div>
+    <h2>You change one line</h2>
+    <p>Keep your own HTML and your own design. No script, no plugin. No HTML yet? Paste a ready-made form instead.</p>
+  </div>
+  {{template "code" (dict "Wrap" true "Still" true "Text" `<form method="POST"
+  action="` "Now" "https://forms.example.com/f/quote" "Then" `">
+  <input name="email" type="email">
+  <textarea name="message"></textarea>
+  <button>Send</button>
+</form>`)}}
+</section>
+<section class="web-sec web-split web-split-flip">
+  <div>
+    <h2>Then it goes where you work</h2>
+    <p>Save the person in Twenty, post to Slack, call your own webhook, send your price list. You choose the steps, and each message shows what ran. If one fails, you try it again.</p>
+  </div>
+  <picture>
+    <source srcset="/static/web/actions-phone-dark.webp?v={{.AssetVer}}" media="screen and (max-width: 640px) and (prefers-color-scheme: dark)" width="354" height="750">
+    <source srcset="/static/web/actions-phone-light.webp?v={{.AssetVer}}" media="(max-width: 640px)" width="354" height="750">
+    <source srcset="/static/web/actions-dark.webp?v={{.AssetVer}}" media="screen and (prefers-color-scheme: dark)">
+    <img class="web-crop" src="/static/web/actions-light.webp?v={{.AssetVer}}" alt="The steps that run after a submit" width="680" height="466" loading="lazy">
+  </picture>
+</section>
+<section class="web-sec web-split">
+  <div>
+    <h2>Spam is held where you can check it</h2>
+    <p>You see why each message was held. A real customer in there is one press away from your inbox. The rest is deleted by itself.</p>
+  </div>
+  <picture>
+    <source srcset="/static/web/held-dark.webp?v={{.AssetVer}}" media="screen and (prefers-color-scheme: dark)">
+    <img class="web-crop" src="/static/web/held-light.webp?v={{.AssetVer}}" alt="A held message, with the reasons it was held" width="393" height="531" loading="lazy">
+  </picture>
+</section>
+<section class="web-sec">
+  <h2>And your agent can do the routine</h2>
+  <p>Connect your own agent. You choose what it may do and which forms it sees, and you can take it back at any time.</p>
+  <div class="web-lists">
+    <div>
+      <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-shield-check"/></svg></span>
+      <h3>Clear the spam</h3>
+      <p>It goes through what is held, suggests rules and says why. You agree, or not.</p>
+    </div>
+    <div>
+      <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-list-numbers"/></svg></span>
+      <h3>Sort what came in</h3>
+      <p>It tags each message, and the tag can start an action, like a post to your sales channel.</p>
+    </div>
+    <div>
+      <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-plus-circle"/></svg></span>
+      <h3>Set up a form</h3>
+      <p>Say what you need. You get the form, its steps and its freebie, and you approve each new place.</p>
+    </div>
+  </div>
+</section>
+<section class="web-sec">
+  <h2>Also in there</h2>
+  <div class="web-lists">
+    <div>
+      <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-users-three"/></svg></span>
+      <h3>Waitlists</h3>
+      <p>Each person gets a position, your confirmation email if you write one, and your news when you launch.</p>
+    </div>
+    <div>
+      <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-gift"/></svg></span>
+      <h3>Freebies</h3>
+      <p>A price list or a guide for whoever fills in the form, on the page and by email.</p>
+    </div>
+    <div>
+      <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-database"/></svg></span>
+      <h3>Your data stays yours</h3>
+      <p>Export it at any time, or run all of it on your own server.</p>
+    </div>
+  </div>
+</section>
+{{template "web-end" (dict "CTA" true)}}

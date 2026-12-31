@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 )
@@ -48,8 +49,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base, runner mcpserver.Runn
 	// with different shapes.
 	limiter := ratelimit.Running(mcpRateBurst, mcpRatePerMinute, time.Now, d.work)
 
-	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
-	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
+	guard := tokenGuard(d.work)
 
 	// Tokens and people are where the sign-in is: in the data file on an install, in
 	// the main database for an organization of the hosted service.
@@ -153,6 +153,40 @@ type tokenStore interface {
 	TouchAPITokenLater(id string)
 }
 
+// errLockedOut and errTokenRanOut are two ends of lookUp; store.ErrNotFound and errTokensUnread are the others.
+var (
+	errLockedOut   = errors.New("too many unknown tokens from there")
+	errTokenRanOut = errors.New("the token has run out")
+)
+
+// lookUp reads the token that a request from there carries. Where it is locked out, nothing is looked for.
+// An unknown token counts against it, unless ranOut, which may be nil, says that the token is there and has
+// run out. Why the tokens can't be read goes to the log, under at, and not to whoever asks.
+func lookUp(st tokenStore, guard *ratelimit.LoginGuard, from, raw, at string, ranOut func() (bool, error)) (access.APIToken, error) {
+	if guard.IsLocked(from) {
+		return access.APIToken{}, errLockedOut
+	}
+	tok, err := st.GetAPIToken(raw)
+	ended := false
+	if errors.Is(err, store.ErrNotFound) && ranOut != nil {
+		var unread error
+		if ended, unread = ranOut(); unread != nil {
+			err = unread
+		}
+	}
+	switch {
+	case err == nil:
+		return tok, nil
+	case ended:
+		return access.APIToken{}, errTokenRanOut
+	case errors.Is(err, store.ErrNotFound):
+		guard.RecordFailure(from)
+		return access.APIToken{}, store.ErrNotFound
+	}
+	log.Printf("%s: verifying a token: %v", at, err)
+	return access.APIToken{}, errTokensUnread
+}
+
 // bearerOnly lets in who presents a token that verify knows, and answers everybody else.
 func bearerOnly(resourceMetadata string, verify mcpauth.TokenVerifier) chi.Middlewares {
 	return chi.Middlewares{
@@ -164,6 +198,14 @@ func bearerOnly(resourceMetadata string, verify mcpauth.TokenVerifier) chi.Middl
 			// expiry, whatever the database says.
 			AllowMissingExpiration: true,
 		}),
+		func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if c, ok := w.(*challengeWriter); ok {
+					c.letIn = true
+				}
+				next.ServeHTTP(w, r)
+			})
+		},
 	}
 }
 
@@ -198,6 +240,8 @@ type challengeWriter struct {
 	http.ResponseWriter
 	challenge   string
 	wroteHeader bool
+	// letIn says that the token was checked and taken: what is answered then is the tools' own.
+	letIn bool
 }
 
 // Unwrap lets noHurry reach the connection.
@@ -206,8 +250,13 @@ func (c *challengeWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter
 func (c *challengeWriter) WriteHeader(status int) {
 	if !c.wroteHeader {
 		c.wroteHeader = true
-		if status == http.StatusUnauthorized {
+		switch {
+		case status == http.StatusUnauthorized:
 			c.Header().Set("WWW-Authenticate", c.challenge)
+		case status == http.StatusInternalServerError && !c.letIn:
+			// The library has no other answer for a check that could not be made.
+			status = http.StatusServiceUnavailable
+			c.Header().Set("Retry-After", auth.RetryAfter)
 		}
 	}
 	c.ResponseWriter.WriteHeader(status)
@@ -233,7 +282,14 @@ const (
 	mcpTokenLockout     = 15 * time.Minute
 )
 
-// errTokensUnread answers 500. The library writes the text of the error into the
+// tokenGuard counts the unknown tokens from one place, at an address for agents.
+func tokenGuard(work *underway.Work) *ratelimit.LoginGuard {
+	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
+	guard.StartCleanup(work, 30*time.Minute, 30*time.Minute)
+	return guard
+}
+
+// errTokensUnread answers 503, and whoever asks comes again (bearerOnly). The library writes the text of the error into the
 // answer, so it holds nothing of what went wrong.
 var errTokensUnread = errors.New("internal error")
 
@@ -257,11 +313,7 @@ var errTokensUnread = errors.New("internal error")
 func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userID string) (roles.Who, error)) mcpauth.TokenVerifier {
 	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
 		ip := handler.CountedAs(r)
-		if guard.IsLocked(ip) {
-			return nil, mcpauth.ErrInvalidToken
-		}
-
-		tok, err := st.GetAPIToken(token)
+		tok, err := lookUp(st, guard, ip, token, "mcp", nil)
 		if err != nil {
 			// Only a credential that does not match counts against the lockout.
 			// A database failure is not a bad token, and counting it made ten
@@ -271,12 +323,10 @@ func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userI
 			//
 			// Nor is it called invalid: an app may throw away a good token that
 			// is. It is the same for every token, so a guesser learns nothing.
-			if errors.Is(err, store.ErrNotFound) {
-				guard.RecordFailure(ip)
-				return nil, mcpauth.ErrInvalidToken
+			if errors.Is(err, errTokensUnread) {
+				return nil, errTokensUnread
 			}
-			log.Printf("mcp: verifying a token: %v", err)
-			return nil, errTokensUnread
+			return nil, mcpauth.ErrInvalidToken
 		}
 		guard.RecordSuccess(ip)
 

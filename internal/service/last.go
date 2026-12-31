@@ -11,10 +11,20 @@ import (
 
 // LastUsed is the organization somebody used last, of those they are still in; when they
 // have used none of these, another of theirs. It is ErrNotFound for whoever is in none.
-func (m *Main) LastUsed(userID string) (organization string, err error) {
-	if err := m.db.QueryRow("SELECT organization_id FROM members WHERE user_id = ? ORDER BY used DESC, since, organization_id LIMIT 1",
-		userID).Scan(&organization); err != nil {
+// Those where their role is a preferred one come before the others, in the same order.
+func (m *Main) LastUsed(userID string, preferred ...Role) (organization string, err error) {
+	if err := m.db.QueryRow("SELECT organization_id FROM members WHERE user_id = ? ORDER BY role"+dbconn.InList+
+		" DESC, used DESC, since, organization_id LIMIT 1", userID, dbconn.List(preferred)).Scan(&organization); err != nil {
 		return "", fmt.Errorf("organization used last: %w", err)
+	}
+	return organization, nil
+}
+
+// LastUsedOpen is LastUsed of those that are not suspended. It is ErrNotFound where none of theirs is open.
+func (m *Main) LastUsedOpen(userID string) (organization string, err error) {
+	if err := m.db.QueryRow("SELECT m.organization_id FROM members m JOIN organizations o ON o.id = m.organization_id "+
+		"WHERE m.user_id = ? AND NOT "+isSuspended+" ORDER BY m.used DESC, m.since, m.organization_id LIMIT 1", userID).Scan(&organization); err != nil {
+		return "", fmt.Errorf("open organization used last: %w", err)
 	}
 	return organization, nil
 }

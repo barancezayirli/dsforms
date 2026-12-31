@@ -39,6 +39,7 @@ var Pages = []Page{
 	{File: "token_new.html"},
 	{File: "skills.html"},
 	{File: "backups.html"},
+	{File: "usage_data.html"},
 	{File: "role_no.html"},
 	// The hosted service's own, which an install never shows.
 	{File: "branding.html"},
@@ -57,6 +58,8 @@ var Pages = []Page{
 	{File: "ask.html"},
 	{File: "login.html", Bare: true},
 	{File: "oauth_consent.html", Bare: true},
+	{File: "service_approve.html", Bare: true},
+	{File: "service_delete.html", Bare: true},
 	{File: "success.html", Bare: true},
 	{File: "form_gone.html", Bare: true},
 	{File: "public_form.html", Bare: true},
@@ -66,9 +69,15 @@ var Pages = []Page{
 	{File: "500.html", Bare: true},
 	// The hosted service's own, which an install never shows.
 	{File: "signup.html", Bare: true},
+	{File: "terms.html", Bare: true},
 	{File: "forgot.html", Bare: true},
 	{File: "reset.html", Bare: true},
 	{File: "account_state.html", Bare: true},
 	{File: "organization_name.html", Bare: true},
 	{File: "invite.html", Bare: true},
+	{File: "web_home.html", Bare: true},
+	{File: "web_selfhost.html", Bare: true},
+	{File: "web_pricing.html", Bare: true},
+	{File: "web_legal.html", Bare: true},
+	{File: "web_dontcount.html", Bare: true},
 }

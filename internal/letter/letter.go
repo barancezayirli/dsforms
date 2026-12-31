@@ -4,6 +4,7 @@
 package letter
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
@@ -26,9 +27,20 @@ type Letter struct {
 	MoreItems string // what is left out of the list, right after it
 	Button    *Link
 	After     string // the quiet lines under the button
-	Foot      string // below the card
-	FootLink  *Link  // after the foot
-	Leave     string // the whole address at which its reader leaves a waitlist, or ends these emails, after all else; "" in any other email
+	// Long is a long text to read, after all else in the card: paragraphs parted by an empty
+	// line, a list as lines that begin with "- ". LongHeadings are the numbers of the paragraphs
+	// that are headings, the first being 0. LongOwn says that the words are our own or an
+	// owner's, so that an address in them can be clicked.
+	Long         string
+	LongHeadings []int
+	LongOwn      bool
+	Foot         string // below the card
+	FootLink     *Link  // after the foot
+	// Organization and Postal say who writes to a waitlist and where people can write to them, between
+	// the foot and the link to leave; "" is neither. A line of Postal ends with "\n".
+	Organization string
+	Postal       string
+	Leave        string // the whole address at which its reader leaves a waitlist, or ends these emails, after all else; "" in any other email
 
 	// MadeWith has our name stand at the very end, in an email to a visitor who may see it.
 	MadeWith bool
@@ -37,7 +49,25 @@ type Letter struct {
 
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
+	Theirs bool // the title, the subject and the body are what somebody else wrote
 	Ends   bool // Leave is where an address outside ends the emails about messages, which are no list
+}
+
+// Foot gives the foot of an email to a waitlist, whichever kind it is: who writes, as name says
+// (nil on an install, which has no name), and the postal address that postal gives, "" for none.
+// Both are read as each is now. An email whose foot can't be read is not to be sent without it.
+func Foot(name, postal func() (string, error)) func(*Letter) error {
+	return func(l *Letter) (err error) {
+		if name != nil {
+			if l.Organization, err = name(); err != nil {
+				return fmt.Errorf("the name of the organization: %w", err)
+			}
+		}
+		if l.Postal, err = postal(); err != nil {
+			return err
+		}
+		return nil
+	}
 }
 
 // Fact is one field and what was filled in.
@@ -205,11 +235,12 @@ func ForFreebie(brand, form, subject, body string, button Link, p Person) (strin
 	p.Name, p.noList = Name(p.Name), true
 	said := filled(subject, form, p)
 	return said, Letter{
+		Theirs: true,
 		Brand:  brand,
 		Title:  said,
 		Body:   fill(body, p),
 		Button: &button,
-		Foot:   "You get this because you filled in " + form,
+		Foot:   "You get this because you filled in " + Apart(form),
 	}
 }
 
@@ -233,9 +264,10 @@ func ForWaitlist(waitlist, subject, body string, p Person) (string, Letter) {
 	p.Name = Name(p.Name)
 	said := filled(subject, waitlist, p)
 	return said, Letter{
-		Brand: waitlist,
-		Title: said,
-		Body:  fill(body, p),
-		Foot:  "You get this because you joined " + waitlist,
+		Theirs: true,
+		Brand:  waitlist,
+		Title:  said,
+		Body:   fill(body, p),
+		Foot:   "You get this because you joined " + Apart(waitlist),
 	}
 }

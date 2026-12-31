@@ -6,6 +6,7 @@ import { pages, type PageEntry } from './support/pages.ts';
 import { readPage, themeOf } from './support/read.ts';
 import { seed, type Seeded } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
+import { inBothLooks } from './support/state.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 import { today } from './support/today.ts';
 import type { Locator, Page } from '@playwright/test';
@@ -110,15 +111,14 @@ test.describe('the frame around every page', () => {
       await expect(notice).toBeInViewport();
       await expect(page.getByText('The default password is still in use.')).toBeVisible();
       expect((await readPage(page)).outOfReach, 'what the notice covers').toEqual([]);
-      await page.evaluate(() => scrollTo(0, 0));
+      await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
 
       for (const size of [phone, wide]) {
         await page.setViewportSize(size);
         await openMenu(page);
-        for (const colorScheme of ['dark', 'light'] as const) {
-          await page.emulateMedia({ colorScheme });
+        await inBothLooks(page, async () => {
           await expectAccessible(page, { except: 'main' });
-        }
+        });
       }
     });
 

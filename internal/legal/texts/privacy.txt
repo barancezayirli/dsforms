@@ -1,0 +1,106 @@
+title: Privacy
+version: 2027-01-15
+from: 2027-01-15
+changed: The first version.
+
+This page says what we know about you, why, who else gets it and when it goes. **You don't have to agree to it: it is here so that you know.**
+
+{{.Name}}, {{.Kind}}, runs Formward at {{.Site}} and is in charge of your data. For anything about it write to {{.Contact}}, or by post to {{.Address}}.
+
+Did you write to somebody through a form on their website? Then **that website** decides about your message, and we only keep it for them. Ask them first. If you don't know who they are, or they don't answer, write to us and we will help. More about that: [Who is responsible for the data](/data).
+
+## What we keep about you
+**When you have an account:**
+
+- your email address and your password. If you change your address while you are in an organization, we keep the former one until your account or that organization is deleted. The password is kept in a form that nobody can read back
+- which organizations you are in, your role, and who was invited
+- when you signed in and until when that holds, and the access tokens and apps you connected, with when they were last used and the internet address an app registered from
+- which version of the terms you agreed to, and when
+
+We need this to give you what you signed up for. Without an email address and a password there is no account.
+
+**When somebody invites you, or wants a form's messages sent to you:** your email address, and whether you said yes or no. An invite goes once you answered it or it was taken back. The rest stays as long as the organization is there, so that we don't ask you again by ourselves for this organization after a no. If you have an account and delete it, that goes too.
+
+**When you pay:** what you chose and what was paid, and the kind of card with its last four digits. The full card number goes to Stripe alone; we never see it. We need this for the contract with you, and the law asks for some of it.
+
+**When you write to us:** your email and our answer, so that we can help you.
+
+**To keep the service safe:** internet addresses, counted for a short time in memory, for limits on wrong passwords and on too many requests. This is in our interest and yours: without it anybody could try passwords without end. We also keep a scrambled mark of an email address that refused an email, for up to {{.MarkDays}} days, to find misuse.
+
+{{if .Counts}}
+## How we count visits
+We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country and often the region or city, and what kind of browser and device you have.
+
+To tell two visitors of one day apart, we make a number out of your internet address, **with its last part cut off,** and the kind of browser. The next day it is another number. We set no cookie for it, load no script for it, and follow nobody to other websites. What happens inside a form, a message or the pages of your organization isn't counted.
+
+When you sign up, we keep that day's number with your account. So we see the way from a first visit to the steps after it: that an account began, made its first form, got its first message, or started, changed or ended a plan. Your name, your email address and what you write are never part of it. When you delete your account, the number goes from it.
+
+The counting runs on a server of ours, with a program called OpenPanel. We do it to make Formward better, which is our interest. **You can say no:** [Don't count my visits](/privacy/dont-count). A browser that asks websites not to track it isn't counted either. If you sign up that way, the steps after it aren't counted either. To stop counting the steps of an account you already have, write to {{.Contact}}.
+{{end}}
+## A Formward on your own server
+A Formward that runs on somebody's own server tells us once a week, only if its owner turned that on, its version, how many forms and messages it has and which features are on. We don't keep the address it came from.
+
+## What we keep for you
+Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from. With it go your notes, tags, rules and files, and what happened after each message. When something sent through a form is held, dropped or refused, a line in our logs can have the internet address it came from, so that misuse can be stopped.
+
+The postal address you give for emails to your waitlist. From then on it stands at the foot of each of them, and of the ones that confirm a sign-up, so everybody who gets one can read it.
+
+Each organization has a database of its own. We do with it only what Formward does for you.
+
+People at our side look into it only when you ask for help with it, when we have to look at a report of misuse, or when the law makes us.
+
+## Cookies
+We set only cookies that a page needs to work, and none for advertising:
+
+- one keeps you signed in, for {{.SessionDays}} days
+- one shows a short note on the next page, such as "Saved."
+- one remembers that you wait for the email with your link, for {{.VerifyHours}} hours, one that you opened an invite, for {{.InviteDays}} days, and one where you were when an app asked to be let in, or which plan you chose on our website, for {{.QuestionHours}} hours
+- one remembers, for {{.UsedLinkMinutes}} minutes, that you used a link from an email
+- one remembers a browser that signed in before, for {{.KnownBrowserDays}} days, so that somebody else's wrong passwords don't lock you out
+- one says "don't count my visits", if you asked for that
+
+Your browser also remembers whether you folded the menu.
+
+## Who else gets data
+We don't sell data, and we give it to nobody for advertising. These companies help us run Formward and get only what they need for it:
+
+{{range .Helpers}}- **{{.Name}}** ({{.Place}}): {{.For}}
+{{end}}
+Stripe and its company Link also decide about payment data on their own, since they are the seller: [their privacy page](https://stripe.com/privacy).
+
+If you or your organization connect something, such as Twenty, Slack, Discord, your own webhook or an agent, we send there what you chose. What happens with it there is between you and them.
+
+We also give data to an authority or a court when the law makes us. If we may, we tell you before.
+
+**Your data can be kept and worked on in another country than yours,** where other laws apply and authorities may ask for it. We choose companies that promise in writing to protect it as we do.
+
+## How long we keep it
+- **Your account:** until you delete it. One whose email address was never confirmed goes by itself after its link has ended. When an account is deleted, its number can stay in our records. It leads to nobody. If we delete it and can't reach you about it by email, we keep your address and the reason for up to {{.LetterDays}} days, so that we can tell you.
+- **Messages and sign-ups:** until your organization deletes them. We don't delete them by age.
+- **Held as spam:** as many days as your plan says. **Over a limit:** one month.
+- **A finished export:** {{.ExportDays}} days.
+- **An organization that is deleted:** at once out of reach, and gone from our databases as soon as its payments are closed, usually the same day. We keep a number that says it was deleted. If we delete it and can't reach you about it by email, we keep your address, the name and the reason for up to {{.LetterDays}} days, so that we can tell you.
+- **What was paid:** as long as tax law asks for it. Most of that is at Stripe.
+- **Our copies for emergencies:** about {{.BackupDays}} days, as long as a newer copy is made every day. What you delete is still in them for that long, and we use them only to put the service back. If we put one back for an organization, what it had just before is kept aside for no longer than that, too.
+- **Lines in our logs:** {{.LogDays}} days.
+{{if .Counts}}- **Visits:** {{.VisitDays}} days.
+{{end}}
+## Your rights
+You can ask us what we have about you and get a copy, have something wrong put right, have it deleted, take it along, ask us to stop using it for a while, and say no to what we do in our own interest. If you once said yes to something, you can take that back.
+
+Much of it you can do in Formward yourself: change your address, export, delete. For the rest write to {{.Contact}}. It costs nothing. We answer within 30 days, and may first ask for something that shows it is you.
+
+No computer makes decisions about you here that have legal weight. The spam filter does sort messages by itself, and people can look at what it held, as far as their plan goes. What fills in the hidden trap field of a form is dropped.
+
+**If you aren't happy with us,** tell us, and we will say within 30 days what we did about it. You can also go to the authority for privacy where you live or where we are, at any time and without asking us first.
+
+## How we keep it safe
+Everything travels encrypted between your browser and us. Passwords, sign-ins and access tokens are kept so that they can't be read back. Each organization's messages are in a database apart from all others. Too many wrong tries are stopped.
+
+Nothing is ever perfectly safe. If data gets into the wrong hands and that could harm you, we tell you and the authorities as soon as we can, with what happened and what you can do.
+
+## Children
+Formward is made for people who run a website, not for children. If you think that a child has an account, write to us and we will delete it.
+
+## Changes
+If this page changes in a way that matters, we email everybody with an account, at least {{.NoticeDays}} days before. When a new company helps us, we tell the owners of every organization, as long before, unless we have to replace one at once.

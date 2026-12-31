@@ -58,7 +58,7 @@ func listed(title, says, lead string, list []string, then string) email {
 // written is an email of the service: subject, title, what it says, its button and the
 // quiet lines under that.
 func written(subject, title, says, button, url, after string) email {
-	e := email{subject, letter.Letter{Brand: "Formward", Mark: true, Title: title, Intro: says, After: after,
+	e := email{letter.Line(subject), letter.Letter{Brand: "Formward", Mark: true, Title: title, Intro: says, After: after,
 		Foot: "Formward, a home for your website's forms."}}
 	if button != "" {
 		e.Button = &letter.Link{Text: button, URL: url}
@@ -67,9 +67,11 @@ func written(subject, title, says, button, url, after string) email {
 }
 
 func (a *Accounts) verifyEmail(link string) email {
-	return written("Verify your email", "Verify your email",
+	e := written("Verify your email", "Verify your email",
 		"Open this link to start with Formward. It works for 24 hours.", "Verify my email", a.at("/verify/"+link),
 		"You did not sign up? Then do nothing, and the account goes away.")
+	e.FootLink = &letter.Link{Text: "Terms", URL: a.at("/terms")}
+	return withTexts(e, a.terms())
 }
 
 func (a *Accounts) accountAlready(to string) email {
@@ -88,6 +90,14 @@ func (a *Accounts) newAddress(to, link string) email {
 	return written("Confirm your new address", "Confirm your new address",
 		"You asked to sign in to Formward with "+to+". The link works for 24 hours.", "Confirm this address", a.at("/address/"+link),
 		"You did not ask for this? Then do nothing, and nothing changes.")
+}
+
+// agentLetter is planning/design/batch-10/email.service.agent.
+func (a *Accounts) agentLetter(agent string, may []string) email {
+	e := written("An agent was let in", "An agent was let in", quoted(agent)+" can run the service from now on, as you. This is what it may do:",
+		"Open your account", a.at(a.root+"/admin/account"), "It was not you? Disconnect it on your account page, and choose a new password.")
+	e.Body = []letter.Span{{Text: strings.Join(may, "\n")}}
+	return e
 }
 
 // quoted is the name of an organization in an email: in quotes and set apart, so that it is

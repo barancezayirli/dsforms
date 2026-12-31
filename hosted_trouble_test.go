@@ -158,6 +158,9 @@ func asksInTrouble(t *testing.T, h *hosted) map[string]inTrouble {
 			func(a answer) bool { return a.status == http.StatusNotFound }},
 		"an old link": {2, func() answer { return mia.get(page) },
 			func(a answer) bool { return a.status == http.StatusFound && a.to == ben.root+page }},
+		// The website is for whoever is not signed in, and that is not known then (LCH-R1, E1 of phase 6).
+		"somebody signed in, at the address of the website": {1, func() answer { return mia.get("/") },
+			func(a answer) bool { return a.status == http.StatusFound && !strings.Contains(a.to, "/login") }},
 		"somebody who signs in": {2, func() answer {
 			v := newVisitor(t, h)
 			v.root = ben.root

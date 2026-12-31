@@ -1,0 +1,38 @@
+title: Acceptable use
+version: 2027-01-15
+from: 2027-01-15
+changed: The first version.
+
+These rules keep Formward safe for the people who fill in forms, and for everybody else who uses it. They are part of the [terms](/terms).
+
+## What a form may not be for
+- Taking passwords, card numbers, or codes for signing in elsewhere, or pretending to be somebody else to get at data.
+- Anything against the law, or that helps others to break it: fraud, threats, hate, goods and services that are forbidden, pictures that show the abuse of children.
+- Collecting details about somebody's health, beliefs, or other things that could badly hurt them if they got out, unless you have a good reason, the law allows it, and you told them.
+- Collecting data without saying who you are and what you use it for.
+- Files or links meant to harm a computer.
+
+## Writing to a waitlist
+A waitlist is for people who asked to hear from you.
+
+- **Everybody on it said yes, themselves.** Never put bought, found or guessed addresses in it.
+- Write about what they signed up for.
+- Say truly who you are. Every email has the name of your organization and a link to leave the list. An email to the whole list never goes out without your postal address. Don't hide them.
+- Whoever leaves stays out, unless they sign up again themselves.
+- Keep in mind how and when each person said yes: you may have to show it.
+
+## The service itself
+- Don't attack it, get around its limits, or look at what belongs to others. If you find a hole, tell us and give us time to close it, and we won't hold that against you.
+- Don't open many accounts to get more of the free plan.
+- Don't sell the use of our server on as your own. Running the program on your own server is fine: that's what its licence is for.
+
+## How we check
+We don't read along. The spam filter judges what comes in by itself, and says of each message it held why. You can add rules that block or allow. For the service as a whole we look at numbers, such as how much of a form's mail is held. **Formward never suspends anybody by itself:** we do, after looking at what happened.
+
+## Reporting a form
+**Write to {{.Contact}}** with the address of the form or the page and what is wrong with it. You don't need an account. If you leave us an address, we tell you that we got it, and later what we decided and why. If somebody is in danger, call the police first.
+
+We tell the organization what the report is about, but not who sent it, unless you allow it or the law makes us.
+
+## What happens then
+It depends on how bad it is and whether it happened before: we write and ask you to change it, close the organization for a while, or delete it. How that works, and how to object, stands in the [terms](/terms). If lives are at risk or children are harmed, we tell the police.

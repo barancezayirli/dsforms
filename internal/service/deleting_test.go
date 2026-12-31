@@ -167,6 +167,8 @@ func aParting(t *testing.T) *parting {
 	p.code = w.code(p.two, p.mia, client)
 	_, err = w.DB().Exec("INSERT INTO oauth_looks (client_id, user_id, until) VALUES (?, ?, '2099-01-01 00:00:00')", client, p.mia.ID)
 	w.must(err)
+	// As an agent that she let run the service leaves it: with a token, a code, a connected app and its question open.
+	w.lets(p.mia)
 	p.reset = w.link(p.mia.ID, service.ResetPassword, time.Hour)
 	p.change, err = w.CreateLink(service.Link{UserID: p.mia.ID, For: service.ChangeEmail, Email: herNext, Until: w.now.Add(time.Hour)})
 	w.must(err)
@@ -183,9 +185,21 @@ func aParting(t *testing.T) *parting {
 	if _, _, err = w.AskExport(p.one, p.mia.ID); err != nil {
 		t.Fatal(err)
 	}
+	w.must(second(w.Suspend(p.elsewhere, "Made up.", service.By{Person: p.mia.ID}))) // as whoever runs the service
 	w.must(w.KeepCheckout(p.one, service.Checkout{Key: "key-1", By: p.mia.ID, Plan: big, Prices: []string{"price_1"}, Page: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon.Add(time.Hour), Since: noon}))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: p.one, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{p.ada.ID, p.mia.ID}, false))
 	w.must(w.NotePayment(p.one, noon, []string{p.ada.ID, p.mia.ID}))
+	w.must(w.FirstFormMade(p.one)) // which gives her, who made it, a number
+	_, _, err = w.Tell(service.Telling{Subject: "zz-told", Text: "zz-told"})
+	w.must(err)
+	// A deletion of her account that was asked for, one that her agent asked for, and an email that is still to
+	// reach her of one.
+	q, err := w.AskDeletion(service.AskAccount, p.mia.ID, "Made up.", service.By{Person: p.ada.ID})
+	w.must(err)
+	_, err = w.AskDeletion(service.AskOrganization, p.elsewhere, "Made up.", service.By{Person: p.mia.ID})
+	w.must(err)
+	_, err = w.DB().Exec("INSERT INTO deletion_letters (asked, user_id, email, name, reason, at) VALUES (?, ?, ?, '', 'Made up.', '2027-03-01 00:00:00')", q.ID, p.mia.ID, herNow)
+	w.must(err)
 	return p
 }
 
@@ -319,27 +333,42 @@ var ofAPerson = map[string]string{
 	"email_links.user_id": goes, "email_links.email": goes,
 	"members.user_id": goes, "former_emails.user_id": goes, "former_emails.email": goes,
 	"api_tokens.user_id": goes, "oauth_auth_codes.user_id": goes, "oauth_grants.user_id": goes, "oauth_looks.user_id": goes,
-	"limit_emails.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
+	"owner_tokens.user_id": goes, "owner_auth_codes.user_id": goes, "owner_grants.user_id": goes, "owner_looks.user_id": goes,
+	"deletion_letters.user_id": goes, "deletion_letters.email": goes,
+	"deletions_asked.about":  "an id that leads to nobody: the page of the question stays closed",
+	"deletions_asked.person": "an id that leads to nobody: who had it asked for, who is no customer",
+	"service_log.about":      "an id that leads to nobody: what was done, or asked for, stays in the log (LCH-R13)",
+	"limit_emails.user_id":   goes, "announced_to.user_id": goes, "counted_accounts.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
 	"leavers.email":         goes, // once their address is off the forms, which the night sees to
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
 	"exports.user_id":       "an id that leads to nobody: the file stays for the owners that are left",
+	"service_log.person":    "an id that leads to nobody: what was done stays in the log, whoever is gone (LCH-R13)",
 	"checkouts.user_id":     "an id that leads to nobody: what was begun can still be paid, and is the owners' that are left. It goes once it is paid or over",
 }
 
 // ofNobody is every other column, which can hold neither.
 var ofNobody = map[string]string{
+	"paid_checks":           "organization_id looked due differs month told owed months",
+	"paid_night":            "id whole",
 	"missing_payments":      "organization_id subscription since invoice disputed confirm open_cents open_currency method tried refused_kind refused_brand refused_last4 refused_at refused_of seventh ending due",
 	"payment_emails":        "organization_id since claimed_until tries settled sent",
 	"addresses":             "id organization_id kind added_at gone",
+	"announced_before":      "kind name",
+	"announced_to":          "announcement claimed_until tries settled sent told_at",
+	"announcements":         "id kind subject text dropped",
 	"api_tokens":            "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",
 	"checkouts":             "organization_id key plan extras prices page url until since back",
 	"deleted_organizations": "id deleted_at",
+	"deletion_letters":      "id asked name reason at",                                  // the name of an organization, and why it went
+	"deletions_asked":       "id what reason agent asked_at until answered answered_at", // the reason is about what was to go, by whoever runs the service
 	"email_links":           "link_hash purpose until",
 	"emails_used":           "organization_id month emails",
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails twenty freebie own_name",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
+	"counted_accounts":      "number refused signed_up", // the number is made by chance or of a visit, and says nothing of who it is
+	"counted_organizations": "organization_id first_form first_message",
 	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due asked_at",
 	"former_emails":         "organization_id",
 	"invites":               "id organization_id role link_hash sent_at until",
@@ -354,10 +383,18 @@ var ofNobody = map[string]string{
 	"oauth_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at organization_id",
 	"oauth_looks":           "client_id until",
 	"oauth_refresh_tokens":  "token_hash grant_id expires_at used_at",
-	"organizations":         "id name plan made_at as_made to_make leaving_at",
+	"owner_tokens":          "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id for_none",
+	"owner_auth_codes":      "code_hash client_id redirect_uri code_challenge resource scopes form_ids expires_at used_at grant_id for_none",
+	"owner_clients":         "id name redirect_uris grant_types created_at place",
+	"owner_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at for_none",
+	"owner_looks":           "client_id until",
+	"owner_refresh_tokens":  "token_hash grant_id expires_at used_at",
+	"daily":                 "day what organization_id mark n",                                            // numbers of a day, and for an address that refused an email a number that can't be read back
+	"organizations":         "id name plan made_at as_made to_make leaving_at suspended_at suspended_why", // the reason is about the organization, by whoever runs the service
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale twenty freebie own_name",
 	"rounds":                "id done_at",
 	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed tried due", // the customer is the organization, and owed has sums by the invoices of Stripe
+	"service_log":           "at agent did ended",                                                                                 // ids and set words alone: TestTheLogHoldsNobodysWords
 	"sessions":              "token_hash created_at expires_at",
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization
@@ -536,4 +573,19 @@ func TestWhatComesInTheMomentOfDeleting(t *testing.T) { // PAY-AC38, PAY-AC39
 			}
 		})
 	}
+}
+
+// lets gives an account all that the agent of whoever runs the service is kept by.
+func (w *world) lets(u access.User) {
+	w.t.Helper()
+	owners := w.Agents
+	client, err := owners.CreateOAuthClient("Runner", []string{"http://127.0.0.1:9/callback"}, []string{"authorization_code"})
+	w.must(err)
+	asked := access.AuthCode{ClientID: client.ID, UserID: u.ID, RedirectURI: "http://127.0.0.1:9/callback", Scopes: []string{"look"}}
+	code, err := owners.CreateAuthCode(asked)
+	w.must(err)
+	_, err = owners.ExchangeAuthCode(code, func(access.AuthCode) bool { return true })
+	w.must(err)
+	w.must(second(owners.CreateAuthCode(asked)))
+	w.must(access.LookedAt(owners, client.ID, u.ID, w.now.Add(time.Hour)))
 }

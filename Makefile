@@ -62,11 +62,12 @@ e2e: e2e-deps
 	cd e2e && npx playwright test $(E2E_ARGS)
 
 # The browser tests a branch needs since BASE: every one, only the changed specs, or none.
+# The "/" before a spec has Playwright take that one, and none whose name only ends the same.
 e2e-changed:
 	@scope=$$(.claude/workflow/scripts/wf e2e-scope --base "$(BASE)") || exit 1; \
 	case "$$scope" in \
 	all) $(MAKE) e2e ;; \
-	specs*) $(MAKE) e2e E2E_ARGS="$$(printf '%s\n' "$$scope" | sed 1d | tr '\n' ' ')$(E2E_ARGS)" ;; \
+	specs*) $(MAKE) e2e E2E_ARGS="$$(printf '%s\n' "$$scope" | sed -e 1d -e 's|^|/|' | tr '\n' ' ')$(E2E_ARGS)" ;; \
 	none) echo "no page changed: no browser test" ;; \
 	*) echo "e2e-changed: unknown scope: $$scope" >&2; exit 1 ;; \
 	esac

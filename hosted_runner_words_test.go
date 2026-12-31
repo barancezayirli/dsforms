@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"github.com/barancezayirli/formward/internal/config"
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -28,7 +31,8 @@ var ofTheRunner = regexp.MustCompile(`\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b` + // SPAM_T
 
 // mayBeSaid are the sentences with such a word that are for whoever reads them, and why.
 var mayBeSaid = map[string]string{
-	"The mail server said: ": "why somebody's address was refused, in the words of the server it is at: whoever wrote to them can correct it",
+	"The mail server said: ":            "why somebody's address was refused, in the words of the server it is at: whoever wrote to them can correct it",
+	"the mail server said to try later": "why people wait for their next try, in the words that the record has for those given up",
 }
 
 // speaksOfTheRunner names what a text says that only whoever runs the service could use. Its links
@@ -115,7 +119,7 @@ var whatever = map[string]struct {
 	"with emails that reach nobody": {func(_ *testing.T, d *hostedDeps) {
 		withAppsAndContact(d)
 		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = "127.0.0.1", 1, "Formward <hello@forms.example>"
-	}, nil},
+	}, func(h *hosted) { h.letterIsGivenUp() }},
 	"with everything full": {func(_ *testing.T, d *hostedDeps) { withAppsAndContact(d) }, func(h *hosted) {
 		no := false
 		h.letterIsOver() // on a plan without emails it would wait for another one
@@ -125,11 +129,41 @@ var whatever = map[string]struct {
 	}},
 }
 
+// letterIsGivenUp lets more time go by after each try of the email to Acme's waitlist than it waits for the next one, until none is
+// left (internal/hosted/lists_later_test.go).
+func (h *hosted) letterIsGivenUp() {
+	h.t.Helper()
+	tried := 0
+	if err := support.Until("the email that reaches nobody to be given up", func() (over bool, last string, err error) {
+		h.in(h.acme, func(s *store.Store) {
+			var tries int
+			var stands string
+			if err = s.DB().QueryRow("SELECT sum(attempts), min(status) || ' ' || max(status) FROM deliveries").Scan(&tries, &stands); err != nil {
+				return
+			}
+			if tries > tried {
+				tried = tries
+				h.later(31 * time.Minute)
+				h.behind.SendMail(context.Background())
+			}
+			over, last = stands == "failed failed", fmt.Sprintf("%s after %d tries in all", stands, tries)
+		})
+		return over, last, err
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 // TestNoPageSpeaksToWhoeverRunsTheService opens every page there is, with its panels, however
 // the service is set up, as an owner, who is offered the most.
 func TestNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC29
 	t.Parallel()
+	// As many as there were in phase 6.
+	opens := map[string]int{"as it is meant to run": 80, "with no emails, no agents": 76, "with emails that are refused": 80, "with emails that reach nobody": 80, "with everything full": 77}
 	for when, state := range whatever {
+		if opens[when] == 0 {
+			t.Errorf("nobody says how many pages there are %s", when)
+		}
 		t.Run(when, func(t *testing.T) {
 			t.Parallel()
 			h := theService(t, func(d *hostedDeps) { state.change(t, d) })
@@ -162,7 +196,7 @@ func TestNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC29
 			for path, fields := range map[string]string{"/f/zz-nothing": "message=zz", "/f/zz-acme-f": "", "/w/zz-acme-w": "email=nobody"} {
 				look(path+", sent", writes(t, h, 9, path, chrome, fields))
 			}
-			if pages < 25 {
+			if pages < opens[when] {
 				t.Errorf("%d pages were opened, so this looks at little", pages)
 			}
 		})
@@ -259,10 +293,35 @@ func TestNoEmailSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1, ORG-AC2
 		if err != nil {
 			t.Fatal(err)
 		}
-		if found := speaksOfTheRunner(allOf(e)); len(found) > 0 {
+		if found := speaksOfTheRunner(withoutTheTerms(t, e)); len(found) > 0 {
 			t.Errorf("the email %q to %s says %s", e.Subject, m.To, found)
 		}
 	}
+}
+
+// withoutTheTerms is what an email says besides the legal texts in full: those name the servers and who runs them, since
+// they are what is agreed on. The legal text alone goes, and only as the page has it: all else that the email says stays.
+func withoutTheTerms(t *testing.T, e postbox.Email) string {
+	t.Helper()
+	pages, err := legalPages(config.Config{Hosted: runBySomebody(""), BaseURL: site})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inOneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	rest, whole := inOneLine(allOf(e)), inOneLine(allOf(e))
+	for _, page := range pages {
+		for _, said := range []string{page.Text, legalWords(t, page)} {
+			for _, line := range strings.Split(said, "\n") {
+				if line = inOneLine(strings.TrimPrefix(line, "- ")); len(line) > 30 {
+					rest = strings.ReplaceAll(rest, line, "")
+				}
+			}
+		}
+	}
+	if e.Subject == "Verify your email" && (len(rest) > len(whole)/3 || !strings.Contains(rest, "Verify my email")) {
+		t.Errorf("of the %d letters of the email %q are left %d without the terms: %.600s", len(whole), e.Subject, len(rest), rest)
+	}
+	return rest
 }
 
 // allOf is what an email says, in its subject and in both of its parts.
@@ -299,7 +358,7 @@ func TestTheDaysInTheQuarantineAreThePlans(t *testing.T) { // ORG-AC29
 	for _, one := range toolsOf(t, h, token) {
 		look("the answer of "+one.Name, h.asks(token, one.Name, one.args()))
 	}
-	if pages < 25 || theirs == 0 {
+	if pages < 82 || theirs == 0 { // as many as there were in phase 6
 		t.Errorf("%d pages were opened and the days of the plan said %d times, so this looks at little", pages, theirs)
 	}
 }

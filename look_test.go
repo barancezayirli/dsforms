@@ -26,8 +26,9 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick", "styles", "plan-has", "extra-rows", "step", "step-kind", "connection", "stops",
-	"made-with", "settings-tabs", "run-for",
+	"message-fields", "reasons", "field-tick", "styles", "plan-has", "plan-head", "extra-rows", "extras-box", "step", "step-kind", "connection", "stops",
+	"made-with", "settings-tabs", "run-for", "head",
+	"web-start", "web-end", // the frame of every page of the website: its header, its footer and what is between (T61)
 	"pay-shut", "card-note", "cost-unknown", "change-waits", // what two or three pages of payment say, once each (P11)
 }
 
@@ -182,7 +183,7 @@ func (l look) problems() []string {
 					}
 				}
 			}
-			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && as == "" && slices.Contains(templateParts, name) {
+			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && !strings.HasPrefix(name, "web-") && name != "styles" && name != "head" && as == "" && slices.Contains(templateParts, name) {
 				note("the part %q has no class %q, so one written by hand would not be seen", name, name)
 			}
 		}
@@ -503,9 +504,10 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 
 	// A piece that several files use is a part, so it is in parts.html. These
 	// are none: the frame, the pictures, one question two pages ask, the fields of
-	// a waitlist, and the words of one notice, twice: that something can't be shown, and that the
+	// a waitlist, what a page of letting an app in posts back, the tables of the apps that were let in and the card
+	// that the agents of the owner of the service have (made of parts), and the words of one notice, twice: that something can't be shown, and that the
 	// bank waits.
-	shared := []string{"base", "content", "header-actions", "icons", "icons-hosted", "access-fields", "waitlist-fields", "degraded-notice", "delete-account", "bank-waits"}
+	shared := []string{"base", "content", "header-actions", "icons", "icons-hosted", "access-fields", "consent-fields", "connected-apps", "service-agents", "waitlist-fields", "degraded-notice", "delete-account", "bank-waits"}
 	for name, files := range callers {
 		if slices.Contains(shared, name) || slices.Contains(definedIn[name], "parts.html") {
 			continue
@@ -535,6 +537,7 @@ func TestWhatTwoPagesShareIsWrittenOnce(t *testing.T) { // T5-AC2
 		"the bar over a list": "data-bulk-all", "the number that is ticked": "data-bulk-count", "the tick box of a row": "data-bulk-item",
 		"a reason a message is held": "ruleLabel",
 		"the tabs of the settings":   `aria-label="Settings"`, // which have no class of their own
+		"what a plan costs":          `class="price"`, "the box of the extras": "Added to any plan.",
 	} {
 		var in []string
 		for file, text := range l.templates {
@@ -548,6 +551,7 @@ func TestWhatTwoPagesShareIsWrittenOnce(t *testing.T) { // T5-AC2
 	}
 	for part, pages := range map[string][]string{
 		"reasons": {"quarantine.html", "submission_detail.html"}, "field-tick": {"quarantine.html", "form_detail.html"},
+		"plan-head": {"plan_choose.html", "web_pricing.html"}, "extras-box": {"plan.html", "plan_choose.html", "web_pricing.html"},
 	} {
 		for _, page := range pages {
 			if !regexp.MustCompile(`\{\{-?\s*template\s+"` + part + `"`).MatchString(l.templates[page]) {

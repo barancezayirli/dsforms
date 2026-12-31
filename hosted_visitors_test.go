@@ -120,7 +120,7 @@ func TestAVisitorIsAnsweredAsOnAnInstall(t *testing.T) { // ORG-AC19, ORG-AC29, 
 				where := fmt.Sprintf("%.40s, %s, for %.20s", path, what, accept)
 				got := newVisitor(t, h).sends(path, accept, posts[what][0], posts[what][1])
 				want := newVisitor(t, install).sends(path, accept, posts[what][0], posts[what][1])
-				if is := sameAnswer(got, want); is != "" {
+				if is := sameAnswer(got, asTheServiceGives(want)); is != "" {
 					t.Errorf("ORG-AC19 %s: on the service and on an install: %s", where, is)
 				}
 				for _, secret := range []string{h.acme, h.box, "zz-acme", "zz-box", "Acme", "Boxworks"} {
@@ -131,7 +131,7 @@ func TestAVisitorIsAnsweredAsOnAnInstall(t *testing.T) { // ORG-AC19, ORG-AC29, 
 			}
 		}
 		for _, method := range []string{"GET", "HEAD", "PUT", "OPTIONS"} {
-			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), newVisitor(t, install).send(asBrowser(method, path))); is != "" {
+			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), asTheServiceGives(newVisitor(t, install).send(asBrowser(method, path)))); is != "" {
 				t.Errorf("ORG-AC19 %s %.40s: on the service and on an install: %s", method, path, is)
 			}
 		}
@@ -182,16 +182,17 @@ func inTheServicesWords(a answer) answer {
 	return a
 }
 
-// TestThePublicPagesAreThoseOfAnInstall: what stands before every organization.
+// TestThePublicPagesAreThoseOfAnInstall: what stands before every organization, but for the website, which an install
+// has not, and its robots.txt (hosted_website_test.go).
 func TestThePublicPagesAreThoseOfAnInstall(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	h := theService(t, nil)
 	install, _ := testRouter(t)
 	for _, path := range []string{"/success", "/success?position=3", "/success?already=1", "/static/app.css", "/static/app.js", "/static/", "/static/nothing.css",
-		"/healthz", "/nothing", "/robots.txt", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o",
+		"/healthz", "/nothing", "/oauth/authorize", "/.well-known/oauth-authorization-server", "/mcp", "/f", "/o",
 		"/f/nothing/thanks", "/f/nothing/thanks/zz", "/f/nothing/thanks/zz/file"} {
 		for _, method := range []string{"GET", "HEAD", "POST"} {
-			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), inTheServicesWords(newVisitor(t, install).send(asBrowser(method, path)))); is != "" {
+			if is := sameAnswer(newVisitor(t, h).send(asBrowser(method, path)), asTheServiceGives(inTheServicesWords(newVisitor(t, install).send(asBrowser(method, path))))); is != "" {
 				t.Errorf("ORG-AC29 %s %s: on the service and on an install: %s", method, path, is)
 			}
 		}

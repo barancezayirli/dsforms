@@ -67,6 +67,7 @@ const (
 	leadsTo     = "it leads to the page of the id, which is asked for by itself"
 	toWhom      = "an invite is told of to whom it was sent alone"
 	ofTheDoor   = "a page of the service, outside every organization"
+	ofTheOwner  = "whoever runs the service has it alone, for an agent of theirs (hosted_owner_access_test.go)"
 )
 
 // callsOf says how each route is called. A route that is an install's, an organization's or
@@ -167,7 +168,7 @@ var callsOf = map[string][]call{
 	"GET /admin/waitlists/{id}/export":                    {{path: "/admin/waitlists/<waitlist>/export"}},
 	"POST /admin/waitlists/{id}/entries/{entryID}/delete": {{path: "/admin/waitlists/<waitlist>/entries/<entry>/delete?page=1"}},
 	"GET /admin/waitlists/{id}/broadcast":                 {{path: "/admin/waitlists/<waitlist>/broadcast"}},
-	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2")}},
+	"POST /admin/waitlists/{id}/broadcast":                {{path: "/admin/waitlists/<waitlist>/broadcast", fields: fieldsWith("subject", "zz-new", "body", "zz-new", "people", "2", "postal", "zz-new")}},
 	"GET /admin/waitlists/{id}/broadcasts/{bid}":          {{path: "/admin/waitlists/<waitlist>/broadcasts/<letter>"}},
 
 	"GET /admin/skills":        {{no: noID}},
@@ -201,6 +202,18 @@ var callsOf = map[string][]call{
 	"GET /admin/settings/branding":           {{no: noID}},
 	"POST /admin/settings/branding":          {{fields: fieldsWith("show", "off"), no: noID}},
 	"GET /organization/deleted":              {{no: ofTheDoor}},
+	"GET " + selfHosting:                     {{no: ofTheDoor}},
+	"GET /pricing":                           {{no: ofTheDoor}},
+	"GET /terms":                             {{no: ofTheDoor}},
+	"GET /privacy":                           {{no: ofTheDoor}},
+	"GET /privacy/dont-count":                {{no: ofTheDoor}},
+	"POST /usage/weekly":                     {{no: ofTheDoor}},
+	"POST /privacy/dont-count":               {{no: ofTheDoor}},
+	"GET /acceptable-use":                    {{no: ofTheDoor}},
+	"GET /data":                              {{no: ofTheDoor}},
+	"GET /robots.txt":                        {{no: ofTheDoor}},
+	"POST /account/terms":                    {{no: ofTheDoor}},
+	"GET /sitemap.xml":                       {{no: ofTheDoor}},
 
 	"* /f/{formID}":                    {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
 	"* /w/{waitlistID}":                {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
@@ -252,12 +265,20 @@ var callsOf = map[string][]call{
 	"POST /invite": {{path: "/invite", fields: fieldsWith("do", "join", "id", "<invite>"), idle: toWhom},
 		{path: "/invite", fields: fieldsWith("do", "no", "id", "<invite>"), idle: toWhom}},
 
-	"* /.well-known/oauth-protected-resource":     {{no: ofTheDoor}},
-	"* /.well-known/oauth-protected-resource/mcp": {{no: ofTheDoor}},
-	"* /.well-known/oauth-authorization-server":   {{no: ofTheDoor}},
-	"* /oauth/register":                           {{no: ofTheDoor}},
-	"* /oauth/token":                              {{no: oneIsSecret}},
-	"GET /oauth/authorize":                        {{path: "{question}", no: "what an app asks names no organization"}},
+	"* /.well-known/oauth-protected-resource":             {{no: ofTheDoor}},
+	"* /.well-known/oauth-protected-resource/mcp":         {{no: ofTheDoor}},
+	"* /.well-known/oauth-authorization-server":           {{no: ofTheDoor}},
+	"* /oauth/register":                                   {{no: ofTheDoor}},
+	"* /oauth/token":                                      {{no: oneIsSecret}},
+	"* /service/mcp":                                      {{no: ofTheOwner}},
+	"* /service/oauth/authorize":                          {{no: ofTheOwner}},
+	"* /service/oauth/register":                           {{no: ofTheOwner}},
+	"* /service/oauth/token":                              {{no: ofTheOwner}},
+	"* /service/apps/{id}/disconnect":                     {{path: "/service/apps/<app>/disconnect", idle: ofTheOwner}},
+	"* /service/deletions/{id}":                           {{no: ofTheOwner}},
+	"* /.well-known/oauth-protected-resource/service/mcp": {{no: ofTheOwner}},
+	"* /.well-known/oauth-authorization-server/service":   {{no: ofTheOwner}},
+	"GET /oauth/authorize":                                {{path: "{question}", no: "what an app asks names no organization"}},
 	"POST /oauth/authorize": {{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<organization>")},
 		{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<own organization>", "reach", "listed", "form_ids", "<form>")}},
 }

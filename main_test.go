@@ -353,9 +353,9 @@ func TestFontPreloadMatchesFontFace(t *testing.T) {
 	t.Parallel()
 
 	css := []byte(allCSS(t))
-	base, err := templateFS.ReadFile("templates/base.html")
+	base, err := templateFS.ReadFile("templates/parts.html") // whose part "head" every document begins with
 	if err != nil {
-		t.Fatalf("read base template: %v", err)
+		t.Fatalf("read the parts: %v", err)
 	}
 
 	face := regexp.MustCompile(`@font-face\s*\{[^}]*src:\s*url\('([^']+)'\)`).FindSubmatch(css)
@@ -364,7 +364,7 @@ func TestFontPreloadMatchesFontFace(t *testing.T) {
 	}
 	preload := regexp.MustCompile(`rel="preload"\s+href="([^"]+)"`).FindSubmatch(base)
 	if preload == nil {
-		t.Fatal("base.html has no rel=preload font hint")
+		t.Fatal("parts.html has no rel=preload font hint")
 	}
 	if string(face[1]) != string(preload[1]) {
 		t.Errorf("font url mismatch:\n  @font-face src: %s\n  preload href:   %s", face[1], preload[1])

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -31,14 +32,14 @@ func (b *Background) tellPayments(ctx context.Context, id string, tried int) err
 // sendPayments sends those of due, as tellPayments does.
 func (b *Background) sendPayments(ctx context.Context, id string, tried int, due []service.PaymentEmail) error {
 	return tellEach(ctx, b, id, due, func(o *orgs.Org, one service.PaymentEmail) error {
-		return b.tellOnce(o, "a payment", one.Organization, one.User, onceEmail{
+		return b.tellOnce(o.Work, "a payment", onceEmail{
 			claim:   func() (bool, error) { return b.o.Main.ClaimPayment(one, b.now().Add(store.SendingFor), tried) },
 			write:   func() (string, email, bool, error) { return b.paymentEmail(one) },
 			settle:  func() error { return b.o.Main.SettlePayment(one) },
 			unclaim: func() error { return b.o.Main.UnclaimPayment(one) },
 			sent:    func() error { return b.o.Main.PaymentSent(one) },
 			failed:  func() (int, error) { return b.o.Main.PaymentFailed(one) },
-		})
+		}, "organization "+one.Organization, "person "+one.User)
 	})
 }
 
@@ -50,8 +51,16 @@ func (b *Background) paymentEmail(one service.PaymentEmail) (to string, e email,
 		return "", email{}, false, err
 	}
 	now := b.now()
-	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) || !now.Before(pay.EndsUnpaid(one.Since)) {
+	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) {
 		return "", email{}, false, nil
+	}
+	// It waits out a suspension, and then names the last day of that time. That of a dispute doesn't wait.
+	if !standing.Disputed && b.suspendedNow(one.Organization) {
+		return "", email{}, false, errSuspended
+	}
+	ends, err := b.endsUnpaid(one.Organization, one.Since, standing.Disputed)
+	if err != nil || !now.Before(ends) {
+		return "", email{}, false, err
 	}
 	members, err := b.o.Main.Members(one.Organization)
 	if err != nil {
@@ -100,11 +109,11 @@ func failedEmail(organization string, what failure, fix string) email {
 	says += "On " + handler.Day(what.ends) + " "
 	switch gone := what.lapses; {
 	case gone.back != "":
-		says += quoted(organization) + " goes back to the " + gone.back + " plan" + gone.andStops() + ", and nothing is deleted."
+		says += quoted(organization) + " goes back to the " + letter.Apart(gone.back) + " plan" + gone.andStops() + ", and nothing is deleted."
 	case len(gone.stops) > 0:
-		says += gone.stopping() + " for " + quoted(organization) + ". The " + gone.stays + " plan stays, and nothing is deleted."
+		says += gone.stopping() + " for " + quoted(organization) + ". The " + letter.Apart(gone.stays) + " plan stays, and nothing is deleted."
 	default:
-		says += quoted(organization) + " goes to the " + handler.Unmarked(what.first) + " plan, and nothing is deleted."
+		says += quoted(organization) + " goes to the " + letter.Apart(handler.Unmarked(what.first)) + " plan, and nothing is deleted."
 	}
 	return written(title, title, says, button, fix, "")
 }
@@ -155,8 +164,16 @@ func (b *Background) failureOf(organization string) (f failure, err error) {
 		}
 	}
 	f.noCard = !f.disputed && !f.confirm && standing.Card.Kind == ""
-	f.ends = pay.EndsUnpaid(kept.Since).UTC()
-	if at := pay.TriesAgain(kept.Since); !kept.Seventh && b.now().Before(at) {
+	ends, err := b.endsUnpaid(organization, kept.Since, kept.Disputed)
+	if err != nil {
+		return f, err
+	}
+	from, err := b.countsFrom(organization, kept.Since)
+	if err != nil {
+		return f, err
+	}
+	f.ends = ends.UTC()
+	if at := pay.TriesAgain(from); !kept.Seventh && b.now().Before(at) {
 		f.tries = at.UTC()
 	}
 	return f, nil

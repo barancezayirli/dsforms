@@ -204,7 +204,7 @@ func (b *breaking) chatBreaks() {
 	if err := b.orgs.Use(context.Background(), b.acme, func(o *orgs.Org) error {
 		o.Serves = routes(serverDeps{store: o.Store, people: b.main.For(o.ID), work: o.Work, root: rootOf(o.ID), webhook: breakingChat{},
 			templates: shippedTemplates(b.t), limits: handler.NoLimits{},
-			cfg: config.Config{Hosted: config.Hosted{Dir: b.dir}, BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 10, RatePerMinute: 60}})
+			cfg: config.Config{Hosted: runBySomebody(b.dir), BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 10, RatePerMinute: 60}})
 		return nil
 	}); err != nil {
 		b.t.Fatal(err)

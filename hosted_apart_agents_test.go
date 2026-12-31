@@ -211,8 +211,8 @@ func TestNoAddressOpensForTheTokenOfAnAgent(t *testing.T) { // ORG-AC9, ORG-AC15
 			w.mainBack()
 			for _, name := range w.everyRoute() {
 				method, path, _ := strings.Cut(name, " ")
-				if path == "/mcp" || method == http.MethodConnect {
-					continue // where the tools are, which are asked above
+				if path == "/mcp" || path == "/service/mcp" || method == http.MethodConnect {
+					continue // where the tools are, which are asked above, and in hosted_owner_access_test.go
 				}
 				for _, c := range callsOfRoute(name) {
 					with := func(token string) outcome {

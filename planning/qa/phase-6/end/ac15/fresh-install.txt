@@ -1,0 +1,5 @@
+fresh install /: /admin/login?next=%2Fadmin
+after admin/admin: /admin
+application/x-www-form-urlencoded: 302 cors=*
+application/json: 200 cors=*
+The default password is still in use. Change it now Fresh form /f/fe47a175-b4e9-443c-9434-c79038852c5a Mark all read Total 2 all time Unread 2 waiting for you Held 0 nothing quarantined 0 selected Delete Select 	From	Preview	Tags	Received	 Delete 	 b

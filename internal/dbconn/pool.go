@@ -57,8 +57,8 @@ func (d *DB) take(ctx context.Context) (held context.Context, done func(), err e
 	if d.pool == nil {
 		return ctx, func() {}, nil
 	}
-	p := &place{from: time.Now(), done: sync.OnceFunc(d.pool.turns.leave)}
-	if err := d.pool.turns.join(ctx, time.Duration(d.pool.limit.Load())); err != nil {
+	p := &place{from: time.Now(), done: sync.OnceFunc(d.pool.queue().leave)}
+	if err := d.pool.queue().join(ctx, time.Duration(d.pool.limit.Load())); err != nil {
 		return nil, nil, err
 	}
 	return context.WithValue(ctx, placeOf{d.pool}, p), p.done, nil

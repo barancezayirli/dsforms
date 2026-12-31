@@ -73,6 +73,7 @@ func (o offices) in(t *testing.T, from, backups string, moment time.Time) *offic
 	}
 	o.hosted, o.backups = hostedIn(t, dir), backups
 	t.Setenv("BACKUP_LOCAL_DIR", o.backups)
+	t.Setenv("KEEP_BACKUPS_DAYS", "30")
 	t.Setenv("TMPDIR", t.TempDir())
 	o.Main.Now = func() time.Time { return now() }
 	o.at(moment)

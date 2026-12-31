@@ -471,12 +471,13 @@ func (o *Organization) newPage(w http.ResponseWriter, r *http.Request, full bool
 		user, _ := auth.UserFromContext(r.Context())
 		d.Box = o.Accounts.noSecondOne(user.ID)
 	}
+	d.Shut = "" // it is about another one, so it says nothing of this one
 	o.Render(w, "organization_new.html", d)
 }
 
 // Create makes a further organization and leads there.
 func (o *Organization) Create(w http.ResponseWriter, r *http.Request) {
-	o.Accounts.create(w, r, o.newPage, func(_ http.ResponseWriter, _ *http.Request, home string) string { return home })
+	o.Accounts.create(w, r, o.newPage, func(_ http.ResponseWriter, _ *http.Request, _, home string) string { return home })
 }
 
 // noSecondOne is the box of whoever has a free organization. While they own it and something is
@@ -520,7 +521,7 @@ func (a *Accounts) plansOfTheFreeOne(userID string) (name, at string, err error)
 // create makes an organization of the name that was typed, and leads to it, or where then
 // says in place of its home. again answers with the page that was sent from, where none is made.
 func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes),
-	then func(w http.ResponseWriter, r *http.Request, home string) string) {
+	then func(w http.ResponseWriter, r *http.Request, root, home string) string) {
 	user, _ := auth.UserFromContext(r.Context())
 	typed := r.PostFormValue("name")
 	made, err := a.makeOnce(typed, user.ID)
@@ -547,13 +548,17 @@ func (a *Accounts) create(w http.ResponseWriter, r *http.Request, again func(w h
 		a.broke(w, err)
 		return
 	}
-	http.Redirect(w, r, then(w, r, root+"/admin"), http.StatusSeeOther)
+	http.Redirect(w, r, then(w, r, root, root+"/admin"), http.StatusSeeOther)
 }
 
 // NoOrganization answers whoever is signed in and is in none: they name their first. next is
 // the question of an app that they came with.
 func (a *Accounts) NoOrganization(w http.ResponseWriter, r *http.Request) {
 	a.KeepQuestion(w, r.URL.Query().Get("next"))
+	if err := a.keepChoiceFor(w, r); err != nil {
+		a.broke(w, err)
+		return
+	}
 	full := false
 	if user, ok := auth.UserFromContext(r.Context()); ok {
 		var err error
@@ -582,6 +587,14 @@ func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, t
 		if d.Invites, err = a.waitingFor(user.ID); err != nil {
 			a.broke(w, err)
 			return
+		}
+	}
+	// Whoever runs the service and is in no organization has this for their account page.
+	if user, ok := auth.UserFromContext(r.Context()); ok {
+		var unread bool
+		if d.Agents, unread = handler.AgentRows(user.ID, a.Agents); unread {
+			d.Notice = handler.AgentsUnread
+			d.NoticeKind, d.NoticeIcon = handler.ShownAs("error")
 		}
 	}
 	a.page(w, "organization_name.html", http.StatusOK, d)

@@ -100,7 +100,7 @@ func TestAnAgentsTokenAndAnotherSiteHaveNoWayToPay(t *testing.T) { // PAY-R5, PA
 // email, or in any file the program wrote, those in the file for the customer included.
 func TestTheKeyAndTheSecretStayWhereTheyAre(t *testing.T) { // PAY-R15, design §5
 	t.Parallel()
-	s, small := aStripe(t)
+	s, small := aStripeOfToday(t)
 	s.Serve()
 	box := postbox.Open(t)
 	sells := &build{name: "with-stripe-and-a-secret", set: map[string]string{"stripeAt": s.URL}}

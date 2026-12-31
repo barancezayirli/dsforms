@@ -1,0 +1,30 @@
+{{/* Standalone, as oauth_consent.html is: this is where the owner of the hosted service lets an agent in that
+     runs it (LCH-R9). What it shows where a request goes nowhere is that page's. */}}
+{{template "bare-start" (dict "Title" "Let an app in — Formward" "AssetVer" .AssetVer "Brand" true "Hosted" true "Wide" true)}}
+<form class="card stack" method="POST" action="/service/oauth/authorize">
+  <h1>Let <strong dir="auto">{{.ClientName}}</strong> run the service?</h1>
+  <p>It acts as <strong>you</strong>, for all organizations. Everything it does is written down.</p>
+  {{/* The name is whatever the app registered itself as: where the answer goes is what tells it apart. */}}
+  <p class="field-hint">After this you go back to <strong dir="ltr">{{.RedirectHost}}</strong>.</p>
+  {{with .TooMany}}{{template "notice" (dict "Kind" "error" "Text" . "Focus" true)}}{{end}}
+  <div class="field-picks" role="group" aria-label="What it may do"{{if .Wrong}} aria-describedby="scopes-error"{{end}}>
+    {{with .Wrong}}<span class="field-error" id="scopes-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+    {{range $i, $right := .Rights}}
+    <label class="field-pick">
+      <input type="checkbox" name="scopes" value="{{.Value}}"{{if .Ticked}} checked{{end}}{{if $.Wrong}} aria-invalid="true" aria-describedby="scopes-error"{{if eq $i 0}} autofocus{{end}}{{end}}>
+      <span><strong>{{.Label}}</strong>
+        <small>{{.Text}}</small>
+      </span>
+    </label>
+    {{end}}
+  </div>
+  {{/* Not required, so that "Don't allow" asks for none. */}}
+  {{template "field" (dict "Name" "password" "Label" "Your password" "Type" "password" "Autocomplete" "current-password" "Autofocus" (ne .PasswordWrong "") "Error" .PasswordWrong)}}
+  {{template "consent-fields" .}}
+  <div class="card-actions card-actions-even">
+    <button class="btn btn-primary" type="submit" name="action" value="approve">Allow</button>
+    <button class="btn btn-secondary" type="submit" name="action" value="deny">Don't allow</button>
+  </div>
+</form>
+<p class="bare-foot">You can disconnect it at any time on your account page.</p>
+{{template "bare-end"}}

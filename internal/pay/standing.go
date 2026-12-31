@@ -6,6 +6,7 @@ import "time"
 type Standing struct {
 	Subscription, Customer string
 	State                  State
+	Paused                 bool // as of Subscription
 	// Prices are those of the plan and the extras that count at Asked. There are none where the
 	// subscription gives nothing.
 	Prices []Price
@@ -79,7 +80,7 @@ func StandsDue(s Subscription, asked time.Time) Standing {
 }
 
 func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) []Price) Standing {
-	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
+	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, Paused: s.Paused, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
 	if s.State != Active && s.State != Late {
 		return out
 	}
@@ -167,6 +168,9 @@ func MonthBegins(t time.Time) time.Time {
 	u := t.UTC()
 	return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
+
+// LastMoment is the last one here of a month that ends at until. Choices are kept to the full second.
+func LastMoment(until time.Time) time.Time { return MonthBegins(until).Add(-time.Second) }
 
 // turned is the moment at which what is noted for t begins: with the day for a 1st, which is
 // when the counts turn, and else at its own time.

@@ -85,7 +85,7 @@ func aWorld(t *testing.T) *world {
 	waiting, err := s.NextPendingDeliveries(9)
 	must(err)
 	w.delivery, w.failed, w.begun = waiting[0].ID, waiting[1].ID, waiting[2].ID
-	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1))
+	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1, time.Time{}))
 	_, err = s.StartDelivery(w.begun)
 	must(err)
 	// The first form gives a file in two pieces, which the first message got.
@@ -105,6 +105,10 @@ func aWorld(t *testing.T) *world {
 	w.leftLink, err = s.LeaveKey("w1", "dana@example.com")
 	must(err)
 	must(s.Leave("w1", w.leftLink, time.Now()))
+	// Its usage data is on, one report was taken long ago, and the one of the turn zz-turn is on its way for as long.
+	_, err = s.DB().Exec("INSERT INTO settings (name, value) VALUES (?, 'on'), (?, '{}'), (?, '2026-01-02 03:04:05'), (?, '2026-01-10 03:04:05'), (?, 'zz-turn'), (?, '{zz}')",
+		usageData, usageSent, usageSentAt, usageTried, usageTurn, usageGoing)
+	must(err)
 	return w
 }
 
@@ -185,6 +189,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListBroadcasts":           func(w *world) (any, error) { return w.ListBroadcasts("w1") },
 		"FailedTries":              func(w *world) (any, error) { return w.FailedTries("b1") },
 		"ListFailedDeliveries":     func(w *world) (any, error) { return w.ListFailedDeliveries("b1", 9) },
+		"NextTries":                func(w *world) (any, error) { return w.NextTries("b1", time.Now()) },
 		"NextPendingDeliveries":    func(w *world) (any, error) { return w.NextPendingDeliveries(9) },
 		"DeliveryRecipient":        func(w *world) (any, error) { return w.DeliveryRecipient(w.delivery) },
 		"HasPendingDeliveries":     func(w *world) (any, error) { return w.HasPendingDeliveries("b1") },
@@ -194,7 +199,10 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"FieldRules":               func(w *world) (any, error) { return w.FieldRules("f1") },
 		"AddressRules":             func(w *world) (any, error) { return w.AddressRules([]string{"f1"}) },
+		"Postal":                   func(w *world) (any, error) { return w.Store.Postal() },
 		"NameChosen":               func(w *world) (any, error) { on, chosen, err := w.NameChosen(); return []bool{on, chosen}, err },
+		"UsageData":                func(w *world) (any, error) { return w.UsageData() },
+		"InUse":                    func(w *world) (any, error) { return w.InUse() },
 		"Accepting": func(w *world) (any, error) {
 			rules, trap, err := w.Accepting("f1")
 			return []any{rules, trap}, err
@@ -237,6 +245,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListSubmissionsPaged":     func(w *world) (any, error) { return w.ListSubmissionsPaged("f1", 9, 0) },
 		"CountSubmissions":         func(w *world) (any, error) { return w.CountSubmissions("f1") },
 		"UnreadCount":              func(w *world) (any, error) { return w.UnreadCount("f1") },
+		"AcceptedBefore":           func(w *world) (any, error) { return w.AcceptedBefore("s1") },
 		"GetWaitlist":              func(w *world) (any, error) { return w.GetWaitlist("w1") },
 		"ListWaitlists":            func(w *world) (any, error) { return w.ListWaitlists() },
 		"NextPosition":             func(w *world) (any, error) { return w.NextPosition("w1") },
@@ -300,7 +309,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"ReturnDelivery":     func(w *world) error { return w.ReturnDelivery(w.begun) },
 		"SettleDeliveries":   func(w *world) error { return w.SettleDeliveries() },
 		"MarkDeliverySent":   func(w *world) error { return w.MarkDeliverySent(w.delivery) },
-		"MarkDeliveryFailed": func(w *world) error { return w.MarkDeliveryFailed(w.delivery, "550 no", 3) },
+		"MarkDeliveryFailed": func(w *world) error { return w.MarkDeliveryFailed(w.delivery, "550 no", 3, time.Time{}) },
 		"MarkBroadcastDone":  func(w *world) error { return w.MarkBroadcastDone("b1") },
 		"AddFilterRule": func(w *world) error {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))
@@ -430,6 +439,11 @@ func methods() map[string]dbfail.Method[*world] {
 		"DropLink":      func(w *world) error { return w.DropLink("f1") },
 		"ChooseName":    func(w *world) error { return w.ChooseName(true) },
 		"EmailKey":      func(w *world) error { return second(w.EmailKey("s0")) },
+		"SendUsageData": func(w *world) error { return w.SendUsageData(false) },
+		"TakeWeekly":    func(w *world) error { return second(w.TakeWeekly(time.Now())) },
+		"KeepWeekly":    func(w *world) error { return w.KeepWeekly("zz-turn") },
+		"FailWeekly":    func(w *world) error { return w.FailWeekly("zz-turn") },
+		"GoesWeekly":    func(w *world) error { return second(w.GoesWeekly("zz-turn", "{zz2}")) },
 		"SendFreebieAgain": func(w *world) error {
 			_, _, err := w.SendFreebieAgain("f1", "s0", time.Now())
 			return err

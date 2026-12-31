@@ -58,6 +58,12 @@ func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := r.Context().Err(); errors.Is(err, context.Canceled) {
 		return nil, without(err)
 	}
+	// Only what asks is paced: money that goes back is not held up.
+	if r.Method == http.MethodGet {
+		if err := pay.Await(r.Context()); err != nil {
+			return nil, without(err)
+		}
+	}
 	res, err := g.next.RoundTrip(r)
 	if err != nil {
 		return nil, without(err)
@@ -152,7 +158,7 @@ func ofCustomer(ctx context.Context, what string, err error) error {
 // ours says whether an error is in our own words already.
 func ours(err error) bool {
 	var paid pay.PaidAlready
-	for _, kind := range []error{pay.ErrAway, pay.ErrMissing, pay.ErrRequest, pay.ErrChanged, pay.ErrNotActive, pay.ErrNothingToPay, pay.ErrUnclosed} {
+	for _, kind := range []error{pay.ErrAway, pay.ErrMissing, pay.ErrRequest, pay.ErrChanged, pay.ErrNotActive, pay.ErrNothingToPay, pay.ErrUnclosed, pay.ErrNotYet} {
 		if errors.Is(err, kind) {
 			return true
 		}

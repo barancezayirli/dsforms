@@ -259,10 +259,11 @@ func TestSomebodyNewChoosesAPasswordAndJoins(t *testing.T) { // ORG-AC11, ORG-AC
 		t.Error("ORG-AC11 she can't sign in with the password she chose")
 	}
 	h.settled()
-	if n := len(lettersTo(box, ivy)); n != 1 {
-		t.Errorf("ORG-AC11 she got %d emails, want the invite alone: it shows whose mailbox it is", n)
+	// The invite shows whose mailbox it is, so nothing has to be confirmed. What she accepted is sent to her (E20).
+	if all := lettersTo(box, ivy); len(all) != 2 || strings.Contains(all[1].Open(t).Text, "/verify/") {
+		t.Errorf("ORG-AC11 she got %d emails, want the invite and the terms, with nothing to confirm", len(all))
 	}
-	if version := value(t, h.main.DB(), "SELECT version FROM terms_accepted WHERE user_id = ?", h.account(ivy)); version != "2027-04" {
+	if version := value(t, h.main.DB(), "SELECT version FROM terms_accepted WHERE user_id = ?", h.account(ivy)); version != termsNow {
 		t.Errorf("ORG-AC5 she accepted the terms %q", version)
 	}
 	// The button of the page that was open is pressed again.

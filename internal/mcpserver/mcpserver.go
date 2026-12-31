@@ -308,7 +308,7 @@ func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 			"act on it.",
 	})
 	s.registerTools(srv, scopes, formBound)
-	srv.AddReceivingMiddleware(s.byRole, keepsItsPanic)
+	srv.AddReceivingMiddleware(s.byRole, KeepsItsPanic)
 	return srv
 }
 
@@ -319,7 +319,13 @@ func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 // served an unauthenticated server, which is the fail-closed direction if this
 // is ever mounted without its middleware.
 func (s *Server) Handler() http.Handler {
-	return mcp.NewStreamableHTTPHandler(s.serverFor, &mcp.StreamableHTTPOptions{
+	return mcp.NewStreamableHTTPHandler(s.serverFor, HTTPOptions())
+}
+
+// HTTPOptions is how the program speaks MCP over HTTP, at the address of an install, of an organization and of
+// whoever runs the service.
+func HTTPOptions() *mcp.StreamableHTTPOptions {
+	return &mcp.StreamableHTTPOptions{
 		// Stateless: there is no server-initiated work here, every tool call is
 		// a self-contained request/response, and a session map would be state to
 		// expire and to leak across tokens for no gain.
@@ -330,7 +336,7 @@ func (s *Server) Handler() http.Handler {
 		// 2026-07-28 and later: with an older client a long call ends at longestTagging.
 		PropagateRequestCancellation: true,
 		// DNS-rebinding protection is deliberately left at the SDK default (on).
-	})
+	}
 }
 
 // serverFor picks the server matching the request's token scopes.

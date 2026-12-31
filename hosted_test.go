@@ -78,6 +78,19 @@ var made struct {
 	two
 }
 
+// runBySomebody are the settings that the service doesn't start without, beside those of an install. Who runs it and who
+// helps are made up, and so is each place.
+func runBySomebody(dir string) config.Hosted {
+	return config.Hosted{Dir: dir, Contact: contact,
+		Name: "Ada Example", Kind: "person", Address: "1 Sample Street, 00000 Exampletown, Nowhereland", Law: "Nowhereland", Currency: "XTS",
+		Helpers: []config.Helper{
+			{Name: "Sample Servers", Place: "Farland", For: "the computer it all runs on", Messages: true},
+			{Name: "Example Mail", Place: "Otherland", For: "sending our emails", Messages: true},
+			{Name: "Made-up Payments", Place: "Thirdland", For: "taking payments"},
+		},
+		KeepBackups: 31, KeepLogs: 15, KeepVisits: 401}
+}
+
 // theService is the service as it is right after a start: nothing of an organization is open.
 func theService(t *testing.T, change func(*hostedDeps)) *hosted {
 	t.Helper()
@@ -121,7 +134,7 @@ func aFolderOfTwo(t *testing.T, dir string) two {
 func (h *hosted) starts(change func(*hostedDeps)) {
 	h.t.Helper()
 	d := hostedDeps{
-		cfg: config.Config{Hosted: config.Hosted{Dir: h.dir, TermsURL: "https://example.com/terms", PrivacyURL: "https://example.com/privacy", Terms: "2027-04"},
+		cfg: config.Config{Hosted: runBySomebody(h.dir),
 			BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 1000, RatePerMinute: 6000},
 		main: h.main, templates: shippedTemplates(h.t), work: h.work,
 		limits: orgs.Limits{Open: 10, Idle: 10 * time.Minute, Connections: 2},
@@ -219,7 +232,7 @@ func fillTwo(t *testing.T, dir string) (o two) {
 	_, err = main.SetPlan("first", service.PlanChange{Name: ptrTo("The first one"), First: true, Change: allOn(100, 100)})
 	ok(err)
 	person := func(name string) access.User {
-		u, err := main.CreateAccount(name+"@people.example", theirPassphrase, "2027-01")
+		u, err := main.CreateAccount(name+"@people.example", theirPassphrase, termsNow)
 		ok(err)
 		return u
 	}
@@ -303,6 +316,10 @@ func (h *hosted) holds(id string) (rows string) {
 	})
 	return rows
 }
+
+// staysOpen closes no database that nobody uses, for a test that watches one and lets hours go by: the program looks for such
+// ones once a minute, which a slow test comes to see.
+func staysOpen(d *hostedDeps) { d.limits.Idle = 1000 * 24 * time.Hour }
 
 // opens is how many times a database of an organization was opened while do ran.
 func (h *hosted) opens(do func()) int {

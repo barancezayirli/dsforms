@@ -539,9 +539,9 @@ func TestARuleThatIsGoneDoesNotLoseTheMessage(t *testing.T) {
 			}
 			answers := make(chan answer, 1)
 			go func() { answers <- p.send(newVisitor(t, r), 1) }()
-			// The form, the rules, and then the message, which waits for its turn.
-			if err := support.Until("the post to have read the rules", func() (bool, string, error) {
-				return q.Asked() >= 3, fmt.Sprint(q.Asked(), " queries"), nil
+			// It reads the rules, and then writes the message, which waits for its turn.
+			if err := support.Until("the post to have read the rules and to write", func() (bool, string, error) {
+				return q.Begun("internal/store.(*Store).write "), fmt.Sprint(q.Asked(), " queries"), nil
 			}); err != nil {
 				t.Fatal(err)
 			}

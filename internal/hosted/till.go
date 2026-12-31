@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -28,6 +29,8 @@ type Till interface {
 	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
 	// GoneBack are the customers of which money went back or is disputed since then.
 	GoneBack(ctx context.Context, since time.Time) ([]string, error)
+	// PaidSince is one page of the invoices that are paid, down to those made before since.
+	PaidSince(ctx context.Context, since time.Time, after string) (some []pay.Paid, next string, err error)
 	// Unnamed are those of a customer that name no organization, which Subscriptions leaves out.
 	Unnamed(ctx context.Context, customer string) ([]pay.Subscription, error)
 	// Payer is the customer of a payment, for news that names nothing else.
@@ -56,6 +59,10 @@ type Till interface {
 	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
+	// Pause has the bills of the months be void, for a suspension of that moment, and GoOn has them charged again from the next one on. GoOn is
+	// pay.ErrNotYet as long as the bill of a paused month would still be charged by it.
+	Pause(ctx context.Context, subscription string, since time.Time) error
+	GoOn(ctx context.Context, subscription string) error
 	// PayAgain has an open invoice tried once more, with the card of the plan. StopTries has
 	// Stripe itself try it no more.
 	PayAgain(ctx context.Context, key, invoice string) (pay.Result, error)
@@ -176,6 +183,7 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 func (b *Background) LookAtStripe(ctx context.Context) {
 	b.soldAtStripe(ctx, false)
 	b.newsAtStripe(ctx)
+	b.atStripe(ctx, b.lookAtDeeds)
 	b.tellByHand() // not of the round, which reads the notes once
 }
 
@@ -334,7 +342,12 @@ func (b *Background) tellMistakes() {
 func mistakesEmail(all []pay.Mistake) email {
 	var lines []string
 	for _, one := range all[:min(len(all), mostNamed)] {
-		lines = append(lines, sender.OneLine(one.String(), sender.BreaksOrTurns))
+		// Each part is cleared of signs that somebody typed; then the name, and what was typed
+		// as a value, are set apart.
+		one.Setting = sender.OneLine(one.Setting, sender.BreaksOrTurns)
+		one.Name = letter.Apart(sender.OneLine(one.Name, sender.BreaksOrTurns))
+		one.Value = letter.Apart(sender.OneLine(one.Value, sender.BreaksOrTurns))
+		lines = append(lines, one.String())
 	}
 	if more := len(all) - len(lines); more > 0 {
 		lines = append(lines, fmt.Sprintf("and %d more", more))

@@ -53,10 +53,10 @@ func (b *Background) tellMissed(change service.PaidChange, organization string, 
 	var stopping, gone []string
 	for _, x := range extras {
 		if hasProduct(had, x.Product) && !hasProduct(next, x.Product) {
-			stopping = append(stopping, handler.Unmarked(x.Name))
+			stopping = append(stopping, letter.Apart(handler.Unmarked(x.Name)))
 		}
 		if hasProduct(wish, x.Product) && !hasProduct(next, x.Product) && !hasProduct(had, x.Product) {
-			gone = append(gone, handler.Unmarked(x.Name))
+			gone = append(gone, letter.Apart(handler.Unmarked(x.Name)))
 		}
 	}
 	lower, lost := is.ID != was.ID, wanted.ID != is.ID
@@ -72,10 +72,10 @@ func (b *Background) tellMissed(change service.PaidChange, organization string, 
 		var first, then string
 		switch stops := sqlfile.List(stopping); {
 		case lower && len(stopping) > 0:
-			named = handler.Unmarked(wanted.Name) + ", without " + stops
-			first, then = name+" was to go down to "+handler.Unmarked(is.Name)+" and "+stops+" was to stop on "+handler.Day(missed), "It changes on "
+			named = letter.Apart(handler.Unmarked(wanted.Name)) + ", without " + stops
+			first, then = name+" was to go down to "+letter.Apart(handler.Unmarked(is.Name))+" and "+stops+" was to stop on "+handler.Day(missed), "It changes on "
 		case lower:
-			named = handler.Unmarked(is.Name)
+			named = letter.Apart(handler.Unmarked(is.Name))
 			first, then = name+" was to go down to "+named+" on "+handler.Day(missed), "It goes down on "
 		default:
 			named = stops
@@ -89,10 +89,10 @@ func (b *Background) tellMissed(change service.PaidChange, organization string, 
 	}
 	switch {
 	case lost && late:
-		says = append(says, "The plan that was chosen last could not be put back: it is on the "+handler.Unmarked(is.Name)+" plan now.")
+		says = append(says, "The plan that was chosen last could not be put back: it is on the "+letter.Apart(handler.Unmarked(is.Name))+" plan now.")
 	case lost:
 		says = []string{name + " chose before " + handler.Day(missed) + " to go on with a plan.",
-			couldNotReach + ended + "it is on the " + handler.Unmarked(is.Name) + " plan now."}
+			couldNotReach + ended + "it is on the " + letter.Apart(handler.Unmarked(is.Name)) + " plan now."}
 	}
 	stopped := sqlfile.List(gone)
 	switch {

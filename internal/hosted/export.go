@@ -35,7 +35,7 @@ import (
 
 const (
 	// A file is there on the day it is made and so many whole days after, in UTC.
-	exportDays = 7
+	ExportDays = 7
 	// The service makes so many at a time (design E20).
 	exportsAtOnce = 2
 	// One whose making was cut off is begun once more, and no further.
@@ -397,7 +397,7 @@ func (e *Exports) produce(ctx context.Context, x *service.Export) error {
 		return err
 	}
 	made := e.now()
-	until := time.Date(made.Year(), made.Month(), made.Day()+exportDays, 23, 59, 59, 0, time.UTC)
+	until := time.Date(made.Year(), made.Month(), made.Day()+ExportDays, 23, 59, 59, 0, time.UTC)
 	replaced, err := e.o.Main.ExportDone(x.ID, name, size, until)
 	switch {
 	case errors.Is(err, service.ErrNotFound):
@@ -604,7 +604,7 @@ func (e *Exports) Sweep(now time.Time) {
 	}
 	for _, x := range all {
 		over := x.State == service.ExportReady && now.After(x.Until) ||
-			x.State == service.ExportFailed && now.Sub(x.Asked) > exportDays*24*time.Hour
+			x.State == service.ExportFailed && now.Sub(x.Asked) > ExportDays*24*time.Hour
 		if !over {
 			continue
 		}

@@ -340,6 +340,27 @@
     lookAgain();
   }
 
+  // The reason at the first field that is wrong is brought into sight, only as far as needed.
+  // The browser has moved to the field by then, and may leave what stands below it outside.
+  function showWrong(root) {
+    var field = $$('[aria-invalid="true"]', root).filter(function (el) { return el.getClientRects().length; })[0];
+    if (!field) return;
+    var reason = (field.getAttribute('aria-describedby') || '').split(/\s+/)
+      .map(function (id) { return document.getElementById(id); })
+      .filter(function (el) { return el && el.getClientRects().length && el.textContent.trim(); })[0];
+    // The field first: a reason that stands above it would else leave it outside at the bottom.
+    if (reason) [field, reason].forEach(function (el) { el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
+  }
+  // After the page's own autofocus, which is done before the first frame that follows. Whoever
+  // has moved on by themselves by then, as on a slow connection, stays where they are.
+  var movedOn = false;
+  ['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach(function (what) {
+    window.addEventListener(what, function () { movedOn = true; }, { once: true, passive: true });
+  });
+  window.addEventListener('load', function () {
+    window.requestAnimationFrame(function () { if (!movedOn) showWrong(document); });
+  });
+
   forScript();
 
   // Initial pass so a server-rendered page with pre-checked rows is consistent.

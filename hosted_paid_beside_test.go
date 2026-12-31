@@ -235,7 +235,7 @@ func (c *counter) waitsUnknown() (page string) {
 	made, err := at.Change(pay.AskedAt(context.WithoutCancel(c.t.Context()), c.now()), "zz-unknown", subscription, c.priced("huge", "mail"), c.now())
 	c.must(err)
 	if !strings.HasPrefix(made.Page, theBanksPage) {
-		c.t.Fatalf("design E33 it ends with %q and %q, want Stripe's page of the invoice", made.Outcome, made.Page)
+		c.t.Fatalf("design E33 it ends with %v and %q, want Stripe's page of the invoice", made.Outcome, made.Page)
 	}
 	return made.Page
 }

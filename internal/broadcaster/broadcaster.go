@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -24,11 +25,12 @@ type Store interface {
 	GetBroadcast(id string) (store.Broadcast, error)
 	DeliveryRecipient(deliveryID string) (store.Recipient, error)
 	LeaveKey(waitlistID, email string) (string, error)
+	Postal() (string, error)
 	StartDelivery(id string) (bool, error)
 	ReturnDelivery(id string) error
 	SettleDeliveries() error
 	MarkDeliverySent(id string) error
-	MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
+	MarkDeliveryFailed(id, errMsg string, maxAttempts int, next time.Time) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
 	ListSendingBroadcasts() ([]string, error)
 	MarkBroadcastDone(id string) error
@@ -41,6 +43,10 @@ var _ Store = (*store.Store)(nil)
 type Mailer interface {
 	SendLetter(to, subject string, l letter.Letter) error
 }
+
+// waits are how long an email that was not taken for now waits before its next try, after the
+// first that failed, the second, and every later one.
+var waits = [...]time.Duration{time.Minute, 10 * time.Minute, 30 * time.Minute}
 
 // mayHaveArrived is what the error of a send is when the email was handed over
 // and never confirmed. Unconfirmed is the reason as a person reads it.
@@ -64,6 +70,10 @@ type Worker struct {
 	Idle        time.Duration  // poll interval when the queue is empty
 	Turns       *Turns         // shared with other workers; nil is on its own
 
+	// Now is the clock by which an email that a mail server did not take for now waits for its
+	// next try; nil is the time of day.
+	Now func() time.Time
+
 	// May says whether an email may go out now, and is asked right before each. Where it
 	// may not, or that can't be said, the rest stay as they are, with no try counted. Nil
 	// is always.
@@ -72,6 +82,14 @@ type Worker struct {
 	// Sent is told, after each email that May let through, whether it was handed over or may
 	// have been: with false it surely was not sent. Nil is none.
 	Sent func(handed bool)
+
+	// Failed is told of an email that could not be handed over, but for one that a stop cut off,
+	// once what became of it is noted. Nil is nobody.
+	Failed func(to string, err error)
+
+	// Organization is the name of whose waitlists these are, which stands in each email; one whose
+	// name can't be read waits, with no try counted. Nil is an install, which has none.
+	Organization func() (string, error)
 
 	signal     chan struct{}
 	signalOnce sync.Once
@@ -125,7 +143,11 @@ func (w *Worker) RunOnce() (int, error) {
 	if err := w.Store.SettleDeliveries(); err != nil {
 		return 0, err
 	}
-	ds, err := w.Store.NextPendingDeliveries(w.BatchSize)
+	batch := w.BatchSize
+	if batch <= 0 {
+		batch = 50 // as many are taken where nobody set a number
+	}
+	ds, err := w.Store.NextPendingDeliveries(batch)
 	if err != nil {
 		return 0, err
 	}
@@ -133,6 +155,10 @@ func (w *Worker) RunOnce() (int, error) {
 	bcache := map[string]store.Broadcast{}
 	processed := 0
 	for _, d := range ds {
+		// Those that wait come last, so nothing from here on is due.
+		if d.Waits(w.now()) {
+			break
+		}
 		went, err := w.sendOne(d, bcache)
 		if err != nil {
 			return processed, fmt.Errorf("delivery %s: %w", d.ID, err)
@@ -147,11 +173,18 @@ func (w *Worker) RunOnce() (int, error) {
 	return processed, nil
 }
 
+func (w *Worker) now() time.Time {
+	if w.Now != nil {
+		return w.Now()
+	}
+	return time.Now()
+}
+
 // sendOne sends one delivery and records what became of it. It says false when a
 // stop has begun: then none is begun, and one that was cut off before it could
 // have arrived stays as it was, with no try counted. The error is of a record
 // that could not be written.
-func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (bool, error) {
+func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_ bool, err error) {
 	// Waited for before anything of this email is begun: a stop ends the wait, and
 	// the email stays to be sent.
 	turn := w.Turns
@@ -176,14 +209,14 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 		loaded, gerr := w.Store.GetBroadcast(d.BroadcastID)
 		if gerr != nil {
 			log.Printf("broadcaster: get broadcast %s: %v", d.BroadcastID, gerr)
-			return true, w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts)
+			return true, w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts, time.Time{})
 		}
 		bcache[d.BroadcastID] = loaded
 		b = loaded
 	}
 
 	if w.Mailer == nil {
-		return true, w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts)
+		return true, w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts, time.Time{})
 	}
 
 	// Each person reads their own name and place, under the waitlist's name.
@@ -196,7 +229,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	}
 	if rerr != nil {
 		log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
-		return true, w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts)
+		return true, w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts, time.Time{})
 	}
 	subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
 		letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
@@ -206,12 +239,17 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	if errors.Is(kerr, store.ErrNotFound) {
 		// They left: what waits to go to them went with them, and what an older
 		// version queued since is ended here.
-		return true, w.Store.MarkDeliveryFailed(d.ID, "They are not on the list any more.", 1)
+		return true, w.Store.MarkDeliveryFailed(d.ID, "They are not on the list any more.", 1, time.Time{})
 	}
 	if kerr != nil {
 		return false, kerr
 	}
 	mail.Leave = letter.LeaveAt(w.Site, b.WaitlistID, key)
+
+	// Who writes and where people can write to them, as each is now. An email waits for both.
+	if err := letter.Foot(w.Organization, w.Store.Postal)(&mail); err != nil {
+		return false, err
+	}
 
 	// Asked last of all, right before it would go.
 	if w.May != nil {
@@ -257,12 +295,18 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 			log.Printf("broadcaster: delivery %s: %s", d.ID, w.Work.Cleaned(sendErr))
 		}
 		why := lost.Unconfirmed()
-		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1) }
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1, time.Time{}) }
 	case cut:
 		answer = func() error { return w.Store.ReturnDelivery(d.ID) }
 	case sendErr != nil:
 		why := sendErr.Error()
-		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts) }
+		// What may be taken later waits before it is tried again: not a clear no, nor a send
+		// that broke off.
+		var next time.Time
+		if !errors.Is(sendErr, errPanicked) && steps.Result(sendErr).Is == steps.Failed {
+			next = w.now().Add(waits[min(d.Attempts, len(waits)-1)])
+		}
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts, next) }
 	default:
 		answer = func() error { return w.Store.MarkDeliverySent(d.ID) }
 	}
@@ -281,6 +325,9 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	handed := sendErr == nil || errors.As(sendErr, &lost) || errors.Is(sendErr, errPanicked)
 	err = answer()
 	sent(handed)
+	if sendErr != nil && !cut && w.Failed != nil {
+		w.Failed(d.Email, sendErr)
+	}
 	if err != nil {
 		w.keep(answer)
 		return true, err
@@ -382,7 +429,7 @@ func (w *Worker) finalize() {
 // Tries is after how many attempts a worker with this setting gives a delivery up.
 func Tries(set int) int {
 	if set <= 0 {
-		return 3
+		return 4
 	}
 	return set
 }
@@ -392,9 +439,6 @@ func Tries(set int) int {
 // no-op; only one worker is ever launched.
 func (w *Worker) Start() {
 	w.startOnce.Do(func() {
-		if w.BatchSize <= 0 {
-			w.BatchSize = 50
-		}
 		w.MaxAttempts = Tries(w.MaxAttempts)
 		if w.Idle <= 0 {
 			w.Idle = 5 * time.Second

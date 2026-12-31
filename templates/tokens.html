@@ -73,30 +73,7 @@
 {{if .Grants}}
 <div class="card">
   <h2 class="card-title">Connected apps</h2>
-  <div class="list-wrap">
-    <table class="list">
-      <thead><tr><th>App</th><th>May</th><th>Forms</th><th>Connected</th><th>Last used</th><th><span class="unseen">Disconnect</span></th></tr></thead>
-      <tbody>
-        {{range .Grants}}
-        <tr>
-          <td><span class="person-name" dir="auto">{{breakable .ClientName}}</span>
-            <span class="list-under">{{.RedirectHost}}</span>{{with .Owner}}
-            <span class="list-under">{{breakable .}}</span>{{end}}</td>
-          <td data-label="May">{{.ScopeList}}</td>
-          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>
-          <td class="nowrap" data-label="Connected">{{.Connected}}</td>
-          <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
-          <td class="list-end">
-            <form method="POST" action="{{$.Root}}/admin/tokens/grants/{{.ID}}/delete"
-                  data-confirm-title="Disconnect {{isolate .ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
-              <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{isolate .ClientName}}">Disconnect</button>
-            </form>
-          </td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-  </div>
+  {{template "connected-apps" (dict "Grants" .Grants "May" true "Forms" true "Root" $.Root)}}
 </div>
 {{else if .GrantsUnread}}
 <div class="card"><p class="card-body">The connected apps can't be read right now.</p></div>

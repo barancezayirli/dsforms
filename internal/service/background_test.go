@@ -215,6 +215,37 @@ func TestWhoHasAnEmailToSend(t *testing.T) { // ORG-AC30, design §3
 	is(t, "ORG-AC30 an organization that never was", w.MailDue("zz-none", noon), service.ErrNotFound)
 }
 
+// TestANoteOfAClockThatWasWrongIsDue: nobody rightly waits for longer than seven hours (dbconn.FarAhead), so what is noted for
+// later than that was noted by a clock that was ahead. It is so of an email and of a step.
+func TestANoteOfAClockThatWasWrongIsDue(t *testing.T) { // LCH-R3, ACT-AC12, ORG-AC30
+	t.Parallel()
+	for what, one := range map[string]struct {
+		note func(w *world, organization string, at time.Time) error
+		due  func(w *world) ([]service.DueNote, error)
+	}{
+		"an email": {func(w *world, id string, at time.Time) error { return w.MailDue(id, at) }, func(w *world) ([]service.DueNote, error) { return w.MailToSend() }},
+		"a step":   {func(w *world, id string, at time.Time) error { return w.StepsDue(id, at) }, func(w *world) ([]service.DueNote, error) { return w.StepsToDo() }},
+	} {
+		w, ids := several(t)
+		w.must(one.note(w, ids[0], noon.Add(7*time.Hour)))
+		w.must(one.note(w, ids[1], noon.Add(7*time.Hour+time.Second)))
+		w.must(one.note(w, ids[2], noon.AddDate(1, 0, 0)))
+		has := func() string {
+			notes, err := one.due(w)
+			w.must(err)
+			var all []string
+			for _, note := range notes {
+				all = append(all, fmt.Sprint(slices.Index(ids, note.Organization)))
+			}
+			slices.Sort(all)
+			return strings.Join(all, " ")
+		}
+		same(t, "LCH-R3 of "+what+", with one in seven hours, one a second later and one in a year, due are", has(), "1 2")
+		w.now = noon.Add(7 * time.Hour)
+		same(t, "LCH-R3 of "+what+", seven hours later due are", has(), "0 2")
+	}
+}
+
 // TestANoteMadeAtTheMomentOneIsTakenAwayStays, by programs of their own.
 func TestANoteMadeAtTheMomentOneIsTakenAwayStays(t *testing.T) { // ORG-AC30, ORG-AC20
 	t.Parallel()

@@ -1,10 +1,12 @@
 // The hosted service: the built program on a folder with people and organizations in it, each test with its own.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { BrowserContext, BrowserContextOptions } from '@playwright/test';
 import { startApp, type App, type StartOptions } from './app.ts';
+import { startClock } from './clock.ts';
+import type { KeptMail } from './mailserver.ts';
 import { startStripe, type AtStripe, type Sold } from './stripe.ts';
 import { test as base } from './test.ts';
 import { until } from './until.ts';
@@ -32,6 +34,8 @@ export interface Holds {
   }[];
   /** People with an account who are in no organization. */
   alone?: string[];
+  /** Who of them accepted the terms from before those of now, and nothing since. `areToAccept` has them asked. */
+  earlier?: string[];
   /** What the plan of every organization allows, where a test wants less than plenty. */
   limits?: Partial<typeof plenty>;
 }
@@ -63,12 +67,27 @@ export interface Hosted extends App {
   uses(organization: string, emails: number): void;
   /** Gives an organization an exception, until so many days from now, as the command for it does. */
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
+  /** Suspends an organization with the command for it, beside the service that runs. */
+  suspends(organization: string): void;
   /**
    * From now on the file with everything of an organization is begun and never done: a small one is there before anybody
    * could look. What it reads of why a message is held has no end, and nothing else but the quarantine reads that. A
    * row in the database would not do: the service knows which files it is making.
    */
   neverEndsItsFile(organization: string): void;
+  /**
+   * Waits until these, who are all of `earlier`, were told of the terms of now by email and the service has kept that, and turns the clock of the service to
+   * the day from which they are asked: 30 days after that, and never before the day from which the terms hold. A second call
+   * changes nothing.
+   */
+  areToAccept(mail: KeptMail): Promise<void>;
+}
+
+/** The version of the terms that the program has, or the day from which they hold. */
+function termsNow(line: 'version' | 'from'): string {
+  const [, is] = new RegExp(`^${line}: (\\S+)$`, 'm').exec(readFileSync(new URL('../../internal/legal/texts/terms.txt', import.meta.url), 'utf8')) ?? [];
+  if (!is) throw new Error(`internal/legal/texts/terms.txt has no ${line}`);
+  return is;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -77,7 +96,7 @@ function fill(folder: string, holds: Holds, env: Record<string, string>): { orga
   if (!program) throw new Error('nothing to fill the folder with: playwright.config.ts builds it before the run (support/build.ts)');
   mkdirSync(folder, { mode: 0o700 });
   const want = {
-    passphrase, limits: { ...plenty, ...holds.limits }, alone: holds.alone ?? [],
+    passphrase, limits: { ...plenty, ...holds.limits }, alone: holds.alone ?? [], terms: termsNow('version'), earlier: holds.earlier ?? [],
     organizations: holds.organizations.map((o) => ({ ...o, forms: o.forms ?? [], waitlists: o.waitlists ?? [] })),
   };
   return JSON.parse(execFileSync(program, [folder], { input: JSON.stringify(want), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } }));
@@ -86,19 +105,30 @@ function fill(folder: string, holds: Holds, env: Record<string, string>): { orga
 /** With `stripe`, what is sold is what is sold there, and every organization begins on its first plan. */
 export type HostedOptions = Omit<StartOptions, 'binary' | 'prepare'> & { stripe?: AtStripe };
 
+/** So long after they were told of new terms people are asked, and a day more. */
+const asked = 31 * 86_400_000;
+
 /** Starts the service on a new folder with this in it. */
 export async function startHosted(holds: Holds, { env, stripe, ...options }: HostedOptions = {}): Promise<Hosted> {
   const binary = process.env.E2E_BINARY;
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
   let made: ReturnType<typeof fill>;
-  const clock: Record<string, string> = stripe ? { E2E_CLOCK: stripe.clock } : {};
+  // Only where somebody is to accept new terms is there a clock without a Stripe.
+  const ownClock = holds.earlier && !stripe ? startClock() : undefined;
+  const itsClock = stripe?.clock ?? ownClock?.file;
+  const clock: Record<string, string> = itsClock ? { E2E_CLOCK: itsClock } : {};
   const app = await startApp({
     binary, ...options,
     prepare: (folder) => (made = fill(join(folder, 'hosted'), holds, clock)),
     env: {
       HOSTED_DIR: 'hosted', // below its own folder, where it is started
       DB_PATH: undefined, BACKUP_LOCAL_DIR: undefined, MCP_OAUTH: undefined,
-      TERMS_URL: 'https://example.com/terms', PRIVACY_URL: 'https://example.com/privacy', TERMS_VERSION: '2027-04', OWN_ADDRESSES: '203.0.113.7',
+      // Who runs it, with names and places that are nobody's, some of them long: the legal pages have them.
+      SERVICE_NAME: 'Ada Example-Musterfrauenhausen', SERVICE_KIND: 'person', SERVICE_ADDRESS: '1 Sample Street, 00000 Exampletown, Nowhereland',
+      SERVICE_LAW: 'Nowhereland', SERVICE_CURRENCY: 'XTS', HELPER_SERVER: 'Sample Servers | Farland | the computer it all runs on | messages',
+      HELPER_EMAIL: 'Example Mail | Otherland | sending our emails | messages', HELPER_OTHERS: 'Made-up Payments | Thirdland | taking payments | no messages',
+      KEEP_BACKUPS_DAYS: '30', KEEP_LOGS_DAYS: '14', KEEP_VISITS_DAYS: '400', TERMS_URL: undefined, PRIVACY_URL: undefined, TERMS_VERSION: undefined,
+      OWN_ADDRESSES: '203.0.113.7',
       CONTACT_EMAIL: 'hello@forms.example',
       // Nobody listens there: an email that is due is not sent, and holds up no page.
       ...(!options.mail && { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com' }),
@@ -138,7 +168,29 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       throw e;
     }
   }
+  const stop = app.stop.bind(app);
+  let day: Date | undefined;
   return Object.assign(app, {
+    stop: async () => {
+      await stop();
+      ownClock?.removes();
+    },
+    areToAccept: async (mail: KeptMail) => {
+      if (!ownClock) throw new Error('nobody is to accept anything: `holds` has no `earlier`, or there is a Stripe with a clock of its own');
+      for (const email of holds.earlier!) await mail.letter(email);
+      // An email is there a moment before the service has kept that it went, and until then nobody was told.
+      await until(() => `the service to keep that ${holds.earlier!.join(', ')} were told. It wrote:\n${app.output()}`, () => {
+        const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+        try {
+          const told = db.prepare('SELECT DISTINCT username FROM announced_to JOIN users ON users.id = user_id WHERE told_at IS NOT NULL').all().map((row) => row.username);
+          return holds.earlier!.every((email) => told.includes(email)) || undefined;
+        } finally {
+          db.close();
+        }
+      }, 20_000);
+      day ??= new Date(Math.max(ownClock.now().getTime() + asked, Date.parse(termsNow('from'))));
+      if (ownClock.now() < day) ownClock.turnsTo(day);
+    },
     id,
     at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
     session: (email: string) => found(made.sessions, email, 'person'),
@@ -156,6 +208,9 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       const names = Object.keys(columns) as (keyof typeof plenty)[];
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
         id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date((stripe?.now().getTime() ?? Date.now()) + days * 86_400_000).toISOString().slice(0, 10));
+    },
+    suspends: (organization: string) => {
+      execFileSync(binary, ['org', 'suspend', id(organization), 'why=A reason for its owner alone'], { cwd: app.folder, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...clock, HOSTED_DIR: join(app.folder, 'hosted') } });
     },
     neverEndsItsFile: (organization: string) => {
       const db = new DatabaseSync(join(app.folder, 'hosted', 'orgs', `${id(organization)}.db`), { timeout: 5_000 });
@@ -218,8 +273,8 @@ export const ofAccounts: OnlyThere = {
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
-  // limit_mail.go and failed_mail.go have the words of emails and no page: limit_mail_test.go and failed_mail_test.go ask for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !/(limit|fail\w*)_mail\.go$/.test(file),
+  // limit_mail.go, failed_mail.go and terms_mail.go have the words of emails and no page: the tests of internal/hosted and hosted_terms_test.go ask for them.
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !ofSuspending.sentences(file) && !ofNewTerms.sentences(file) && !ofTheOwner.sentences(file) && !/(limit|fail\w*|terms)_mail\.go$/.test(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -247,7 +302,7 @@ export const ofThePlan: OnlyThere = {
     'rules.html': { says: ['Submissions scoring at or above this are held. The default is', ', and each form can set its own in its settings.'] },
     'form_edit.html': { says: ['Email is not in your plan, so the freebie shows only on the thank-you page.'] },
     'branding.html': { says: ['Taking the name off is not in your plan'] },
-    'broadcast_new.html': { says: ['It goes on after you leave this page.', '· stopped'] },
+    'broadcast_new.html': { says: ['It goes on after you leave this page.', '· stopped', 'The law asks for it.'] },
     'broadcast_detail.html': { says: ['It goes on.'] },
   },
   sentences: (file) => /\/plan\.go$/.test(file),
@@ -297,7 +352,7 @@ export const ofExtras: OnlyThere = {
   pages: ['/admin/plan/extras/{extra}'],
   posts: ['/admin/plan/extras/{extra}', '/admin/plan/extras/{extra}/card', '/admin/plan/extras/{extra}/stop', '/admin/plan/extras/{extra}/keep'],
   templates: ['plan_extra.html'],
-  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.'] }, 'parts.html': { says: ['Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
+  partsOf: { 'parts.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.', 'Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 
@@ -306,6 +361,9 @@ export const ofExtras: OnlyThere = {
  * steps.spec.ts sends the link of an action again, with a script and without one.
  */
 const ofNotices = { pages: ['/notify/{secret}', '/notify/done', '/notify/end/{key}'], posts: ['/notify/{secret}', '/notify/end/{key}', '/admin/forms/{id}/send-link', '/admin/forms/{id}/after/{step}/send-link'] };
+
+/** Of accepting new terms: terms.spec.ts goes the ways, and the states of every-service-page.spec.ts come to each. TestThePageThatAsksForTheNewTerms has its words. */
+export const ofNewTerms: OnlyThere = { pages: [], posts: ['/account/terms'], templates: ['terms.html'], partsOf: {}, sentences: (file) => file.endsWith('/terms.go') };
 
 /** Of deleting one's account: account-delete.spec.ts goes the ways, and the states of every-service-page.spec.ts come to each. */
 export const ofDeleting = {
@@ -324,8 +382,39 @@ export const ofRemoving = {
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
 };
 
+/** Of a suspended organization: suspended.spec.ts comes to each. */
+export const ofSuspending: OnlyThere = {
+  pages: [], posts: [], templates: [],
+  // The line over a page that goes on.
+  partsOf: { 'base.html': { says: ['is suspended.', 'Go back'] } },
+  sentences: (file: string) => file.endsWith('/suspended.go'),
+};
+
+/**
+ * The website: the states of every-service-page.spec.ts come to each, and website.spec.ts goes its ways. Its home page is at
+ * "/", which an install answers too, so that address is not on the list.
+ */
+export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
+  pages: ['/self-hosting', '/pricing', '/terms', '/privacy', '/privacy/dont-count', '/acceptable-use', '/data', '/robots.txt', '/sitemap.xml'], posts: ['/privacy/dont-count'], templates: ['web_home.html', 'web_selfhost.html', 'web_pricing.html', 'web_legal.html', 'web_dontcount.html'],
+  // The header and the footer of each of its pages.
+  partsOf: { 'parts.html': { says: ['How it works', 'Prices', 'Host it yourself', 'Sign in', 'Start free', 'Put your first form to work', 'Formward is open source, AGPL-3.0.', 'Terms', 'Privacy', 'Acceptable use', 'Who is responsible', 'Source code'] } },
+};
+
+/**
+ * Of an agent of whoever runs the service (T66 and T68 of phase 6): owner.spec.ts and owner-delete.spec.ts go its ways, and the states of
+ * every-service-page.spec.ts come to the page. Each answers every method, as an address that isn't there does.
+ */
+export const ofTheOwner: OnlyThere & { forAgents: string[] } = {
+  pages: ['/service/oauth/authorize', '/service/deletions/{id}'], posts: ['/service/oauth/authorize', '/service/deletions/{id}'],
+  /** What an agent asks, and no person: hosted_owner_*_test.go. */
+  forAgents: ['/service/mcp', '/service/oauth/register', '/service/oauth/token', '/service/apps/{id}/disconnect', '/.well-known/oauth-protected-resource/service/mcp', '/.well-known/oauth-authorization-server/service'],
+  templates: ['service_approve.html', 'service_delete.html'], partsOf: { 'account.html': { says: ['Agents that run the service'] } },
+  // asked*.go: the page of a deletion, and the email of one.
+  sentences: (file) => /\/asked\w*\.go$/.test(file),
+};
+
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
-const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving];
+const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving, ofSuspending, ofTheWebsite, ofNewTerms, { ...ofTheOwner, pages: [...ofTheOwner.pages, ...ofTheOwner.forAgents], posts: [...ofTheOwner.posts, ...ofTheOwner.forAgents] }];
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {

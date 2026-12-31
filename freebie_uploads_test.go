@@ -204,7 +204,7 @@ func TestTheServiceHasEightUploadsAtOnce(t *testing.T) { // ACT-AC32, E3
 	t.Parallel()
 	h := theService(t, nil)
 	h.hasFreebies(true)
-	kim, err := h.main.CreateAccount("kim@people.example", theirPassphrase, "2027-01")
+	kim, err := h.main.CreateAccount("kim@people.example", theirPassphrase, termsNow)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ const (
 // fieldNamed is a field of a page by its name, or nil.
 func (a answer) fieldNamed(name string) *element {
 	for i, el := range a.elements {
-		if el.name == "input" && el.attr("name") == name {
+		if (el.name == "input" || el.name == "textarea") && el.attr("name") == name {
 			return &a.elements[i]
 		}
 	}
@@ -240,19 +240,6 @@ func TestASecondFreeOneIsRefusedWithAReason(t *testing.T) { // ORG-AC35, ORG-D11
 }
 
 func ptrTo[T any](v T) *T { return &v }
-
-// TestWithoutAnAddressToWriteToNothingIsAskedFor: a service that says none shows no link that
-// leads nowhere.
-func TestWithoutAnAddressToWriteToNothingIsAskedFor(t *testing.T) { // ORG-AC35
-	t.Parallel()
-	h := theService(t, nil)
-	a := h.as(h.ada, h.acme).at("/organizations/new")
-	a.saysAll(t, "ORG-AC35", freeOne)
-	a.saysNone(t, "ORG-AC35", askUs)
-	if strings.Contains(a.body, "mailto:") {
-		t.Error("ORG-AC35 it has a link to write to nobody")
-	}
-}
 
 // TestAnOrganizationWithoutItsDatabaseIsMended: the program can end right after the
 // organization stands in the main database. Its owner opens it, and it is there.

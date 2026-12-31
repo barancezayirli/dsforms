@@ -301,7 +301,7 @@ func TestNoGuideOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R
 // TestAnUpgradeGainsOnlyWhatTheDesignNames: the program is started on the data of 1.3.0, and
 // once again. The first start adds the columns, the tables and the indexes of the designs,
 // each empty but for the links in the emails it sends, and the second adds nothing. What the old rows hold is in upgrade_data_test.go.
-func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R3, ACT-R20
+func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // LCH-AC15, ORG-AC29, GRD-R3, ACT-R20
 	t.Parallel()
 	old, before, after := upgraded(t)
 	columns := func(file string) (all []string) {
@@ -327,6 +327,7 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	}
 	want := []string{
 		"connections.address", "connections.api_key", "connections.key_until", "connections.kind", "connections.lost_at", "connections.lost_why", "connections.since",
+		"deliveries.waits_until", // phase 6: until when an email that was not taken waits
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
 		"forms.came_in", "forms.chosen_fields", "forms.had_messages", "forms.made_at", "forms.made_by", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",
@@ -390,10 +391,10 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	}
 	was := slices.DeleteFunc(since(others(before), others(after)), func(one string) bool { return strings.Contains(one, " sqlite_autoindex_") }) // a key's, which its table brings
 	if want := []string{
-		"index idx_deliveries_next on deliveries", // phase 4: those with the fewest tries go first, one a piece
-		"index idx_gift_keys_gift on gift_keys",   // phase 4: the keys of the emails of one gift
-		"index idx_gifts_person on gifts",         // phase 4: whether a box has a freebie already
-		"index idx_runs_step on runs",             // phase 4: the settings of a form ask which of its steps fail (TestWhichStepsFailIsAskedOfTheirRunsAlone)
+		"index idx_deliveries_due on deliveries", // phase 6: those that wait for nothing go first
+		"index idx_gift_keys_gift on gift_keys",  // phase 4: the keys of the emails of one gift
+		"index idx_gifts_person on gifts",        // phase 4: whether a box has a freebie already
+		"index idx_runs_step on runs",            // phase 4: the settings of a form ask which of its steps fail (TestWhichStepsFailIsAskedOfTheirRunsAlone)
 		"index idx_runs_waiting on runs",
 		"index idx_steps_form_id on steps",
 		"trigger forms_had_messages on submissions", // phase 5: a form of which a message was deleted had one

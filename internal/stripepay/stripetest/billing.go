@@ -35,7 +35,7 @@ func init() { // the routes ask for what asks for them
 		"POST checkout/sessions/*/expire":       {"", endPage},
 		"GET subscriptions":                     {"customer status", listSubscriptions},
 		"GET subscriptions/*":                   byID("subscription", "subscription"),
-		"POST subscriptions/*":                  {changeNames("") + " payment_behavior cancel_at_period_end cancel_at metadata", changeSubscription},
+		"POST subscriptions/*":                  {changeNames("") + " payment_behavior cancel_at_period_end cancel_at metadata pause_collection pause_collection[behavior]", changeSubscription},
 		"DELETE subscriptions/*":                {"prorate invoice_now", endSubscription},
 		"POST subscription_schedules":           {"from_subscription", makeSchedule},
 		"GET subscription_schedules/*":          byID("subscription_schedule", "subscription schedule"),

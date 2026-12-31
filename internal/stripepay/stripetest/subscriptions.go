@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -196,7 +197,7 @@ func preview(r request) (any, *refusal) {
 		if at := whole(sub["cancel_at"]); at != 0 && at <= whole(sub["_until"]) { // with a later end it is taken to be as without one: not tried
 			return nil, refuse(404, "invalid_request_error", "invoice_upcoming_none", fmt.Sprintf("No upcoming invoices for customer: %s", sub["customer"]))
 		}
-		if sub["status"] != "active" || sub["pending_update"] != nil {
+		if sub["status"] != "active" || sub["pending_update"] != nil || paused(sub) {
 			r.s.t.Errorf("stripetest: a preview of nothing was only tried where all is paid and nothing waits")
 		}
 		rows, _ := r.s.next(sub)
@@ -235,6 +236,9 @@ func changeSubscription(r request) (any, *refusal) {
 		}
 		return nil, refuse(400, "invalid_request_error", "invalid_canceled_subscription_fields", "A canceled subscription can only update its cancellation_details and metadata.")
 	}
+	if r.form.Has("pause_collection") || r.form.Has("pause_collection[behavior]") {
+		r.pauses(sub)
+	}
 	if r.form.Has("cancel_at_period_end") {
 		if sub["schedule"] != nil {
 			return nil, bad("The subscription is managed by the subscription schedule `%s`, and updating any cancelation behavior directly is not allowed.", sub["schedule"])
@@ -258,6 +262,32 @@ func changeSubscription(r request) (any, *refusal) {
 	s.tell("customer.subscription.updated", sub)
 	return sub, nil
 }
+
+// pauses has the bills of the months be void, or charged again (tried on 2026-12-30). It is only a mark: the status
+// stays, months go on beginning, and what is noted begins with them. It doesn't reach what is open already, nor a
+// change that is paid at once.
+func (r request) pauses(sub obj) {
+	s, on := r.s, r.form.Has("pause_collection[behavior]")
+	switch {
+	case slices.ContainsFunc(slices.Collect(maps.Keys(r.form)), func(name string) bool {
+		// Settings of one's own beside it are by Stripe's documentation, https://docs.stripe.com/api/subscriptions/update,
+		// and are still to be tried at the real one.
+		return !strings.HasPrefix(name, "pause_collection") && !strings.HasPrefix(name, "expand[") && !strings.HasPrefix(name, "metadata[")
+	}):
+		s.t.Errorf("stripetest: a pause was only tried by itself, and not with %v", r.form)
+	case on && r.get("pause_collection[behavior]") != "void", !on && r.get("pause_collection") != "":
+		s.t.Errorf("stripetest: a pause was only tried that voids the bills, and to take it off, not with %v", r.form)
+	case sub["pending_update"] != nil:
+		s.t.Errorf("stripetest: a pause was not tried while a change waits for the bank")
+	case !on && paused(sub) && s.now.Day() == 1 && s.now.Hour() < 10:
+		s.t.Errorf("stripetest: to go on was not tried on a 1st before the month turns")
+	}
+	if sub["pause_collection"] = nil; on {
+		sub["pause_collection"] = obj{"behavior": "void", "resumes_at": nil}
+	}
+}
+
+func paused(sub obj) bool { return sub["pause_collection"] != nil }
 
 // endsLater notes the end for a moment, as somebody does by hand: that of the month, or a later one. The
 // one that was noted last counts, by whichever name (tried on 2026-12-27).
@@ -286,7 +316,7 @@ func (r request) changeItems(sub obj) *refusal {
 		if k := s.objects[text(sub["schedule"])]; kind != "none" && (k != nil && k["end_behavior"] != "release" || sub["pending_update"] != nil) {
 			s.t.Errorf("stripetest: to put something back was only tried where no end is noted and nothing waits for the bank")
 		}
-		s.setItems(sub, rows)
+		s.setItems(sub, rows) // under a pause as well (tried on 2026-12-30)
 		s.waits(sub, lines)
 		r.marks(sub)
 		return nil
@@ -347,6 +377,9 @@ func (r request) changeItems(sub obj) *refusal {
 		})
 	})
 	// It waits for 23 hours, but never beyond the month: at its turn it is gone.
+	if paused(sub) {
+		s.t.Errorf("stripetest: that the bank asks for a confirmation was not tried under a pause")
+	}
 	waits := obj{"expires_at": min(s.now.Add(23*time.Hour).Unix(), whole(sub["_until"])), "subscription_items": changed, "metadata": nil}
 	if len(settings) > 0 {
 		waits["metadata"] = settings
@@ -437,6 +470,9 @@ func makeSchedule(r request) (any, *refusal) {
 	}
 	if sub["schedule"] != nil {
 		return nil, bad("You cannot migrate a subscription that is already attached to a schedule: `%s`.", sub["schedule"])
+	}
+	if sub["status"] == "canceled" { // tried on 2026-12-30
+		return nil, bad("You cannot migrate a subscription that is currently in the `canceled` status. It must be in `active, past_due, unpaid, trialing, paused` status to be released.")
 	}
 	if sub["status"] != "active" && sub["status"] != "past_due" { // which stays so, with its invoices
 		s.t.Errorf("stripetest: to note something for a subscription that is %s was not tried", sub["status"])
@@ -720,8 +756,31 @@ func (s *Stripe) month(sub obj, rows []obj, from time.Time) (lines []obj) {
 func (s *Stripe) takesMonth(i obj) {
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "open", s.unix()
 	maps.Copy(i, i["_then_says"].(obj))
+	if sub := s.objects[text(i["_subscription"])]; paused(sub) {
+		s.voidsMonth(i)
+		return
+	}
 	s.takesBalance(i)
 	s.tries(i)
+}
+
+// voidsMonth is what becomes of a month's bill under a pause: it is open for no time, and no card is asked. The news of
+// it comes in this order (tried on 2026-12-30).
+func (s *Stripe) voidsMonth(i obj) {
+	lines, _ := i["_lines"].([]obj)
+	waited := slices.ContainsFunc(lines, func(one obj) bool { return one["parent"].(obj)["type"] == "invoice_item_details" })
+	if waited || whole(s.objects[text(i["customer"])]["balance"]) != 0 {
+		s.t.Errorf("stripetest: a month was not tried under a pause with something on the balance, or that waited for it")
+	}
+	i["ending_balance"] = i["starting_balance"]
+	pay := s.payment(whole(i["amount_due"]), i["currency"], i["customer"])
+	pay["_invoice"], pay["status"], i["_payment"] = i["id"], "requires_confirmation", pay["id"]
+	s.tell("payment_intent.created", pay)
+	pay["status"] = "canceled"
+	s.tell("payment_intent.canceled", pay)
+	s.tell("invoice.updated", i)
+	s.tell("invoice.finalized", i)
+	s.voids(i)
 }
 
 // tries is a payment that Stripe takes by itself.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sync"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
@@ -27,34 +28,21 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 			log.Printf("email of user %s not changed: %v", me.ID, err)
 			refuse(http.StatusInternalServerError, handler.AccountState{Error: "Something went wrong and your email was not changed. Try again."})
 		}
-		back, ok := a.Try(r, me.Username)
-		if !ok {
-			refuse(http.StatusTooManyRequests, handler.AccountState{Error: handler.TooManyTries})
-			return
-		}
 		var wrong handler.Mistakes
-		email, err := service.ReadEmail(typed)
-		if err != nil {
+		email, notRead := service.ReadEmail(typed)
+		if notRead != nil {
 			wrong = append(wrong, handler.Mistake{Field: "email", Text: notAnEmail})
 		}
-		who, err := a.Store.CheckPassword(me.Username, password)
-		// The session names the person, and the name alone may be another's by now.
-		if err == nil && who.ID != me.ID {
-			err = access.ErrWrongPassword
-		}
-		switch {
-		case errors.Is(err, access.ErrWrongPassword):
-			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: handler.NotCurrentPassword})
-			// Nothing typed is nothing tried.
-			if password == "" {
-				back()
-			}
+		_, _, err := a.proves(r, me, password)
+		switch status, atField, above, refused := handler.PasswordRefused(err); {
+		case refused && atField == "":
+			refuse(status, handler.AccountState{Error: above})
+			return
+		case refused:
+			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: atField})
 		case err != nil:
-			back()
 			notDone(err)
 			return
-		default:
-			back()
 		}
 		if len(wrong) > 0 {
 			refuse(http.StatusOK, handler.AccountState{Wrong: wrong})
@@ -83,6 +71,46 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 		flash.Set(w, a.SecretKey, page.Root, kind, said)
 		http.Redirect(w, r, page.Root+"/admin/account", http.StatusFound)
 	}
+}
+
+// proves says whether typed is the password of whoever is signed in, as a weighty deed asks for it, with
+// the tries counted with those of signing in: nil, access.ErrWrongPassword, handler.ErrTooOften, or why
+// it could not be asked; who is the account as the password was found. A wrong one stays counted, unless nothing was typed; back takes that back too.
+func (a *Accounts) proves(r *http.Request, me access.User, typed string) (who access.User, back func(), err error) {
+	taken, ok := a.Try(r, me.Username)
+	if !ok {
+		return who, func() {}, handler.ErrTooOften
+	}
+	back = sync.OnceFunc(taken)
+	who, err = a.Store.CheckPassword(me.Username, typed)
+	// The session names the person, and the name alone may be another's by now.
+	if err == nil && who.ID != me.ID {
+		err = access.ErrWrongPassword
+	}
+	// Nothing typed is nothing tried.
+	if typed == "" || !errors.Is(err, access.ErrWrongPassword) {
+		back()
+	}
+	return who, back, err
+}
+
+// Proves is proves for whoever takes no try back.
+func (a *Accounts) Proves(r *http.Request, me access.User, typed string) error {
+	if typed == "" { // nothing to compare, so no count is asked either
+		return access.ErrWrongPassword
+	}
+	_, _, err := a.proves(r, me, typed)
+	return err
+}
+
+// TellOfAgent tells the owner of the service that an agent was let in, without holding up its answer.
+// client is the agent's id, name what its app calls itself and may the labels of what it may do.
+func (a *Accounts) TellOfAgent(owner access.User, client, name string, may []string) {
+	a.Work.Go("", func() {
+		if err := a.mail(owner.Username, a.agentLetter(name, may), "user "+owner.ID, "about the agent "+client); err != nil {
+			log.Printf("%v", err)
+		}
+	})
 }
 
 func changeKey(userID string) string { return "\x00change\x00" + userID } // no organization has an empty id

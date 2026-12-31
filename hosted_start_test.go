@@ -18,8 +18,10 @@ import (
 // hosting are the settings the service doesn't start without.
 func (p *program) hosting() []string {
 	return []string{"HOSTED_DIR=" + p.data(), "SMTP_HOST=127.0.0.1", "SMTP_PORT=9", "SMTP_FROM=Formward <hello@forms.example>",
-		"TERMS_URL=https://example.com/terms", "PRIVACY_URL=https://example.com/privacy", "TERMS_VERSION=2027-04", "OWN_ADDRESSES=203.0.113.7",
-		"CONTACT_EMAIL=hello@forms.example"}
+		"OWN_ADDRESSES=203.0.113.7", "CONTACT_EMAIL=hello@forms.example",
+		"SERVICE_NAME=Ada Example", "SERVICE_KIND=person", "SERVICE_ADDRESS=1 Sample Street, 00000 Exampletown, Nowhereland", "SERVICE_LAW=Nowhereland", "SERVICE_CURRENCY=XTS",
+		"HELPER_SERVER=Sample Servers | Farland | the computer it all runs on | messages", "HELPER_EMAIL=Example Mail | Otherland | sending our emails | messages",
+		"KEEP_BACKUPS_DAYS=31", "KEEP_LOGS_DAYS=15", "KEEP_VISITS_DAYS=401"}
 }
 
 func TestTheServiceDoesNotStartWithoutWhatItNeeds(t *testing.T) { // ORG-AC29, ORG-D9
@@ -30,9 +32,9 @@ func TestTheServiceDoesNotStartWithoutWhatItNeeds(t *testing.T) { // ORG-AC29, O
 		names []string
 	}{
 		"with the data file of an install": {[]string{"DB_PATH=data/mine.db"}, []string{"HOSTED_DIR", "DB_PATH"}},
-		"without anything it needs": {[]string{"SMTP_HOST=", "SMTP_FROM=", "TERMS_URL=", "PRIVACY_URL=", "TERMS_VERSION=", "OWN_ADDRESSES=", "CONTACT_EMAIL="},
-			[]string{"SMTP_HOST", "SMTP_FROM", "TERMS_URL", "PRIVACY_URL", "TERMS_VERSION", "OWN_ADDRESSES", "CONTACT_EMAIL"}},
-		"with both wrong": {[]string{"DB_PATH=data/mine.db", "TERMS_URL="}, []string{"DB_PATH", "TERMS_URL"}},
+		"without anything it needs": {[]string{"SMTP_HOST=", "SMTP_FROM=", "SERVICE_NAME=", "SERVICE_ADDRESS=", "HELPER_SERVER=", "KEEP_LOGS_DAYS=", "OWN_ADDRESSES=", "CONTACT_EMAIL="},
+			[]string{"SMTP_HOST", "SMTP_FROM", "SERVICE_NAME", "SERVICE_ADDRESS", "HELPER_SERVER", "KEEP_LOGS_DAYS", "OWN_ADDRESSES", "CONTACT_EMAIL"}},
+		"with both wrong": {[]string{"DB_PATH=data/mine.db", "SERVICE_NAME="}, []string{"DB_PATH", "SERVICE_NAME"}},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -143,7 +145,7 @@ func TestTheServiceStartsInAnEmptyFolder(t *testing.T) { // ORG-AC29, ORG-AC16, 
 func TestWithAnEmptySettingItIsAnInstall(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	p := newProgram(t, forAnyFolder(t))
-	p.last = append(p.hosting(), "HOSTED_DIR=", "TERMS_URL=", "OWN_ADDRESSES=nonsense")
+	p.last = append(p.hosting(), "HOSTED_DIR=", "SERVICE_NAME=", "OWN_ADDRESSES=nonsense")
 	site := p.start(t)
 	p.holds(t, newData)
 	v := signIn(t, site, "admin", "admin")

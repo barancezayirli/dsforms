@@ -138,7 +138,16 @@ type brandingData struct {
 	On           bool           // visitors see the name
 	Locked       bool           // the plan has no switch for it
 	Box          map[string]any // of the plan, where it has none
+	Pressed      bool           // the switch was pressed just now, and has the keyboard again
 }
+
+// backToSwitch answers a press on a switch with its page again, at, marked so that the keyboard is on the switch there.
+func backToSwitch(w http.ResponseWriter, r *http.Request, at string) {
+	http.Redirect(w, r, at+"?pressed", http.StatusSeeOther)
+}
+
+// pressed says whether the page is asked for by such an answer. Whoever only opens it begins at its top.
+func pressed(r *http.Request) bool { return r.Method == http.MethodGet && r.URL.Query().Has("pressed") }
 
 // may says whether the plan lets whoever sent r switch the name off, and where it does not,
 // has the box that says so.
@@ -168,7 +177,7 @@ func (h *BrandingHandler) page(w http.ResponseWriter, r *http.Request, status in
 		h.Broke(w, err)
 		return
 	}
-	d := brandingData{On: on, Locked: !may, Box: box}
+	d := brandingData{On: on, Locked: !may, Box: box, Pressed: pressed(r)}
 	if h.Head == nil {
 		d.PageData = h.Shell(w, r, "Settings", "settings")
 		d.Name = "Settings"
@@ -203,5 +212,5 @@ func (h *BrandingHandler) Save(w http.ResponseWriter, r *http.Request) {
 		h.Broke(w, err)
 		return
 	}
-	http.Redirect(w, r, h.Root+"/admin/settings/branding", http.StatusSeeOther)
+	backToSwitch(w, r, h.Root+"/admin/settings/branding")
 }

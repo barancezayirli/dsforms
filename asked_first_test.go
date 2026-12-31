@@ -101,7 +101,11 @@ func TestEverySiteMaySendJSONWhetherTheFormIsThereOrNot(t *testing.T) { // TAG-R
 					"an install": newVisitor(t, install), "an install, signed in there": signedIn,
 					"the service": newVisitor(t, h), "the service, signed in there": member,
 				} {
-					if is := sameAnswer(v.asksFirst(path, origin, http.MethodPost), first); is != "" {
+					want := first
+					if strings.HasPrefix(who, "the service") {
+						want = asTheServiceGives(first)
+					}
+					if is := sameAnswer(v.asksFirst(path, origin, http.MethodPost), want); is != "" {
 						t.Errorf("TAG-R10 %.40s of %s, asked from %s, answers in another way than a form that is there: %s", path, who, origin, is)
 					}
 				}

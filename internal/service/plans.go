@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"time"
 
@@ -200,7 +201,81 @@ type Exception struct {
 }
 
 // SetException gives an organization an exception, in place of the one it had.
-func (m *Main) SetException(e Exception) error {
+func (m *Main) SetException(e Exception) error { return setException(m.db, e) }
+
+// OtherLimitsError is what another exception would take from an organization: the limits of the one that holds
+// now which the new one doesn't name, and their last day. Unreadable says why nobody can name them.
+type OtherLimitsError struct {
+	Lost       plan.Change
+	LastDay    time.Time
+	Unreadable error
+}
+
+func (*OtherLimitsError) Error() string { return "it has other limits that would be lost" }
+
+// lost is what e would take from its organization, nil where nothing is lost.
+func (m *Main) lost(tx *sql.Tx, e Exception) (*OtherLimitsError, error) {
+	var kept keptException
+	err := tx.QueryRow("SELECT "+exceptionColumns+" FROM exceptions e JOIN organizations o ON o.id = e.organization_id "+
+		"WHERE e.organization_id = ? AND o.leaving_at IS NULL", e.Organization).Scan(kept.into()...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	had, err := kept.exception(e.Organization)
+	if err != nil {
+		log.Print(err)
+		return &OtherLimitsError{Unreadable: err}, nil
+	}
+	if gone := had.Without(e.Change); had.Holds(m.now()) && gone != (plan.Change{}) {
+		return &OtherLimitsError{Lost: gone, LastDay: had.LastDay}, nil
+	}
+	return nil, nil
+}
+
+// ReplaceException is SetException, and says what that took away, read in the same write.
+func (m *Main) ReplaceException(e Exception) (lost *OtherLimitsError, err error) {
+	err = m.write(func(tx *sql.Tx) (err error) {
+		if lost, err = m.lost(tx, e); err != nil {
+			return err
+		}
+		return setException(tx, e)
+	})
+	if err != nil {
+		return nil, failed("replace exception", err)
+	}
+	return lost, nil
+}
+
+// SetLimits is SetException by an agent that runs the service: the exception and its line in the log are one
+// write, so that neither is there without the other. dropOthers says that the limits it has now and e doesn't
+// name may go: without it they are an *OtherLimitsError, and nothing is written.
+func (m *Main) SetLimits(e Exception, dropOthers bool, by By, did string) error {
+	err := m.write(func(tx *sql.Tx) error {
+		if !dropOthers {
+			lost, err := m.lost(tx, e)
+			if err != nil {
+				return err
+			}
+			if lost != nil {
+				return lost
+			}
+		}
+		if err := setException(tx, e); err != nil {
+			return err
+		}
+		_, err := logLine(tx, m.now(), by, did, e.Organization, EndDone)
+		return err
+	})
+	if err != nil {
+		return failed("set limits", err)
+	}
+	return nil
+}
+
+func setException(to dbconn.ExecQuerier, e Exception) error {
 	if sender.TrimBlank(e.Why) == "" {
 		return errors.New("set exception: why: left out")
 	}
@@ -210,7 +285,7 @@ func (m *Main) SetException(e Exception) error {
 	if _, err := plan.NewException(e.Change, e.LastDay); err != nil {
 		return fmt.Errorf("set exception: %w", err)
 	}
-	res, err := m.db.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, twenty, freebie, own_name, why, last_day) "+
+	res, err := to.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, twenty, freebie, own_name, why, last_day) "+
 		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET forms = excluded.forms, users = excluded.users, messages = excluded.messages, "+
 		"held_days = excluded.held_days, emails = excluded.emails, "+
@@ -325,6 +400,16 @@ func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (
 	return of.with(of.plan.Plan), nil
 }
 
+// InForceAndFirst is InForce, and beside it what FirstMessage says, read at the same moment: a
+// visitor's message asks the main database for both at once.
+func (m *Main) InForceAndFirst(organization string) (may plan.InForce, taken, noted bool, err error) {
+	of, err := m.partsOf(m.db.QueryRow, organization)
+	if err != nil {
+		return plan.InForce{}, false, false, err
+	}
+	return of.with(of.plan.Plan), of.first.Bool, of.first.Valid, nil
+}
+
 // parts are what is in force is made of: the plan of an organization, what it has added to it,
 // and its exception, at one moment.
 type parts struct {
@@ -332,6 +417,7 @@ type parts struct {
 	extras    []plan.Extra
 	exception plan.Exception
 	now       time.Time
+	first     sql.NullBool // counted_organizations.first_message, not valid where nothing is noted
 }
 
 // with is what would be in force with p as the plan.
@@ -362,10 +448,12 @@ func (m *Main) partsOf(row func(string, ...any) *sql.Row, organization string) (
 	var kept keptException
 	var excepted bool
 	var had string
+	var first sql.NullBool
 	now := m.now()
 	err := row("SELECT "+planColumns+", "+extrasNow+", e.organization_id IS NOT NULL, "+exceptionColumns+
+		", (SELECT c.first_message FROM counted_organizations c WHERE c.organization_id = o.id)"+
 		" FROM organizations o"+planNow+" LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
-		dbconn.Timestamp(now), inNanos(now), inNanos(now), inNanos(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
+		dbconn.Timestamp(now), inNanos(now), inNanos(now), inNanos(now), organization).Scan(append(append(append(p.into(), &had, &excepted), kept.into()...), &first)...)
 	if err != nil {
 		return parts{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}
@@ -382,5 +470,5 @@ func (m *Main) partsOf(row func(string, ...any) *sql.Row, organization string) (
 			return parts{}, err
 		}
 	}
-	return parts{p, extras, e, now}, nil
+	return parts{p, extras, e, now, first}, nil
 }

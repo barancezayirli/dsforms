@@ -111,6 +111,31 @@ func TestTheQuestionSaysWhatIsDeleted(t *testing.T) { // PAY-AC36, PAY-D13, org.
 	one.saysNone(t, "PAY-AC36 one of each", "1 forms", "1 messages", "1 people", "1 members")
 }
 
+// TestSeveralWaitlistsHavePeopleOnThem, and a single one has them on it: on the page of its owner, and on that of whoever
+// runs the service.
+func TestSeveralWaitlistsHavePeopleOnThem(t *testing.T) { // PAY-AC36, LCH-R12, service.delete.org
+	t.Parallel()
+	h := theService(t, withOwner)
+	ada, ben := h.as(h.ada, h.acme), h.as(h.ben, h.box)
+	q := h.asker().asksFor(anOrganization, h.acme, theyAsked)
+	both := func(when, want, not string) {
+		t.Helper()
+		for whose, page := range map[string]answer{"her own page": ada.asksToRemove(), "the page of the service's owner": ben.opensIt(q)} {
+			mainOf(page).saysAll(t, "PAY-AC36 "+when+", "+whose, want)
+			mainOf(page).saysNone(t, "PAY-AC36 "+when+", "+whose, not)
+		}
+	}
+	both("one list", "1 waitlist and 2 people on it", "on them")
+	h.addsWaitlist(h.acme, store.Waitlist{ID: "list-two", Name: "Second"})
+	both("two lists", "2 waitlists and 2 people on them", "on it")
+	h.in(h.acme, func(s *store.Store) {
+		if _, err := s.DB().Exec("DELETE FROM waitlist_entries WHERE rowid <> (SELECT min(rowid) FROM waitlist_entries)"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	both("two lists with one person", "2 waitlists and 1 person on them", "on it")
+}
+
 // TestTheQuestionNamesTheAgentsOfOnePerson: a token or an app of this organization, and no line where there is none.
 func TestTheQuestionNamesTheAgentsOfOnePerson(t *testing.T) { // PAY-AC36, ORG-R16, org.delete.confirm, Q4
 	t.Parallel()
@@ -253,19 +278,7 @@ func TestAPaidPlanIsCancelledFirst(t *testing.T) { // PAY-AC36, PAY-AC37, PAY-R2
 		withContact(d)
 		d.paidAt(t, shop)
 	})
-	told := 0
-	hears := func() {
-		t.Helper()
-		all := shop.News()
-		for _, n := range all[told:] {
-			if a := h.hearsOf(n.Body, stripetest.Proof(n.Body, stripetest.Secret, h.now()), nil); a.status != http.StatusOK {
-				t.Fatalf("news of Stripe are answered %d", a.status)
-			}
-		}
-		told = len(all)
-		h.behind.LookAtStripe(context.Background())
-		h.settled()
-	}
+	hears := h.hearsFrom(shop)
 	hears()
 	_, paid := shop.Bought(h.acme, stripetest.Good, price)
 	hears()

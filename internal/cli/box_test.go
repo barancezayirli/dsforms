@@ -113,7 +113,7 @@ var boxHas = []struct {
 	}},
 	{"deliveries", []record{
 		{"id": "d-sent", "broadcast_id": "b-going", "email": "zz-in@example.org", "status": "sent", "updated_at": "2027-03-14 03:05:05"},
-		{"id": "d-waits", "broadcast_id": "b-going", "email": "zz-owed@example.org", "status": "pending", "attempts": "1", "error": "zz-later", "updated_at": "2027-03-14 03:06:05"},
+		{"id": "d-waits", "broadcast_id": "b-going", "email": "zz-owed@example.org", "status": "pending", "attempts": "1", "error": "zz-later", "updated_at": "2027-03-14 03:06:05", "waits_until": "2027-03-14 03:16:05"},
 		{"id": "d-failed", "broadcast_id": "b-done", "email": "zz-in@example.org", "status": "failed", "attempts": "3", "error": "zz-refused", "updated_at": "2027-02-14 03:05:05"},
 	}},
 	{"tally", []record{{"month": "2027-02", "accepted": "12", "held": "4"}, {"month": "2027-03", "accepted": "3", "held": "1"}}},
@@ -215,7 +215,7 @@ var comesBack = map[string]string{
 	"waitlist_entries": "id waitlist_id email data ip created_at waits_until left_at leave_key",
 	"waitlist_left":    "waitlist_id person left_at", // of which there is one
 	"broadcasts":       "id waitlist_id subject body created_at",
-	"deliveries":       "id broadcast_id email attempts",
+	"deliveries":       "id broadcast_id email attempts waits_until",
 }
 
 // ofNow is a table that a copy never changes: what was counted stays counted.

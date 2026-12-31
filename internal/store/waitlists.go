@@ -179,9 +179,27 @@ func (s *Store) ListEntries(waitlistID string) ([]WaitlistEntry, error) {
 	return entries, nil
 }
 
+// forgetInRecords takes the person of a sign-up that is being removed out of what is kept of the
+// emails to its list, in whichever case their address was written, but for a spelling that another
+// sign-up of the list has. What waited to go to them goes, and what was sent stays, as nobody's:
+// without the address, and without the reason a mail server gave, which may name it.
+func forgetInRecords(tx *sql.Tx, waitlistID, id, email string) error {
+	const theirs = ` broadcast_id IN (SELECT id FROM broadcasts WHERE waitlist_id = ?1)
+		AND email = ?2 COLLATE NOCASE
+		AND email NOT IN (SELECT email FROM waitlist_entries WHERE waitlist_id = ?1 AND id <> ?3)`
+	if _, err := tx.Exec("DELETE FROM deliveries WHERE (status = '"+DeliveryStatusPending+"' OR "+underWay+") AND"+theirs,
+		waitlistID, email, id); err != nil {
+		return fmt.Errorf("its waiting emails: %w", err)
+	}
+	if _, err := tx.Exec("UPDATE deliveries SET email = '', error = '' WHERE"+theirs, waitlistID, email, id); err != nil {
+		return fmt.Errorf("the record of its emails: %w", err)
+	}
+	return nil
+}
+
 // DeleteEntry deletes a single waitlist entry scoped to its waitlist, and with
 // it every email of that waitlist that still waits to go to them: both, or
-// neither. What was sent or given up stays, as what happened.
+// neither. What was sent or given up stays, as what happened, without saying to whom (forgetInRecords).
 // Returns ErrNotFound if no matching entry exists.
 func (s *Store) DeleteEntry(waitlistID, id string) error {
 	return s.write("delete entry", func(tx *sql.Tx) error {
@@ -201,14 +219,8 @@ func (s *Store) DeleteEntry(waitlistID, id string) error {
 				return fmt.Errorf("that they left: %w", err)
 			}
 		}
-		_, err = tx.Exec(`
-		DELETE FROM deliveries
-		WHERE (status = '`+DeliveryStatusPending+`' OR `+underWay+`)
-		  AND broadcast_id IN (SELECT id FROM broadcasts WHERE waitlist_id = ?)
-		  AND email = (SELECT email FROM waitlist_entries WHERE id = ? AND waitlist_id = ? AND `+onList+`)`,
-			waitlistID, id, waitlistID)
-		if err != nil {
-			return fmt.Errorf("its waiting emails: %w", err)
+		if err := forgetInRecords(tx, waitlistID, id, email); err != nil {
+			return err
 		}
 		// Of who left, a step says that they left, and finds that by itself.
 		if left == "" {

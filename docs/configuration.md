@@ -15,7 +15,7 @@ SMTP — it just has nowhere to send the notification.
 | `SMTP_PASS` | No | — | SMTP password |
 | `SMTP_FROM` | For email | — | From address, e.g. `Formward <noreply@example.com>`. With several addresses the first is used. Without one, the text is the sender's name and `SMTP_USER` the address; see [SMTP providers](#smtp-providers). |
 | `LISTEN_ADDR` | No | `:8080` | HTTP listen address |
-| `BASE_URL` | No | — | Public URL. Sets the `Secure` cookie flag, builds links in emails, and acts as one of the origins `_redirect` may point at. |
+| `BASE_URL` | No | — | Public URL. One `/` right after the host is left out; a path stays as typed. Sets the `Secure` cookie flag, builds links in emails, and acts as one of the origins `_redirect` may point at. |
 | `DB_PATH` | No | `/data/formward.db` | SQLite database path. Unset, an install that has `/data/dsforms.db` from before the rename keeps using it. With both files there, the app does not start until this names one. |
 | `SPAM_THRESHOLD` | No | `6` | Score at or above which a submission is held for review. Clamped to 1–20; `0` or unset means the default. Each form can override it in its settings. |
 | `DIGEST_TO` | No | — | Address for the daily quarantine digest. Empty disables it. |
@@ -23,12 +23,16 @@ SMTP — it just has nowhere to send the notification.
 | `RATE_PER_MINUTE` | No | `6` | Sustained submission rate per IP per minute |
 | `BACKUP_LOCAL_DIR` | No | — | Directory for CLI backup snapshots |
 | `BROADCAST_THROTTLE_MS` | No | `200` | Pause in ms between individual waitlist broadcast sends |
-| `BROADCAST_MAX_ATTEMPTS` | No | `3` | Delivery retries before marking a broadcast recipient failed |
+| `BROADCAST_MAX_ATTEMPTS` | No | `4` | Tries before a broadcast recipient is marked failed. An email that is not taken for now waits 1 minute, then 10, then 30 before each further try |
 | `MCP_ENABLED` | No | `false` | Serve the MCP endpoint at `/mcp`. Refuses to start unless `BASE_URL` is `https://`. See [MCP](mcp.md). |
 | `MCP_ALLOW_INSECURE` | No | `false` | Allow `MCP_ENABLED` with a non-https `BASE_URL`, for localhost or a trusted private network. Warns on every boot. |
 | `MCP_OAUTH` | No | `false` | Let MCP clients sign in with OAuth and be approved on a consent page, alongside API tokens. Requires `MCP_ENABLED`. |
 | `MCP_TOKEN_TTL_DAYS` | No | `0` | Lifetime of API tokens created in the admin. `0` means they never expire. |
 | `MCP_INCLUDE_IPS` | No | `false` | Return submitters' IP addresses to MCP clients. |
+| `OPENPANEL_URL` | No | — | Where an OpenPanel server is that the service tells of visits and use, `https://` and a host. Of the hosted mode alone (`docs/hosted.md`); an install reads none of the three. |
+| `OPENPANEL_CLIENT_ID` | No | — | The id of a client of that server that may write. All three or none. Of the hosted mode alone (`docs/hosted.md`); an install reads none of the three. |
+| `OPENPANEL_CLIENT_SECRET` | No | — | That client's secret. Of the hosted mode alone (`docs/hosted.md`); an install reads none of the three. |
+| `SERVICE_OWNER` | No | — | Hosted service only. The email of the one account that may let an agent run the service. Empty means nobody. See the guide of the hosted service. |
 
 ## SMTP providers
 
@@ -78,6 +82,40 @@ among the fields.
 On an install it is off. Under **Settings** in the menu, its switch puts "Made
 with Formward" on the thank-you page, on the ready-made form and at the end of the
 emails to your visitors. Emails to you and to your own people stay as they are.
+
+## Usage data
+
+Off. An install sends nothing to anybody about itself unless somebody turns it on
+under **Settings**, **Usage data**, and there is no setting of the environment
+for it. While it is off, no connection is made and no name is looked up.
+
+Anybody who signs in to the install can turn it on, and off again: an install has
+no roles. The log says which account did, by its id.
+
+Turned on, it sends this once a week to the hosted service, the first time within
+an hour, and the page shows the last one that left, byte for byte:
+
+```json
+{
+  "version": "4.0.0",
+  "forms": 4,
+  "messages": 214,
+  "features": ["waitlists", "agents"]
+}
+```
+
+`version` is the program's, or `dev` for a build of your own. `messages` are those
+that are not held as spam. `features` are those in use, of `waitlists`,
+`freebies`, `fields`, `tags`, `rules`, `chats`, `webhooks`, `twenty`, `email`,
+`digest` and `agents`. Nothing that is in a message, no name, no address of a
+person and not the address of your server is in it. The service sees the internet
+address it comes from, as with every request, and doesn't keep it.
+
+One that isn't taken is tried again within a day, and the log says why. Where no
+connection came about, the page says that it couldn't be sent, and otherwise that
+nobody knows whether it arrived. It goes through the proxy that `HTTP_PROXY`,
+`HTTPS_PROXY` and `NO_PROXY` name. Turned off, it stops at once. A copy that a
+backup makes has it off, also one that you put in place by hand.
 
 ## Spam filtering
 

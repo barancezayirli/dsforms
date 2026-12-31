@@ -5,7 +5,7 @@
 {{define "access-fields"}}
   <div class="field-picks" role="group" aria-label="What it may do">
     <span>What it may do</span>
-    <span class="field-hint">Give a client only what it needs. <strong>Read</strong> is not the harmless option — it is your whole inbox, and it is the one an attack wants.</span>
+    <span class="field-hint">Give a client only what it needs. <strong>Read</strong> is not the harmless option — it is your whole inbox, and it is the one an attack wants.</span>{{with .ScopesError}}<span class="field-error" id="scopes-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
     {{range $i, $scope := .Scopes}}
     <label class="field-pick">
       <input type="checkbox" name="scopes" value="{{.Value}}" {{if index $.Ticked .Value}}checked{{end}}
@@ -17,7 +17,6 @@
       </span>
     </label>
     {{end}}
-    {{with .ScopesError}}<span class="field-error" id="scopes-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
   </div>
 
   <!-- The bound. Scopes say what a client may do; this says how much there is
@@ -40,7 +39,7 @@
       {{range .Forms}}
       <label class="field-pick">
         <input type="checkbox" name="form_ids" value="{{.ID}}" {{if index $.TickedForms .ID}}checked{{end}}{{if $.FormsError}} aria-invalid="true" aria-describedby="forms-error"{{end}}>
-        <span dir="auto">{{.Name}}</span>
+        <span dir="auto">{{breakable .Name}}</span>
       </label>
       {{end}}
     {{else if .FormsUnavailable}}
@@ -54,3 +53,52 @@
     {{with .FormsError}}<span class="field-error" id="forms-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
   </div>
 {{end}}
+
+{{/* consent-fields: the question of an app that a page of approving posts back with its signature
+     (handler.consentData). */}}
+{{define "consent-fields"}}<input type="hidden" name="client_id" value="{{.ClientID}}">
+  <input type="hidden" name="redirect_uri" value="{{.RedirectURI}}">
+  <input type="hidden" name="state" value="{{.State}}">
+  <input type="hidden" name="code_challenge" value="{{.CodeChallenge}}">
+  <input type="hidden" name="resource" value="{{.Resource}}">
+  <input type="hidden" name="consent" value="{{.Signature}}">{{end}}
+
+{{/* connected-apps: the apps that were let in (handler.grantRow), each with a button that disconnects it.
+     Grants are the rows; Forms adds the column of the forms each reaches. Plain names a button by the
+     app's name as it is, without its marks of direction. */}}
+{{define "connected-apps"}}
+  <div class="list-wrap">
+    <table class="list">
+      <thead><tr><th>App</th>{{if .May}}<th>May</th>{{end}}{{if .Forms}}<th>Forms</th>{{end}}<th>Connected</th><th>Last used</th><th><span class="unseen">Disconnect</span></th></tr></thead>
+      <tbody>
+        {{range .Grants}}
+        <tr>
+          <td><span class="person-name" dir="auto">{{breakable .ClientName}}</span>
+            <span class="list-under">{{.RedirectHost}}</span>{{with .Owner}}
+            <span class="list-under">{{breakable .}}</span>{{end}}</td>
+          {{if $.May}}<td data-label="May">{{.ScopeList}}</td>{{end}}{{if $.Forms}}
+          <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>{{end}}
+          <td class="nowrap" data-label="Connected">{{.Connected}}</td>
+          <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
+          <td class="list-end">
+            <form method="POST" action="{{with .End}}{{.}}{{else}}{{$.Root}}/admin/tokens/grants/{{.ID}}/delete{{end}}"
+                  data-confirm-title="Disconnect {{isolate .ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
+              <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{if $.Plain}}{{unmarked .ClientName}}{{else}}{{isolate .ClientName}}{{end}}">Disconnect</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+{{end}}
+
+{{/* service-agents: the agents that run the hosted service, for its owner. Grants are the rows
+     (handler.AgentRows), and Title is written where it is used: an install shows none of this. */}}
+{{define "service-agents"}}{{if .Grants}}
+<div class="stack narrow">
+  <div class="card list-narrow">
+    <h2 class="card-title">{{.Title}}</h2>
+    {{template "connected-apps" (dict "Grants" .Grants "May" false "Forms" false "Plain" true)}}
+  </div>
+</div>{{end}}{{end}}

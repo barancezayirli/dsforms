@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
+	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -33,11 +34,10 @@ const (
 	wholeCopy    = "formward-backup-"
 	notWholeCopy = "not-whole-"
 	unfinished   = ".unfinished-"
-	stamp        = "2006-01-02-150405"
 )
 
 // unfinishedCopy is a folder that a copy which was stopped left.
-var unfinishedCopy = regexp.MustCompile(`^\.unfinished-[0-9]+-formward-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}$`)
+var unfinishedCopy = regexp.MustCompile(`^\.unfinished-[0-9]+-formward-backup-` + stampShape + `$`)
 
 // removeOld removes what commands which were stopped left in the folder of the copies.
 func (c command) removeOld(dir string, name *regexp.Regexp, kind fs.FileMode, age time.Duration) {
@@ -163,10 +163,161 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 		for _, id := range cut {
 			fmt.Fprintf(c.errOut, "Error: a restore of organization %s was cut off. Finish it first: formward org restore %s <folder or file>\n", id, id)
 		}
-		return c.fail("Error: the copy is not whole. What could be copied is in %s, which stays until you remove it.", to)
+		return c.fail("Error: the copy is not whole. What could be copied is in %s, which stays until you remove it or a later copy finds it older than KEEP_BACKUPS_DAYS.", to)
 	}
 	fmt.Fprintf(c.out, "Backup created: %s\n", to)
-	return 0
+	return c.removeOldCopies(dir, backups, name)
+}
+
+// A copy that is too old gets this before its name, and is removed then: what is left of one
+// that could not be removed whole has no copy's name.
+const removing = ".removing-"
+
+var removingCopy = regexp.MustCompile(`^\.removing-(not-whole-)?formward-backup-` + stampShape + `$`)
+
+// removeOldCopies removes the copies, whole or not, that are older than KEEP_BACKUPS_DAYS by
+// the time in their name: it is how long the page about privacy says that they are there. It
+// is for after a new whole one, which newest names. That one and the newest whole one before it
+// stay, however old, and wholeBefore says which that second one is. One dated more than a day
+// after now is named. One that has no organization in common with the new one is of another
+// service, or from before this one lost what it had, and stays too. While a restore is at work
+// nothing goes: it may read one.
+func (c command) removeOldCopies(dir, backups, newest string) int {
+	days, err := config.BackupDays()
+	if err != nil {
+		return c.fail("Error: the copy is made, and no old one is removed: %v", err)
+	}
+	unlock, held, err := lockService(dir, syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return c.fail("Error: the copy is made, and no old one is removed: %v", err)
+	}
+	if !held {
+		fmt.Fprintln(c.out, "No old copy is removed now: a restore or another copy is at work.")
+		return 0
+	}
+	defer unlock()
+	entries, err := os.ReadDir(backups)
+	if err != nil {
+		return c.fail("Error: the copy is made, and no old one is removed: %v", err)
+	}
+	current, err := organizationsIn(filepath.Join(backups, newest))
+	if err != nil {
+		return c.fail("Error: the copy is made, and no old one is removed: %v", err)
+	}
+	before := wholeBefore(backups, entries, newest, current)
+	var old []string
+	code := 0
+	for _, entry := range entries {
+		made, ours := copyMade(entry.Name())
+		if ours && entry.IsDir() && made.Sub(now()) > 24*time.Hour {
+			code = c.fail("Error: %s is dated more than a day after now and stays: look at the clock, then remove it or move it away", entry.Name())
+		}
+		if !ours || !entry.IsDir() || now().Sub(made) <= time.Duration(days)*24*time.Hour {
+			continue
+		}
+		path := filepath.Join(backups, entry.Name())
+		if asMade, err := holdsACopy(path); err != nil {
+			code = c.fail("Error: cannot look into the old copy %s: %s", entry.Name(), oneLine(err))
+		} else if !asMade {
+			code = c.fail("Error: %s is older than KEEP_BACKUPS_DAYS and stays: it holds something that no copy has", entry.Name())
+		} else if theirs, err := organizationsIn(path); err != nil {
+			code = c.fail("Error: cannot look into the old copy %s: %s", entry.Name(), oneLine(err))
+		} else if len(theirs) > 0 && !shares(theirs, current) {
+			code = c.fail("Error: %s is older than KEEP_BACKUPS_DAYS and stays: it has none of the organizations of the new copy", entry.Name())
+		} else if entry.Name() == before {
+			continue
+		} else if err := os.Rename(path, filepath.Join(backups, removing+entry.Name())); err != nil {
+			code = c.fail("Error: cannot remove the old copy %s: %v", entry.Name(), err)
+		} else {
+			old = append(old, entry.Name())
+		}
+	}
+	// Those of this run, and what an earlier one could not remove.
+	failed, err := backup.RemoveOlder(backups, removingCopy, fs.ModeDir, 0)
+	if err != nil {
+		failed = append(failed, err)
+	}
+	for _, err := range failed {
+		code = c.fail("Error: cannot remove an old copy: %v", err)
+	}
+	for _, name := range old {
+		if _, err := os.Lstat(filepath.Join(backups, removing+name)); errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(c.out, "Removed the old copy %s\n", name)
+		}
+	}
+	return code
+}
+
+// organizationsIn are the names of the databases of organizations in a copy.
+func organizationsIn(folder string) (names []string, err error) {
+	databases, err := os.ReadDir(filepath.Join(folder, "orgs"))
+	for _, one := range databases {
+		names = append(names, one.Name())
+	}
+	return names, err
+}
+
+// shares says whether one of theirs is among current.
+func shares(theirs, current []string) bool {
+	return slices.ContainsFunc(theirs, func(name string) bool { return slices.Contains(current, name) })
+}
+
+// apart is how long before the new copy the second one that stays was made, where there is such
+// a one: what is wrong with the data today is in every copy of today. It is less than a day, as
+// a timer comes a little early or late.
+const apart = 22 * time.Hour
+
+// wholeBefore is the name of the second copy that stays: the newest whole one made at least
+// apart before newest, else the newest whole one before it, and "" where there is none. A folder
+// with the name of one and without service.db or orgs is none. One that has an organization of
+// current goes before any that has none: a copy of another service, or of an empty folder, is no
+// second copy of this one.
+func wholeBefore(backups string, entries []fs.DirEntry, newest string, current []string) (name string) {
+	last, _ := copyMade(newest)
+	var found time.Time
+	var ofThis, early bool
+	for _, entry := range entries {
+		made, ours := copyMade(entry.Name())
+		if !ours || !entry.IsDir() || !strings.HasPrefix(entry.Name(), wholeCopy) || !made.Before(last) {
+			continue
+		}
+		folder := filepath.Join(backups, entry.Name())
+		main, mainErr := os.Lstat(filepath.Join(folder, "service.db"))
+		databases, orgsErr := os.Lstat(filepath.Join(folder, "orgs"))
+		if mainErr != nil || orgsErr != nil || !main.Mode().IsRegular() || !databases.IsDir() {
+			continue
+		}
+		theirs, err := organizationsIn(folder)
+		same := err == nil && shares(theirs, current)
+		old := last.Sub(made) >= apart
+		if name == "" || same && !ofThis || same == ofThis && (old && !early || old == early && made.After(found)) {
+			name, found, ofThis, early = entry.Name(), made, same, old
+		}
+	}
+	return name
+}
+
+// copyMade is when the copy with this name was made, where it is the name of a copy.
+func copyMade(name string) (time.Time, bool) {
+	at, is := strings.CutPrefix(strings.TrimPrefix(name, notWholeCopy), wholeCopy)
+	made, err := time.ParseInLocation(stamp, at, now().Location())
+	return made, is && err == nil && made.Format(stamp) == at
+}
+
+// holdsACopy says that a folder has what a copy is made of and nothing else: service.db, and
+// orgs with databases. Whoever put something else there uses it.
+func holdsACopy(folder string) (bool, error) {
+	top, err := os.ReadDir(folder)
+	if err != nil || len(top) != 2 || top[0].Name() != "orgs" || !top[0].IsDir() || top[1].Name() != "service.db" || !top[1].Type().IsRegular() {
+		return false, err
+	}
+	databases, err := os.ReadDir(filepath.Join(folder, "orgs"))
+	for _, one := range databases {
+		if !one.Type().IsRegular() || !strings.HasSuffix(one.Name(), ".db") {
+			return false, nil
+		}
+	}
+	return err == nil, err
 }
 
 // cutOff are the organizations of which a restore was cut off: one may be without the

@@ -169,6 +169,7 @@ func TestRedirect(t *testing.T) {
 		// fix.
 		{"legacy protocol-relative fallback", "https://evil.example.net/x", "//evil2.example.net", "", "/success", true},
 		{"legacy javascript fallback", "", "javascript:alert(1)", "", "/success", false},
+		{"legacy fallback with two ports, which Go read until 1.25", "", "http://customer.example:80:80/thanks", "", "/success", false},
 		{"legacy backslash fallback", "https://evil.example.net/x", `/\evil.example.net`, "", "/success", true},
 	}
 

@@ -103,6 +103,26 @@ func TestWhatIsPaidHasToBeCancelledFirst(t *testing.T) { // PAY-AC36, PAY-R21, P
 			s.State = pay.Ended
 			w.standsAs(id, s)
 		}, nil},
+		// The page to cancel is closed to it, so the deletion ends what it pays (T62 of phase 6).
+		"a plan, while it is suspended": {func(w *world, id string) {
+			w.standsAs(id, w.paid("small", "mail"))
+			w.suspended(id)
+		}, nil},
+		"a plan whose payment is missing, while it is suspended": {func(w *world, id string) {
+			s := w.paid("small")
+			s.State, s.Failed = pay.Late, w.now.Add(-time.Hour)
+			w.standsAs(id, s)
+			w.suspended(id)
+		}, nil},
+		"a plan, and it was suspended before": {func(w *world, id string) {
+			w.standsAs(id, w.paid("small"))
+			w.suspended(id)
+			changed, err := w.Restore(id, service.By{})
+			w.must(err)
+			if !changed {
+				w.t.Fatal("LCH-R11 it is not restored")
+			}
+		}, service.ErrPaidFor},
 		"nothing yet, by a customer":           {func(w *world, id string) { w.must(w.KeepCustomer(id, "cus_1")) }, nil},
 		"nothing, on a plan that it was given": {func(w *world, id string) { w.pays(id, "Big (made up)") }, nil},
 	} {
@@ -202,6 +222,8 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.AddAddress(id, service.AWaitlist, "w-"+id))
 	w.except(id, planForms(7), noon, "a friend")
 	w.must(w.CopyTally(id, "2027-02", service.Tally{Accepted: 2, Held: 3}))
+	w.must(w.FirstFormMade(id))
+	w.must(w.CountFailedStep(id, "refused-"+mark))
 	w.must(support.HasExtra(w.DB(), id, "more", plan.Extra{Emails: 5}, time.Time{}))
 	w.must(third(w.TakeEmail(id)))
 	w.must(w.KeepCustomer(id, "cus_of_"+id))
@@ -217,6 +239,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(second(w.DB().Exec("INSERT OR REPLACE INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
 		"VALUES (?, ?, 1, ?, 0, 0, '', '', '', '')", id, "sub_of_"+mark, "in_"+mark)))
 	w.must(w.KeepStoppedExtras(id, []string{"prod_of_" + mark}))
+	w.must(w.KeepPaidCheck(id, service.PaidCheck{Looked: noon, Differs: "paid Big, has Small", Month: noon.Add(time.Hour)}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
@@ -345,6 +368,13 @@ func notThere() map[string]func(f *filled) error {
 			}
 			return nil
 		},
+		"LastUsedOpen": func(f *filled) error {
+			got, err := f.LastUsedOpen(f.ada.ID)
+			if got == f.id || err != nil && !errors.Is(err, service.ErrNotFound) {
+				return fmt.Errorf("she is led to %q, %v", got, err)
+			}
+			return nil
+		},
 		"OrganizationOfToken": func(f *filled) error { return refused(third(f.OrganizationOfToken(f.token))) },
 		"OrganizationAt":      func(f *filled) error { return refused(second(f.OrganizationAt("f1"))) },
 		"LookAtInvite":        func(f *filled) error { return refused(second(f.LookAtInvite(f.toShare))) },
@@ -354,6 +384,49 @@ func notThere() map[string]func(f *filled) error {
 		},
 		"LookAtNoticeEnd":  func(f *filled) error { return refused(second(f.LookAtNoticeEnd(f.endsNotice))) },
 		"LookAtNoticeLink": func(f *filled) error { return refused(second(f.LookAtNoticeLink(f.notice))) },
+		"FindOrganizations": func(f *filled) error {
+			page, _, _, err := f.FindOrganizations("", "")
+			return none(len(slices.DeleteFunc(page, func(o service.FoundOrganization) bool { return o.ID != f.id })), err)
+		},
+		"FindOrganizations, after one": func(f *filled) error { _, _, _, err := f.FindOrganizations("", f.id); return refused(err) },
+		"FindOver": func(f *filled) error {
+			f.must(f.CopyTally(f.id, f.now.Format("2006-01"), service.Tally{Accepted: 1_000_000}))
+			page, _, _, err := f.FindOver("", "")
+			return none(len(slices.DeleteFunc(page, func(o service.FoundOrganization) bool { return o.ID != f.id })), err)
+		},
+		"FindOver, after one": func(f *filled) error { _, _, _, err := f.FindOver("", f.id); return refused(err) },
+		"FindByForm":          func(f *filled) error { return refused(second(f.FindByForm("f1"))) },
+		"FindAccounts": func(f *filled) error {
+			page, _, _, err := f.FindAccounts("", "")
+			var in []string
+			for _, one := range page {
+				in = append(in, one.Organizations...)
+			}
+			return hasNot(f)(in, err)
+		},
+		"FindAccounts, after one": func(f *filled) error {
+			page, _, _, err := f.FindAccounts("", f.ada.ID)
+			var in []string
+			for _, one := range page {
+				in = append(in, one.Organizations...)
+			}
+			return hasNot(f)(in, err)
+		},
+		"Look": func(f *filled) error { return refused(second(f.Look(f.id))) },
+		"MayMisuse": func(f *filled) error {
+			is, err := f.MayMisuse()
+			var named []string
+			for _, one := range is.MostHeld {
+				named = append(named, one.ID)
+			}
+			for _, one := range is.Refused {
+				named = append(named, one.ID)
+			}
+			for _, one := range is.ManyForms {
+				named = append(named, one.ID)
+			}
+			return hasNot(f)(named, err)
+		},
 		"ToLookAt": func(f *filled) error {
 			all, err := f.ToLookAt()
 			return none(len(slices.DeleteFunc(all, func(l service.Look) bool { return l.Organization != f.id })), err)
@@ -378,7 +451,15 @@ func notThere() map[string]func(f *filled) error {
 		"PaymentsOwed": func(f *filled) error { return hasNot(f)(f.PaymentsOwed(9)) },
 		"MissingDue":   func(f *filled) error { return hasNot(f)(f.MissingDue(f.now)) },
 		"MissingAll":   func(f *filled) error { return hasNot(f)(f.MissingAll()) },
-		"ChangesDue":   func(f *filled) error { return hasNot(f)(f.ChangesDue(f.now)) },
+		"PaidChecks": func(f *filled) error {
+			all, err := f.PaidChecks()
+			n := 0
+			if _, is := all[f.id]; is {
+				n = 1
+			}
+			return none(n, err)
+		},
+		"ChangesDue": func(f *filled) error { return hasNot(f)(f.ChangesDue(f.now)) },
 		"ExportsOf": func(f *filled) error {
 			all, err := f.ExportsOf(f.id)
 			return none(len(all), err)
@@ -388,6 +469,7 @@ func notThere() map[string]func(f *filled) error {
 			return none(len(slices.DeleteFunc(all, func(e service.Exception) bool { return e.Organization != f.id })), err)
 		},
 		// What somebody would do to it or in it.
+		"Suspended":          func(f *filled) error { return refused(second(f.Suspended(f.id))) },
 		"RenameOrganization": func(f *filled) error { return refused(f.RenameOrganization(f.id, "Another")) },
 		"PutOnPlan":          func(f *filled) error { return refused(f.PutOnPlan(f.id, small)) },
 		"Join":               func(f *filled) error { return refused(second(f.Join(f.toShare, f.mia.ID))) },
@@ -402,7 +484,7 @@ func notThere() map[string]func(f *filled) error {
 // refusing are the writes that somebody could still ask for with what they have: each is an
 // error, whichever, and changes nothing.
 var refusing = []string{"SetRole", "RemoveMember", "CreateInvite", "TakeBackInvite", "DeclineInvite", "NewNoticeLink", "AddAddress",
-	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
+	"AskExport", "SetException", "ReplaceException", "SetLimits", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
 	"KeepCheckout", "KeepPaidChange", "Watch"}
 
 // TestFromTheFirstStepOnNobodyFindsIt, however long the others take: neither a page nor a
@@ -452,8 +534,11 @@ func TestFromTheFirstStepOnNobodyFindsIt(t *testing.T) { // PAY-AC37, ORG-R6, de
 var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", "EmailsUsed", "Members", "TokensFor", "Invites", "Leavers",
 	"AddressesOf", "NoticeAddress", "NoticeAddresses", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "StepsNote", "HasFreeOne", "Exports", "BeingDeleted",
-	"Warned", "Seconds", "DeletedAt", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched"}
+	"Warned", "Seconds", "DeletedAt", "Sold", "ServiceLog", "GetUserByUsername", "CheckPassword",
+	"FirstMessage", "InForceAndFirst", "Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched",
+	"ToldOfTerms", "AnnouncementsDue", "AnnouncedTo", "PaidNight",
+	"HowItIs", "OrganizationThere", "ServiceOwner", // numbers alone, a yes or no, and an account
+	"Question", "AccountThere", "LettersOfDeletions"} // a question by its id, an account, and whom to write to
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.

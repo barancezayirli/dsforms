@@ -38,13 +38,17 @@
 .card-name { display: block; margin-top: 2px; font-size: 17px; font-weight: 550; overflow-wrap: anywhere; }
 .card-nums { display: flex; gap: 18px; margin-top: 14px; }
 .card-chart { display: block; width: 100%; height: 34px; margin-top: 12px; overflow: visible; }
-.card-actions { display: flex; gap: 8px; margin-top: 12px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .card-actions > .btn:first-child, .card-actions-even > .btn { flex: 1; }
+/* A button that does not fit beside the other goes below it, and one wider than its card breaks its words. */
+.card-actions > .btn { min-width: fit-content; max-width: 100%; white-space: normal; text-align: center; }
 @media (min-width: 641px) {
   .card-actions > .btn { min-height: 36px; }
   .card-actions > .btn-icon { width: 36px; }
 }
 .card-body + .cluster { margin-top: 12px; }
+/* A card's words stand further from the field below them than from the title above. */
+.card > .card-body + .field { margin-top: 8px; }
 @media (max-width: 640px) {
   .card { padding: 20px; }
   .card-name { display: flex; align-items: center; min-height: 44px; }
@@ -105,6 +109,21 @@
   .list:not(.list-rows, .list-held) td[data-label]:has(select)::before { float: none; width: auto; margin-left: 0; }
   .list:not(.list-rows, .list-held) td[data-label] > :has(select) { flex: 1; min-width: 0; }
   .list:not(.list-rows, .list-held) td[data-label] select { flex: 1; min-width: 0; }
+}
+
+/* The card of the agents that run the service can be too narrow for a table in a window that is not:
+   there its rows are the cards of a phone. */
+.list-narrow { container: narrow / inline-size; }
+@container narrow (width <= 560px) {
+  .list, .list :is(tbody, td) { display: block; }
+  .list thead { display: none; }
+  .list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; padding: 10px 0; }
+  .list td { grid-column: 1 / -1; padding: 3px 0; overflow-wrap: anywhere; }
+  .list td:first-child { grid-column: 1; grid-row: 1; }
+  .list td.list-end { grid-column: 2; grid-row: 1; align-self: start; padding: 0; }
+  .list .nowrap { white-space: normal; }
+  .list td[data-label] { padding-left: 92px; text-align: right; }
+  .list td[data-label]::before { content: attr(data-label); float: left; width: 92px; margin-left: -92px; font-size: 13px; color: var(--quiet); text-align: left; }
 }
 
 /* — person — */
@@ -187,6 +206,8 @@
 .field > label, .field > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field [aria-invalid="true"] { border: 2px solid var(--ink); }
 .field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+/* A reason keeps this to the edge of the window where a script brings it into sight. */
+.field-error, .notice[id] { scroll-margin-block: 16px; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
 .field-error[hidden], .field-hint[hidden] { display: none; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }
@@ -258,7 +279,7 @@
 
 /* A choice with what it means under it, and the choices under one of them. */
 .field-picks, .field-pick-group { margin: 12px 0 16px; }
-.field-picks > span:first-child, .field-pick-group > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
+.field-picks > span:first-child:not(.field-error), .field-pick-group > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
 .field-pick { display: flex; gap: 11px; align-items: flex-start; padding: 8px 0; min-height: 44px; font-size: 14.5px; cursor: pointer; }
 .field-pick input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--blue); }
 .field-pick > span { min-width: 0; overflow-wrap: anywhere; }
@@ -304,6 +325,10 @@
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 16px; border-radius: 18px; background: var(--notice); color: var(--notice-ink); font-size: 14px; }
 /* The facts under a notice in a card stand apart from it, as drawn (form.action.waiting). */
 .card > .notice + .field-grid { margin-top: 14px; }
+/* A reason as long as it may be: its lines are kept, and no blank hangs over the edge at the end of one. */
+.bare-deletion .field-val { white-space: pre-line; }
+.bare .bare-deletion > .field-grid { margin-block: 24px; }
+.bare .bare-deletion > .field-grid + p { margin-bottom: 24px; }
 /* On a phone a long name of a fact goes over two lines, so that an address beside it stays whole. */
 @media (max-width: 640px) {
   .card > .notice + .field-grid.field-beside { grid-template-columns: fit-content(90px) minmax(0, 1fr); }
@@ -426,6 +451,7 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare { min-height: 100vh; display: grid; place-items: center; padding: 28px 16px; }
 /* Whatever a person or an app chose wraps where it stands. */
 .bare-box { width: min(380px, 100%); min-width: 0; overflow-wrap: anywhere; }
+.bare-box-mid { width: min(430px, 100%); }
 .bare-box-wide { width: min(520px, 100%); }
 .bare-brand { justify-content: center; gap: 10px; margin-bottom: 2px; }
 .bare-brand .brand-mark { width: 30px; height: 30px; }
@@ -434,10 +460,32 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 /* A button that is drawn as the link it stands in place of. */
 .bare-foot .btn.link { margin-inline-start: 4px; color: var(--blue-ink); text-decoration: underline; }
 .bare-note { font-size: 12.5px; color: var(--quieter); }
+/* Between two of them in the foot: room for the ring of the focus. */
+.bare-dot { margin-inline: 6px 2px; }
+/* What else a page offers, under its main button. */
+.bare-more { margin-top: 18px; }
+/* The way back from a page that stands by itself is as high as a finger. */
+.bare-back { display: inline-flex; align-items: center; min-height: 44px; margin-inline-start: 6px; }
+/* An address in the sentence of an empty page, and the mark after it, which takes no room of its own: it never
+   stands on a line without the address, and hangs out of a line that the address fills. */
+.empty-marked { padding-inline-end: .3em; }
+.empty-marked > span { display: inline-block; width: 0; }
+/* The page of a suspended organization: an address stands whole where it fits a line, and two links at its
+   foot are 12 apart with the dot between them. Their height is a button's, so that a finger still hits them. */
+.bare-box-mid .empty p > strong { display: inline-block; max-width: 100%; }
+.bare-box-mid .empty-marked { display: inline-block; max-width: calc(100% + .3em); }
+form.bare-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 4px; }
+form.bare-foot .btn.link { margin: 0; padding-inline: 0; font-size: 13px; font-weight: 400; }
+form.bare-foot .bare-dot { margin: 0; }
 /* The sheet of a bare page sets its own distances, one by one. */
 .bare .card { gap: 0; padding: 28px; box-shadow: var(--shadow-md); }
 .bare .notice { margin-bottom: 20px; padding: 9px 13px; font-size: 13px; font-weight: 400; }
 .bare .field { margin-bottom: 22px; }
+/* A few points in a sheet, such as what is new in the terms. */
+.bare .plain { margin: 6px 0 14px; padding-left: 18px; font-size: 14.5px; line-height: 1.7; color: var(--ink-2); }
+.bare .card > h1:has(~ .plain) { margin-bottom: 4px; }
+/* The words of the box keep the drawn distance to the button, unless a mistake stands between. */
+.bare .card > div:has(> .field-pick:last-child) + .btn { margin-top: 5px; }
 .bare .field:last-child { margin-bottom: 0; }
 .bare .card > .btn { margin-top: 22px; }
 .bare .card > h1 { margin-bottom: 14px; }

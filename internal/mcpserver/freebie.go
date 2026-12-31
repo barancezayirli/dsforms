@@ -39,7 +39,7 @@ func (s *Server) registerSetFreebie(srv *mcp.Server) {
 		Title: "Set a freebie",
 		Description: "Set the link that a form gives, and the email that brings it. A new link waits " +
 			"until a person turns it on. Words and a name that a person set stay.",
-		Annotations: mutating(),
+		Annotations: Mutating(),
 	}, func(_ context.Context, req *mcp.CallToolRequest, in setFreebieIn) (*mcp.CallToolResult, setFreebieOut, error) {
 		out, err := s.setFreebie(req, in)
 		return nil, out, err

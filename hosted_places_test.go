@@ -98,7 +98,7 @@ func TestAPlaceThatIsFullIsAnsweredAsOneThatAsksTooOften(t *testing.T) { // ORG-
 	onAHeldClock(t, func(t *testing.T) {
 		s := withStaff(t)
 		h := s.hosted
-		zoe, err := h.main.CreateAccount("zoe@people.example", theirPassphrase, "2027-01")
+		zoe, err := h.main.CreateAccount("zoe@people.example", theirPassphrase, termsNow)
 		if err != nil {
 			t.Fatal(err)
 		}

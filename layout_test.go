@@ -77,12 +77,12 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"e2e/support/agentruns", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest"}
+var forTests = []string{"e2e/support/agentruns", "e2e/support/hostedfolder/fill", "internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest", "internal/twenty/twentytest", "internal/usage/usagetest"}
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name. The Stripe and the Twenty of the browser tests are
-// programs of their own, and so is what tries the skills with a real agent. Since each is a main no
-// other one can import it. Those packages may use each other: none of them can be linked in without
+// programs of their own, and so are what fills the folder of the hosted service for them and what tries
+// the skills and the owner's tools with a real agent. Since each is a main no other one can import it. Those packages may use each other: none of them can be linked in without
 // a file that is named here.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
@@ -90,8 +90,8 @@ func importsForTests(t *testing.T, base string) []string {
 		file, _, _ := strings.Cut(one, " ")
 		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" ||
 			one == "e2e/support/twenty/main.go imports internal/twenty/twentytest" ||
-			one == "e2e/support/agentruns/run/main.go imports e2e/support/agentruns" ||
-			one == "e2e/support/agentruns/run/main.go imports internal/ownprocess" || slices.Contains(forTests, path.Dir(file))
+			one == "e2e/support/hostedfolder/main.go imports e2e/support/hostedfolder/fill" ||
+			path.Dir(file) == "e2e/support/agentruns/run" && (strings.HasSuffix(one, " imports e2e/support/agentruns") || strings.HasSuffix(one, " imports internal/ownprocess")) || slices.Contains(forTests, path.Dir(file))
 	})
 }
 
@@ -235,8 +235,14 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 	// What tries the skills ends what it started, also when it is killed. No other program of these is let do that.
 	const runs, ends = "\"example.com/x/e2e/support/agentruns\"", "\"example.com/x/internal/ownprocess\""
 	files["e2e/support/agentruns/run/main.go"] = "package main\n\nimport (\n\t" + runs + "\n\t" + ends + "\n\t" + old + "\n)\n"
+	files["e2e/support/agentruns/run/service.go"] = files["e2e/support/agentruns/run/main.go"]
+	files["e2e/support/agentruns/runs/a.go"] = "package runs\n\nimport " + runs + "\n"
+	const fills = "\"example.com/x/e2e/support/hostedfolder/fill\""
+	files["e2e/support/hostedfolder/main.go"] = "package main\n\nimport (\n\t" + fills + "\n\t" + ends + "\n)\n"
+	files["internal/d/fills.go"] = "package d\n\nimport " + fills + "\n"
 	files["internal/c/runs.go"] = "package c\n\nimport " + runs + "\n"
-	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/stripe/main.go imports internal/ownprocess", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
+	want := []string{"e2e/support/agentruns/run/main.go imports internal/oldname", "e2e/support/agentruns/run/service.go imports internal/oldname", "e2e/support/agentruns/runs/a.go imports e2e/support/agentruns",
+		"e2e/support/hostedfolder/main.go imports internal/ownprocess", "internal/d/fills.go imports e2e/support/hostedfolder/fill", "internal/c/runs.go imports e2e/support/agentruns", "e2e/support/stripe/main.go imports internal/oldname", "e2e/support/stripe/main.go imports internal/ownprocess", "e2e/support/twenty/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
 	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest", "twenty/twentytest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"
@@ -301,10 +307,10 @@ func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
 // install runs imports it. The commands do, which say nothing of it on an install.
 func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
-	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout"}
+	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout", "internal/website", "internal/legal", "internal/ownermcp", "internal/usage"}
 	may := func(file string) bool {
 		// The helper of the browser tests makes the folder they run on, and is in no program.
-		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
+		return file == "hosted.go" || file == "hosted_owner.go" || file == "hosted_usage.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||
 			slices.ContainsFunc(ofTheService, func(dir string) bool { return strings.HasPrefix(file, dir+"/") })
 	}
 	commands := false
@@ -334,6 +340,35 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	for _, dep := range ourImports(t, ".", "internal/orgs") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("ORG-AC30 internal/orgs imports %s, and may import only %q", dep, known)
+		}
+	}
+	// The website is given what it shows, the plans too, and asks nobody: no database and no Stripe
+	// (LCH-R1, §3 of the design of phase 6).
+	known = []string{"internal/handler", "internal/legal", "internal/pay", "internal/plan"}
+	for _, dep := range ourImports(t, ".", "internal/website") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("LCH-R1 internal/website imports %s, and may import only %q", dep, known)
+		}
+	}
+	// What tells OpenPanel is given a number and a word, and can read nothing of an account, a message or a form (LCH-AC7).
+	known = []string{"internal/logline", "internal/reach", "internal/redact", "internal/underway", "internal/weekly"}
+	for _, dep := range ourImports(t, ".", "internal/usage") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("LCH-AC7 internal/usage imports %s, and may import only %q", dep, known)
+		}
+	}
+	// Both ends of the usage data of an install have it from here: what is in a report is all that this can know of one (E18).
+	known = []string{"internal/logline", "internal/reach", "internal/underway"}
+	for _, dep := range ourImports(t, ".", "internal/weekly") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("E18 internal/weekly imports %s, and may import only %q", dep, known)
+		}
+	}
+	// The legal texts are given who runs the service and each number, and know nobody who has them (T63):
+	// of ours only how a day is written, which itself imports nothing of ours.
+	for _, dep := range append(ourImports(t, ".", "internal/legal"), ourImports(t, ".", "internal/date")...) {
+		if dep != "internal/date" {
+			t.Errorf("LCH-R3 internal/legal, or internal/date, imports %s: of ours it may only be internal/date", dep)
 		}
 	}
 }
@@ -505,11 +540,17 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 		"internal/takeout/steps.go"} // the file with everything has what came of each step (P10)
 	// And why a kind of step can't be added, which its card says.
 	ofAKind := []string{"internal/handler/form_step_edit.go"}
+	// And why an organization is suspended, which its owners are told. That file could have an exception too, so it is
+	// held to that one use.
+	const ofASuspension = "internal/hosted/suspended.go"
+	if source := contentOf(t, ofASuspension); strings.Count(source, ".Why") != 1 || !strings.Contains(source, "is, err := b.o.Main.Suspended(l.About)") || strings.Contains(source, "Exception") {
+		t.Errorf("ORG-AC17 %s uses more than the one reason of a suspension", ofASuspension)
+	}
 	met := false
 	found := whereFound(t, reads)
 	for _, file := range found {
 		met = met || file == ofAMistake
-		if file != ofAMistake && !slices.Contains(ofAKind, file) && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+		if file != ofAMistake && file != ofASuspension && !slices.Contains(ofAKind, file) && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
@@ -575,7 +616,7 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	const (
 		ofPeople     = `users|sessions|api_tokens|oauth_[a-z_]+`
 		ofWork       = `forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`
-		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`
+		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage|counted_accounts|counted_organizations`
 	)
 	people := astcheck.Detector{
 		Name:  "a statement on people",
@@ -830,6 +871,7 @@ var normallyReviewed = []string{
 	"internal/handler/extra_page.go",
 	"internal/handler/change_page.go",
 	"internal/handler/search.go",
+	"internal/handler/service_deletions.go",
 	"internal/handler/templatefuncs.go",
 }
 

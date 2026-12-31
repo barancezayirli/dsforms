@@ -79,7 +79,8 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   'an action': { words: ['Show a page', "Simple, and it fits your visitor's light or dark setting."], controls: ['All actions', 'Our thank-you page', 'A page of your own', 'Address', 'Save action', 'See our page'] },
   'form freebie': { words: ['/f/', 'Give something back', 'A price list, a guide or a discount page, for whoever fills in the form.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Add a freebie'] }, // T41, form.freebie.none
   'who got the freebie': { words: ['Who got it', 'Nobody yet', 'People who fill in the form show here with the time they got it.'], controls: ['Freebie'] }, // T42, form.recipients.none
-  'the name before visitors': { words: ['Branding', 'Made with Formward', 'On the thank-you page, the ready-made form and the emails to your visitors.', 'You can close this page.'], controls: ['Branding', 'Show'] }, // T44, settings.branding.off
+  'the name before visitors': { words: ['Branding', 'Made with Formward', 'On the thank-you page, the ready-made form and the emails to your visitors.', 'You can close this page.'], controls: ['Branding', 'Usage data', 'Show'] }, // T44, settings.branding.off
+  'the usage data': { words: ['Settings', 'Usage data', 'Off unless you turn it on. It helps us see what people use.', 'What is sent, once a week', 'The version of Formward', 'How many forms and messages there are', 'Which features are on', 'Never sent', 'What is in a message', 'Names, email and IP addresses', 'The address of your server', 'We see the internet address it comes from, as with every request, and don’t keep it.'], controls: ['Branding', 'Usage data', 'Send usage data'] }, // T70 of phase 6, settings.analytics.off
   'thanks of a form': { words: ['Thanks, that came through', 'You can close this page.'], controls: [] }, // T41, public.thanks.plain
   'thanks of a form, a key that nobody has': { words: ['Thanks, that came through', 'You can close this page.'], controls: [] },
   'form ready-made': { words: ['/f/', 'Your form', 'The fields come from', 'Put it on your site', 'Paste this where the form should be.', '/embed.js', 'Preview'],
@@ -117,7 +118,7 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
     words: ['/w/', '{{name}}', '{{email}}', '{{position}}', 'Put it on your site', '_honeypot', 'Delete this waitlist', 'Its 1 signup'],
     controls: ['Name', 'Page after joining', 'Subject', 'Text', 'Save changes', 'Cancel', 'Copy', 'Signups', 'Delete waitlist'],
   },
-  'new email to a waitlist': { words: ['Write to everyone', 'It goes on, also after a restart.', 'Sent before', 'News', '0 of 1 sent'], controls: ['Back', 'Subject', 'Text', 'Send to 1 person', 'Open'] },
+  'new email to a waitlist': { words: ['Write to everyone', 'It goes on, also after a restart.', 'Sent before', 'News', '0 of 1 sent'], controls: ['Back', 'Subject', 'Text', 'Postal address', 'Send to 1 person', 'Open'] },
   'email to a waitlist': { words: ['News', 'Sent 0 of 1', 'Waiting 1', 'Failed 0', 'What you wrote', 'We open soon.', 'You can leave this page.'], controls: ['Back'] },
   'Twenty, not connected': {
     words: ['Connect Twenty', 'Each person who writes becomes a contact, and is updated the next time.', 'Change it if you run Twenty yourself.'], // T36, connect.twenty.off

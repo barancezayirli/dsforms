@@ -81,7 +81,7 @@ func everyPage(c *crm, message string) (all []string) {
 		"", "/forms", "/forms/new", "/forms/f1", "/forms/f1/edit", "/forms/f1/connect", "/forms/f1/fields", "/forms/f1/spam", "/forms/f1/after", "/forms/f1/after/new",
 		"/forms/f1/freebie", "/forms/f1/freebie/email", "/forms/f1/freebie/recipients", "/forms/f1/ready", "/forms/f1/submissions/" + message, "/twenty",
 		"/search?q=zz", "/quarantine", "/rules", "/waitlists", "/waitlists/new", "/waitlists/w1", "/waitlists/w1/edit", "/waitlists/w1/broadcast",
-		"/tokens", "/tokens/new", "/skills", "/users", "/users/new", "/account", "/backups",
+		"/tokens", "/tokens/new", "/skills", "/users", "/users/new", "/account", "/backups", "/settings/usage",
 	} {
 		all = append(all, "/admin"+path)
 	}

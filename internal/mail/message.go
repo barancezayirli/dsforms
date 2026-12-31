@@ -22,7 +22,8 @@ import (
 
 // compose is the whole email. sentBy is the "From" as senderOf wrote it and to is
 // an address as quoted gives it; subject may hold anything.
-func compose(sentBy, to, subject string, l letter.Letter, date time.Time) ([]byte, error) {
+func compose(sentBy, to, answersTo, subject string, l letter.Letter, date time.Time) ([]byte, error) {
+	subject = l.SubjectLine(subject)
 	text, html, err := letter.Render(l)
 	if err != nil {
 		return nil, err
@@ -50,6 +51,9 @@ func compose(sentBy, to, subject string, l letter.Letter, date time.Time) ([]byt
 	// The button of a mail program to leave a list (RFC 8058 §3.1), which needs https.
 	if !l.Ends && oneClickable(l.Leave) {
 		head = append(head, [2]string{"List-Unsubscribe", "<" + l.Leave + ">"}, [2]string{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"})
+	}
+	if _, answers, err := sender.ReadAddress(answersTo); err == nil {
+		head = append(head, [2]string{"Reply-To", quoted(answers)})
 	}
 	for _, header := range head {
 		msg.WriteString(header[0] + ": " + header[1] + "\r\n")

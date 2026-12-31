@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -88,6 +89,8 @@ func (f *fakeStore) DeliveryRecipient(id string) (store.Recipient, error) {
 // LeaveKey has a link for everybody: nobody leaves here.
 func (f *fakeStore) LeaveKey(string, string) (string, error) { return "zz-key", nil }
 
+func (f *fakeStore) Postal() (string, error) { return "", nil }
+
 func (f *fakeStore) StartDelivery(string) (bool, error) { return true, nil }
 
 func (f *fakeStore) ReturnDelivery(string) error { return nil }
@@ -106,7 +109,7 @@ func (f *fakeStore) MarkDeliverySent(id string) error {
 	return nil
 }
 
-func (f *fakeStore) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
+func (f *fakeStore) MarkDeliveryFailed(id, errMsg string, maxAttempts int, _ time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failed[id]++
@@ -177,7 +180,7 @@ func TestRunOnceSendsAndFinalizes(t *testing.T) {
 func TestRunOnceRetriesUntilCap(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1"}, []string{"a@x.com"})
-	fm := &post{says: func(string) error { return errors.New("smtp down") }}
+	fm := &post{says: func(string) error { return noSuchMailbox }} // one that may be taken later waits (later_test.go)
 	w := newTestWorker(fs, fm)
 
 	for i := 0; i < 3; i++ {

@@ -644,3 +644,26 @@ func TestManyEndTheEmailsAtOnce(t *testing.T) { // ACT-R22
 		t.Errorf("ACT-R22 after many at once the address stands as %+v, %v", a, err)
 	}
 }
+
+// TestAnAddressOutsideStaysAsLongAsTheOrganization, with its yes or its no, however long that is, and goes with it: the
+// page about privacy says so.
+func TestAnAddressOutsideStaysAsLongAsTheOrganization(t *testing.T) { // LCH-R3, ACT-R22
+	t.Parallel()
+	h := theService(t, nil)
+	const agrees = "zz-agrees@lind.example"
+	h.hasEndLink(h.acme, agrees)
+	if _, err := h.main.SayNo(strings.TrimPrefix(h.hasEndLink(h.acme, stranger), endAt)); err != nil {
+		t.Fatal(err)
+	}
+	h.later(5 * 365 * 24 * time.Hour)
+	h.behind.Round(t.Context())
+	if a, err := h.main.NoticeAddress(h.acme, agrees); err != nil || a.Needs() || !h.saysNo(h.acme, stranger) {
+		t.Errorf("LCH-R3 years later %s stands as %+v, %v, and that %s said no: %v", agrees, a, err, stranger, h.saysNo(h.acme, stranger))
+	}
+	if err := h.main.DeleteOrganization(h.acme, acmeName, h.ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left := dbfail.Holding(t, h.main.DB(), agrees, stranger); len(left) != 0 {
+		t.Errorf("LCH-R3 without the organization %q still have an address outside of it", left)
+	}
+}

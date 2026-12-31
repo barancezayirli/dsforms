@@ -352,6 +352,12 @@ func TestTheServiceLogsNoAddressOfAnAccount(t *testing.T) { // ORG-AC34, decided
 			begin()
 			b.browser().signsUp("new@people.example", hers)
 		}, idsInMain("SELECT id FROM users WHERE username = 'new@people.example'")},
+		{"the terms of somebody who came by an invite", []string{ivy}, anyOfThese, func(_ *testing.T, b *breaking, begin func()) {
+			v, link := b.browser(), b.linkInto(b.acme, ivy)
+			page := v.opens(link)
+			begin()
+			_ = v.lands(v.joinsBy(page))
+		}, idsInMain("SELECT id FROM users WHERE username = '" + ivy + "'")},
 		{"the email of an account that there is", []string{adas}, anyOfThese, func(_ *testing.T, b *breaking, begin func()) {
 			begin()
 			b.browser().signsUp(adas, hers)
@@ -505,6 +511,8 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/letters.go mail":               "by the ids it is given, and it takes the addresses out of the answer",
 		"internal/hosted/notify.go Ask":                 "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
 		"internal/hosted/limit_mail.go tellOnce":        "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
+		"internal/hosted/terms_mail.go tellMany":        data + "; by the id of the person, and why an email was not sent is said by tellOnce, which TestTheLogNamesNobodyWhoIsToldOfNewTerms has",
+		"internal/hosted/terms_mail.go mailTerms":       cleaned,
 		"internal/hosted/limit_mail.go sendNoted":       "as tellOnce, which hands it what the data could not do",
 		"internal/hosted/export.go toTell":              "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
 		"internal/hosted/warnings.go send":              "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
@@ -573,16 +581,25 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/quarantine_actions.go Empty":    "a time that the form did not say as a time",
 		"internal/handler/oauth.go AuthorizePage":         "the id of an app, from the address of the page",
 		"internal/handler/oauth.go Token":                 "the id that an app gives as its own",
+		"internal/usage/send.go sayLost":                  "why a count was not sent to OpenPanel, which is given no address of anybody's mailbox; TestTheLogSaysThatAnEventWasNotCounted",
+		"internal/usage/send.go drain":                    "the same reason, on its way to that line",
 		"internal/handler/submit.go redirectTarget":       "the origin alone of where a form leads to",
 		"internal/screen/internal/rules/rules.go matches": "the kind of a rule, and not what it is for",
 
-		"internal/config/hosted.go loadHosted":   "at a start that is refused: whoever runs it is told what they typed for themselves",
-		"main.go loadConfig":                     "at a start that is refused: whoever runs it is told what they typed for themselves",
-		"main.go main":                           install + ": the rules of its own that can match nothing",
-		"routes.go routes":                       install + ": where the digest goes",
-		"internal/handler/digest.go Start":       install + ": where the digest went",
-		"internal/handler/tokens.go Delete":      install,
-		"internal/handler/tokens.go RevokeGrant": install,
+		"internal/config/hosted.go loadHosted":      "at a start that is refused: whoever runs it is told what they typed for themselves",
+		"main.go loadConfig":                        "at a start that is refused: whoever runs it is told what they typed for themselves",
+		"main.go main":                              install + ": the rules of its own that can match nothing",
+		"routes.go routes":                          install + ": where the digest goes",
+		"internal/handler/digest.go Start":          install + ": where the digest went",
+		"internal/handler/tokens.go Delete":         install,
+		"internal/handler/tokens.go disconnect":     held + ", by loggedUser, and the app by its id",
+		"internal/handler/oauth.go logDecision":     held + ", by loggedUser; of an agent that runs the service the ids alone",
+		"hosted_owner.go mountOwner":                data,
+		"internal/ownermcp/ask.go askTools":         "names of organizations in a refusal that the agent is answered, quoted; told writes no refusal of ours into the log",
+		"internal/hosted/asked_page.go delete":      data + ", or why the password could not be asked, by ids",
+		"internal/hosted/account.go TellOfAgent":    "that the owner was not told of an agent, by the ids; the reason without its addresses (mail)",
+		"internal/hosted/limits.go SendFailed":      data + ", by the id of the organization",
+		"internal/handler/service_agents.go proved": data + ", or why the password could not be asked, by the id of the app",
 	}
 	program := astcheck.Whole(t, ".")
 	found, addresses := program.Lines()

@@ -205,13 +205,14 @@ const stands = 100 * time.Millisecond
 // halts has the command go on in slices. each is called while it is halted: once as it starts,
 // and whenever anything in these folders is not as it was at the halt before, until it says that
 // this is enough. It is never left halted where nobody could read a database of the service, or
-// one in these folders: it goes on a little then, and each is asked again.
+// one in these folders: it goes on a little then, and each is asked again. On a slow disk one step
+// takes long, and there are many: it hangs only where support.Hangs go by without any.
 func (p *process) halts(folders []string, each func() (goOn bool)) {
 	p.t.Helper()
 	last, changed := "nothing yet", time.Now()
-	for over := time.Now().Add(support.Hangs); !p.ended; {
-		if time.Now().After(over) {
-			p.t.Fatalf("after %v %q has not ended; it holds %s", support.Hangs, p.args, last)
+	for !p.ended {
+		if time.Since(changed) > support.Hangs {
+			p.t.Fatalf("for %v nothing changed, and %q has not ended; it holds %s", support.Hangs, p.args, last)
 		}
 		p.signal(syscall.SIGSTOP)
 		p.awaits(syscall.WUNTRACED)

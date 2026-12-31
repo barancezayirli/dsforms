@@ -37,7 +37,8 @@ func (o *Organization) Question(w http.ResponseWriter, r *http.Request) {
 	o.question(w, r, nil)
 }
 
-// question is that page. Where something is paid that goes on it says to cancel that first.
+// question is that page. Where something is paid that goes on it says to cancel that first, but not
+// while the organization is suspended: the page to cancel is closed, and deleting ends what is paid.
 func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong handler.Mistakes) {
 	organization, err := o.Main.Organization(o.ID)
 	if errors.Is(err, service.ErrNotFound) {
@@ -80,7 +81,11 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 	if err != nil {
 		return err
 	}
-	if stands.GoesOn() && o.Behind.o.Till != nil {
+	shut, err := IsSuspended(o.Main, o.ID)
+	if err != nil {
+		return err
+	}
+	if stands.GoesOn() && !shut && o.Behind.o.Till != nil {
 		user, _ := auth.UserFromContext(r.Context())
 		o.Behind.askHowItStands(r.Context(), o.ID, user.ID)
 		if stands, err = o.Main.Standing(o.ID); err != nil {
@@ -88,7 +93,7 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 		}
 	}
 	switch {
-	case stands.GoesOn():
+	case stands.GoesOn() && !shut:
 		what, err := o.paidFor(stands)
 		if err != nil {
 			return err
@@ -97,16 +102,28 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 			// The service doesn't start like this (design E31). Nobody here could end it.
 			return errors.New("something paid goes on, which can't be ended without Stripe")
 		}
-		until := ""
-		if stands.PaidUntil.After(o.Behind.now()) {
-			until = " until " + handler.Day(stands.PaidUntil.Add(-monthEnds))
-		}
-		box.Title = "Cancel the plan first"
-		box.Paid = name + " has a paid " + what + until + ". Cancel it, then you can delete the organization at any time."
-	case stands.State != pay.Ended && len(stands.Prices) > 0 && !stands.Over(o.Behind.now()) && stands.PaidUntil.After(o.Behind.now()):
+		box.Title = payFirstTitle
+		box.Paid = name + " has a paid " + what + paidUntil(stands, o.Behind.now()) + ". Cancel it, then you can delete the organization at any time."
+	case monthPaid(stands, o.Behind.now()):
 		box.Rest = monthIsGone
 	}
 	return nil
+}
+
+// payFirstTitle is over what has to be cancelled before an organization is deleted.
+const payFirstTitle = "Cancel the plan first"
+
+// paidUntil names the last day that is paid for, "" for one that is past.
+func paidUntil(stands pay.Standing, now time.Time) string {
+	if !stands.PaidUntil.After(now) {
+		return ""
+	}
+	return " until " + handler.Day(stands.PaidUntil.Add(-monthEnds))
+}
+
+// monthPaid says that a month is paid that goes on for now, of which nothing is paid back.
+func monthPaid(stands pay.Standing, now time.Time) bool {
+	return stands.State != pay.Ended && len(stands.Prices) > 0 && !stands.Over(now) && stands.PaidUntil.After(now)
 }
 
 // paidFor is "plan", and "extra" where no plan is among what is paid.
@@ -150,7 +167,11 @@ func (o *Organization) goes() (lines []string, err error) {
 		lines = append(lines, said)
 	}
 	line(has.Forms, "form", "forms", has.Messages, "message", "messages", "and")
-	line(has.Waitlists, "waitlist", "waitlists", people, "person on it", "people on it", "and")
+	on := "on it"
+	if has.Waitlists > 1 {
+		on = "on them"
+	}
+	line(has.Waitlists, "waitlist", "waitlists", people, "person "+on, "people "+on, "and")
 	// Of one person it is named where they have a token or a connected app here to lose.
 	with := len(members) > 1
 	if len(members) == 1 {

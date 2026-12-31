@@ -434,7 +434,24 @@ func Comes(t interface {
 	Fatalf(format string, args ...any)
 }, what string, is func() (saw any, ok bool)) {
 	t.Helper()
-	if err := until(20*time.Second, what, func() (bool, string, error) {
+	comes(t, 20*time.Second, what, is)
+}
+
+// ComesUnheld is Comes where the test holds up no write, so that nothing gives up by a clock: it waits as long as Hangs.
+func ComesUnheld(t interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}, what string, is func() (saw any, ok bool)) {
+	t.Helper()
+	comes(t, Hangs, what, is)
+}
+
+func comes(t interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}, limit time.Duration, what string, is func() (saw any, ok bool)) {
+	t.Helper()
+	if err := until(limit, what, func() (bool, string, error) {
 		saw, ok := is()
 		return ok, fmt.Sprint(saw), nil
 	}); err != nil {

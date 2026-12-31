@@ -45,12 +45,17 @@ func (h *hosted) tokenNamed(who access.User, id, name string) string {
 // Each question comes from a computer of its own, so that none is asked too often.
 func (h *hosted) asks(token, tool string, args map[string]any) string {
 	h.t.Helper()
+	return h.asksAt("", token, tool, args)
+}
+
+func (h *hosted) asksAt(at, token, tool string, args map[string]any) string {
+	h.t.Helper()
 	n := h.asked.Add(1)
 	ip := fmt.Sprintf("198.51.%d.%d", n/200, n%200+1)
 	status, answer, err := support.Ask(through(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("X-Forwarded-For", ip)
 		h.ServeHTTP(w, r)
-	})), site, token, tool, args)
+	})), site+at, token, tool, args)
 	said, err2 := json.Marshal(answer)
 	if err = errors.Join(err, err2); err != nil {
 		h.t.Fatal(err)
@@ -110,7 +115,7 @@ func TestATokenThatIsNoneOfTheirs(t *testing.T) { // ORG-AC9, ORG-AC14, E2
 	if n := h.opens(func() {
 		for what, token := range map[string]string{"none": "", "a guess": "zz-guess", "a deleted one": raw, "the id of an organization": h.box, "one of somebody who was removed": theirs} {
 			req, req2 := mcpRequest(initialize, token), mcpRequest(initialize, token)
-			if is := sameAnswer(newVisitor(t, h).send(req), newVisitor(t, install).send(req2)); is != "" {
+			if is := sameAnswer(newVisitor(t, h).send(req), asTheServiceGives(newVisitor(t, install).send(req2))); is != "" {
 				t.Errorf("ORG-AC9 with %s: on the service and on an install: %s", what, is)
 			}
 		}

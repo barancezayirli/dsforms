@@ -1,6 +1,6 @@
 module github.com/barancezayirli/formward
 
-go 1.25.14
+go 1.27.5
 
 require (
 	github.com/go-chi/chi/v5 v5.2.5

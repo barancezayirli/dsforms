@@ -3,12 +3,13 @@
 import type { Page } from '@playwright/test';
 import { ofAnotherChoice } from './choices.ts';
 import { inFront, tooPale } from './drawn.ts';
-import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, slides, stickOut, tablet, wide } from './expect.ts';
+import { asksNothing, brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, reasonOutOfSight, slides, stickOut, tablet, wide } from './expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './keyboard.ts';
 import type { State } from './pages.ts';
 import { typed } from './ready.ts';
 import { themeOf } from './read.ts';
 import { notSaid, unknownFields } from './said.ts';
+import { inBothLooks } from './state.ts';
 
 /** The look the owner chose, 2026-12-21 (planning/design/formward.css): the page, its words and its main button. */
 const chosen = {
@@ -50,16 +51,22 @@ export const tables = (page: Page, part: string) =>
 /**
  * Opens a state once and looks at it in every way, and says all that is wrong with it, each with the width and the look.
  * What the state is, as in support/pages.ts; `except` is what lies under something open, as a selector: there is no
- * place to press.
+ * place to press. `largest` is the size of a computer it is drawn at, where that is not `wide`.
  */
-export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | 'again' | 'look'> & { except?: string }, open: () => Promise<unknown>): Promise<string[]> {
+export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | 'again' | 'look'> & { except?: string; largest?: typeof wide }, open: () => Promise<unknown>): Promise<string[]> {
   const wrong: string[] = [];
   let opened = false;
-  for (const { width } of [wide, tablet, phone, narrow]) {
+  const largest = state.largest ?? wide;
+  for (const { width } of [largest, tablet, phone, narrow]) {
     if (state.widths && !state.widths.includes(width)) continue;
+    // Opened in a low window, as most are: what is wrong has to be seen there without looking for it (T72 of phase 6).
+    if (!opened || state.again) {
+      await page.setViewportSize({ width, height: 700 });
+      await open();
+      wrong.push(...(await reasonOutOfSight(page, state.frame ? 'body' : await inFront(page))).map((one) => `${width} px, a reason that is out of sight: ${one}`));
+    }
     // High, so that all that is looked at stands in the window at once.
     await page.setViewportSize({ width, height: 1600 });
-    if (!opened || state.again) await open();
     const part = state.frame ? 'body' : await inFront(page);
     const note = (what: string, found: string[]) => wrong.push(...found.map((one) => `${width} px, ${what}: ${one}`));
     const holds = async (what: string, check: Promise<void>) => check.catch((e: Error) => note(what, [e.message]));
@@ -67,6 +74,7 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     if (!opened) { // the same at every width
       note('ORG-AC33, not said', await notSaid(page.locator(part)));
       note('ORG-AC33, a field that a password manager does not know', await unknownFields(page.locator(part)));
+      note('LCH-AC9, a question that nobody is asked', await asksNothing(page));
       note('F1 of the check of phase 5, a box of what is not chosen', await ofAnotherChoice(page));
     }
     opened = true;
@@ -85,19 +93,19 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
       note('GRD-AC32, out of sight', await offTheSide(page, part));
     }
     if (width <= phone.width) await holds('GRD-AC32, too small for a finger', expectFitForAFinger(page.locator(part), { more: ['select'], atLeast: 0, except: state.except }));
-    if (width !== wide.width && width !== phone.width) continue;
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
+    // The website, which has a size of its own, is held to the narrowest too (LCH-AC1).
+    if (width !== largest.width && width !== phone.width && !(state.largest && width === narrow.width)) continue;
+    await inBothLooks(page, async (colorScheme) => {
       const want = !state.look ? chosen[colorScheme] : ofAForm[state.look === 'visitor' ? colorScheme : state.look];
       const now = await drawn(page, want.button);
       if (JSON.stringify(now) !== JSON.stringify(want)) note(`${colorScheme}, GRD-D1, not the chosen look`, [JSON.stringify(now)]);
       if (part === 'main' && !state.look) note(`${colorScheme}, GRD-D1`, [await themeOf(page)].filter((theme) => theme !== colorScheme));
       note(`${colorScheme}, GRD-AC33, too pale`, await tooPale(page, part));
-    }
+    });
     await holds('GRD-R12, not accessible', expectAccessible(page, { contrast: false, except: state.except }));
   }
   // Last, since it moves the focus. In a low window, so that the page has to follow it, down and up.
-  for (const size of [{ ...wide, height: 600 }, phone]) {
+  for (const size of [{ ...largest, height: 600 }, phone]) {
     if (state.widths && !state.widths.includes(size.width)) continue;
     await page.setViewportSize(size);
     if (state.again) await open();

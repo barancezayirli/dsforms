@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -124,6 +126,22 @@ func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (
 		(sub.ChatOwed || !sub.Notified && !sub.ChatTold) && chats(wh, form)
 }
 
+// footed is mail that gives each email the foot of an email to a waitlist before it goes (letter.Foot).
+// One whose foot can't be read stays owed. It stands around all else, so that nothing is counted
+// for an email that never went to the mail server. Without a foot it is mail itself.
+func footed(mail ConfirmationMailer, foot func(*letter.Letter) error) ConfirmationMailer {
+	if foot == nil {
+		return mail
+	}
+	return endingLetter(func(to, subject string, l letter.Letter) error {
+		if err := foot(&l); err != nil {
+			log.Printf("the foot of a confirmation: %v", err)
+			return fmt.Errorf("%w: %w", ErrHeldBack, err)
+		}
+		return mail.SendLetter(to, subject, l)
+	})
+}
+
 // Confirm sends the confirmation of a sign-up, in the words of its waitlist.
 // leave is the whole address at which they leave the list again, where there is one.
 func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, position int, leave ...string) error {
@@ -188,12 +206,22 @@ func NewStepRunner(n Notifier, wh WebhookSender, with Doing, data runs.Data, lim
 	if ends, is := limits.(Halts); is {
 		r.Halted = ends.Halted
 	}
+	if counts, is := limits.(CountsFailures); is {
+		r.Failed = counts.StepFailed
+	}
 	return r
 }
 
 // Halts is a Limits of a data file that can be on its way out: once Halted says so, no further
 // step is begun.
 type Halts interface{ Halted() bool }
+
+// CountsFailures is a Limits that counts the steps that are given up (runs.Runner.Failed).
+type CountsFailures interface{ StepFailed(refused string) }
+
+// CountsSends is a Limits that is told of each email to a sign-up that could not be handed over, where the
+// email is no step of a message.
+type CountsSends interface{ SendFailed(to string, err error) }
 
 // NotesTries is a Limits that keeps note that a step of a message is due (runs.NotesTries).
 type NotesTries = runs.NotesTries
@@ -456,5 +484,7 @@ func (d freebieDoer) Do(ctx context.Context, _ store.Run, m runs.Message) runs.O
 	if errors.Is(err, ErrHeldBack) {
 		return heldBack(err, m)
 	}
-	return sent(err)
+	out := sent(err)
+	out.To = to
+	return out
 }

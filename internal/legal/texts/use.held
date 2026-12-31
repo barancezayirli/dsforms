@@ -1,0 +1,72 @@
+These rules keep Formward safe for the people who fill in forms, and for everybody else who uses it. They are part of the [terms](/terms).
+	rule what the rules are for
+- Taking passwords, card numbers, or codes for signing in elsewhere, or pretending to be somebody else to get at data.
+	rule for the reader
+- Anything against the law, or that helps others to break it: fraud, threats, hate, goods and services that are forbidden, pictures that show the abuse of children.
+	rule for the reader
+- Collecting details about somebody's health, beliefs, or other things that could badly hurt them if they got out, unless you have a good reason, the law allows it, and you told them.
+	rule for the reader
+- Collecting data without saying who you are and what you use it for.
+	rule for the reader
+- Files or links meant to harm a computer.
+	rule for the reader
+A waitlist is for people who asked to hear from you.
+	rule for the reader
+- **Everybody on it said yes, themselves.** Never put bought, found or guessed addresses in it.
+	rule for the reader
+- Write about what they signed up for.
+	rule for the reader
+- Say truly who you are. Every email has the name of your organization
+	rule for the reader
+	test TestAnEmailToAVisitorComesFromItsOrganization
+	test TestEveryConfirmationNamesWhoeverSendsIt
+and a link to leave the list.
+	test TestAnEmailToAWaitlistEndsWithTheWayOut
+An email to the whole list never goes out without your postal address.
+	test TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress
+	test TestEachEmailHasTheAddressAsItIsNow
+	test TestAnEmailWaitsForWhatStandsAtItsFoot
+Don't hide them.
+	rule for the reader
+	test TestNoOwnerWritesOverTheWayOut
+- Whoever leaves stays out, unless they sign up again themselves.
+	test TestInWhateverOrderThingsComeWhoLeftStaysOut
+	test TestWhoLeftAndSignsUpAgain
+	test TestWhoComesBackLosesNoConfirmation
+- Keep in mind how and when each person said yes: you may have to show it.
+	rule for the reader
+- Don't attack it, get around its limits, or look at what belongs to others. If you find a hole, tell us and give us time to close it,
+	rule for the reader
+and we won't hold that against you.
+	promise nobody is blamed for telling
+- Don't open many accounts to get more of the free plan.
+	rule for the reader
+- Don't sell the use of our server on as your own. Running the program on your own server is fine: that's what its licence is for.
+	rule for the reader
+We don't read along.
+	promise nobody at the service does
+The spam filter judges what comes in by itself, and says of each message it held why.
+	test TestARealSpamMessageWithUnseenSignsIsHeldAsBefore
+	test TestAHiddenOneShowsWhyItWasHeldAndNothingElse
+You can add rules that block or allow.
+	test TestEachRoleMayDoWhatTheTableSays
+For the service as a whole we look at numbers, such as how much of a form's mail is held.
+	test TestSomebodyIsNamedFromSoManyOn
+**Formward never suspends anybody by itself:** we do, after looking at what happened.
+	test TestNothingSuspendsByItself
+	promise somebody looks first, also when an agent does it for us
+**Write to {{.Contact}}** with the address of the form or the page and what is wrong with it.
+	setting CONTACT_EMAIL
+You don't need an account. If you leave us an address, we tell you that we got it, and later what we decided and why.
+	promise whoever reports is answered
+If somebody is in danger, call the police first.
+	rule for the reader
+We tell the organization what the report is about, but not who sent it, unless you allow it or the law makes us.
+	promise what is told
+It depends on how bad it is and whether it happened before: we write and ask you to change it, close the organization for a while, or delete it.
+	promise what is chosen
+	test TestTheVisitorsOfASuspendedOrganization
+How that works, and how to object, stands in the [terms](/terms).
+	rule where it stands
+If lives are at risk or children are harmed, we tell the police.
+	promise it is done

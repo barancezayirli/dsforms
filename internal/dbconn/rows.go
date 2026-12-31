@@ -112,7 +112,7 @@ const InList = " IN (SELECT value FROM json_each(?))"
 
 // List is a list as InList takes it. One that nobody made, or that could not be written, has
 // nothing in it: "null" would leave every row out under NOT IN.
-func List[T string | int](values []T) string {
+func List[T ~string | ~int](values []T) string {
 	b, err := json.Marshal(values)
 	if err != nil || len(values) == 0 {
 		return "[]"

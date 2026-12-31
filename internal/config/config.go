@@ -90,7 +90,7 @@ var dataDir = "/data"
 // an install and none of its digest (see loadHosted).
 func Load() Config {
 	var file DataFile
-	hosted := loadHosted()
+	hosted, baseURL := loadHosted()
 	secretKey, digestTo := os.Getenv("SECRET_KEY"), os.Getenv("DIGEST_TO")
 	if hosted.Dir != "" {
 		digestTo = ""
@@ -99,9 +99,8 @@ func Load() Config {
 		if file, err = ResolveDBPath(); err != nil {
 			panic(err)
 		}
-		secretKey = requireEnv("SECRET_KEY")
+		secretKey, baseURL = requireEnv("SECRET_KEY"), oneSlashOff(os.Getenv("BASE_URL"))
 	}
-	baseURL := os.Getenv("BASE_URL")
 	mcpEnabled := envOrBool("MCP_ENABLED", false)
 	mcpAllowInsecure := envOrBool("MCP_ALLOW_INSECURE", false)
 	requireMCPTransportSecurity(mcpEnabled, mcpAllowInsecure, baseURL)
@@ -128,7 +127,7 @@ func Load() Config {
 		RateBurst:            envAtLeastOne("RATE_BURST", 5),
 		RatePerMinute:        envAtLeastOne("RATE_PER_MINUTE", 6),
 		BroadcastThrottleMs:  envOrInt("BROADCAST_THROTTLE_MS", 200),
-		BroadcastMaxAttempts: envOrInt("BROADCAST_MAX_ATTEMPTS", 3),
+		BroadcastMaxAttempts: envOrInt("BROADCAST_MAX_ATTEMPTS", 4),
 		BackupLocalDir:       os.Getenv("BACKUP_LOCAL_DIR"),
 
 		// 0 means "unset" rather than a real threshold of zero, which would

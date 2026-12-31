@@ -206,7 +206,7 @@ func (w *writesTo) moves(who access.User, email string) {
 // that person has opened.
 func (w *writesTo) outsider(email, organization string) (who access.User, v *visitor, id string) {
 	w.t.Helper()
-	who, err := w.main.CreateAccount(email, theirPassphrase, "2027-01")
+	who, err := w.main.CreateAccount(email, theirPassphrase, termsNow)
 	if err != nil {
 		w.t.Fatal(err)
 	}

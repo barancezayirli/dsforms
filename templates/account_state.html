@@ -1,12 +1,15 @@
 <!-- A page of the hosted service that says how something stands: a link on its way, an
      address to confirm, a link that no longer works. At most one thing to do. -->
-{{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true)}}
+{{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true "Mid" .SignOut)}}
 <div class="card{{if .Delete}} bare-question{{end}}">
   {{if .Delete}}{{template "delete-account" .Delete}}{{else}}
   {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
   {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
-  {{if .Link}}<div><a class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" href="{{.Link}}">{{.LinkText}}</a></div>{{end}}
+  {{if .Link}}<div><a class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" href="{{.Link}}">{{with .LinkIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.LinkText}}</a></div>{{end}}
+  {{with .Also}}<div class="bare-more"><a class="btn btn-secondary btn-block" href="{{.}}">{{$.AlsoText}}</a></div>{{end}}
+  {{with .Quiet}}<div class="bare-more"><a class="btn btn-quiet btn-block" href="{{.}}">{{$.QuietText}}</a></div>{{end}}
+  {{with .Leave}}<div{{if $.Link}} class="bare-more"{{end}}>{{template "question" (dict "Leave" true "Root" $.Root "Name" .Name "Ask" .Ask "Block" true)}}</div>{{end}}
   {{if .Button}}
   {{if eq .Do "again"}}<form method="POST" action="/verify/again">{{with .To}}<input type="hidden" name="email" value="{{.}}">{{end}}
   {{else if eq .Do "verify"}}<form method="POST" action="/verify/{{.Secret}}">
@@ -20,6 +23,11 @@
   {{end}}
   {{end}}
 </div>
-{{if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
+{{if .SignOut}}<form class="bare-foot" method="POST" action="{{$.Root}}/admin/logout"><a class="btn btn-quiet link" href="{{.FootLink}}">{{.FootLinkText}}</a><span class="bare-dot">·</span><button class="btn btn-quiet link" type="submit">Sign out</button></form>
+{{else if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
+{{if .Leave}}{{template "question" (dict)}}
+<script src="/static/app.js?v={{.AssetVer}}" defer></script>
+<script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+<script src="/static/question.js?v={{.AssetVer}}" defer></script>{{end}}
 {{template "icons-hosted"}}
 {{template "bare-end"}}

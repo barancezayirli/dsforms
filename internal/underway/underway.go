@@ -22,9 +22,10 @@ import (
 // Work is what was begun and is not done. Its zero value is ready to use.
 type Work struct {
 	mu    sync.Mutex
-	left  map[string]int // by kind, none of them 0
-	none  chan struct{}  // closed when nothing is left; nil when nobody waits
-	stop  chan struct{}  // closed when a stop begins
+	left  map[string]int  // by kind, none of them 0
+	none  chan struct{}   // closed when nothing is left; nil when nobody waits
+	idle  chan<- struct{} // WhenIdle
+	stop  chan struct{}   // closed when a stop begins
 	stops bool
 	ended map[string]int   // by kind, what a stop cut off
 	owed  map[*owed]bool   // what a stop has to do
@@ -98,6 +99,15 @@ func (w *Work) Idle() bool {
 	return len(w.left) == 0
 }
 
+// WhenIdle has wake sent to each time the last of what is under way is done, from now on.
+// The send never waits: where wake holds one that nobody has taken yet, that one stands for
+// both, so it is to have room for one.
+func (w *Work) WhenIdle(wake chan<- struct{}) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.idle = wake
+}
+
 func (w *Work) now() time.Time {
 	if w == nil || w.clock == nil {
 		return time.Now()
@@ -150,9 +160,16 @@ func (w *Work) begin(kind string) (done func()) {
 		if w.left[kind]--; w.left[kind] == 0 {
 			delete(w.left, kind)
 		}
-		if len(w.left) == 0 && w.none != nil {
+		if len(w.left) != 0 {
+			return
+		}
+		if w.none != nil {
 			close(w.none)
 			w.none = nil
+		}
+		select {
+		case w.idle <- struct{}{}: // never where there is none to tell
+		default:
 		}
 	}
 }

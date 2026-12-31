@@ -58,9 +58,9 @@ type giftPeopleData struct {
 // giftButton is what the button of the email says: the preview and the email have the same.
 func giftButton(f store.Freebie) string {
 	if f.Link == "" {
-		return "Download " + f.Name
+		return "Download " + letter.Apart(f.Name)
 	}
-	return strings.TrimSpace("Open " + f.Name)
+	return strings.TrimSpace("Open " + letter.Apart(f.Name))
 }
 
 // lineOf is how a line reads.
@@ -85,7 +85,7 @@ func (h *AdminHandler) lineOf(one store.GiftLine) giftLine {
 		line.Tags = append(line.Tags, giftTag{Text: emailSent})
 	case run.State == store.RunWaits:
 		line.Tags = append(line.Tags, giftTag{Text: emailWaits})
-		if isClaimed(run, h.Limits.Now()) {
+		if run.Claimed(h.Limits.Now()) {
 			line.Why = runs.Trying
 		} else {
 			line.Why = runs.Reason(run, h.Hosted)
