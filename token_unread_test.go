@@ -68,8 +68,8 @@ func TestATokenThatCantBeReadIsNotCalledInvalid(t *testing.T) { // T15-AC2, C4
 			first := ""
 			check := func(what, answer string) {
 				t.Helper()
-				if !strings.HasPrefix(answer, "500 ") {
-					t.Errorf("T15-AC2 %s: %s, want 500", what, answer)
+				if !strings.HasPrefix(answer, "503 ") {
+					t.Errorf("T15-AC2 %s: %s, want 503", what, answer)
 				}
 				if own := regexp.MustCompile(`(?i)zz-|database|sql|table|query|hook|store|connection|disk|invalid|challenge|authenticate`).FindString(answer); own != "" {
 					t.Errorf("T15-AC2 %s: it says %q: %s", what, own, answer)

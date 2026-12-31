@@ -182,8 +182,7 @@ func (h *hosting) ownersAgent(never http.HandlerFunc) http.Handler {
 	}
 	agents := h.main.Agents
 	tools := ownermcp.New(h.main, version, clock, oauth.Issuer(h.cfg.BaseURL)+ownersPath+"/deletions/").Handler()
-	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
-	guard.StartCleanup(h.work, 30*time.Minute, 30*time.Minute)
+	guard := tokenGuard(h.work)
 	signsInAt := oauth.Issuer(h.cfg.BaseURL) + oauth.PathResourceMetadata + ownersPath + oauth.PathMCP
 	// bearer lets in as info, or answers 401 and says where to sign in.
 	bearer := func(info *mcpauth.TokenInfo) http.Handler {
@@ -194,10 +193,13 @@ func (h *hosting) ownersAgent(never http.HandlerFunc) http.Handler {
 			return info, nil
 		}).Handler(tools)
 	}
-	unread := func(w http.ResponseWriter, err error) {
-		log.Printf("service mcp: verifying a token: %v", err)
+	unreadNow := func(w http.ResponseWriter) {
 		w.Header().Set("Retry-After", auth.RetryAfter)
 		http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
+	}
+	unread := func(w http.ResponseWriter, err error) {
+		log.Printf("service mcp: verifying a token: %v", err)
+		unreadNow(w)
 	}
 	answer := func(w http.ResponseWriter, r *http.Request) {
 		f := strings.Fields(r.Header.Get("Authorization"))
@@ -220,22 +222,19 @@ func (h *hosting) ownersAgent(never http.HandlerFunc) http.Handler {
 			never(w, r)
 			return
 		}
-		token, err := agents.GetAPIToken(f[1])
-		if errors.Is(err, store.ErrNotFound) {
-			ended, err := agents.EndedToken(owner.ID, f[1])
-			switch {
-			case err != nil:
-				unread(w, err)
-			case ended:
-				bearer(nil).ServeHTTP(w, r)
-			default:
-				guard.RecordFailure(from)
-				never(w, r)
-			}
+		token, err := lookUp(agents, guard, from, f[1], "service mcp", func() (bool, error) { return agents.EndedToken(owner.ID, f[1]) })
+		switch {
+		case errors.Is(err, errTokenRanOut):
+			bearer(nil).ServeHTTP(w, r)
 			return
-		}
-		if err != nil {
-			unread(w, err)
+		case errors.Is(err, store.ErrNotFound):
+			never(w, r)
+			return
+		case errors.Is(err, errLockedOut):
+			handler.TooManyForAProgram(w, r)
+			return
+		case err != nil: // said in the log
+			unreadNow(w)
 			return
 		}
 		grants, err := agents.ListOAuthGrants(owner.ID)
