@@ -4,12 +4,14 @@ package ownermcp
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -38,15 +40,27 @@ type setLimits struct {
 
 type setLimitsIn struct {
 	ID      string    `json:"id" jsonschema:"the id of the organization"`
-	Limits  setLimits `json:"limits" jsonschema:"the limits to change; what is left out stays as usual"`
+	Limits  setLimits `json:"limits" jsonschema:"the limits to set; what is left out is as the plan has it, also where it was another before"`
 	LastDay string    `json:"last_day" jsonschema:"the last day they hold, as YYYY-MM-DD in UTC, tomorrow at the earliest"`
 	Note    string    `json:"why" jsonschema:"a note for whoever runs the service"`
+	Drop    bool      `json:"drop_others,omitempty" jsonschema:"true to take away the other limits that it has now and that aren't given again: only where the person you work for has said that these go"`
 }
 
 type setLimitsOut struct {
 	ID      string `json:"id"`
 	Limits  limits `json:"limits"`
 	LastDay string `json:"last_day"`
+}
+
+// wouldLose says which limits a call would take away, and how to keep them or not. Of those that can't be read
+// nothing is said.
+func wouldLose(lost *service.OtherLimitsError) error {
+	if lost.Unreadable != nil {
+		return refusal("It has other limits that can't be read, so nobody can say what would be lost. Set drop_others to take them away, " +
+			"only where the person you work for has said that these go.")
+	}
+	return refusal("It already has other limits: " + sqlfile.List(lost.Lost.Named()) + " until " + lost.LastDay.UTC().Format(time.DateOnly) +
+		". Name them again to keep them, or set drop_others.")
 }
 
 func (s *Server) stopTools(srv *mcp.Server) {
@@ -67,7 +81,7 @@ func (s *Server) stopTools(srv *mcp.Server) {
 			return deedOut{ID: in.ID, Changed: changed}, err
 		})
 	add(srv, "set_limits", "Set other limits for an organization than usual, until a last day. It replaces the other limits "+
-		"that were set before. To end them early, set them again with a new last day. Give only the limits that are meant to "+
+		"that were set before, so give those again that are to stay: where one would be lost it is refused, and says which. To end them early, set them again with a new last day. Give only the limits that are meant to "+
 		"differ from the plan: get_organization has those of its own apart, in other_limits."+inShort, change,
 		func(ctx context.Context, in setLimitsIn) (setLimitsOut, error) {
 			use := callOf(ctx)
@@ -86,7 +100,11 @@ func (s *Server) stopTools(srv *mcp.Server) {
 			if err != nil {
 				return setLimitsOut{}, refusal(err.Error())
 			}
-			if err := s.main.SetLimits(service.Exception{Organization: in.ID, Exception: e, Why: in.Note}, false, use.by, words["set_limits"]); err != nil {
+			if err := s.main.SetLimits(service.Exception{Organization: in.ID, Exception: e, Why: in.Note}, in.Drop, use.by, words["set_limits"]); err != nil {
+				var lost *service.OtherLimitsError
+				if errors.As(err, &lost) {
+					err = wouldLose(lost)
+				}
 				return setLimitsOut{}, err
 			}
 			use.logged = true

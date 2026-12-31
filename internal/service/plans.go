@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"time"
 
@@ -202,11 +203,66 @@ type Exception struct {
 // SetException gives an organization an exception, in place of the one it had.
 func (m *Main) SetException(e Exception) error { return setException(m.db, e) }
 
+// OtherLimitsError is what another exception would take from an organization: the limits of the one that holds
+// now which the new one doesn't name, and their last day. Unreadable says why nobody can name them.
+type OtherLimitsError struct {
+	Lost       plan.Change
+	LastDay    time.Time
+	Unreadable error
+}
+
+func (*OtherLimitsError) Error() string { return "it has other limits that would be lost" }
+
+// lost is what e would take from its organization, nil where nothing is lost.
+func (m *Main) lost(tx *sql.Tx, e Exception) (*OtherLimitsError, error) {
+	var kept keptException
+	err := tx.QueryRow("SELECT "+exceptionColumns+" FROM exceptions e JOIN organizations o ON o.id = e.organization_id "+
+		"WHERE e.organization_id = ? AND o.leaving_at IS NULL", e.Organization).Scan(kept.into()...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	had, err := kept.exception(e.Organization)
+	if err != nil {
+		log.Print(err)
+		return &OtherLimitsError{Unreadable: err}, nil
+	}
+	if gone := had.Without(e.Change); had.Holds(m.now()) && gone != (plan.Change{}) {
+		return &OtherLimitsError{Lost: gone, LastDay: had.LastDay}, nil
+	}
+	return nil, nil
+}
+
+// ReplaceException is SetException, and says what that took away, read in the same write.
+func (m *Main) ReplaceException(e Exception) (lost *OtherLimitsError, err error) {
+	err = m.write(func(tx *sql.Tx) (err error) {
+		if lost, err = m.lost(tx, e); err != nil {
+			return err
+		}
+		return setException(tx, e)
+	})
+	if err != nil {
+		return nil, failed("replace exception", err)
+	}
+	return lost, nil
+}
+
 // SetLimits is SetException by an agent that runs the service: the exception and its line in the log are one
 // write, so that neither is there without the other. dropOthers says that the limits it has now and e doesn't
-// name may go. TODO T71: without it they are refused.
+// name may go: without it they are an *OtherLimitsError, and nothing is written.
 func (m *Main) SetLimits(e Exception, dropOthers bool, by By, did string) error {
 	err := m.write(func(tx *sql.Tx) error {
+		if !dropOthers {
+			lost, err := m.lost(tx, e)
+			if err != nil {
+				return err
+			}
+			if lost != nil {
+				return lost
+			}
+		}
 		if err := setException(tx, e); err != nil {
 			return err
 		}

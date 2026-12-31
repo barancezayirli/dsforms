@@ -472,6 +472,9 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
 		},
+		"ReplaceException": func(f *filled) error {
+			return second(f.ReplaceException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"}))
+		},
 		"DeleteUser":    func(f *filled) error { return f.DeleteUser(f.omar.ID) },
 		"DeleteAccount": func(f *filled) error { return f.DeleteAccount(f.checkedOmar) },
 		"EndException":  func(f *filled) error { return f.EndException(f.id) },

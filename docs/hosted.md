@@ -245,7 +245,8 @@ formward org open <organization>
 - What comes over the month's number is kept for a month and comes in when there is
   more room.
 - `org exception` gives one organization more, or less, up to and including a last
-  day, in place of what its plan has. Its reason stands in `org list`.
+  day, in place of what its plan has. Its reason stands in `org list`. It replaces the
+  exception that was there, and prints which of its limits no longer hold.
 
 With [Stripe set up](#selling-plans-through-stripe), `plan set` and `org plan` are
 refused: plans are changed in Stripe. `org exception` stays.
@@ -344,9 +345,10 @@ organization for its held messages only where half or more of at least 10 were h
 No tool returns what is in a message, or the address of somebody who sent one. Names
 and emails that somebody else typed are marked as such for the agent. Suspending and
 restoring are the same as [by command](#suspending-an-organization), and the reason is
-refused where it has a link, an address or a domain in it. `set_limits` replaces the
-organization's [exception](#plans-and-exceptions) until a day; a new last day ends it
-early.
+refused where it has a link, an address or a domain in it. `set_limits` gives the organization other limits than its plan until a day,
+as an [exception](#plans-and-exceptions) does; a new last day ends it early. It replaces
+the ones that were there. It is refused where the organization would lose one that it has
+now, unless the agent says `drop_others`, which it is to do only where you have said so.
 
 The numbers of a day and of a month are counted by UTC days, and begin when you upgrade to a
 version that has this: nothing from before is added up. Messages count held ones,
