@@ -229,3 +229,25 @@ func renderOf(t *testing.T, e email) (text, html string) {
 	}
 	return text, html
 }
+
+// TestWhatWasTypedInStripeStaysOnItsLine in the email about what is wrong there: whatever part of it breaks a line or turns it.
+func TestWhatWasTypedInStripeStaysOnItsLine(t *testing.T) { // PAY-AC3, F3
+	t.Parallel()
+	const odd = "zz\r\nfake: line\u2028a\u202eb\u200fc\u2066d"
+	for field, wrong := range map[string]pay.Mistake{
+		"the name of an unknown setting":  {Name: "Small", Setting: odd, Why: "there is no such setting"},
+		"its name, of a nameless product": {Product: "prod_zz", Setting: odd, Value: "3", Why: "there is no such setting"},
+		"a value":                         {Name: "Small", Setting: "forms", Value: odd, Why: "a whole number is needed"},
+		"the name of a plan":              {Name: odd, Why: "it has no price"},
+	} {
+		text, html := renderOf(t, mistakesEmail([]pay.Mistake{wrong, {Name: "Big", Why: "it has no price"}}))
+		_, list, _ := strings.Cut(text, "was until this is mended there.")
+		list, _, _ = strings.Cut(strings.TrimSpace(list), "\n\n")
+		if lines := strings.Split(list, "\n"); len(lines) != 2 || !strings.Contains(lines[0], "fake") || !strings.Contains(lines[0], wrong.Why) {
+			t.Errorf("PAY-AC3 with a line break in %s the two mistakes stand on %d lines: %q", field, len(lines), list)
+		}
+		if turns.MatchString(text+html) || strings.ContainsAny(text, "\u2028\u2029\r") {
+			t.Errorf("PAY-AC3 a sign that turns the line, typed in %s, is in the email: %+q", field, list)
+		}
+	}
+}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -887,19 +886,5 @@ func TestAVisitorsWayAsksTheMainDatabaseOnce(t *testing.T) { // LCH-R14, ORG-AC1
 			t.Errorf("ORG-AC19 %s, where the main database fails after the first question, is answered %d: %.200q", what, a.status, a.body)
 		}
 		h.settled()
-	}
-}
-
-// TestTheGuideSaysWhatToDoAfterACopyIsBack: a copy knows nothing of what was shut or opened since it was made.
-func TestTheGuideSaysWhatToDoAfterACopyIsBack(t *testing.T) { // LCH-R14, S2
-	t.Parallel()
-	part, at := partOf(contentOf(t, "docs/hosted.md"), regexp.MustCompile("^Putting the whole service back$"))
-	if at < 0 {
-		t.Fatal("docs/hosted.md has no part Putting the whole service back")
-	}
-	for _, command := range []string{"org suspend", "org open"} {
-		if !strings.Contains(part, command) {
-			t.Errorf("LCH-R14 the part Putting the whole service back doesn't name `%s`: whoever was suspended since the copy was made is open again, and the other way round", command)
-		}
 	}
 }

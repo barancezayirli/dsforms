@@ -918,13 +918,32 @@ From a folder that `backup create` made:
    `-shm` files with it. Delete nothing until the service works again.
 3. Copy `service.db` and the folder `orgs` of the copy into `HOSTED_DIR`. They
    must belong to the account that runs the service.
-4. Before the service starts, read what you did since the copy was made, in the
-   database that you moved away: the table `service_log`
-   ([the log](#the-log)). Suspend again with
-   `formward org suspend` what you suspended since, and open again with
-   `formward org open` what you opened since. The copy knows neither: whoever you
-   suspended would be open again, and nobody would be told. Whoever you opened
-   would be suspended again, and what they paid since would be given back.
+4. Before the service starts, take over from the database that you moved away what
+   you suspended and opened since the copy was made, with its times. The copy
+   doesn't know of it: whoever you suspended since would be open again, and nobody
+   would be told. Whoever you opened since would be suspended again, and what they
+   paid since would be given back.
+
+   ```bash
+   sqlite3 "$HOSTED_DIR/service.db" <<'SQL'
+   .bail on
+   ATTACH '/path/to/the/moved/folder/service.db' AS before;
+   BEGIN;
+   INSERT INTO service_log (at, person, agent, did, about, ended)
+     SELECT at, person, agent, did, about, ended FROM before.service_log
+     WHERE rowid > (SELECT COALESCE(MAX(rowid), 0) FROM main.service_log)
+     ORDER BY rowid;
+   UPDATE organizations SET (suspended_at, suspended_why) =
+     (SELECT b.suspended_at, b.suspended_why FROM before.organizations b
+      WHERE b.id = organizations.id)
+     WHERE id IN (SELECT id FROM before.organizations);
+   COMMIT;
+   SQL
+   ```
+
+   Where that database can't be read any more, do it by hand after the start, with
+   `formward org suspend` and `formward org open`. Whoever paid between the day you
+   opened them and now gets those payments back: look at each in Stripe.
 5. Start the service.
 
 Everyone signs in again, agents and connected apps are connected again, and

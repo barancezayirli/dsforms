@@ -342,8 +342,9 @@ func (b *Background) tellMistakes() {
 func mistakesEmail(all []pay.Mistake) email {
 	var lines []string
 	for _, one := range all[:min(len(all), mostNamed)] {
-		// The name, and what was typed as a value, are set apart after the line is cleared of
-		// signs that somebody typed.
+		// Each part is cleared of signs that somebody typed; then the name, and what was typed
+		// as a value, are set apart.
+		one.Setting = sender.OneLine(one.Setting, sender.BreaksOrTurns)
 		one.Name = letter.Apart(sender.OneLine(one.Name, sender.BreaksOrTurns))
 		one.Value = letter.Apart(sender.OneLine(one.Value, sender.BreaksOrTurns))
 		lines = append(lines, one.String())
