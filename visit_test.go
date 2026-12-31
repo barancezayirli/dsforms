@@ -707,6 +707,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	}
 	invited := theirs.browser()
 	invited.get("/invite/" + raw)
+	theirs.suspends(theirs.box) // which nobody else asks for here
 	// And in one the terms have changed.
 	changed, _, _ := haveChanged(t, func(d *hostedDeps) { d.templates = templates })
 	asked := changed.as(changed.ada, changed.acme)
@@ -776,6 +777,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"usage_data.html":        {page("/admin/settings/usage")},
 		"organization.html":      of("/admin/organization"),
 		"organization_new.html":  of("/admin/organizations/new"),
+		"suspended_forms.html":   {{path: rootOf(theirs.box) + formsPage, by: theirs.as(theirs.ben, theirs.box)}},
 		"members.html":           of("/admin/members"),
 		"plan.html":              of("/admin/plan"),
 		"plan_choose.html":       {{path: payer.root + "/admin/plan/choose", by: payer}},

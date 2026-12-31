@@ -137,6 +137,25 @@ const toASuspended = async ({ page, hosted, allowStatus }: Here, path: string) =
   await heading(page, `${first} is suspended`);
 };
 
+/** A form with the longest name, and one that nobody wrote to, beside the one there is. */
+const threeForms = with_(undefined, { forms: [form, { id: 'long-name', name: second, messages: ['The only one'] }, { id: 'long-none', name: 'Never used' }] });
+/** The button of the list that deletes this form. */
+export const deletesForm = (page: Page, id: string) => main(page).locator(`form[action$="/admin/forms/${id}/delete"]`).getByRole('button', { name: 'Delete form' });
+/** From the closed page to the list of its forms, each of which can be deleted. */
+const toItsForms = async (here: Here) => {
+  await toASuspended(here, '/admin/forms');
+  await expect(here.page.getByRole('link', { name: 'Delete a form', exact: true })).toBeVisible();
+  await here.page.getByRole('link', { name: 'Delete a form', exact: true }).click();
+  await heading(here.page, 'Delete a form');
+  await says(here.page, 'Quotes');
+};
+/** Presses the button of this form, and says yes. */
+const deletesTheForm = async (page: Page, id: string) => {
+  await deletesForm(page, id).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete form', exact: true }).click();
+  await notice(page, 'Form deleted.');
+};
+
 /** The same, to its "Leave". */
 const toItsLeave = async (here: Here) => {
   await toASuspended(here, '/admin');
@@ -868,6 +887,7 @@ export const ofTheService: ServiceState[] = [
       await says(here.page, 'Its forms do not accept messages for now. Nothing is deleted.');
       await expect(here.page.getByText('A reason for its owner alone')).toHaveCount(0);
       for (const its of ['Write to us', 'Export everything', 'Delete organization']) await expect(here.page.getByRole('link', { name: its, exact: true }), its).toHaveCount(who === owner ? 1 : 0);
+      await expect(here.page.getByRole('link', { name: 'Delete a form', exact: true }), 'for whoever may delete its forms').toHaveCount(who === member ? 0 : 1);
       await expect(button(here.page, /^Leave/), 'the way to leave, which only an only owner has not').toHaveCount(who === owner ? 0 : 1);
       await expect(here.page.getByRole('link', { name: 'Change organization', exact: true })).toBeVisible();
       await expect(here.page.getByRole('link', { name: 'Sign out', exact: true }).or(here.page.getByRole('button', { name: 'Sign out', exact: true }))).toBeVisible();
@@ -893,6 +913,33 @@ export const ofTheService: ServiceState[] = [
     await says(here.page, 'is suspended.');
     await expect(here.page.getByRole('link', { name: 'Go back', exact: true })).toBeVisible();
     await expect(here.page.getByRole('navigation')).toHaveCount(0);
+  } },
+  { name: 'the forms of a suspended organization, to delete one', template: 'suspended_forms.html', who: admin, holds: threeForms, drawn: { not: 'the list of "forms" as cards, in the frame of "org.suspended"' }, act: async (here) => {
+    await toItsForms(here);
+    for (const id of [form.id, 'long-name', 'long-none']) await expect(deletesForm(here.page, id), id).toBeVisible();
+    for (const words of ['4 messages', '1 message', 'is suspended.']) await says(here.page, words);
+    await expect(here.page.getByRole('navigation')).toHaveCount(0);
+  } },
+  { name: 'the question before a form of a suspended organization is deleted', template: 'suspended_forms.html', who: owner, holds: threeForms, drawn: { not: 'the question of "form.settings" over the list' }, act: async (here) => {
+    await toItsForms(here);
+    await deletesForm(here.page, 'long-name').click();
+    await question(here.page);
+    await expect(here.page.getByRole('dialog')).toContainText('Its 1 submission goes with it, and the address stops working. This cannot be undone.');
+  } },
+  { name: 'a form of a suspended organization is deleted', template: 'suspended_forms.html', who: owner, holds: threeForms, drawn: { not: 'the list with the line that says so' }, act: async (here) => {
+    await toItsForms(here);
+    await deletesTheForm(here.page, 'long-name');
+    await expect(deletesForm(here.page, 'long-name')).toHaveCount(0);
+    await expect(deletesForm(here.page, form.id)).toBeVisible();
+  } },
+  { name: 'a suspended organization has no form left', template: 'suspended_forms.html', who: owner, drawn: { not: 'the shared part of what is empty, in the frame of "org.suspended"' }, act: async (here) => {
+    await toItsForms(here);
+    await deletesTheForm(here.page, form.id);
+    await says(here.page, 'No forms');
+  } },
+  { name: 'the page that asks before a form of a suspended organization is deleted', template: 'ask.html', who: admin, holds: threeForms, drawn: { not: 'the question of "form.settings" on a page, for a browser without a script' }, act: async (here) => {
+    await toItsForms(here);
+    await sendsUnasked(here.page, main(here.page).locator('form[action$="/admin/forms/long-form/delete"]'), 'Its 4 submissions go with it, and the address stops working. This cannot be undone.');
   } },
   { name: 'delete a suspended organization', template: 'organization.html', who: owner, drawn: { not: '"org.delete.confirm" of one that is suspended' }, act: async (here) => {
     await toASuspended(here, '/admin');

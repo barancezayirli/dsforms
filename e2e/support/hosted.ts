@@ -69,6 +69,8 @@ export interface Hosted extends App {
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
   /** Suspends an organization with the command for it, beside the service that runs. */
   suspends(organization: string): void;
+  /** Opens it again. */
+  restores(organization: string): void;
   /**
    * From now on the file with everything of an organization is begun and never done: a small one is there before anybody
    * could look. What it reads of why a message is held has no end, and nothing else but the quarantine reads that. A
@@ -169,6 +171,10 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
     }
   }
   const stop = app.stop.bind(app);
+  /** Does it with the command for it, beside the service that runs. */
+  const byCommand = (...does: string[]): void => {
+    execFileSync(binary, ['org', ...does], { cwd: app.folder, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...clock, HOSTED_DIR: join(app.folder, 'hosted') } });
+  };
   let day: Date | undefined;
   return Object.assign(app, {
     stop: async () => {
@@ -209,9 +215,8 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
         id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date((stripe?.now().getTime() ?? Date.now()) + days * 86_400_000).toISOString().slice(0, 10));
     },
-    suspends: (organization: string) => {
-      execFileSync(binary, ['org', 'suspend', id(organization), 'why=A reason for its owner alone'], { cwd: app.folder, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...clock, HOSTED_DIR: join(app.folder, 'hosted') } });
-    },
+    suspends: (organization: string) => byCommand('suspend', id(organization), 'why=A reason for its owner alone'),
+    restores: (organization: string) => byCommand('open', id(organization)),
     neverEndsItsFile: (organization: string) => {
       const db = new DatabaseSync(join(app.folder, 'hosted', 'orgs', `${id(organization)}.db`), { timeout: 5_000 });
       try {
@@ -384,7 +389,8 @@ export const ofRemoving = {
 
 /** Of a suspended organization: suspended.spec.ts comes to each. */
 export const ofSuspending: OnlyThere = {
-  pages: [], posts: [], templates: [],
+  // Its button posts to an address that an install has too.
+  pages: ['/admin/organization/forms'], posts: [], templates: ['suspended_forms.html'],
   // The line over a page that goes on.
   partsOf: { 'base.html': { says: ['is suspended.', 'Go back'] } },
   sentences: (file: string) => file.endsWith('/suspended.go'),

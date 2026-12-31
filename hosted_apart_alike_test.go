@@ -117,7 +117,7 @@ func showsItsOwn(t *testing.T, both bool) {
 		"GET /admin/forms/{id}": "The same words, MARK", "GET /admin/forms/{id}/export": "The same words, MARK", "GET /admin/search": "The same words, MARK",
 		"GET /admin/quarantine": "The same words, MARK", "GET /admin/rules": "casino MARK", "GET /admin/waitlists/{id}": "MARK",
 		"GET /admin/waitlists/{id}/export": "MARK", "GET /admin/members": "lee@MARK.example", "GET /admin/plan": "",
-		"GET /admin/twenty": "Used by: Quotes MARK", "GET /admin/forms/{formID}/submissions/{subID}": "It was not taken, MARK",
+		"GET " + formsPage: "Quotes MARK", "GET /admin/twenty": "Used by: Quotes MARK", "GET /admin/forms/{formID}/submissions/{subID}": "It was not taken, MARK",
 	}
 	for i, one := range sides {
 		v, table := w.as(one.who, one.id), w.table(one.id)
@@ -150,6 +150,10 @@ func showsItsOwn(t *testing.T, both bool) {
 			path := v.root + "/admin/search?q=" + url.QueryEscape(words)
 			look(path, "the field", must(t, v.get(path), http.StatusOK))
 		}
+		// The closed page of a suspended one alone leads there.
+		w.suspends(one.id)
+		look(v.root+formsPage, "the closed page", must(t, v.get(v.root+formsPage), http.StatusOK))
+		w.restores(one.id)
 		for name, words := range own {
 			has, ok := seen[name]
 			if words = strings.ReplaceAll(words, "MARK", one.mark); !ok || !strings.Contains(has, words) {

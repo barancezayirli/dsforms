@@ -10,7 +10,7 @@ import { button, field, main, rowOf, says, switcher } from './support/parts.ts';
 import { acceptsTheTerms, chosen, invites, linkTo, signsUp } from './support/people.ts';
 import { asksToBeLetIn } from './support/question.ts';
 import { focused, tabInto } from './support/read.ts';
-import { first, people, second, world } from './support/service-pages.ts';
+import { deletesForm, first, form, people, second, world } from './support/service-pages.ts';
 import { pays, sold } from './support/stripe.ts';
 
 // The hosted service without a script and without a mouse (ORG-AC33). The whole way of one person is gone once, from the
@@ -173,6 +173,7 @@ test.describe('with the keyboard alone', () => {
     'the question before somebody is removed (members.html)': { who: people.owner, path: '/admin/members', opener: (page) => rowOf(page, people.member).getByRole('button', { name: /remove/i }), ...question(/^Remove/) },
     'the question before leaving (organization.html)': { who: people.admin, path: '/admin/organization', opener: (page) => button(page, /^Leave/), ...question(/^Leave/) },
     'the question before leaving a suspended one (account_state.html)': { who: people.admin, path: '/admin', before: isSuspended, opener: (page) => button(page, /^Leave/), ...question(/^Leave/) },
+    'the question before a form of a suspended one is deleted (suspended_forms.html)': { who: people.admin, path: '/admin/organization/forms', before: isSuspended, opener: (page) => deletesForm(page, form.id), ...question(/^Delete form/) },
     'the question before the plan is cancelled (plan_billing.html)': { who: people.owner, path: '/admin/plan/payment', before: begins, opener: (page) => button(page, 'Cancel the plan'), ...question(/^Cancel the plan/, 'Keep the plan') },
   };
 
@@ -235,6 +236,7 @@ test.describe('with the script', () => {
     'somebody is removed': { who: people.owner, path: '/admin/members', press: (page: Page) => rowOf(page, people.member).getByRole('button', { name: /remove/i }), yes: /^Remove/, to: /\/members\/[^/]+\/remove$/, says: `${people.member} was removed.` },
     'an admin leaves': { who: people.admin, path: '/admin/organization', press: (page: Page) => button(page, /^Leave/), yes: /^Leave/, to: /\/organization\/leave$/, says: `You left ${first}.` },
     'an admin leaves a suspended one': { who: people.admin, path: '/admin', before: isSuspended, press: (page: Page) => button(page, /^Leave/), yes: /^Leave/, to: /\/organization\/leave$/, says: `You left ${first}.` },
+    'a form of a suspended one is deleted': { who: people.admin, path: '/admin/organization/forms', before: isSuspended, press: (page: Page) => deletesForm(page, form.id), yes: /^Delete form/, to: /\/forms\/long-form\/delete$/, says: 'Form deleted.' },
   };
   for (const [what, it] of Object.entries(both)) {
     for (const [box, without] of [["the page's own box", undefined], ["the browser's box, where the page can show none", () => Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')], ["the browser's box, where a form can't be sent again", () => Reflect.deleteProperty(HTMLFormElement.prototype, 'requestSubmit')]] as const) {

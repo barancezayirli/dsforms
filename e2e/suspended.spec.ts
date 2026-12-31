@@ -3,10 +3,10 @@ import { expect, ofSuspending, test as ofTheService, type Hosted } from './suppo
 import { expectNoSidewaysScroll, phone } from './support/expect.ts';
 import { wordsOn } from './support/program.ts';
 import { tabInto } from './support/read.ts';
-import { says } from './support/parts.ts';
+import { main, says } from './support/parts.ts';
 import { drawn, fillIn, press, setUp, stillTyped } from './support/ready.ts';
 import { notComeTo } from './support/seen.ts';
-import { first, form, list, people, second, world } from './support/service-pages.ts';
+import { deletesForm, first, form, list, people, second, world } from './support/service-pages.ts';
 
 // What somebody on a website sees whose form or waitlist belongs to an organization that was suspended since they opened
 // the page (T62 of phase 6, LCH-R14, design E6). That nothing is kept is asked in hosted_suspended_test.go.
@@ -148,6 +148,70 @@ for (const javaScriptEnabled of [true, false]) {
   });
 }
 
+test.describe('its forms, deleted one by one', () => {
+  const [wide, never] = [{ id: 'zz-wide', name: 'W'.repeat(200), messages: ['The only one'] }, { id: 'zz-never', name: 'Never used' }];
+  test.use({ holds: { ...world, organizations: world.organizations.map((one, n) => (n ? one : { ...one, forms: [form, wide, never] })) } });
+
+  for (const [who, javaScriptEnabled] of [['owner', true], ['admin', true], ['admin', false]] as const) {
+    test(`LCH-R18, LCH-AC17: the ${who} deletes them on a phone, by the keyboard, scripts ${javaScriptEnabled}`, async ({ hosted, browserOf, allowStatus }) => {
+      allowStatus(403);
+      hosted.suspends(first);
+      const page = await (await browserOf(people[who], { javaScriptEnabled, viewport: phone })).newPage();
+      const asked = javaScriptEnabled ? page.getByRole('dialog') : main(page);
+      const asks = async (id: string, question: string) => {
+        await tabInto(page, deletesForm(page, id));
+        await page.keyboard.press('Enter');
+        await expect(asked.getByText(question)).toBeVisible();
+        await expectNoSidewaysScroll(page);
+      };
+      const saysYes = async () => {
+        await tabInto(page, asked.getByRole('button', { name: 'Delete form', exact: true }));
+        await page.keyboard.press('Enter');
+        await says(page, 'Form deleted.');
+        await expect(page, 'back on the list').toHaveURL(hosted.url + hosted.at(first, '/admin/organization/forms'));
+      };
+      await page.goto(hosted.at(first, '/admin'));
+      await expect(page.getByRole('link', { name: 'Delete a form', exact: true })).toBeVisible();
+      await tabInto(page, page.getByRole('link', { name: 'Delete a form', exact: true }));
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { name: 'Delete a form' })).toBeVisible();
+      await expectNoSidewaysScroll(page);
+
+      await asks(wide.id, 'Its 1 submission goes with it');
+      await tabInto(page, asked.getByRole(javaScriptEnabled ? 'button' : 'link', { name: 'Cancel' }));
+      await page.keyboard.press('Enter');
+      await expect(deletesForm(page, wide.id), 'after "Cancel"').toBeVisible();
+      await asks(wide.id, 'Its 1 submission goes with it');
+      await saysYes();
+      await expect(deletesForm(page, wide.id)).toHaveCount(0);
+      for (const one of [form, never]) await expect(deletesForm(page, one.id), `${one.name} is there`).toBeVisible();
+
+      await asks(form.id, 'Its 4 submissions go with it');
+      await saysYes();
+      await asks(never.id, 'The address stops working');
+      await saysYes();
+      await says(page, 'No forms');
+      await tabInto(page, page.getByRole('link', { name: 'Go back', exact: true }));
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { name: /is suspended$/ })).toBeVisible();
+    });
+  }
+
+  test('LCH-R18: opened again in between, the button on the page that is still open deletes, and leads to the forms', async ({ hosted, browserOf, allowStatus }) => {
+    allowStatus(403);
+    hosted.suspends(first);
+    const page = await (await browserOf(people.admin)).newPage();
+    await page.goto(hosted.at(first, '/admin/organization/forms'));
+    await expect(deletesForm(page, wide.id)).toBeVisible();
+    await deletesForm(page, wide.id).click();
+    hosted.restores(first);
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete form', exact: true }).click();
+    await says(page, 'Form deleted.');
+    await expect(page).toHaveURL(hosted.url + hosted.at(first, '/admin/forms'));
+    await expect(main(page).getByText(never.name).first()).toBeVisible();
+  });
+});
+
 for (const suspended of [false, true]) {
   const of = suspended ? 'a suspended organization' : 'an open one';
 
@@ -246,7 +310,7 @@ test('design E6: "Go back" has a place for a finger', async ({ hosted, browserOf
   const page = await (await browserOf(people.owner)).newPage();
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    for (const path of ['/admin/organization/data', '/admin/account']) {
+    for (const path of ['/admin/organization/data', '/admin/organization/forms', '/admin/account']) {
       await page.goto(hosted.at(first, path));
       // A link in a sentence is left out of the look at every page, so it is asked here: by what a press hits.
       const high = await page.getByRole('link', { name: 'Go back', exact: true }).evaluate((el) => {
@@ -264,13 +328,25 @@ test('GRD-R11: every sentence that only a suspended organization has is come to'
   allowStatus(403);
   hosted.suspends(first);
   let seen = '';
+  const asked: { method: string; path: string }[] = [];
+  const listens = (page: Page) => page.on('request', (r) => void asked.push({ method: r.method(), path: new URL(r.url()).pathname }));
   for (const who of [people.owner, people.member]) {
     const page = await (await browserOf(who)).newPage();
-    for (const path of ['/admin', '/admin/account']) {
+    listens(page);
+    for (const path of ['/admin', '/admin/account', '/admin/organization/forms']) {
       await page.goto(hosted.at(first, path));
       seen += await wordsOn(page);
     }
   }
+  // And the last form is deleted.
+  const page = await (await browserOf(people.owner)).newPage();
+  await page.goto(hosted.at(first, '/admin/organization/forms'));
+  await expect(deletesForm(page, form.id)).toBeVisible();
+  await deletesForm(page, form.id).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete form', exact: true }).click();
+  await says(page, 'Form deleted.');
+  seen += await wordsOn(page);
   const unseen = { person: 'whom an email was for, in the log' };
-  expect(notComeTo(ofSuspending, { asked: [], seen, unseen })).toEqual([]);
+  // A row of a list has a class of that name, which nobody reads.
+  expect(notComeTo(ofSuspending, { asked, seen: seen.replace(/\bperson\b/g, ''), unseen })).toEqual([]);
 });
