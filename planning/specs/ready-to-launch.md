@@ -46,6 +46,8 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **R12.** Nothing is deleted until the owner said yes on a page, signed in. (F54)
 - **R13.** Everything done by the owner or the agent is in a log that no tool can change. (F54)
 - **R14.** A suspended organization takes in nothing, sends nothing and is not charged; its owner can still export everything. (F54)
+- **R18.** While an organization is suspended, whoever may delete its forms can delete single ones. (F54) (owner, 2026-12-31)
+- **R19.** An outside address that ended the emails of an organization is asked again at most once a day, and after three times without a yes no more. (F13) (owner, 2026-12-31)
 
 **Payments**
 - **R15.** Once a night what was paid is compared with what each organization has; a difference is told once. (F34)
@@ -61,6 +63,8 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **AC4.** From a person to a company, with another address: settings changed, started again, every page says it; one missing and it does not start. (R4)
 - **AC5.** A new version of the terms is asked once as in `batch-10/terms.changed`, by whoever signed up or was invited; who doesn't agree can export and leave. (R5)
 - **AC16.** The first email to a waitlist asks for the postal address as in `batch-10/waitlist.write.address`; it stands in every email that is written to a waitlist; without it none goes out. The one that confirms a sign-up has it where it is given. (R17)
+- **AC17.** The page of a suspended organization leads whoever may delete forms to a list of them, by itself like the other pages that go on; one deleted there is gone with its messages, the rest stays, and everything else stays closed. (R18)
+- **AC18.** After a no the button sends one link in 24 hours and three in all; then the form's page says that this address is asked no more, and no button stands there. A yes begins it anew. (R19)
 **Usage**
 - **AC6.** With a real OpenPanel: a visit, a sign-up on the same day (UTC), a first form and a paid plan stand there as one way, also where days lie between the sign-up and what follows it. (R6)
 - **AC7.** Of everything the service sends there in a full round of use, nothing holds a name, an address, a text of a message or a query. (R7)
