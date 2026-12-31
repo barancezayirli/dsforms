@@ -37,11 +37,11 @@ func (m *moment) at(call string) error {
 	return m.before()
 }
 
-func (m *moment) SignUp(email, password, terms string, until time.Time) (access.User, string, error) {
+func (m *moment) SignUp(email, password, terms string, until time.Time, as ...service.Counted) (access.User, string, error) {
 	if err := m.at("SignUp"); err != nil {
 		return access.User{}, "", err
 	}
-	return m.people.SignUp(email, password, terms, until)
+	return m.people.SignUp(email, password, terms, until, as...)
 }
 
 func (m *moment) Verify(link string) (access.User, error) {

@@ -38,7 +38,7 @@ var (
 	jsComment   = regexp.MustCompile(`(?s)/\*.*?\*/|(?m:(?:^|\s)//.*$)`)
 	ownAttr     = regexp.MustCompile(`[\w-]+=(?:"/|'/)[^"'\s>]*`)
 	publicPlace = regexp.MustCompile(`^[\w-]+=["']/(?:(?:static|oauth|service|f|w)/|(?:signup|forgot|verify|reset|address|invite|notify)(?:[/?#]|$))`)
-	websiteLink = regexp.MustCompile(`\shref="/(?:self-hosting|pricing|terms|privacy|acceptable-use|data|admin/login)?"`)
+	websiteLink = regexp.MustCompile(`\s(?:href="/(?:self-hosting|pricing|terms|privacy|acceptable-use|data|admin/login)?"|action="/privacy/dont-count")`)
 	beginsPart  = regexp.MustCompile(`\{\{-?\s*define\s`)
 	websitePart = regexp.MustCompile(`^\{\{-?\s*define\s+"web-`)
 	inScript    = regexp.MustCompile("[\"'`]/[A-Za-z][^\"'`]*")
@@ -402,6 +402,7 @@ func TestABareAddressIsFoundAndItsPlaceNamed(t *testing.T) { // ORG-AC10
 		`<a href="/privacy">`:                                                 1,
 		`<a href="/acceptable-use">`:                                          1,
 		`<a href="/data">`:                                                    1,
+		`<form action="/privacy/dont-count">`:                                 1, // the website's, in a page of the app
 		`<a href="/data/export">`:                                             1,
 		`<a href="/signup-new">`:                                              1,
 		`<button formaction="/forms/new">`:                                    1,
@@ -428,6 +429,13 @@ func TestABareAddressIsFoundAndItsPlaceNamed(t *testing.T) { // ORG-AC10
 			where.before + `<a href="/o/{{.Org}}/admin">`:                                                      1,
 			where.before + `<form action="/admin/login">`:                                                      1, // no link to read, and no way to sign in
 			where.before + `<button formaction="/pricing">`:                                                    1,
+			where.before + `<form method="post" action="/privacy/dont-count" class="cluster">`:                 0, // the website's one form
+			where.before + `<form action="/privacy">`:                                                          1,
+			where.before + `<form action="/privacy/dont-count/x">`:                                             1,
+			where.before + `<form action="/privacy/dont-count?next=/x">`:                                       1,
+			where.before + `<button formaction="/privacy/dont-count">`:                                         1,
+			where.before + `<div data-action="/privacy/dont-count">`:                                           1,
+			where.before + `<a href="/privacy/dont-count">`:                                                    1, // its link stands in the text about privacy, which is no template
 			where.before + `<a href="//evil.example">`:                                                         1,
 		}, func(text string) []string { return bareInFile(where.file, text) })
 	}

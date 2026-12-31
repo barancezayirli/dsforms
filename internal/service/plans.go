@@ -343,6 +343,16 @@ func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (
 	return of.with(of.plan.Plan), nil
 }
 
+// InForceAndFirst is InForce, and beside it what FirstMessage says, read at the same moment: a
+// visitor's message asks the main database for both at once.
+func (m *Main) InForceAndFirst(organization string) (may plan.InForce, taken, noted bool, err error) {
+	of, err := m.partsOf(m.db.QueryRow, organization)
+	if err != nil {
+		return plan.InForce{}, false, false, err
+	}
+	return of.with(of.plan.Plan), of.first.Bool, of.first.Valid, nil
+}
+
 // parts are what is in force is made of: the plan of an organization, what it has added to it,
 // and its exception, at one moment.
 type parts struct {
@@ -350,6 +360,7 @@ type parts struct {
 	extras    []plan.Extra
 	exception plan.Exception
 	now       time.Time
+	first     sql.NullBool // counted_organizations.first_message, not valid where nothing is noted
 }
 
 // with is what would be in force with p as the plan.
@@ -380,10 +391,12 @@ func (m *Main) partsOf(row func(string, ...any) *sql.Row, organization string) (
 	var kept keptException
 	var excepted bool
 	var had string
+	var first sql.NullBool
 	now := m.now()
 	err := row("SELECT "+planColumns+", "+extrasNow+", e.organization_id IS NOT NULL, "+exceptionColumns+
+		", (SELECT c.first_message FROM counted_organizations c WHERE c.organization_id = o.id)"+
 		" FROM organizations o"+planNow+" LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
-		dbconn.Timestamp(now), inNanos(now), inNanos(now), inNanos(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
+		dbconn.Timestamp(now), inNanos(now), inNanos(now), inNanos(now), organization).Scan(append(append(append(p.into(), &had, &excepted), kept.into()...), &first)...)
 	if err != nil {
 		return parts{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}
@@ -400,5 +413,5 @@ func (m *Main) partsOf(row func(string, ...any) *sql.Row, organization string) (
 			return parts{}, err
 		}
 	}
-	return parts{p, extras, e, now}, nil
+	return parts{p, extras, e, now, first}, nil
 }

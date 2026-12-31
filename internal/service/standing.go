@@ -162,7 +162,14 @@ func canStand(s pay.Standing) error {
 func (m *Main) Settle(organization string, s pay.Standing) error {
 	err := canStand(s)
 	if err == nil {
-		err = m.write(func(tx *sql.Tx) error { return m.settle(tx, organization, s) })
+		var moved planStep
+		err = m.write(func(tx *sql.Tx) (err error) {
+			moved, err = m.settle(tx, organization, s)
+			return err
+		})
+		if err == nil {
+			m.stepped(moved.step, moved.number, moved.plan)
+		}
 	}
 	if err != nil {
 		// Without the organization: a part of its id could pass for something else.
@@ -171,21 +178,23 @@ func (m *Main) Settle(organization string, s pay.Standing) error {
 	return nil
 }
 
-func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
+// settle is Settle within its write. moved is what of the paid plan changed with it.
+func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) (moved planStep, err error) {
 	var asked int64
 	var paidPlan bool
 	var had string
+	var sold string
 	var stood pay.State
-	err := tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0), COALESCE(b.prices, 'null'), COALESCE(b.state, 0) FROM organizations o "+
-		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan, &had, &stood)
+	err = tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0), IIF(b.paid_plan, o.plan, ''), COALESCE(b.prices, 'null'), COALESCE(b.state, 0) FROM organizations o "+
+		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan, &had, &sold, &stood)
 	if errors.Is(err, sql.ErrNoRows) {
-		return noOrganization(organization)
+		return moved, noOrganization(organization)
 	}
 	if err != nil {
-		return err
+		return moved, err
 	}
 	if s.Asked.UnixNano() < asked && asked <= m.now().UnixNano() {
-		return nil
+		return moved, nil
 	}
 
 	var prices, next []pay.Price
@@ -194,14 +203,14 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 	}
 	planID, extras, err := soldAs(tx, prices)
 	if err != nil {
-		return err
+		return moved, err
 	}
 	// What counts from NextAt on. Where the plan goes and no other comes, it is the first one.
 	nextAt, nextPlan, nextExtras := int64(0), "", []string{}
 	if !s.NextAt.IsZero() && (s.State == pay.Active || s.State == pay.Late) {
 		nextAt = inNanos(s.NextAt)
 		if nextPlan, nextExtras, err = soldAs(tx, next); err != nil {
-			return err
+			return moved, err
 		}
 		if nextPlan == "" && planID != "" {
 			nextPlan = "*"
@@ -214,7 +223,7 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 	for _, one := range []any{s.Prices, s.Next, nextExtras} {
 		text, err := json.Marshal(one)
 		if err != nil {
-			return err
+			return moved, err
 		}
 		kept = append(kept, string(text))
 	}
@@ -230,26 +239,26 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		"paid_plan = excluded.paid_plan, falls = excluded.falls",
 		organization, s.Customer, s.Subscription, s.State, kept[0], kept[1], nextAt, nextPlan, kept[2], inNanos(s.PaidUntil),
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls, s.State == pay.Ended); err != nil {
-		return err
+		return moved, err
 	}
 	// Whoever has other prices than before, as news can have it, is asked about in the next
 	// night, though no list of Stripe's may show anything then (paid_checks.go). So is one whose
 	// month was missing and is not any more: its bill may have been given up, and nothing paid.
-	if kept[0] != had || stood == pay.Late && s.State != pay.Late {
+	if kept[0] != sold || stood == pay.Late && s.State != pay.Late {
 		if err := paidDue(tx, organization); err != nil {
-			return err
+			return moved, err
 		}
 	}
 	if err := keepMonth(tx, organization, s); err != nil {
-		return err
+		return moved, err
 	}
 	if err := m.keepMissing(tx, organization, s); err != nil {
-		return err
+		return moved, err
 	}
 	// What is paid is taken over here, so the way to the payment page is over.
 	if s.State == pay.Active || s.State == pay.Late {
 		if _, err := tx.Exec("DELETE FROM checkouts WHERE organization_id = ?", organization); err != nil {
-			return err
+			return moved, err
 		}
 	}
 	// Written only where it is another: the triggers that note who is to be looked at go by
@@ -262,19 +271,21 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 			"WHERE id = ? AND plan <> (SELECT id FROM plans WHERE first = 1)", organization)
 	}
 	if err != nil {
-		return err
+		return moved, err
 	}
 	// The one write that may put whoever has another free organization on the first plan.
 	if _, err := tx.Exec("UPDATE subscriptions SET falls = 0 WHERE organization_id = ? AND falls = 1", organization); err != nil {
-		return err
+		return moved, err
 	}
 	if _, err := tx.Exec("DELETE FROM subscription_extras WHERE organization_id = ? AND NOT (extra"+dbconn.InList+")",
 		organization, dbconn.List(extras)); err != nil {
-		return err
+		return moved, err
 	}
-	_, err = tx.Exec("INSERT INTO subscription_extras (organization_id, extra) SELECT ?, value FROM json_each(?) WHERE true "+
-		"ON CONFLICT (organization_id, extra) DO NOTHING", organization, dbconn.List(extras))
-	return err
+	if _, err = tx.Exec("INSERT INTO subscription_extras (organization_id, extra) SELECT ?, value FROM json_each(?) WHERE true "+
+		"ON CONFLICT (organization_id, extra) DO NOTHING", organization, dbconn.List(extras)); err != nil {
+		return moved, err
+	}
+	return planMoved(tx, organization, had, planID)
 }
 
 // Standing is what was settled last, with the id, product and sum of each price. It is the zero

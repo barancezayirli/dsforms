@@ -70,7 +70,7 @@ func aFilledOne(t *testing.T) *filled {
 	f.reset, f.change = w.link(f.ada.ID, service.ResetPassword, time.Hour), w.link(f.ada.ID, service.ChangeEmail, time.Hour)
 	_, err = w.CreateSession(f.ada, time.Hour)
 	w.must(err)
-	_, f.waiting, err = w.SignUp("wen@x.example", passphrase, "2027-01", noon.Add(time.Hour))
+	_, f.waiting, err = w.SignUp("wen@x.example", passphrase, "2027-01", noon.Add(time.Hour), service.Counted{Number: "number-of-wen"})
 	w.must(err)
 	_, _, err = w.SignUp("gone@x.example", passphrase, "2027-01", noon.Add(time.Second))
 	w.must(err)
@@ -279,6 +279,11 @@ func reading() map[string]dbfail.Method[*filled] {
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
+		"FirstMessage":      func(f *filled) error { return third(f.FirstMessage(f.id)) },
+		"InForceAndFirst": func(f *filled) error {
+			_, _, _, err := f.InForceAndFirst(f.id)
+			return err
+		},
 	}
 	out := map[string]dbfail.Method[*filled]{}
 	for name, ask := range reads {
@@ -294,12 +299,16 @@ func writing() map[string]dbfail.Method[*filled] {
 			return second(f.CreateLink(service.Link{UserID: f.ada.ID, For: service.ResetPassword, Email: "ada@x.example", Until: noon.Add(time.Hour)}))
 		},
 		"SignUp": func(f *filled) error {
-			return third(f.SignUp("jon@x.example", passphrase, "2027-01", noon.Add(time.Hour)))
+			return third(f.SignUp("jon@x.example", passphrase, "2027-01", noon.Add(time.Hour), service.Counted{Number: "number-of-jon"}))
 		},
 		"SignUp, once more": func(f *filled) error {
-			return third(f.SignUp("wen@x.example", "another passphrase", "2027-02", noon.Add(time.Hour)))
+			return third(f.SignUp("wen@x.example", "another passphrase", "2027-02", noon.Add(time.Hour), service.Counted{Number: "number-of-wen-again"}))
 		},
 		"Verify":             func(f *filled) error { return second(f.Verify(f.waiting)) },
+		"AddMadeAddress":     func(f *filled) error { return second(f.AddMadeAddress(f.id, "f2")) },
+		"FirstFormMade":      func(f *filled) error { return f.FirstFormMade(f.id) },
+		"FirstMessageCame":   func(f *filled) error { return f.FirstMessageCame(f.id) },
+		"HadMessages":        func(f *filled) error { return f.HadMessages(f.id) },
 		"SetPasswordByLink":  func(f *filled) error { return second(f.SetPasswordByLink(f.reset, "another passphrase")) },
 		"SetEmailByLink":     func(f *filled) error { return third(f.SetEmailByLink(f.change)) },
 		"DropUnverified":     func(f *filled) error { return f.DropUnverified() },
@@ -331,7 +340,9 @@ func writing() map[string]dbfail.Method[*filled] {
 		"Join":           func(f *filled) error { return second(f.Join(f.toShare, f.mia.ID)) },
 		"JoinInvited":    func(f *filled) error { return second(f.JoinInvited(f.toMia, f.mia.ID)) },
 		"DeclineInvite":  func(f *filled) error { return f.DeclineInvite(f.toMia, f.mia.ID) },
-		"JoinAnew":       func(f *filled) error { return third(f.JoinAnew(f.forNew, "another passphrase", "2027-02")) },
+		"JoinAnew": func(f *filled) error {
+			return third(f.JoinAnew(f.forNew, "another passphrase", "2027-02", service.Counted{Number: "number-of-eve"}))
+		},
 		"NewNoticeLink": func(f *filled) error {
 			return second(f.NewNoticeLink(f.id, "new@x.example", noon.Add(time.Hour), false, oneMore))
 		},

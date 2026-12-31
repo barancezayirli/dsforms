@@ -599,7 +599,7 @@ func TestOneOrganizationIsToldAsItIs(t *testing.T) { // LCH-R10
 	is = g.looksAt(h.acme)
 	all.Messages, all.Agents = number(7), ptrTo(false)
 	allowed(is, all)
-	if !is.Suspended || is.SuspendedSince != h.now().UTC().Format(time.DateOnly) || is.SuspendedWhy != itsReason || is.LimitsLastDay != time.Now().AddDate(1, 0, 0).Format(time.DateOnly) {
+	if !is.Suspended || is.SuspendedSince != h.now().UTC().Format(time.DateOnly) || is.SuspendedWhy != itsReason || is.LimitsLastDay != time.Now().UTC().AddDate(1, 0, 0).Format(time.DateOnly) {
 		t.Errorf("LCH-R10 of Acme, suspended and with other limits, it says %+v", is)
 	}
 

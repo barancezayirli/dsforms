@@ -521,6 +521,11 @@ export const ofTheService: ServiceState[] = [
   { name: 'the website, before there are plans', template: 'web_pricing.html', path: '/pricing', drawn: words('web.pricing.month'), frame: true, largest: desk },
   ...([['terms', '/terms'], ['privacy', '/privacy'], ['use', '/acceptable-use'], ['data', '/data']] as const).map(([name, path]) => (
     { name: `the website, a legal page: ${name}`, template: 'web_legal.html', path, drawn: `web.legal.${name}`, frame: true, largest: desk })),
+  { name: 'the website, the page to say no to being counted', template: 'web_dontcount.html', path: '/privacy/dont-count', drawn: { not: 'a title, two sentences and one button on the website' }, frame: true, largest: desk },
+  { name: 'the website, after saying no to being counted', template: 'web_dontcount.html', path: '/privacy/dont-count', drawn: { not: 'the same page without its button' }, frame: true, largest: desk, act: async ({ page }) => {
+    await page.getByRole('main').getByRole('button', { name: "Don't count my visits" }).click();
+    await page.getByRole('heading', { name: "Your visits aren't counted" }).waitFor();
+  } },
   { name: 'the website, its header and its footer', template: 'parts.html', path: '/self-hosting', drawn: 'web.selfhost.page', frame: true, largest: desk },
 
   // Signing up, and the link of its email.

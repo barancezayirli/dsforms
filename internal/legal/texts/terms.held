@@ -144,7 +144,9 @@ For the people who write to you, you are the one who decides about their data. W
 The rules are on the page [Acceptable use](/acceptable-use), which is part of these terms.
 	test TestThereAreFourPagesEachWithItsVersionAndItsDay
 We may suspend an organization when it breaks the rules of acceptable use, when it puts others or the service in danger, or when the law tells us to. We choose the mildest step that helps. If it can wait, we write first and give you time to put it right.
-	waits T66 suspending, with a reason
+	test TestTheOwnersAgentSuspendsAndRestores
+	test TestAReasonThatNoCustomerCanBeToldIsRefused
+	promise the mildest step, and a word before it where it can wait
 	promise when it is done, and what comes before it
 While an organization is suspended, its forms are closed, nothing is sent, **and you are not charged.**
 	test TestTheVisitorsOfASuspendedOrganization

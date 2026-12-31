@@ -130,6 +130,25 @@ CREATE TABLE IF NOT EXISTS invites (
 );
 CREATE INDEX IF NOT EXISTS idx_invites_email ON invites(email);
 
+-- What is counted of an account's use (counted.go): the number by which its steps are told,
+-- '' for none yet, whether it said at its sign-up that it isn't to be counted, and whether
+-- its sign-up is over.
+CREATE TABLE IF NOT EXISTS counted_accounts (
+    user_id   TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    number    TEXT NOT NULL DEFAULT '',
+    refused   INTEGER NOT NULL DEFAULT 0,
+    signed_up INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_counted_accounts_number ON counted_accounts(number) WHERE number <> '';
+
+-- Which first steps of an organization are over: told, or not to be told, since it had such
+-- a thing before. It is here, so that a copy that is put back takes no step again.
+CREATE TABLE IF NOT EXISTS counted_organizations (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    first_form      INTEGER NOT NULL DEFAULT 0,
+    first_message   INTEGER NOT NULL DEFAULT 0
+);
+
 -- Who is out of an organization and whose address its forms may still write to.
 CREATE TABLE IF NOT EXISTS leavers (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,

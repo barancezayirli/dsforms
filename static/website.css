@@ -30,7 +30,7 @@
 .web-hero { padding-top: 64px; }
 .web-hero > div { display: grid; grid-template-columns: 1.25fr 1fr; gap: 28px 56px; align-items: end; }
 .web-hero p { font-size: 19px; }
-.web-hero .cluster { margin-top: 22px; }
+.web-hero .cluster, .web-top > .cluster { margin-top: 22px; }
 .web-top { padding-top: 60px; }
 .web .web-top h1 { max-width: 16ch; margin-bottom: 16px; font-size: clamp(36px, 5vw, 58px); }
 

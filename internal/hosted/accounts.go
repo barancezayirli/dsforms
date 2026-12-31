@@ -36,7 +36,7 @@ import (
 type Store interface {
 	FreeOneOwned(userID string) (string, error)
 	WithEachPlan(organization string) (plan.InForce, []plan.InForce, error)
-	SignUp(email, password, terms string, until time.Time) (access.User, string, error)
+	SignUp(email, password, terms string, until time.Time, as ...service.Counted) (access.User, string, error)
 	Verify(link string) (access.User, error)
 	SetPasswordByLink(link, password string) (access.User, error)
 	SetEmailByLink(link string) (access.User, string, error)
@@ -74,7 +74,7 @@ type Store interface {
 	InvitesTo(userID string) ([]service.Invite, error)
 	Join(secret, userID string) (service.Membership, error)
 	JoinInvited(id, userID string) (service.Membership, error)
-	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
+	JoinAnew(secret, password, terms string, as ...service.Counted) (access.User, service.Membership, error)
 	DeclineInvite(id, userID string) error
 	MembershipsOf(userID string) ([]service.Membership, error)
 	Members(organization string) ([]service.Membership, error)
@@ -120,8 +120,20 @@ type Options struct {
 
 	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now
 
+	// Counted is what is known of whoever makes an account with a request, for the count of
+	// use. nil is nothing.
+	Counted func(*http.Request) service.Counted
+
 	// Agents lists the agents that run the service for this person: none but its owner's. nil is none.
 	Agents func(userID string) ([]access.OAuthGrant, error)
+}
+
+// visitCounted is what is known of whoever makes an account with this request.
+func (a *Accounts) visitCounted(r *http.Request) []service.Counted {
+	if a.Options.Counted == nil {
+		return nil
+	}
+	return []service.Counted{a.Options.Counted(r)}
 }
 
 // Accounts answers the pages.

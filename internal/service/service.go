@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -63,6 +64,13 @@ type Main struct {
 
 	// Now is the clock. Set it before use; nil is time.Now.
 	Now func() time.Time
+
+	// Stepped is told each step of use once its write is done, by the number of whoever it is
+	// of (counted.go). It is to hold up nobody. Set it before use; nil is nobody.
+	Stepped func(step UseStep, number, plan string)
+	// Noting holds the organizations whose first message is being noted at this moment
+	// (hosted.Limits.Arrived): the note is written behind the answer to the visitor.
+	Noting sync.Map
 
 	db     *dbconn.DB
 	agents *sql.DB // the pool of Agents

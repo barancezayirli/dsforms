@@ -35,6 +35,9 @@ type Hosted struct {
 
 	StripeKey           string // STRIPE_KEY, empty where nobody can pay
 	StripeWebhookSecret string // STRIPE_WEBHOOK_SECRET, what Stripe signs its news with
+
+	// OPENPANEL_URL, OPENPANEL_CLIENT_ID and OPENPANEL_CLIENT_SECRET, all empty where nothing is counted.
+	OpenPanelURL, OpenPanelID, OpenPanelSecret string
 }
 
 // Helper is a company that helps to run the service. A setting has it as "name | place | what for |
@@ -251,6 +254,7 @@ func loadHosted() (Hosted, string) {
 		h.Own = append(h.Own, p)
 	}
 	h.StripeKey, h.StripeWebhookSecret = stripeSettings(refuse)
+	h.OpenPanelURL, h.OpenPanelID, h.OpenPanelSecret = openPanelSettings(refuse)
 	if len(wrong) > 0 {
 		panic("the hosted service (HOSTED_DIR) does not start:\n  " + strings.Join(wrong, "\n  "))
 	}
@@ -277,27 +281,60 @@ func Stripe() (key, secret string, err error) {
 // stripeSettings reads Stripe's two, which come together or not at all. A refusal names the
 // setting and never says its value, not a part of it.
 func stripeSettings(refuse func(format string, args ...any)) (key, secret string) {
-	key, secret = os.Getenv("STRIPE_KEY"), os.Getenv("STRIPE_WEBHOOK_SECRET")
-	if key == "" && secret == "" {
-		return "", ""
-	}
-	for _, one := range []struct {
-		name, value, what string
-		begins            []string
+	set, sound := together(refuse, "the other of Stripe's two is: set both or neither", "STRIPE_KEY", "STRIPE_WEBHOOK_SECRET")
+	for i, one := range []struct {
+		name, what string
+		begins     []string
 	}{
-		{"STRIPE_KEY", key, "Stripe's secret or restricted key", []string{"sk_test_", "sk_live_", "rk_test_", "rk_live_"}},
-		{"STRIPE_WEBHOOK_SECRET", secret, "the secret Stripe signs its news with", []string{"whsec_"}},
+		{"STRIPE_KEY", "Stripe's secret or restricted key", []string{"sk_test_", "sk_live_", "rk_test_", "rk_live_"}},
+		{"STRIPE_WEBHOOK_SECRET", "the secret Stripe signs its news with", []string{"whsec_"}},
 	} {
-		switch {
-		case one.value == "":
-			refuse("%s is not set, and the other of Stripe's two is: set both or neither", one.name)
-		case strings.ContainsFunc(one.value, unicode.IsSpace):
-			refuse("%s has a blank or a new line in it", one.name)
-		case !slices.ContainsFunc(one.begins, func(b string) bool { return len(one.value) > len(b) && strings.HasPrefix(one.value, b) }):
+		value := set[i]
+		if sound[i] && !slices.ContainsFunc(one.begins, func(b string) bool { return len(value) > len(b) && strings.HasPrefix(value, b) }) {
 			refuse("%s is not %s: it starts with %s and goes on", one.name, one.what, strings.Join(one.begins, " or "))
 		}
 	}
-	return key, secret
+	return set[0], set[1]
+}
+
+// together reads settings that come all or none. A refusal names the setting and never says its
+// value; missing is what it says of one that is not set. sound says which of them hold a value
+// with no blank in it, and none does where none is set.
+func together(refuse func(format string, args ...any), missing string, names ...string) (values []string, sound []bool) {
+	values, sound = make([]string, len(names)), make([]bool, len(names))
+	for i, name := range names {
+		values[i] = os.Getenv(name)
+	}
+	if !slices.ContainsFunc(values, func(v string) bool { return v != "" }) {
+		return values, sound
+	}
+	for i, value := range values {
+		switch {
+		case value == "":
+			refuse("%s is not set, and %s", names[i], missing)
+		case strings.ContainsFunc(value, unicode.IsSpace):
+			refuse("%s has a blank or a new line in it", names[i])
+		default:
+			sound[i] = true
+		}
+	}
+	return values, sound
+}
+
+// openPanelSettings reads OpenPanel's three, which come together or not at all. The secret goes
+// with every event, so the address is one that theAddress takes: https, but on this computer. A
+// refusal names the setting and never says its value.
+func openPanelSettings(refuse func(format string, args ...any)) (address, id, secret string) {
+	set, _ := together(refuse, "another of OpenPanel's three is: set all of them or none", "OPENPANEL_URL", "OPENPANEL_CLIENT_ID", "OPENPANEL_CLIENT_SECRET")
+	address, id, secret = set[0], set[1], set[2]
+	if address != "" {
+		taken, ok := theAddress(address)
+		if !ok {
+			refuse("OPENPANEL_URL has to be https:// and a host, with nothing after it and no name or password in it: only localhost, 127.0.0.1 and [::1] are reached with http://")
+		}
+		address = taken
+	}
+	return address, id, secret
 }
 
 // oneAddress is the email address a setting holds, with something on both sides of its "@".

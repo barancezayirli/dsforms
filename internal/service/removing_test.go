@@ -222,6 +222,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.AddAddress(id, service.AWaitlist, "w-"+id))
 	w.except(id, planForms(7), noon, "a friend")
 	w.must(w.CopyTally(id, "2027-02", service.Tally{Accepted: 2, Held: 3}))
+	w.must(w.FirstFormMade(id))
 	w.must(w.CountFailedStep(id, "refused-"+mark))
 	w.must(support.HasExtra(w.DB(), id, "more", plan.Extra{Emails: 5}, time.Time{}))
 	w.must(third(w.TakeEmail(id)))
@@ -520,7 +521,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "NoticeAddresses", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "StepsNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "DeletedAt", "Sold", "ServiceLog", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched",
+	"FirstMessage", "InForceAndFirst", "Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched",
 	"ToldOfTerms", "AnnouncementsDue", "AnnouncedTo", "PaidNight",
 	"HowItIs", "OrganizationThere", "ServiceOwner"} // numbers alone, a yes or no, and an account
 
