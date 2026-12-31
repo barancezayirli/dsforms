@@ -135,6 +135,12 @@ They are stripped on the way in as well as on the way out, so restoring through
 the Backups page cleans a snapshot taken by an older build, or a raw copy of a
 database file, before anything is replaced.
 
+**[Usage data](configuration.md#usage-data) is off in every copy that a backup
+makes**, from the page and from the command: whether it is on and what was sent
+are not in it, and a restore through the Backups page turns it off too. A copy of
+the data file that you made yourself keeps it, so an install that is started on
+such a file sends as the one it was copied from.
+
 **Whether a file is cleaned depends on how it gets there.** The stripping lives
 in export and restore; starting the server on a database file does not clean it.
 A snapshot from the Backups page was stripped when it was made, so copying it

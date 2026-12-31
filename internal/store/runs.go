@@ -538,23 +538,20 @@ func takeUpRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 // endWaitingRuns ends, in the database at path, which is not the one in service, every run that
 // waits: a copy does not know what went out since. Those of a message that is held are as if it
 // was marked, and are taken up when somebody says it is no spam.
-func endWaitingRuns(path string) (err error) {
-	db, _, err := dbconn.OpenFile(path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	if _, err := db.Exec("UPDATE runs SET state = 'left_out', said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
-		"WHERE state = 'waits' AND why IN (?, ?)", WhyUntagged, WhyOtherTag); err != nil {
-		return fmt.Errorf("end the steps whose tag is gone: %w", err)
-	}
-	if _, err := db.Exec("UPDATE runs SET state = 'left_out', why = ?, said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
-		"WHERE state = 'waits' AND submission_id IN (SELECT id FROM submissions WHERE is_held = ?)", WhySpam, stateHeld); err != nil {
-		return fmt.Errorf("end the steps of what is held: %w", err)
-	}
-	if _, err := db.Exec("UPDATE runs SET state = 'failed', why = ?, said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
-		"WHERE state = 'waits'", WhyCopy); err != nil {
-		return fmt.Errorf("end the steps that wait: %w", err)
-	}
-	return nil
+func endWaitingRuns(path string) error {
+	return inStaged(path, func(db *sql.DB) error {
+		if _, err := db.Exec("UPDATE runs SET state = 'left_out', said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
+			"WHERE state = 'waits' AND why IN (?, ?)", WhyUntagged, WhyOtherTag); err != nil {
+			return fmt.Errorf("end the steps whose tag is gone: %w", err)
+		}
+		if _, err := db.Exec("UPDATE runs SET state = 'left_out', why = ?, said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
+			"WHERE state = 'waits' AND submission_id IN (SELECT id FROM submissions WHERE is_held = ?)", WhySpam, stateHeld); err != nil {
+			return fmt.Errorf("end the steps of what is held: %w", err)
+		}
+		if _, err := db.Exec("UPDATE runs SET state = 'failed', why = ?, said = '', not_before = '', claimed_until = '', ended_at = datetime('now') "+
+			"WHERE state = 'waits'", WhyCopy); err != nil {
+			return fmt.Errorf("end the steps that wait: %w", err)
+		}
+		return nil
+	})
 }

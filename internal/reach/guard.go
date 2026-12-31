@@ -65,8 +65,39 @@ func Client(g Guard) *http.Client {
 		// Through a proxy, only the proxy's address would be judged.
 		t.Proxy = nil
 		t.DialContext = g.withSystem().dial
+	} else {
+		t.DialContext = dialOpen(t.DialContext)
 	}
 	return &http.Client{Timeout: limit, Transport: t}
+}
+
+// asked is the key under which the context of a request has what Before was given.
+type asked struct{}
+
+// Before is ctx with may, which a client of this package asks just before each connection of a request with it begins,
+// once the name is looked up. Where may gives an error, that connection is not made. It can be asked on another
+// goroutine, also after the request is over.
+func Before(ctx context.Context, may func() error) context.Context {
+	return context.WithValue(ctx, asked{}, may)
+}
+
+func mayConnect(ctx context.Context) error {
+	if may, is := ctx.Value(asked{}).(func() error); is {
+		return may()
+	}
+	return nil
+}
+
+// dialOpen is usual, the dialing of an open client, but for a request that has something to be asked: the system's
+// dialer asks that once it has looked the name up.
+func dialOpen(usual func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		if ctx.Value(asked{}) == nil {
+			return usual(ctx, network, address)
+		}
+		d := &net.Dialer{Timeout: 30 * time.Second, ControlContext: func(ctx context.Context, _, _ string, _ syscall.RawConn) error { return mayConnect(ctx) }}
+		return d.DialContext(ctx, network, address)
+	}
 }
 
 // transport is a copy of the default one that keeps no connection: on a kept one,
@@ -177,6 +208,9 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 		// The time that is left, shared by the addresses that are left, so that a
 		// dead one does not cost the others their turn.
 		d := &net.Dialer{Timeout: time.Until(end) / time.Duration(len(all)-i), Control: g.control}
+		if err := mayConnect(ctx); err != nil {
+			return nil, err
+		}
 		conn, err := g.Connect(d, ctx, network, net.JoinHostPort(a.String(), port))
 		if err == nil {
 			return conn, nil

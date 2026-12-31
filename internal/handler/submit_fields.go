@@ -98,7 +98,7 @@ func readPost(w http.ResponseWriter, r *http.Request) (files sentFiles, err erro
 	if read, ok := r.Context().Value(readAhead{}).(posted); ok {
 		return read.files, read.err
 	}
-	if saysJSON(r) {
+	if SaysJSON(r) {
 		files.unticked, err = readJSON(w, r)
 		return files, err
 	}

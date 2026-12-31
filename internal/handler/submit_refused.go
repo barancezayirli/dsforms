@@ -112,7 +112,7 @@ var (
 // wantsJSON says whether a visitor's post is answered in JSON: it asks for that, or is JSON
 // itself. Everybody else is somebody with a browser.
 func wantsJSON(r *http.Request) bool {
-	return asksForJSON(r) || saysJSON(r)
+	return asksForJSON(r) || SaysJSON(r)
 }
 
 // asksForJSON says whether whoever asks says that they take JSON. An address for programs
@@ -141,7 +141,7 @@ func (p VisitorPages) refuse(w http.ResponseWriter, r *http.Request, sent string
 		}
 		// A post in JSON gets every error in JSON, also where a program that only asks for
 		// JSON has always had plain words.
-		if what.bare != "" && saysJSON(r) {
+		if what.bare != "" && SaysJSON(r) {
 			what.error = what.bare
 		} else if what.bare != "" {
 			http.Error(w, what.bare, what.status)
@@ -229,7 +229,7 @@ func (p VisitorPages) unread(w http.ResponseWriter, r *http.Request, sent string
 	switch {
 	case errors.As(err, &large):
 		what = tooLong
-		if saysJSON(r) {
+		if SaysJSON(r) {
 			what.status, what.bare = http.StatusRequestEntityTooLarge, "too long: 64 KB may be sent"
 		}
 	case errors.Is(err, errNotJSON):

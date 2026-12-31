@@ -486,6 +486,8 @@
   {{- if .Organization}}
   <a class="field-choice-opt" href="{{$.Root}}/admin/organization" {{if eq .At "general"}}aria-current="true"{{end}}>General</a>{{end}}
   <a class="field-choice-opt" href="{{$.Root}}/admin/settings/branding" {{if eq .At "branding"}}aria-current="true"{{end}}>Branding</a>
+  {{- if not .Organization}}
+  <a class="field-choice-opt" href="{{$.Root}}/admin/settings/usage" {{if eq .At "usage"}}aria-current="true"{{end}}>Usage data</a>{{end}}
   {{- if .Data}}
   <a class="field-choice-opt" href="{{$.Root}}/admin/organization/data" {{if eq .At "data"}}aria-current="true"{{end}}>Data</a>{{end}}
 </nav>

@@ -283,6 +283,9 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 			"cleared rows would not be written to the file", path, mode)
 	}
 
+	if err := noUsageData(db); err != nil {
+		return fmt.Errorf("stripping credentials: turning off the usage data: %w", err)
+	}
 	for _, table := range slices.Concat(credentialTables, also) {
 		// Skipped when absent rather than failing.
 		//
@@ -316,6 +319,18 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 		return fmt.Errorf("stripping credentials: rewriting %s: %w", path, err)
 	}
 	return nil
+}
+
+// noUsageData takes out of a copy whether an install tells its usage data, and what it sent, so that a copy that is
+// started on tells nothing until somebody turns it on there (internal/store keeps these among the settings).
+func noUsageData(db *sql.DB) error {
+	// A file of an older version has no settings, and one that is not sound may have them without their names.
+	var has bool
+	if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('settings') WHERE name = 'name' COLLATE NOCASE)").Scan(&has); err != nil || !has {
+		return err
+	}
+	_, err := db.Exec("DELETE FROM settings WHERE name GLOB 'usage_data*'")
+	return err
 }
 
 // rejected wraps a refusal that came before the live database was touched, and

@@ -33,6 +33,13 @@ const At = "/api/track"
 // OpenPanel throws the visitor's number away.
 const StandIn = "Mozilla/5 (X11; Linux x86_64) Chrome/1"
 
+// Program is what the report of an install names in its place: tried too, and OpenPanel takes it for a server. It keeps the event,
+// and counts no visitor, no session and no profile for it.
+const Program = "formward/1.0"
+
+// InstallReport is that event.
+const InstallReport = "install_report"
+
 // Came is one request.
 type Came struct {
 	Method, Path string // with its query
@@ -44,6 +51,10 @@ type Came struct {
 	Number     string // the visitor's
 	Page, From string // of a visit
 	Plan       string // of a step
+	Version    string // of the report of an install, as the three below
+	Forms      string
+	Messages   string
+	Features   string // parted by commas
 	wrong      string // why it can't be read
 }
 
@@ -133,6 +144,10 @@ func (p *Panel) hears(w http.ResponseWriter, r *http.Request) {
 	}()
 	if says != nil {
 		says(w, r)
+		return
+	}
+	if c.Name == InstallReport {
+		Takes(w, "zz-made-up-there") // of an event without a number it may say what it likes
 		return
 	}
 	Takes(w, c.Number)
@@ -251,6 +266,9 @@ func (c *Came) read() {
 	case "first_form", "first_message", "plan_started", "plan_changed", "plan_ended":
 		may["plan"] = &c.Plan
 	case "signed_up":
+	case InstallReport: // no number: each would be one more visitor
+		delete(may, "__deviceId")
+		may["version"], may["forms"], may["messages"], may["features"] = &c.Version, &c.Forms, &c.Messages, &c.Features
 	default:
 		fail("there is no event %q", c.Name)
 	}
@@ -280,14 +298,18 @@ func (c Came) Wrong(site string) string {
 	if kind := c.Header.Get("Content-Type"); !strings.HasPrefix(kind, "application/json") {
 		fail("its kind is %q", kind)
 	}
-	if !aNumber.MatchString(c.Number) {
+	if c.Name != InstallReport && !aNumber.MatchString(c.Number) {
 		fail("the visitor's number is %.100q (%d signs)", c.Number, len(c.Number))
 	}
 	if long := len(c.Body) + len(fmt.Sprint(c.Header)); long > 4096 {
 		fail("it is %d bytes long", long)
 	}
 	if !c.IsVisit() {
-		if c.Browser() != StandIn {
+		if c.Name == InstallReport {
+			if c.Browser() != Program {
+				fail("a report names %q, want %s, which OpenPanel takes for a server", c.Browser(), Program)
+			}
+		} else if c.Browser() != StandIn {
 			fail("a step names the browser %q, want the made-up one that OpenPanel takes", c.Browser())
 		}
 		if len(c.Header["Openpanel-Client-Ip"]) != 0 {
