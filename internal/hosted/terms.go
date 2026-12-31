@@ -146,26 +146,11 @@ func (a *Accounts) acceptTerms(w http.ResponseWriter, r *http.Request) {
 	}
 	// A page of another version showed another text: nothing of it is accepted.
 	if r.PostFormValue("version") != a.terms().Version {
-		from, due, err := a.termsDue(who.ID)
-		switch {
-		case err != nil:
-			a.broke(w, err)
-		case due:
-			a.askTerms(w, who.ID, from, to, "")
-		default:
-			http.Redirect(w, r, to, http.StatusSeeOther)
-		}
+		a.askTermsAgain(w, r, who.ID, to, "")
 		return
 	}
 	if r.PostFormValue("terms") == "" {
-		switch from, due, err := a.termsDue(who.ID); {
-		case err != nil:
-			a.broke(w, err)
-		case due:
-			a.askTerms(w, who.ID, from, to, acceptTheTerms)
-		default:
-			http.Redirect(w, r, to, http.StatusSeeOther)
-		}
+		a.askTermsAgain(w, r, who.ID, to, acceptTheTerms)
 		return
 	}
 	if err := a.Store.AcceptTerms(who.ID, a.terms().Version); err != nil {
@@ -173,4 +158,17 @@ func (a *Accounts) acceptTerms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// askTermsAgain answers what was sent and accepts nothing: with the page, saying wrong, where the terms are
+// still due, and with the way to to where they are not.
+func (a *Accounts) askTermsAgain(w http.ResponseWriter, r *http.Request, userID, to, wrong string) {
+	switch from, due, err := a.termsDue(userID); {
+	case err != nil:
+		a.broke(w, err)
+	case due:
+		a.askTerms(w, userID, from, to, wrong)
+	default:
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	}
 }

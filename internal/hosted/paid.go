@@ -77,27 +77,24 @@ func (b *Background) paidLately(ctx context.Context, begun, asked time.Time) (*p
 	}
 	p.since = since
 	err = errors.Join(err, noted)
-	for after := ""; ; {
-		var some []pay.Paid
-		var next string
-		listErr := b.patiently(ctx, begun, func() (err error) {
+	listErr := pay.EveryPage(func(after string) (some []pay.Paid, next string, err error) {
+		err = b.patiently(ctx, begun, func() (err error) {
 			some, next, err = b.o.Till.PaidSince(ctx, since, after)
 			return err
 		})
-		if listErr != nil {
-			return p, errors.Join(err, listErr)
-		}
+		return some, next, err
+	}, func(some []pay.Paid) {
 		for _, one := range some {
 			if one.At.After(p.lately[one.Customer]) {
 				p.lately[one.Customer] = one.At
 			}
 		}
-		if next == "" {
-			p.whole = err == nil
-			return p, err
-		}
-		after = next
+	})
+	if listErr != nil {
+		return p, errors.Join(err, listErr)
 	}
+	p.whole = err == nil
+	return p, err
 }
 
 // newest is the last payment on the list of a customer of this organization.

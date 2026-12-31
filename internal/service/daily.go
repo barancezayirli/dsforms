@@ -65,7 +65,7 @@ func (m *Main) countArrived(to dbconn.ExecQuerier, organization, month string, t
 	}
 	var there bool
 	var was Tally
-	if err := to.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL), "+
+	if err := to.QueryRow("SELECT "+thereAndStays+", "+
 		"COALESCE((SELECT accepted FROM usage WHERE organization_id = ? AND month = ?), 0), "+
 		"COALESCE((SELECT held FROM usage WHERE organization_id = ? AND month = ?), 0)",
 		organization, organization, month, organization, month).Scan(&there, &was.Accepted, &was.Held); err != nil {
@@ -102,7 +102,7 @@ func (m *Main) countFailure(doing, organization string, step bool, refused strin
 	err := m.write(func(tx *sql.Tx) error {
 		// Of one that is being deleted, or is gone, nothing is kept any more.
 		var there bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL)", organization).Scan(&there); err != nil || !there {
+		if err := tx.QueryRow("SELECT "+thereAndStays, organization).Scan(&there); err != nil || !there {
 			return err
 		}
 		if step {

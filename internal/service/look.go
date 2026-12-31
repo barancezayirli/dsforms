@@ -95,6 +95,15 @@ func (m *Main) organizationsBy(also string, alsoArgs []any, where string, whereA
 	return query, append(args, whereArgs...)
 }
 
+// cut is what a search that asked for one more than a page holds gives: the page, and in next the id of its
+// last one where there is more, "" where there is none.
+func cut[T any](page []T, id func(T) string) ([]T, string) {
+	if len(page) <= Found {
+		return page, ""
+	}
+	return page[:Found], id(page[Found-1])
+}
+
 // scanFound reads a row of organizationsBy, its last column to also. One whose plan, extras or other limits are
 // broken in the data hides no other: it is read as PlanUnreadable and over nothing, with why in broken and in the log.
 func (m *Main) scanFound(sc dbconn.RowScanner, also any) (o foundRow, err error) {
@@ -190,10 +199,7 @@ func (m *Main) FindOrganizations(find, last string) (page []FoundOrganization, t
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("find organizations: %w", err)
 	}
-	if len(page) > Found {
-		page = page[:Found]
-		next = page[Found-1].ID
-	}
+	page, next = cut(page, func(o FoundOrganization) string { return o.ID })
 	return page, total, next, nil
 }
 
@@ -231,10 +237,7 @@ func (m *Main) FindOver(find, last string) (page []FoundOrganization, total int,
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("find those over a limit: %w", err)
 	}
-	if len(page) > Found {
-		page = page[:Found]
-		next = page[Found-1].ID
-	}
+	page, next = cut(page, func(o FoundOrganization) string { return o.ID })
 	return page, total, next, nil
 }
 
@@ -312,10 +315,7 @@ func (m *Main) FindAccounts(find, after string) (page []Account, total int, next
 	if err == nil {
 		err = m.db.QueryRow("SELECT count(*) FROM users WHERE "+where, of...).Scan(&total)
 	}
-	if len(page) > Found {
-		page = page[:Found]
-		next = page[Found-1].ID
-	}
+	page, next = cut(page, func(a Account) string { return a.ID })
 	for i := 0; err == nil && i < len(page); i++ {
 		page[i].Organizations, err = dbconn.All(m.db, dbconn.Text,
 			"SELECT f.organization_id FROM members f JOIN organizations o ON o.id = f.organization_id "+

@@ -34,12 +34,12 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 			wrong = append(wrong, handler.Mistake{Field: "email", Text: notAnEmail})
 		}
 		_, _, err := a.proves(r, me, password)
-		switch {
-		case errors.Is(err, handler.ErrTooOften):
-			refuse(http.StatusTooManyRequests, handler.AccountState{Error: handler.TooManyTries})
+		switch status, atField, above, refused := handler.PasswordRefused(err); {
+		case refused && atField == "":
+			refuse(status, handler.AccountState{Error: above})
 			return
-		case errors.Is(err, access.ErrWrongPassword):
-			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: handler.NotCurrentPassword})
+		case refused:
+			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: atField})
 		case err != nil:
 			notDone(err)
 			return

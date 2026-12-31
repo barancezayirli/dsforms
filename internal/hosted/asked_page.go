@@ -191,19 +191,13 @@ func (p *deletionPress) delete() {
 		p.anew()
 		return
 	}
-	switch err := p.a.Proves(p.r, p.me, p.r.PostFormValue("password")); {
-	case errors.Is(err, access.ErrWrongPassword):
-		if p.logs(service.EndRefused) {
-			p.question(http.StatusOK, handler.NotCurrentPassword, "")
+	if err := p.a.Proves(p.r, p.me, p.r.PostFormValue("password")); err != nil {
+		switch status, atField, above, refused := handler.PasswordRefused(err); {
+		case !refused:
+			p.a.broke(p.w, err)
+		case p.logs(service.EndRefused):
+			p.question(status, atField, above)
 		}
-		return
-	case errors.Is(err, handler.ErrTooOften):
-		if p.logs(service.EndRefused) {
-			p.question(http.StatusTooManyRequests, "", handler.TooManyTries)
-		}
-		return
-	case err != nil:
-		p.a.broke(p.w, err)
 		return
 	}
 	name, err := p.subject()

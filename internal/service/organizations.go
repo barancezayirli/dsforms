@@ -100,10 +100,13 @@ func (m *Main) DatabaseMadeLater(organization string) {
 	})
 }
 
+// thereAndStays says, in SQL, whether there is an organization of the id it is bound to that is not being deleted.
+const thereAndStays = "EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL)"
+
 // stays is ErrNotFound for an organization that is being deleted, and for none such.
 func stays(tx *sql.Tx, organization string) error {
 	var there bool
-	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL)", organization).Scan(&there); err != nil {
+	if err := tx.QueryRow("SELECT "+thereAndStays, organization).Scan(&there); err != nil {
 		return err
 	}
 	if !there {
@@ -148,7 +151,7 @@ func (m *Main) RenameOrganization(id, name string) error {
 func (m *Main) PutOnPlan(organization, plan string) error {
 	err := m.write(func(tx *sql.Tx) error {
 		var there, known bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL), EXISTS (SELECT 1 FROM plans WHERE id = ?)",
+		if err := tx.QueryRow("SELECT "+thereAndStays+", EXISTS (SELECT 1 FROM plans WHERE id = ?)",
 			organization, plan).Scan(&there, &known); err != nil {
 			return err
 		}

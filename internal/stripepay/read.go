@@ -44,6 +44,27 @@ func whole[T any](ctx context.Context, list *stripe.V1List[T]) ([]T, error) {
 	return out, nil
 }
 
+// onePage reads the one page of a list that begins behind the thing with the id after, "" for the first: next
+// is the id that the page behind it begins after, "" after the last. An after that is no id is errUnsure, and
+// nothing is asked. list asks by params, which it is called after they are set.
+func onePage[T any](ctx context.Context, params *stripe.ListParams, after string, list func() *stripe.V1List[T], id func(T) string) (all []T, next string, err error) {
+	if after != "" {
+		if !anID.MatchString(after) {
+			return nil, "", errUnsure
+		}
+		params.StartingAfter = stripe.String(after)
+	}
+	params.Limit, params.Single = stripe.Int64(pageSize), true
+	one := list()
+	if all, err = whole(ctx, one); err != nil {
+		return nil, "", err
+	}
+	if one.Meta().HasMore && len(all) > 0 {
+		next = id(all[len(all)-1])
+	}
+	return all, next, nil
+}
+
 // moment is a time of Stripe, zero where it has none.
 func moment(seconds int64) time.Time {
 	if seconds == 0 {
@@ -1037,20 +1058,16 @@ func (c *Client) Unnamed(ctx context.Context, customer string) (all []pay.Subscr
 	if customer == "" {
 		return nil, nil
 	}
-	for after := ""; ; {
-		some, next, err := c.page(ctx, customer, after, func(organization string) bool { return organization == "" })
-		if errors.Is(err, pay.ErrMissing) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, some...)
-		if next == "" {
-			return all, nil
-		}
-		after = next
+	err = pay.EveryPage(func(after string) ([]pay.Subscription, string, error) {
+		return c.page(ctx, customer, after, func(organization string) bool { return organization == "" })
+	}, func(some []pay.Subscription) { all = append(all, some...) })
+	if errors.Is(err, pay.ErrMissing) {
+		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	return all, nil
 }
 
 // page is one page of Stripe's list, with those that keep wants by whose they say they are.
@@ -1061,19 +1078,13 @@ func (c *Client) page(ctx context.Context, customer, after string, keep func(org
 	if customer != "" {
 		params.Customer = stripe.String(customer)
 	}
-	if after != "" {
-		if !anID.MatchString(after) {
-			return nil, "", failed(ctx, "reading the subscriptions", errUnsure)
-		}
-		params.StartingAfter = stripe.String(after)
-	}
-	params.Limit, params.Single = stripe.Int64(pageSize), true
 	params.AddExpand("data.latest_invoice")
 	params.AddExpand("data.schedule")
 	params.AddExpand("data.default_payment_method")
 	params.AddExpand("data." + theirCard)
-	list := c.sc.V1Subscriptions.List(ctx, params)
-	all, err := whole(ctx, list)
+	all, next, err := onePage(ctx, &params.ListParams, after,
+		func() *stripe.V1List[*stripe.Subscription] { return c.sc.V1Subscriptions.List(ctx, params) },
+		func(s *stripe.Subscription) string { return s.ID })
 	if err != nil {
 		return nil, "", ofCustomer(ctx, "reading the subscriptions", err)
 	}
@@ -1086,9 +1097,6 @@ func (c *Client) page(ctx context.Context, customer, after string, keep func(org
 		} else if customer == "" {
 			pay.Nameless(ctx, listed(one))
 		}
-	}
-	if list.Meta().HasMore && len(all) > 0 {
-		next = all[len(all)-1].ID
 	}
 	return some, next, nil
 }

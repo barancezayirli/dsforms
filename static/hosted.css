@@ -90,6 +90,9 @@
 
 /* — the legal pages, at the end of the page of an account — */
 .legal-links { gap: 4px 20px; margin-top: 8px; font-size: 14px; }
+
+/* A link that a finger hits, where the page is narrow: the legal pages at the end of an account, and the
+   ways and the foot of the website. */
 @media (max-width: 860px) {
-  .legal-links a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .legal-links a, .web-nav .web-link, .web-foot a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }

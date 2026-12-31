@@ -34,11 +34,10 @@ const (
 	wholeCopy    = "formward-backup-"
 	notWholeCopy = "not-whole-"
 	unfinished   = ".unfinished-"
-	stamp        = "2006-01-02-150405"
 )
 
 // unfinishedCopy is a folder that a copy which was stopped left.
-var unfinishedCopy = regexp.MustCompile(`^\.unfinished-[0-9]+-formward-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}$`)
+var unfinishedCopy = regexp.MustCompile(`^\.unfinished-[0-9]+-formward-backup-` + stampShape + `$`)
 
 // removeOld removes what commands which were stopped left in the folder of the copies.
 func (c command) removeOld(dir string, name *regexp.Regexp, kind fs.FileMode, age time.Duration) {
@@ -174,7 +173,7 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 // that could not be removed whole has no copy's name.
 const removing = ".removing-"
 
-var removingCopy = regexp.MustCompile(`^\.removing-(not-whole-)?formward-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}$`)
+var removingCopy = regexp.MustCompile(`^\.removing-(not-whole-)?formward-backup-` + stampShape + `$`)
 
 // removeOldCopies removes the copies, whole or not, that are older than KEEP_BACKUPS_DAYS by
 // the time in their name: it is how long the page about privacy says that they are there. It

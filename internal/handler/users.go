@@ -191,6 +191,20 @@ const (
 // TooManyTries is what a page says when the passwords typed for it are used up.
 var TooManyTries = fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(SignInLockout.Minutes()))
 
+// PasswordRefused is what a page says where the password of whoever is signed in did not prove them: the status
+// of the page, and the words at the field of the password or those above the form, one of the two. refused is
+// false where err is neither a wrong password nor one tried too often: it could not be asked then, which is for
+// the page to say as a failure.
+func PasswordRefused(err error) (status int, atField, above string, refused bool) {
+	switch {
+	case errors.Is(err, access.ErrWrongPassword):
+		return http.StatusOK, NotCurrentPassword, "", true
+	case errors.Is(err, ErrTooOften):
+		return http.StatusTooManyRequests, "", TooManyTries, true
+	}
+	return 0, "", "", false
+}
+
 // PasswordProblem is passwordProblem, for the pages of the hosted service.
 func PasswordProblem(password string) string { return passwordProblem(password) }
 

@@ -59,7 +59,7 @@ func newQueue() queue {
 	return queue{client: &http.Client{
 		Timeout: each,
 		// Where it leads elsewhere, the secret and the event don't go there.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		CheckRedirect: reach.Stay,
 	}}
 }
 

@@ -10,7 +10,8 @@ type Piece struct {
 	Text   string
 	Strong bool
 	Href   string
-	Code   bool // something to type, as a name of a setting
+	Code   bool   // something to type, as a name of a setting
+	Short  string // the text where there is less room, "" for Text
 }
 
 // TermsData is the page that asks for the new terms: what is new, the version that it shows,

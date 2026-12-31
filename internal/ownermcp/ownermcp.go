@@ -151,7 +151,7 @@ func (s *Server) Handler() http.Handler {
 			}
 		}
 		return s.byRights[strings.Join(rights, " ")]()
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: mcpserver.MaxRequestBody, PropagateRequestCancellation: true})
+	}, mcpserver.HTTPOptions())
 }
 
 // words are what each tool is called in the log. suspend and restore are those of the command, whose lines

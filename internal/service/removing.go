@@ -62,14 +62,13 @@ var atTheFirstStep = []string{
 func (m *Main) DeleteOrganization(id, typed, by string) error {
 	var moved planStep
 	err := m.write(func(tx *sql.Tx) error {
-		var name string
-		var suspended bool
-		err := tx.QueryRow("SELECT name, suspended_at IS NOT NULL FROM organizations WHERE id = ? AND leaving_at IS NULL", id).Scan(&name, &suspended)
-		if errors.Is(err, sql.ErrNoRows) {
+		// What it says of paying is told only to whoever may delete it.
+		name, paid := m.mayBeDeleted(tx, id)
+		if errors.Is(paid, sql.ErrNoRows) {
 			return ErrMayNot
 		}
-		if err != nil {
-			return err
+		if paid != nil && !errors.Is(paid, ErrPaidFor) {
+			return paid
 		}
 		asks, _, err := whoIs(tx, id, by)
 		if err != nil {
@@ -78,13 +77,8 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if !asks.Can(roles.DeleteOrganization) {
 			return ErrMayNot
 		}
-		stands, err := m.standingBy(tx.QueryRow, id)
-		if err != nil {
-			return err
-		}
-		// Of a suspended one the deletion ends what is paid: nobody can cancel it before.
-		if stands.GoesOn() && !suspended {
-			return ErrPaidFor
+		if paid != nil {
+			return paid
 		}
 		if strings.Join(strings.Fields(typed), " ") != strings.Join(strings.Fields(name), " ") {
 			return ErrOtherName
@@ -97,6 +91,24 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 	}
 	m.stepped(moved.step, moved.number, moved.plan)
 	return nil
+}
+
+// mayBeDeleted says whether an organization that is there may be deleted now, by whoever may delete it, and
+// gives its name: ErrPaidFor while what is paid goes on, and sql.ErrNoRows where there is none to delete.
+func (m *Main) mayBeDeleted(tx *sql.Tx, id string) (name string, err error) {
+	var suspended bool
+	if err := tx.QueryRow("SELECT name, suspended_at IS NOT NULL FROM organizations WHERE id = ? AND leaving_at IS NULL", id).Scan(&name, &suspended); err != nil {
+		return "", err
+	}
+	stands, err := m.standingBy(tx.QueryRow, id)
+	if err != nil {
+		return "", err
+	}
+	// Of a suspended one the deletion ends what is paid: nobody can cancel it before.
+	if stands.GoesOn() && !suspended {
+		return name, ErrPaidFor
+	}
+	return name, nil
 }
 
 // removeOrganization is the first step itself, in the write it is given, for whoever may delete it: an owner,

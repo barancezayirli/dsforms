@@ -80,7 +80,7 @@ func TemplateFuncs() template.FuncMap {
 // them. They stand below no organization, so their addresses have no root before them.
 var legalPages = []Piece{
 	{Text: "Terms", Href: "/terms"}, {Text: "Privacy", Href: "/privacy"},
-	{Text: "Acceptable use", Href: "/acceptable-use"}, {Text: "Who is responsible for the data", Href: "/data"},
+	{Text: "Acceptable use", Href: "/acceptable-use"}, {Text: "Who is responsible for the data", Short: "Who is responsible", Href: "/data"},
 }
 
 // dict makes the values a shared part is given: names and values in turn.

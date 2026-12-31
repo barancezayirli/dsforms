@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -57,7 +56,7 @@ func (h *AdminHandler) happened(r *http.Request, message string) happenedData {
 	// Asked once, however many emails are still to be tried.
 	noEmail := sync.OnceValues(h.noEmail)
 	for _, run := range all {
-		claimed := isClaimed(run.Run, now)
+		claimed := run.Run.Claimed(now)
 		stands := runs.StandsOf(run.Run, claimed)
 		// An email that nobody is at yet is promised only where the plan has one for it, and
 		// reads at once as it will after the try where it has none. One that is being sent may
@@ -149,12 +148,6 @@ func (h *AdminHandler) noEmail() (why store.Why, known bool) {
 		return store.WhyPlan, true
 	}
 	return store.WhyUsedUp, true
-}
-
-// isClaimed says that somebody is at a run at a moment: a claim that ran out is nobody's, and
-// so is one of a clock that was wrong.
-func isClaimed(run store.Run, now time.Time) bool {
-	return run.ClaimedUntil.After(now) && !run.ClaimedUntil.After(now.Add(store.FarAhead))
 }
 
 // sentences joins what is to be said under a title.
@@ -266,7 +259,7 @@ func (h *AdminHandler) whyNot(w http.ResponseWriter, run store.Run) (there bool)
 	}
 	// One that waits and that nobody is at is left out when its time comes, where its step is
 	// not on.
-	over := now.State != store.RunWaits || !isClaimed(now.Run, h.Limits.Now())
+	over := now.State != store.RunWaits || !now.Run.Claimed(h.Limits.Now())
 	switch {
 	case now.State == store.RunIsDone:
 		h.tell(w, "success", sentBefore)

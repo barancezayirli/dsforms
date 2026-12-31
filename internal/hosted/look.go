@@ -456,17 +456,14 @@ func counts(found []pay.Subscription, kept string, at time.Time) (chosen pay.Sub
 // of them or an error.
 func (b *Background) subscriptions(ctx context.Context, customer string) ([]pay.Subscription, error) {
 	all := []pay.Subscription{} // not nil: that says that nobody asked
-	for after := ""; ; {
-		some, next, err := b.o.Till.Subscriptions(ctx, customer, after)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, some...)
-		if next == "" {
-			return all, nil
-		}
-		after = next
+	err := pay.EveryPage(func(after string) ([]pay.Subscription, string, error) {
+		return b.o.Till.Subscriptions(ctx, customer, after)
+	},
+		func(some []pay.Subscription) { all = append(all, some...) })
+	if err != nil {
+		return nil, err
 	}
+	return all, nil
 }
 
 // theirs are the subscriptions of one customer. One that this account never had has none: it
