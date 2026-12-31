@@ -13,7 +13,7 @@ func TestADomainIsLookedUpByOneName(t *testing.T) { // LCH-R19
 			t.Errorf("LCH-R19 %+q is looked up as %q, want %q", typed, got, want)
 		}
 	}
-	for _, none := range []string{"ü ü.example", "\u00ad", "a\xffb.example", "ü%.example", "ü/x.example", "ü:80"} { // whatever it gives, two of them stay two
+	for _, none := range []string{"ü ü.example", "\u00ad", "a\xffb.example", "ü%.example", "ü/x.example", "ü:80"} {
 		if got := LookedUp(none); got == "" {
 			t.Errorf("LCH-R19 %+q, which can't be looked up, gives nothing", none)
 		}

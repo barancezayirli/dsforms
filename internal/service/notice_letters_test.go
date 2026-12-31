@@ -74,3 +74,13 @@ func TestAnotherDomainIsAnotherPerson(t *testing.T) { // LCH-R19, LCH-AC18, ACT-
 		w.mayAsk("after a yes at another domain", id, said, time.Time{}, true)
 	}
 }
+
+// TestADomainThatCanNotBeLookedUpIsNoAddress: an older mail server may still read it as another.
+func TestADomainThatCanNotBeLookedUpIsNoAddress(t *testing.T) { // LCH-R19
+	t.Parallel()
+	for _, none := range []string{"g\u200dmail.com", "g\u200cmail.com", "g\u202email.com", "g\U000e0001mail.com", "\uff47mail.com%41"} {
+		if key, ok := service.Written("jane@" + none); ok {
+			t.Errorf("LCH-R19 jane@%+q is the address %+q, want none", none, key)
+		}
+	}
+}

@@ -7,7 +7,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -20,6 +22,10 @@ import (
 func Written(typed string) (key string, ok bool) {
 	_, address, err := sender.ReadAddress(typed)
 	if err != nil || !utf8.ValidString(address) { // the database wouldn't find such a one again
+		return "", false
+	}
+	// Nor is one whose domain can't be looked up: a mail server may read it as another, which said no.
+	if at := strings.LastIndex(address, "@"); strings.ContainsFunc(sender.LookedUp(address[at+1:]), func(r rune) bool { return r > unicode.MaxASCII }) {
 		return "", false
 	}
 	return sender.Folded(sender.WithoutDot(address)), true
