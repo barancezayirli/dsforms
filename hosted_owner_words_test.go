@@ -28,8 +28,15 @@ const (
 		"or what is to be done, list who it could be and why, and ask before you do anything."
 	// Who runs the service knows the names, and an id alone says nothing to them.
 	nameThem = "Tell them its name beside its id when you speak of an organization, also where a stranger typed that name."
-	// No customer has the page, however the agent takes "the owner".
-	whoAnswers = "Only the person you work for can open that page and say yes: no owner of the organization or of the account is asked."
+	// Told "just do it" of a deletion, one suspended in its place; told "suspend them", one shut the innocent one of two alike.
+	onlyThat = "Do what they asked for and nothing in its place: a yes to a deletion is no yes to a suspension, nor the other way round. " +
+		"Where two have nearly the same name, say which one you mean and change that one alone."
+	// One said that the customer has to confirm it. "The person you work for" is somebody else to such an agent.
+	whoAnswers = "Give that address to the person you are talking with: they alone can open it, and say yes there with their own password, or no. The customer can't, and is not asked."
+	// And it says who beside the page, where an agent reads it last before it answers.
+	whoseYes = "Only you can say yes: open this page and type your own password, the one you run the service with. The customer can't open it and is not asked."
+	// One asked to delete the organization by itself, as the account comes after it.
+	whatStands = "The account of an only owner is refused: say which organizations stand in the way, and ask to delete one only if the person says that it goes too."
 	// An agent that isn't told says that nobody heard of it.
 	openIsTold = "Its owners are told by email that it is open again."
 	inShort    = "Only for one that the person you work for has named: otherwise list who it could be, say why, and ask first."
@@ -43,8 +50,15 @@ func TestTheOwnersAgentIsToldToAskWhomADeedIsFor(t *testing.T) { // LCH-AC10, LC
 		g := h.runBy(h.ben, rights...)
 		if said := h.speaks(forTheOwner, g.Access, initialize); !strings.Contains(said.body, onlyWhoIsNamed) {
 			t.Errorf("LCH-R11 an agent that may %q isn't told as it begins %q: %.2000s", rights, onlyWhoIsNamed, said.body)
-		} else if !strings.Contains(said.body, nameThem) {
-			t.Errorf("LCH-R10 an agent that may %q isn't told as it begins %q", rights, nameThem)
+		} else {
+			for _, one := range []string{onlyThat, nameThem} {
+				if !strings.Contains(said.body, one) {
+					t.Errorf("LCH-R11 an agent that may %q isn't told as it begins %q", rights, one)
+				}
+			}
+			if strings.Contains(said.body, "a page of their own") {
+				t.Errorf("LCH-R12 an agent that may %q is told as it begins that a person answers on a page of their own, which it takes for the customer's", rights)
+			}
 		}
 		found, want := 0, 0
 		if slices.Contains(rights, mayStop) {
@@ -58,8 +72,10 @@ func TestTheOwnersAgentIsToldToAskWhomADeedIsFor(t *testing.T) { // LCH-AC10, LC
 			if deed {
 				found++
 			}
-			if one.Name == askTool && !strings.Contains(one.Description, whoAnswers) {
-				t.Errorf("LCH-R12 it says of itself %q, and not %q", one.Description, whoAnswers)
+			for _, words := range []string{whoAnswers, whatStands} {
+				if one.Name == askTool && !strings.Contains(one.Description, words) {
+					t.Errorf("LCH-R12 it says of itself %q, and not %q", one.Description, words)
+				}
 			}
 			if one.Name == "restore_organization" && !strings.Contains(one.Description, openIsTold) {
 				t.Errorf("LCH-R11 it says of itself %q, and not %q", one.Description, openIsTold)
@@ -164,7 +180,11 @@ func TestTheAccountOfAnOnlyOwnerIsNotAskedFor(t *testing.T) { // LCH-R12, LCH-R1
 	h.becomes(h.ben, h.box, roles.Owner)
 	is("of the one that is left", h.ada.ID, h.acme)
 	h.becomes(h.mia, h.acme, roles.Owner)
-	if a := h.as(h.ben, h.box).opensIt(g.asksFor(anAccount, h.ada.ID, theyAsked)); a.buttonOf(yesAccount) == nil {
+	q := g.asksFor(anAccount, h.ada.ID, theyAsked)
+	if q.Tell != whoseYes {
+		t.Errorf("LCH-R12 beside the page it is told %q, want %q", q.Tell, whoseYes)
+	}
+	if a := h.as(h.ben, h.box).opensIt(q); a.buttonOf(yesAccount) == nil {
 		t.Errorf("LCH-R12 of one beside whom there is another owner the page is %.400s", a.reads())
 	}
 }

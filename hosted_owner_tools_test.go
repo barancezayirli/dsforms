@@ -63,7 +63,7 @@ var toolsOfTheOwner = map[string]struct {
 	}, slices.Concat([]string{"id string", "last_day string"}, ofLimits("limits"))},
 	askTool: {mayAskToDelete, func(h *hosted) map[string]any {
 		return map[string]any{"what": anOrganization, "id": h.acme, "reason": theyAsked}
-	}, []string{"id string", "open_until string", "page string", "what string"}},
+	}, []string{"id string", "open_until string", "page string", "tell_them string", "what string"}},
 }
 
 // fieldsOfSchema reads each field and its kind off what a tool says that it answers, which is made of its type. What

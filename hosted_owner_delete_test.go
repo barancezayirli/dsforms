@@ -49,6 +49,7 @@ type toAnswer struct {
 	ID    string `json:"id"`
 	Page  string `json:"page"`
 	Until string `json:"open_until"`
+	Tell  string `json:"tell_them"` // whose yes it takes, for the agent to say on
 }
 
 // at is the address of the page on the service.
