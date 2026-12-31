@@ -86,7 +86,7 @@ func (s *Server) stopTools(srv *mcp.Server) {
 			if err != nil {
 				return setLimitsOut{}, refusal(err.Error())
 			}
-			if err := s.main.SetLimits(service.Exception{Organization: in.ID, Exception: e, Why: in.Note}, use.by, words["set_limits"]); err != nil {
+			if err := s.main.SetLimits(service.Exception{Organization: in.ID, Exception: e, Why: in.Note}, false, use.by, words["set_limits"]); err != nil {
 				return setLimitsOut{}, err
 			}
 			use.logged = true

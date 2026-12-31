@@ -136,7 +136,7 @@ func (r *runner) limits(name string, to plan.Change, last time.Time) {
 	r.t.Helper()
 	e, err := plan.NewException(to, last)
 	r.ok(err)
-	r.ok(r.p.Main.SetLimits(service.Exception{Organization: r.p.IDs[name], Exception: e, Why: "They asked."}, r.by, "set limits"))
+	r.ok(r.p.Main.SetLimits(service.Exception{Organization: r.p.IDs[name], Exception: e, Why: "They asked."}, true, r.by, "set limits"))
 }
 
 func (r *runner) asks(what, about string) {
