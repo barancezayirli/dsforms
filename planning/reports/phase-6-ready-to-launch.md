@@ -98,13 +98,16 @@ You were told of most of these as they came. Say so if you want one otherwise.
 
 ## 6. Questions for you
 
-Nothing waits for them.
+Answered on 2026-12-31 ("all picks"), and built after this report as T73 to T76:
 
-1. **May a suspended customer delete their own forms?** Today they can export, leave or delete everything, but not a single form. *Pick: yes.*
-2. **The invoice line of a disputed payment says "paid".** *Pick: "disputed".*
-3. **How often may a team ask an outside address again after a no?** Today three times a day. *Pick: once a day, and after three noes not at all.*
-4. **A very long name of an app that connects can be cut in the middle of an emoji,** because the package for sign-in may use nothing of ours. *Pick: let it use the shared cut.*
-5. **Is there a word or a page that you want otherwise?** *Pick: as they are.*
+1. **A suspended customer can delete single forms of their own**, from a list that the closed page leads to (T74). That page now says "The suspension itself deletes nothing.", because "Nothing is deleted." was not true any more there.
+2. **The invoice line of a disputed payment says "disputed".** It did already; the question was out of date.
+3. **An outside address is asked less after a no:** once a day, and after three links without a yes not at all. It counts for the whole mailbox, however it is spelled (T73).
+4. **The package for sign-in uses the shared cut**, so no emoji is cut in the middle (T75).
+
+Found on the way: who wrote to a form in the very moment it was deleted got a page of a failure. They now read that the form is gone (T76).
+
+Open, and nothing waits for it: **is there a word or a page that you want otherwise?** *Pick: as they are.*
 
 ## 7. What only you can do before the release
 

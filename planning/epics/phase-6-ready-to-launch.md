@@ -268,7 +268,7 @@ Builder: qa-runner · strict review
 - [x] LCH-AC15
 
 ### T73 · After a no, an address is asked less
-Status: to do
+Status: done
 Covers: LCH-R19, LCH-AC18
 Depends on: –
 Touches: internal/service (notice addresses), internal/hosted/notify.go, internal/handler/forms_notice.go
@@ -284,10 +284,10 @@ Builder: adapter-builder · strict review
 - LCH-R19: a no from before the update → counts from none
 
 #### Criteria
-- [ ] LCH-AC18
+- [x] LCH-AC18
 
 ### T74 · Delete a form while suspended
-Status: to do
+Status: done
 Covers: LCH-R18, LCH-AC17
 Depends on: –
 Touches: hosted.go, internal/hosted/suspended.go, internal/handler/forms.go, templates
@@ -302,10 +302,10 @@ Builder: screen-builder · strict review
 - LCH-R18: a form of another organization, one that is gone → "not found", nothing changes
 
 #### Criteria
-- [ ] LCH-AC17
+- [x] LCH-AC17
 
 ### T75 · A long name of an app keeps its last sign whole
-Status: to do
+Status: done
 Covers: LCH-R9
 Depends on: –
 Touches: internal/oauth, AGENTS.md §3
