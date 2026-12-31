@@ -28,7 +28,7 @@ const (
 	each = 2 * time.Second
 	// mostOfAnAnswer is how much of an answer is read.
 	mostOfAnAnswer = 4 << 10
-	// sayAgain is how soon the log is told again of events that were dropped, while more wait.
+	// sayAgain is how soon the log is told again of events that were dropped, while more wait, or lost.
 	sayAgain = time.Minute
 )
 
@@ -49,6 +49,9 @@ type queue struct {
 	sending bool // somebody is at it
 	dropped int  // that the log wasn't told of
 	said    time.Time
+	lost    int    // that were sent and not counted, and the log wasn't told of
+	reason  string // of the last of them
+	told    time.Time
 	last    time.Time // of a stop: when the last of what still waits may begin
 }
 
@@ -110,6 +113,30 @@ func (c *Counter) say() {
 	c.dropped, c.said = 0, c.o.Now()
 }
 
+// sayLost tells the log how many were sent and not counted. The caller holds held.
+func (c *Counter) sayLost() {
+	switch c.lost {
+	case 0:
+		return
+	case 1:
+		log.Printf("usage: an event was not counted: %s", c.reason)
+	default:
+		log.Printf("usage: %d events were not counted, the last: %s", c.lost, c.reason)
+	}
+	c.lost, c.told = 0, c.o.Now()
+}
+
+// lose keeps that an event was not counted: the first goes into the log at once, those after it once a
+// minute, so that a day without OpenPanel doesn't fill it.
+func (c *Counter) lose(err error) {
+	c.held.Lock()
+	defer c.held.Unlock()
+	c.lost, c.reason = c.lost+1, err.Error()
+	if c.o.Now().Sub(c.told) >= sayAgain {
+		c.sayLost()
+	}
+}
+
 // next takes the event whose turn it is. A stop lets what waits go out only while each arrives,
 // and begins none later than the time of one event after it; failed says that the last did not.
 func (c *Counter) next(failed bool) (e event, ok bool) {
@@ -126,6 +153,9 @@ func (c *Counter) next(failed bool) (e event, ok bool) {
 	if len(c.waiting) == 0 {
 		c.sending = false
 		c.say()
+		if stopped || c.o.Now().Sub(c.told) >= sayAgain {
+			c.sayLost()
+		}
 		return event{}, false
 	}
 	if c.o.Now().Sub(c.said) >= sayAgain {
@@ -141,7 +171,7 @@ func (c *Counter) drain() {
 		failed = true // until it is known to have arrived
 		c.o.Work.Do("usage event", func() {
 			if err := c.post(e); err != nil {
-				log.Printf("usage: an event was not counted: %v", err)
+				c.lose(err)
 				return
 			}
 			failed = false
