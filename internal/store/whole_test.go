@@ -164,8 +164,8 @@ var inFull = map[string]string{
 	"the sign-ups without a position": "p1 at 0, p3 at 0",
 	"why one is held":                 "markup 5, repeat 4",
 	"the emails":                      "News b2 to w1, News b1 to w1",
-	"whom they were for": `b2: qx7-p1@example.com of w1 pending "" and qx7-p3@example.com of w1 pending "", ` +
-		`b1: qx7-p1@example.com of w1 failed "550 no such mailbox" and qx7-p3@example.com of w1 pending ""`,
+	"whom they were for": `b2: qx7typed-p1@example.com of w1 pending "" and qx7typed-p3@example.com of w1 pending "", ` +
+		`b1: qx7typed-p1@example.com of w1 failed "550 no such mailbox" and qx7typed-p3@example.com of w1 pending ""`,
 }
 
 func (b *box) whole(ctx context.Context) *Whole {
