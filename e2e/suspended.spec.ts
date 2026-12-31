@@ -197,6 +197,25 @@ test.describe('its forms, deleted one by one', () => {
     });
   }
 
+  test('LCH-R18, design E6: each button stands at the end of its card, whatever the name', async ({ hosted, browserOf, allowStatus }) => {
+    allowStatus(403);
+    hosted.suspends(first);
+    const page = await (await browserOf(people.owner)).newPage();
+    await page.goto(hosted.at(first, '/admin/organization/forms'));
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const one of [form, wide, never]) {
+        await expect(deletesForm(page, one.id)).toBeVisible();
+        const gap = await deletesForm(page, one.id).evaluate((el) => {
+          const card = el.closest('.card')!;
+          const { paddingRight, borderRightWidth } = getComputedStyle(card);
+          return Math.round(card.getBoundingClientRect().right - parseFloat(paddingRight) - parseFloat(borderRightWidth) - el.getBoundingClientRect().right);
+        });
+        expect.soft(Math.abs(gap), `px between the button of "${one.name.slice(0, 10)}" and the end of its line, at ${width}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
   test('LCH-R18: opened again in between, the button on the page that is still open deletes, and leads to the forms', async ({ hosted, browserOf, allowStatus }) => {
     allowStatus(403);
     hosted.suspends(first);

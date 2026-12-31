@@ -143,7 +143,7 @@ func saidBy(a answer) string {
 }
 
 func isSuspendedPage(a answer, name string) bool {
-	return a.status == http.StatusForbidden && strings.Contains(saidBy(a), name+" is suspended") && strings.Contains(saidBy(a), "Nothing is deleted.")
+	return a.status == http.StatusForbidden && strings.Contains(saidBy(a), name+" is suspended") && strings.Contains(saidBy(a), "The suspension itself deletes nothing.")
 }
 
 // TestEveryRouteOfASuspendedOrganization, asked for by an owner who gives the ids of what is there: each that is
@@ -244,7 +244,7 @@ func TestWhatASuspendedOrganizationShowsToWhom(t *testing.T) { // LCH-AC11, LCH-
 	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
 	h.suspends(h.acme)
 	name := h.nameOf(h.acme)
-	const first = "Its forms do not accept messages for now. Nothing is deleted."
+	const first = "Its forms do not accept messages for now. The suspension itself deletes nothing."
 	for _, path := range []string{"/admin", "/admin/forms", "/admin/members", "/admin/plan", "/admin/organization", "/admin/zz-no-page"} {
 		for _, one := range []struct {
 			who           access.User

@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -37,6 +38,9 @@ type formInList struct {
 	id, says, asks string
 	sends          url.Values // with the yes to the question, as the script sends it
 }
+
+// bothCounts are the two questions of the store by which a page says how many messages a form has.
+var bothCounts = []string{"(*Store).PerFormStats", "(*Store).Waiting"}
 
 var deletesAt = regexp.MustCompile(`/admin/forms/([^/]+)/delete$`)
 
@@ -333,14 +337,18 @@ func TestTheListAsksWhatTheSettingsAsk(t *testing.T) { // LCH-R18, T15-AC2, ORG-
 	t.Parallel()
 	h := theService(t, withContact)
 	ada := h.as(h.ada, h.acme)
-	has := map[string]int{"zz-none": 0, "zz-one": 1, "zz-many": 12, "zz-lost": 2, "zz-waits": 3, "zz-acme-f": 6}
+	has := map[string]int{"zz-none": 0, "zz-one": 1, "zz-many": 12, "zz-lost": 2, "zz-waits": 3, "zz-only": 0, "zz-each": 1, "zz-acme-f": 6}
+	line := map[string]string{"zz-none": "0 messages", "zz-one": "1 message", "zz-many": "12 messages", "zz-lost": "2 messages", "zz-acme-f": "6 messages",
+		"zz-waits": "3 messages, 7 waiting", "zz-only": "0 messages, 7 waiting", "zz-each": "1 message, 1 waiting"}
 	for form, n := range has {
 		if form != "zz-acme-f" {
 			h.addsForm(h.acme, store.Form{ID: form, Name: "Of " + form})
 			h.takesInto(h.acme, form, form, n)
 		}
 	}
-	h.waitsAt(h.acme, h.now(), "zz-later", "zz-waits", "", 7)
+	for form, n := range map[string]int{"zz-waits": 7, "zz-only": 7, "zz-each": 1} {
+		h.waitsAt(h.acme, h.now(), "later-"+form, form, "", n)
+	}
 	h.losesAddress("zz-lost", false)
 	asked := map[string]string{}
 	for form := range has {
@@ -358,15 +366,8 @@ func TestTheListAsksWhatTheSettingsAsk(t *testing.T) { // LCH-R18, T15-AC2, ORG-
 		if one.asks != asked[one.id] {
 			t.Errorf("LCH-R18 before %s is deleted the list asks\n%q, and the settings\n%q", one.id, one.asks, asked[one.id])
 		}
-		want := fmt.Sprintf(`(^|\D)%d messages\b`, has[one.id])
-		switch has[one.id] {
-		case 0:
-			want = `(?i)\b(no|0) messages\b`
-		case 1:
-			want = `(^|\D)1 message\b`
-		}
-		if !regexp.MustCompile(want).MatchString(one.says) {
-			t.Errorf("LCH-AC17 beside %s it says %q, want that it has %d", one.id, one.says, has[one.id])
+		if !strings.HasSuffix(one.says, " "+line[one.id]) {
+			t.Errorf("LCH-AC17 beside %s it says %q, want %q", one.id, one.says, line[one.id])
 		}
 	}
 }
@@ -736,10 +737,17 @@ func TestTheListMakesNothingUp(t *testing.T) { // LCH-R18, T15-AC2
 	t.Parallel()
 	h := theService(t, withContact)
 	h.suspends(h.acme)
+	h.waitsAt(h.acme, h.now(), "zz-later", "zz-acme-f", "", 1)
 	ada := h.as(h.ada, h.acme)
 	want := formsOn(t, ada.listOfForms())[0]
 	h.settled()
 	h.sendsNoMore(h.acme)
+	aNumber := regexp.MustCompile(`(?i)\b(no|\d+) (messages?|submissions?|waiting|that waits?)\b`)
+	const has, goes = " 6 messages, 1 waiting", "Its 6 submissions, and 1 that waits, go with it"
+	if !strings.HasSuffix(want.says, has) || !strings.Contains(want.asks, goes) {
+		t.Errorf("the list says %q and asks %q, so this tests little", want.says, want.asks)
+	}
+	unread := map[string]bool{} // which question was refused where the list was shown without a number
 	h.in(h.acme, func(s *store.Store) {
 		for of, q := range map[string]*dbfail.Queries{"its own": dbfail.Watch(t, s.DB()), "the main database": dbfail.Watch(t, h.main.DB())} {
 			var a answer
@@ -759,16 +767,80 @@ func TestTheListMakesNothingUp(t *testing.T) { // LCH-R18, T15-AC2
 					t.Errorf("%s the list is answered %d with %d forms", what, a.status, len(all))
 					return
 				}
-				if all[0].says == want.says && all[0].asks == want.asks {
+				var n int
+				if _, err := fmt.Sscanf(refused, "with query %d refused", &n); err != nil {
+					t.Fatal(err)
+				}
+				who, counts := q.Who()[n-1], false
+				for _, one := range bothCounts {
+					if strings.Contains(who, one) {
+						counts, unread[one] = true, true
+					}
+				}
+				if !counts && all[0].says == want.says && all[0].asks == want.asks {
 					return
 				}
 				if !strings.Contains(a.words, notAll) {
-					t.Errorf("%s nothing says that something is missing: %.400q", what, a.words)
+					t.Errorf("%s, %s, nothing says that something is missing: %.400q", what, who, a.words)
 				}
-				if regexp.MustCompile(`(?i)\b(no|0) messages\b`).MatchString(all[0].says) || strings.Contains(all[0].asks, "Quotes zz-acme? The address stops") {
-					t.Errorf("%s the form has no messages, it says: %q, and asks %q", what, all[0].says, all[0].asks)
+				// A number that leaves out what can't be read is made up too.
+				says, asks := aNumber.MatchString(all[0].says), aNumber.MatchString(all[0].asks)
+				if counts && (says || asks) || says && !strings.HasSuffix(all[0].says, has) || asks && !strings.Contains(all[0].asks, goes) || strings.Contains(all[0].asks, "Quotes zz-acme? The address stops") {
+					t.Errorf("%s, %s, the list makes up a number: it says %q, and asks %q", what, who, all[0].says, all[0].asks)
 				}
 			})
+		}
+	})
+	if len(unread) != len(bothCounts) {
+		t.Errorf("what was counted and what waits were each to be refused once, and were: %v", unread)
+	}
+}
+
+// TestTheLogSaysWhichFormCouldNotBeCounted in its settings, by its id, and of the list in words of its own.
+func TestTheLogSaysWhichFormCouldNotBeCounted(t *testing.T) { // LCH-R18
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	said := ownprocess.LogOf(t)
+	h := theService(t, withContact)
+	ada := h.as(h.ada, h.acme)
+	h.settled()
+	h.sendsNoMore(h.acme)
+	h.in(h.acme, func(s *store.Store) {
+		q := dbfail.Watch(t, s.DB())
+		// refuses is what the log says when either count that a page asks for is refused.
+		refuses := func(path string) (lines map[string]string) {
+			lines = map[string]string{}
+			asks := func() { must(t, ada.get(path), http.StatusOK) }
+			q.During(nil, asks)
+			for _, who := range q.Who() {
+				for _, one := range bothCounts {
+					if strings.Contains(who, one) {
+						said.Reset()
+						q.Without(who, asks)
+						lines[one] += said.String()
+					}
+				}
+			}
+			for _, one := range bothCounts {
+				if !strings.Contains(lines[one], dbfail.Word) {
+					t.Fatalf("%s: with %s refused the log says %q", path, one, lines[one])
+				}
+			}
+			return lines
+		}
+		of := refuses(ada.root + "/admin/forms/zz-acme-f/edit")
+		for one, want := range map[string]string{"(*Store).PerFormStats": "form settings: count zz-acme-f: ", "(*Store).Waiting": "form settings: waiting for zz-acme-f: "} {
+			if !strings.Contains(of[one], want) {
+				t.Errorf("LCH-R18 %s is refused in the settings of a form, and the log says %q; want %q", one, of[one], want)
+			}
+		}
+		q.Unwatched(func() { h.suspends(h.acme) })
+		for one, says := range refuses(ada.root + formsPage) {
+			if strings.Contains(says, "form settings") {
+				t.Errorf("LCH-R18 %s is refused in the list, and the log says %q, as of the settings of one form", one, says)
+			}
 		}
 	})
 }
