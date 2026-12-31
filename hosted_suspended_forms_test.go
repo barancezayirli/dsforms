@@ -429,7 +429,12 @@ func TestManyFormsAreListedAtOnce(t *testing.T) { // LCH-R18, LCH-AC17
 	h.in(h.acme, func(s *store.Store) {
 		own, main := dbfail.Watch(t, s.DB()), dbfail.Watch(t, h.main.DB())
 		asks := func() (n int) {
-			return own.During(nil, func() { n = main.During(nil, func() { must(t, ada.get(ada.root+formsPage), http.StatusOK) }) }) + n
+			return own.During(nil, func() {
+				n = main.During(nil, func() {
+					must(t, ada.get(ada.root+formsPage), http.StatusOK)
+					h.settled() // which organization somebody used last is written beside the page
+				})
+			}) + n
 		}
 		few := asks()
 		if _, err := s.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
