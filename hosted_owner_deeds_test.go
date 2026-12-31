@@ -173,12 +173,22 @@ func TestOtherLimitsHoldUntilTheirLastDay(t *testing.T) { // LCH-R11
 		if is.ID != h.acme || is.LastDay != args["last_day"] {
 			t.Errorf("LCH-R11 with other %s it is answered %+v", name, is)
 		}
-		isAsWritten(t, "LCH-R11 what it may now, as is told", is.Limits, g.looksAt(h.acme).Limits)
+		o := g.looksAt(h.acme)
+		isAsWritten(t, "LCH-R11 what it may now, as is told", is.Limits, o.Limits)
+		if o.OtherLimits == nil {
+			t.Fatalf("LCH-R11 with other %s none is shown apart", name)
+		}
+		// Nothing but this one is said to be its own: whoever sets others gives this one again, and no other.
+		l := o.OtherLimits.mayHave
+		isAsWritten(t, "LCH-R11 shown apart with other "+name, plan.Change{Forms: l.Forms, Users: l.Users, Messages: l.Messages, HeldDays: l.HeldDays, Emails: l.Emails, Agents: l.Agents, Twenty: l.Twenty, Freebie: l.Freebie, OwnName: l.OwnName}, want[name])
+		if o.OtherLimits.LastDay != args["last_day"] {
+			t.Errorf("LCH-R11 other %s are said to hold until %q", name, o.OtherLimits.LastDay)
+		}
 	}
 	// They end early by another last day, and tomorrow is the first that is taken. What is nothing is a number: no message more.
 	tomorrow := h.now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
 	g.uses("set_limits", h.aLimit(map[string]any{"limits": map[string]any{"messages": 0}, "last_day": tomorrow}), nil)
-	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 0 || is.LimitsLastDay != tomorrow {
+	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 0 || is.OtherLimits == nil || is.OtherLimits.LastDay != tomorrow || is.OtherLimits.Messages == nil || *is.OtherLimits.Messages != 0 {
 		t.Errorf("LCH-R11 with none until tomorrow it says %+v", is)
 	}
 	for _, one := range g.tools() {
@@ -188,7 +198,7 @@ func TestOtherLimitsHoldUntilTheirLastDay(t *testing.T) { // LCH-R11
 	}
 	h.later(48 * time.Hour)
 	g = h.run()
-	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 100 || is.LimitsLastDay != "" {
+	if is := g.looksAt(h.acme); is.Limits.Messages == nil || *is.Limits.Messages != 100 || is.OtherLimits != nil {
 		t.Errorf("LCH-R11 the day after it says %+v, want what the plan has", is)
 	}
 }

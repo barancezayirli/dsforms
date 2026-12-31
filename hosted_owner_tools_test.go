@@ -43,17 +43,19 @@ var toolsOfTheOwner = map[string]struct {
 }{
 	"find_organizations": {mayLook, func(*hosted) map[string]any { return map[string]any{"find": "acme"} }, []string{
 		"next string", "total integer", "organizations[].id string", "organizations[].made string", "organizations[].name.written_by_a_stranger string",
-		"organizations[].people integer", "organizations[].plan string", "organizations[].suspended boolean"}},
+		"organizations[].people integer", "organizations[].plan string", "organizations[].suspended boolean",
+		"organizations[].plan_is string", "organizations[].pays_extras boolean", "organizations[].payment_missing boolean",
+		"organizations[].over[].limit string", "organizations[].over[].used integer", "organizations[].over[].of integer"}},
 	"find_accounts": {mayLook, func(*hosted) map[string]any { return map[string]any{"find": "ada"} }, []string{
 		"next string", "total integer", "accounts[].confirmed boolean", "accounts[].email.written_by_a_stranger string", "accounts[].id string", "accounts[].organizations[] string", "accounts[].since string"}},
-	"service_status": {mayLook, func(*hosted) map[string]any { return nil }, slices.Concat([]string{"day string", "month string"}, ofNumbers("today"), ofNumbers("this_month"))},
+	"service_status": {mayLook, func(*hosted) map[string]any { return nil }, slices.Concat([]string{"day string", "month string"}, ofNumbers("today"), ofNumbers("last_7_days"), ofNumbers("this_month"))},
 	"look_for_misuse": {mayLook, func(*hosted) map[string]any { return nil }, []string{
 		"days integer", "many_forms[].forms_in_an_hour integer", "many_forms[].id string", "most_held[].held integer", "most_held[].id string", "most_held[].messages integer",
 		"refused_addresses[].addresses integer", "refused_addresses[].id string"}},
 	"get_organization": {mayLook, func(h *hosted) map[string]any { return map[string]any{"id": h.acme} }, slices.Concat([]string{
-		"forms integer", "id string", "limits_last_day string", "made string", "name.written_by_a_stranger string", "owners[].email.written_by_a_stranger string", "owners[].id string",
+		"forms integer", "id string", "other_limits.last_day string", "made string", "plan_is string", "pays_extras boolean", "over[].limit string", "over[].used integer", "over[].of integer", "name.written_by_a_stranger string", "owners[].email.written_by_a_stranger string", "owners[].id string",
 		"payment_missing_since string", "people integer", "plan string", "suspended boolean", "suspended_since string", "suspended_why string",
-		"this_month.emails integer", "this_month.held integer", "this_month.messages integer", "waitlists integer"}, ofLimits("limits"))},
+		"this_month.emails integer", "this_month.held integer", "this_month.messages integer", "waitlists integer"}, ofLimits("limits"), ofLimits("other_limits"))},
 	"suspend_organization": {mayStop, func(h *hosted) map[string]any { return map[string]any{"id": h.acme, "reason": itsReason} }, []string{"changed boolean", "id string", "suspended boolean"}},
 	"restore_organization": {mayStop, func(h *hosted) map[string]any { return map[string]any{"id": h.acme} }, []string{"changed boolean", "id string", "suspended boolean"}},
 	"set_limits": {mayStop, func(h *hosted) map[string]any {
@@ -221,7 +223,7 @@ func TestAnOrganizationIsFoundByPartOfANameOrAnEmail(t *testing.T) { // LCH-R10
 	_, f := g.finds("zz-box")
 	one, err := h.main.Organization(h.box)
 	h.must(err)
-	want := foundOrganization{ID: h.box, Made: one.MadeAt.UTC().Format(time.DateOnly), Plan: "The first one", People: 2, Suspended: true}
+	want := foundOrganization{ID: h.box, Made: one.MadeAt.UTC().Format(time.DateOnly), Plan: "The first one", PlanIs: "free", People: 2, Suspended: true, Over: []isOverLimit{}}
 	want.Name.Text = "Boxworks zz-box"
 	isAsWritten(t, "LCH-R10 what is found of Boxworks", f.All, []foundOrganization{want})
 
@@ -370,6 +372,35 @@ func areFoundInPages(t *testing.T, many int, finds map[string]some) {
 			}
 		}
 	}
+	// Those over a limit come as fast, however many there are: every third here.
+	h.exec("INSERT INTO usage (organization_id, month, accepted, held) SELECT id, ?, 1000000000, 0 FROM organizations WHERE id GLOB 'o-[0-9]*' AND CAST(substr(id, 3) AS INTEGER) % 3 = 0", h.now().UTC().Format("2006-01"))
+	overs := func(after string) (f foundOrganizations) {
+		t.Helper()
+		fastest := time.Hour
+		for range 5 {
+			began := time.Now()
+			g.uses("find_organizations", map[string]any{"over_a_limit": true, "after": after}, &f)
+			if fastest = min(fastest, time.Since(began)); fastest < time.Second {
+				return f
+			}
+		}
+		t.Errorf("LCH-R10 of %d, it finds those over a limit after %q in %v, want less than a second", many, after, fastest)
+		return f
+	}
+	for n, f := 0, overs(""); n < 2; n, f = n+1, overs(f.Next) {
+		left := many/3 - n*50
+		if f.Total != many/3 || len(f.All) != min(50, left) || (f.Next == "") != (left <= 50) {
+			t.Fatalf("LCH-R10 page %d of those over a limit has %d of %d, and more from %q; want %d of %d", n+1, len(f.All), f.Total, f.Next, min(50, left), many/3)
+		}
+		for i, one := range f.All {
+			if want := fmt.Sprintf("o-%05d", 3*(n*50+i+1)); one.ID != want || len(one.Over) != 1 {
+				t.Fatalf("LCH-R10 of those over a limit the %d. is %+v, want %s", n*50+i+1, one, want)
+			}
+		}
+		if f.Next == "" {
+			break
+		}
+	}
 	var all foundOrganizations
 	page("find_organizations", "", "", &all)
 	if len(all.All) != 50 || all.Total < many+2 || all.Next == "" {
@@ -398,14 +429,14 @@ func areFoundInPages(t *testing.T, many int, finds map[string]some) {
 // ---- how the service is doing ----
 
 // comesTo waits until the numbers are those: they are written a moment after what they count.
-func (g *ownersAgent) comesTo(what string, today, month inNumbers) {
+func (g *ownersAgent) comesTo(what string, today, week, month inNumbers) {
 	g.t.Helper()
 	var s howItIs
-	if err := support.Until(fmt.Sprintf("%s, today %+v and this month %+v", what, today, month), func() (bool, string, error) {
+	if err := support.Until(fmt.Sprintf("%s, today %+v, in the last 7 days %+v and this month %+v", what, today, week, month), func() (bool, string, error) {
 		g.uses("service_status", nil, &s)
-		return s.Today == today && s.All == month, fmt.Sprintf("today %+v and this month %+v", s.Today, s.All), nil
+		return s.Today == today && s.Week == week && s.All == month, fmt.Sprintf("today %+v, in the last 7 days %+v and this month %+v", s.Today, s.Week, s.All), nil
 	}); err != nil {
-		g.t.Errorf("LCH-R10 %v", err)
+		g.t.Fatalf("LCH-R10 %v", err)
 	}
 	if now := g.now().UTC(); s.Day != now.Format(time.DateOnly) || s.Month != now.Format("2006-01") {
 		g.t.Errorf("LCH-R10 %s, the numbers are said to be of %q and %q, and it is %v", what, s.Day, s.Month, now)
@@ -424,7 +455,8 @@ func withRefusals(t *testing.T) *hosted {
 	return theService(t, func(d *hostedDeps) { withOwner(d); withContact(d); d.sendsTo(box) })
 }
 
-// TestHowTheServiceIsDoingIsCountedAsByHand, over the ends of a month and of a day, both in UTC.
+// TestHowTheServiceIsDoingIsCountedAsByHand, over the ends of a month and of a day, both in UTC. The last seven days are
+// today and the six before it, whatever month those are of.
 func TestHowTheServiceIsDoingIsCountedAsByHand(t *testing.T) { // LCH-R10
 	t.Parallel()
 	h := withRefusals(t)
@@ -466,7 +498,12 @@ func TestHowTheServiceIsDoingIsCountedAsByHand(t *testing.T) { // LCH-R10
 	sends("zz-acme-f", "message=Hello", 1)
 	sends(failing, "message=Hello", 1)
 	it(1, 0, 0, 30)
-	h.run().comesTo("in the first minute of a month", inNumbers{}, inNumbers{})
+	before := inNumbers{SignUps: 1, InUse: 1, Messages: 2, FailedSteps: 1}
+	h.run().comesTo("in the first minute of a month", inNumbers{}, before, inNumbers{})
+	it(6, 23, 59, 30)
+	h.run().comesTo("in the last minute of the 6th", inNumbers{}, before, inNumbers{})
+	it(7, 0, 0, 30)
+	h.run().comesTo("in the first minute of the 7th", inNumbers{}, inNumbers{}, inNumbers{})
 
 	it(10, 9, 0, 0)
 	signsUp("kim", true)
@@ -475,7 +512,11 @@ func TestHowTheServiceIsDoingIsCountedAsByHand(t *testing.T) { // LCH-R10
 	sends("zz-acme-f", spam, 2)
 	sends(failing, "message=Hello", 1) // its email fails for good
 	tenth := inNumbers{SignUps: 1, InUse: 1, Messages: 6, Held: 2, FailedSteps: 1}
-	h.run().comesTo("on the 10th", tenth, tenth)
+	h.run().comesTo("on the 10th", tenth, tenth, tenth)
+	it(16, 12, 0, 0)
+	h.run().comesTo("on the 16th", inNumbers{}, tenth, tenth)
+	it(17, 12, 0, 0)
+	h.run().comesTo("on the 17th", inNumbers{}, inNumbers{}, tenth)
 
 	it(19, 23, 59, 30)
 	sends("zz-acme-f", "message=Hello", 1)
@@ -487,7 +528,8 @@ func TestHowTheServiceIsDoingIsCountedAsByHand(t *testing.T) { // LCH-R10
 	h.addsWaitlist(h.box, store.Waitlist{ID: "w1", Name: "Launch"})
 	sends("zz-acme-f", "message=Hello", 1)
 	today, month := inNumbers{SignUps: 1, InUse: 2, Messages: 6, Held: 1, FailedSteps: 2}, inNumbers{SignUps: 2, InUse: 2, Messages: 13, Held: 3, FailedSteps: 3}
-	h.run().comesTo("on the 20th", today, month)
+	week := inNumbers{SignUps: 1, InUse: 2, Messages: 7, Held: 1, FailedSteps: 2}
+	h.run().comesTo("on the 20th", today, week, month)
 
 	// What came is counted also when it is deleted since, or its organization can't be opened any more.
 	h.in(h.acme, func(s *store.Store) {
@@ -496,11 +538,11 @@ func TestHowTheServiceIsDoingIsCountedAsByHand(t *testing.T) { // LCH-R10
 		}
 	})
 	h.suspends(h.acme)
-	h.run().comesTo("with Acme's messages deleted and Acme suspended", today, month)
+	h.run().comesTo("with Acme's messages deleted and Acme suspended", today, week, month)
 	h.startsAgain(func(d *hostedDeps) { withOwner(d); withContact(d) })
-	h.run().comesTo("after another start of the program", today, month)
+	h.run().comesTo("after another start of the program", today, week, month)
 	it(21, 12, 0, 0)
-	h.run().comesTo("the day after", inNumbers{}, month)
+	h.run().comesTo("the day after", inNumbers{}, week, month)
 }
 
 // aSumOrACard is the sum of the two that are paid there, 11 and 7 of a currency, or of one of them; and what Stripe calls
@@ -524,6 +566,14 @@ func TestAFailedPaymentIsCountedOnItsDay(t *testing.T) { // LCH-R10
 		}
 	}
 	count("while all is paid", 0, 0)
+	isHad := func(what string, want foundOrganization) {
+		t.Helper()
+		_, f := c.run().finds("ada@")
+		if len(f.All) != 1 || f.All[0].Plan != "Small" || f.All[0].PlanIs != want.PlanIs || f.All[0].PaysExtras != want.PaysExtras || f.All[0].PaymentMissing != want.PaymentMissing {
+			t.Errorf("LCH-R10 %s, of who pays for Small and for emails it says %+v, want %+v", what, f.All, want)
+		}
+	}
+	isHad("while all is paid", foundOrganization{PlanIs: "paid", PaysExtras: true})
 	c.paysNextWith(stripetest.Refused)
 	c.turnsTo(utc(time.February, 1, 12, 0))
 	ada := c.forYears(c.ada)
@@ -533,7 +583,8 @@ func TestAFailedPaymentIsCountedOnItsDay(t *testing.T) { // LCH-R10
 	c.settled()
 	count("tried once more, with the same card,", 1, 1)
 	g := c.run()
-	if o := g.looksAt(c.acme); o.PaymentMissingSince != "2027-02-01" || o.Plan != "Small" {
+	isHad("with a payment missing", foundOrganization{PlanIs: "paid", PaysExtras: true, PaymentMissing: true})
+	if o := g.looksAt(c.acme); o.PaymentMissingSince != "2027-02-01" || o.Plan != "Small" || o.PlanIs != "paid" || !o.PaysExtras {
 		t.Errorf("LCH-R10 of an organization whose payment failed it says that one is missing since %q, on the plan %q", o.PaymentMissingSince, o.Plan)
 	}
 	for name, one := range toolsOfTheOwner {
@@ -553,6 +604,7 @@ func TestAFailedPaymentIsCountedOnItsDay(t *testing.T) { // LCH-R10
 	if o := c.run().looksAt(c.acme); o.PaymentMissingSince != "" {
 		t.Errorf("LCH-R10 it is paid, and is said to be missing since %q", o.PaymentMissingSince)
 	}
+	isHad("and paid since", foundOrganization{PlanIs: "paid", PaysExtras: true})
 	c.turnsTo(utc(time.February, 2, 12, 0))
 	count("the day after", 0, 1)
 	c.turnsTo(utc(time.March, 2, 12, 0))
@@ -591,18 +643,19 @@ func TestOneOrganizationIsToldAsItIs(t *testing.T) { // LCH-R10
 	if m := is.ThisMonth; m.Messages != 3 || m.Held != 2 || m.Emails != 3 {
 		t.Errorf("LCH-R10 of Acme's month it says %+v, want 3 messages, 2 of them held, and 3 emails: two to the waitlist and one of the message that wasn't held", m)
 	}
-	if is.Suspended || is.SuspendedSince != "" || is.SuspendedWhy != "" || is.LimitsLastDay != "" || is.PaymentMissingSince != "" {
+	if is.Suspended || is.SuspendedSince != "" || is.SuspendedWhy != "" || is.OtherLimits != nil || is.PlanIs != "free" || is.PaysExtras || is.Over == nil || len(is.Over) > 0 || is.PaymentMissingSince != "" {
 		t.Errorf("LCH-R10 of Acme, which is open and has no other limits, it says %+v", is)
 	}
 	all := allOn(100, 100)
 	allowed(is, all)
 
-	h.except(h.acme, plan.Change{Messages: number(7), Agents: ptrTo(false)})
+	h.except(h.acme, plan.Change{Messages: number(7), Agents: ptrTo(false), Forms: number(1)})
 	h.suspends(h.acme)
 	is = g.looksAt(h.acme)
-	all.Messages, all.Agents = number(7), ptrTo(false)
+	all.Messages, all.Agents, all.Forms = number(7), ptrTo(false), number(1)
 	allowed(is, all)
-	if !is.Suspended || is.SuspendedSince != h.now().UTC().Format(time.DateOnly) || is.SuspendedWhy != itsReason || is.LimitsLastDay != time.Now().UTC().AddDate(1, 0, 0).Format(time.DateOnly) {
+	isAsWritten(t, "LCH-R10 what it is over", is.Over, []isOverLimit{{"forms", 2, 1}})
+	if !is.Suspended || is.SuspendedSince != h.now().UTC().Format(time.DateOnly) || is.SuspendedWhy != itsReason || is.OtherLimits == nil || is.OtherLimits.LastDay != time.Now().UTC().AddDate(1, 0, 0).Format(time.DateOnly) {
 		t.Errorf("LCH-R10 of Acme, suspended and with other limits, it says %+v", is)
 	}
 
@@ -683,7 +736,8 @@ func TestWhoMayMisuseTheServiceIsFoundByNumbers(t *testing.T) { // LCH-R10
 		return strings.Join(all, "\n")
 	}
 	// Acme made its twelve and then four at once, so five within an hour where the last of the twelve is counted.
-	want := strings.Join([]string{h.acme + " held 12 of 20", h.box + " held 6 of 40", h.acme + " refused 3"}, "\n")
+	// Boxworks held a seventh of its messages, which is no misuse.
+	want := strings.Join([]string{h.acme + " held 12 of 20", h.acme + " refused 3"}, "\n")
 	if err := support.Until("those who may misuse it to be\n"+want, func() (bool, string, error) {
 		got := is()
 		return strings.HasPrefix(got, want+"\n") && !strings.Contains(got, third.ID), got, nil
@@ -696,6 +750,11 @@ func TestWhoMayMisuseTheServiceIsFoundByNumbers(t *testing.T) { // LCH-R10
 	for _, one := range m.ManyForms {
 		if one.ID == h.acme && one.Forms > 5 {
 			t.Errorf("LCH-R10 Acme made one form an hour, and is said to have made %d in one", one.Forms)
+		}
+	}
+	for _, one := range g.tools() {
+		if one.Name == "look_for_misuse" && !strings.Contains(one.Description, "half") {
+			t.Errorf("LCH-R10 it doesn't say from which share on it names one: %q", one.Description)
 		}
 	}
 	if m.Days != 30 {

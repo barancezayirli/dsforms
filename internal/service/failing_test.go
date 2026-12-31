@@ -277,6 +277,9 @@ func reading() map[string]dbfail.Method[*filled] {
 		"LettersOfDeletions":           func(f *filled) error { return second(f.LettersOfDeletions()) },
 		"FindOrganizations":            func(f *filled) error { _, _, _, err := f.FindOrganizations("box", ""); return err },
 		"FindOrganizations, after one": func(f *filled) error { _, _, _, err := f.FindOrganizations("", f.id); return err },
+		"FindOver":                     func(f *filled) error { _, _, _, err := f.FindOver("", ""); return err },
+		"FindOver, after one":          func(f *filled) error { _, _, _, err := f.FindOver("", f.id); return err },
+		"FindByForm":                   func(f *filled) error { return second(f.FindByForm("f1")) },
 		"FindAccounts":                 func(f *filled) error { _, _, _, err := f.FindAccounts("ada", ""); return err },
 		"FindAccounts, after one":      func(f *filled) error { _, _, _, err := f.FindAccounts("", f.ada.ID); return err },
 		"Look":                         func(f *filled) error { return second(f.Look(f.id)) },
@@ -342,7 +345,7 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.SetLimits(service.Exception{Organization: f.id, Why: "a friend", Exception: plan.Exception{Change: planForms(3), LastDay: noon.AddDate(0, 0, 9)}}, service.By{}, "set limits")
 		},
 		"AskDeletion": func(f *filled) error {
-			return second(f.AskDeletion(service.AskAccount, f.ada.ID, "Made up.", service.By{Person: f.omar.ID, Agent: "agent"}))
+			return second(f.AskDeletion(service.AskAccount, f.omar.ID, "Made up.", service.By{Person: f.ada.ID, Agent: "agent"}))
 		},
 		"KeepAsked": func(f *filled) error { return f.KeepAsked(f.toKeep, service.By{Person: f.ada.ID}) },
 		"DeleteAsked": func(f *filled) error {

@@ -41,7 +41,30 @@ type FoundOrganization struct {
 	Made           time.Time
 	People         int // with the invites that wait, as a plan counts them
 	Suspended      bool
+	PlanIs         string // PlanFree, PlanPaid or PlanGiven
+	PaysExtras     bool   // something is paid beside the plan
+	PaymentMissing bool
+	Over           []plan.Room // each limit of which more is used than there is
 }
+
+// How an organization has its plan: it costs nothing, it is paid for, or somebody gave it one that others pay for.
+const (
+	PlanFree  = "free"
+	PlanPaid  = "paid"
+	PlanGiven = "given"
+)
+
+// ErrFormGone is a form that was here and is deleted.
+var ErrFormGone error = missing("that form is deleted")
+
+// FindOver is FindOrganizations of those alone that use more than a limit of theirs.
+func (m *Main) FindOver(find, after string) (page []FoundOrganization, total int, next string, err error) {
+	panic("todo")
+}
+
+// FindByForm is the organization that a form with exactly this id is of: ErrFormGone for one that is deleted, and
+// ErrNotFound for one that never was, is a waitlist, or goes with its organization.
+func (m *Main) FindByForm(form string) (FoundOrganization, error) { panic("todo") }
 
 const foundColumns = "o.id, o.name, p.name, o.made_at, " + isSuspended
 

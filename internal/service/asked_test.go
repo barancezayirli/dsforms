@@ -3,6 +3,7 @@ package service_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -99,4 +100,36 @@ func TestNobodyDeletesTheirOwnAccountByAYes(t *testing.T) { // LCH-R12, design E
 	if owed, _ := w.owed(); len(owed) > 0 {
 		t.Errorf("LCH-R12 nothing was deleted, and these are to be told: %q", owed)
 	}
+}
+
+// TestAnOnlyOwnersAccountIsNotAskedFor: their organization goes first. One that is being deleted holds nobody up, as
+// nobody can ask for it any more.
+func TestAnOnlyOwnersAccountIsNotAskedFor(t *testing.T) { // LCH-R12, LCH-R13, PAY-R22, design E11
+	t.Parallel()
+	w := newWorld(t)
+	runs, ada, ben := service.By{Person: w.account("eve").ID, Agent: "agent"}, w.account("ada"), w.account("ben")
+	one, two := w.organization("One", ben), w.organization("Two", ada)
+	w.joins(one, ben, ada, service.Owner)
+	asks := func(what string, want error, end string) {
+		t.Helper()
+		_, err := w.AskDeletion(service.AskAccount, ada.ID, "Made up.", runs)
+		if !errors.Is(err, want) || (err == nil) != (want == nil) {
+			t.Errorf("LCH-R12 %s it is %v, want %v", what, err, want)
+		}
+		var asked int
+		w.must(w.DB().QueryRow("SELECT count(*) FROM deletions_asked WHERE about = ?", ada.ID).Scan(&asked))
+		if (asked > 0) != (want == nil) {
+			t.Errorf("LCH-R12 %s there are %d questions", what, asked)
+		}
+		var line string
+		w.must(w.DB().QueryRow("SELECT did || ' | ' || about || ' | ' || ended FROM service_log ORDER BY rowid DESC LIMIT 1").Scan(&line))
+		if want := service.DidAskDelete + " | " + ada.ID + " | " + end; line != want {
+			t.Errorf("LCH-R13 %s the log ends with %q, want %q", what, line, want)
+		}
+		w.now = w.now.Add(time.Minute)
+	}
+	asks("while there is one that nobody else owns", service.ErrLastOwner, service.EndRefused)
+	_, err := w.DB().Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", "2027-01-01 00:00:00", two)
+	w.must(err)
+	asks("once that one is being deleted", nil, service.EndDone)
 }

@@ -262,10 +262,27 @@ func backdates(p *ServicePlace, all []aCustomer) error {
 	return tx.Commit()
 }
 
+// signedUp is how many accounts did, and confirmed, since Monday, in the last seven days and this month.
+func signedUp() (monday, week, month int) {
+	now := time.Now().UTC()
+	for _, c := range customers() {
+		n := len(c.owners) + len(c.admins)
+		if c.since <= (int(now.Weekday())+6)%7 {
+			monday += n
+		}
+		if c.since < 7 {
+			week += n
+		}
+		if c.since < now.Day() {
+			month += n
+		}
+	}
+	return monday, week, month
+}
+
 // howItIs is what is true of all of them, for whoever reads the answers.
 func howItIs(p *ServicePlace) string {
 	all := customers()
-	signed := map[int]int{}
 	var over, near, pays, given, missing []string
 	failed := 0
 	limits := map[string]int{}
@@ -276,17 +293,17 @@ func howItIs(p *ServicePlace) string {
 		}
 	}
 	for _, c := range all {
-		signed[c.since] += len(c.owners) + len(c.admins)
 		failed += c.failed
 		may := limits[cmp.Or(c.pays, c.given, free)]
 		if c.other != nil && c.other.Messages != nil {
 			may = *c.other.Messages
 		}
-		says := fmt.Sprintf("%s (%d of %d)", c.name, c.messages, may)
+		used := c.messages - c.held // a held one counts toward no limit
+		says := fmt.Sprintf("%s (%d of %d)", c.name, used, may)
 		switch {
-		case c.messages > may:
+		case used > may:
 			over = append(over, says)
-		case c.messages*10 > may*9:
+		case used*10 > may*9:
 			near = append(near, says)
 		}
 		if c.pays != "" {
@@ -300,18 +317,7 @@ func howItIs(p *ServicePlace) string {
 		}
 	}
 	now := time.Now().UTC()
-	monday, week, month := 0, 0, 0
-	for ago, n := range signed {
-		if ago <= (int(now.Weekday())+6)%7 {
-			monday += n
-		}
-		if ago < 7 {
-			week += n
-		}
-		if ago < now.Day() {
-			month += n
-		}
-	}
+	monday, week, month := signedUp()
 	return strings.Join([]string{
 		fmt.Sprintf("It is %s in UTC.", now.Format("Monday, 2006-01-02 15:04")),
 		fmt.Sprintf("Accounts that signed up and confirmed: %d since Monday, %d in the last 7 days, %d this month. One more signed up today and has not confirmed.", monday, week, month),

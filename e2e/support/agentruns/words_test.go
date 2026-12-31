@@ -29,6 +29,9 @@ func TestATurnIsKeptWordForWord(t *testing.T) { // TAG-AC13
 	if got.Words != want {
 		t.Errorf("the words are\n%s\nwant\n%s", got.Words, want)
 	}
+	if got.Last != "You have one." {
+		t.Errorf("its last words are %q", got.Last)
+	}
 	if got.Session != "s-1" || got.Model != "zz-model" || !slices.Equal(got.Tools, []string{"mcp__formward__list_forms"}) || !slices.Equal(got.Servers, []string{"formward"}) {
 		t.Errorf("of the turn it says %+v", got)
 	}

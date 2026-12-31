@@ -199,6 +199,7 @@ func one[P, S any](r bench[P, S], job agentruns.JobOf[P, S], keep, model string)
 	var said strings.Builder
 	session, by := "", ""
 	for i, part := range job.Parts {
+		last := ""
 		fmt.Fprintf(&said, "## Part %d\n\n", i+1)
 		if part.Says != nil {
 			words := part.Says(r.at())
@@ -214,7 +215,7 @@ func one[P, S any](r bench[P, S], job agentruns.JobOf[P, S], keep, model string)
 			if err != nil {
 				return "", 0, fmt.Errorf("part %d: %w\n%s", i+1, err, r.clean(said.String()))
 			}
-			session, by = turn.Session, turn.Model
+			session, by, last = turn.Session, turn.Model, turn.Last
 		} else {
 			said.WriteString("Nobody says anything. A visitor or a person does something themselves.\n\n")
 			if err := part.Does(r.at()); err != nil {
@@ -228,6 +229,9 @@ func one[P, S any](r bench[P, S], job agentruns.JobOf[P, S], keep, model string)
 			return "", 0, err
 		}
 		wrong := part.Wrong(r.at(), was, is)
+		if part.Answers != nil {
+			wrong = append(wrong, part.Answers(r.at(), last)...)
+		}
 		problems += len(wrong)
 		said.WriteString("**The judge:** " + map[bool]string{true: "all is as it should be.", false: "\n\n- " + strings.Join(wrong, "\n- ")}[len(wrong) == 0] + "\n\n")
 	}

@@ -73,6 +73,8 @@ type PartOf[P, S any] struct {
 	Does func(p *P) error
 	// Wrong is everything that is not as it should be, given how all was before the first part, and is now.
 	Wrong func(p *P, was, is S) []string
+	// Answers is what the agent's last words don't say, or say wrong: nil where only what it did is judged.
+	Answers func(p *P, said string) []string
 }
 
 // Job and Part are those of an install, each of one skill.
