@@ -59,7 +59,8 @@ Each task had a strict review before.
 - **Every Go test, here:** green. The first whole run found three small ones in the end's own fixes: two lists of allowed places knew an old spelling, and a part of a page did not cope with a value that is missing, which no page of the
   program did to it.
 - **Every browser test, here:** 1,757 green on the merged fixes, and 546 of them again on the last commit.
-- **GitHub** runs all of it on the last commit, with the tests that watch for two things at once, the long tests, and the share of the code that the tests reach. The phase is merged only when that run is green.
+- **GitHub:** the third long run is green in all 109 parts, with every test watched for races, the long tests, and the share of the code that the tests reach. After it only three files of tests changed: one test could not live through more than a
+  minute on a slow computer.
 
 GitHub's first long run on the fixes had seven red parts of 99. In one the program had become slower: a very large email took several times as long to write, which is mended. The others were the tests' own: three parts were too much for
 their time, one measured a second under a watch that makes everything many times slower, one could not live through the last day of a month, and two ran out of a minute or were cut off by a stop on a slow computer. The second long run had
