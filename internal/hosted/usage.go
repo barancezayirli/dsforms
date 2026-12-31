@@ -4,6 +4,7 @@ package hosted
 // pages, the main database and the limits of an organization are given.
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/usage"
+	"github.com/barancezayirli/formward/internal/weekly"
 )
 
 // PauseCookie is kept by a browser whose visits aren't to be counted.
@@ -145,4 +147,28 @@ func (l *Limits) counts(err error) {
 	if err != nil {
 		log.Printf("organization %s: count of use: %v", l.id, err)
 	}
+}
+
+// TakeReport is where installs tell their usage data (internal/weekly), for anybody to send to: what is no report is
+// refused, and nothing of whoever sent one is kept or passed on.
+func (c Counting) TakeReport(w http.ResponseWriter, r *http.Request) {
+	if !handler.SaysJSON(r) || r.Header.Get("Content-Encoding") != "" {
+		http.Error(w, "a report is JSON, as it is", http.StatusUnsupportedMediaType)
+		return
+	}
+	report, err := weekly.ReadFrom(w, r)
+	var large *http.MaxBytesError
+	switch {
+	case errors.As(err, &large):
+		http.Error(w, "the report is too long", http.StatusRequestEntityTooLarge)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !c.counter.Install(report) {
+		http.Error(w, "too many reports, send it later", http.StatusTooManyRequests)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

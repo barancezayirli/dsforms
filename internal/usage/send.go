@@ -22,6 +22,8 @@ import (
 const (
 	// mostWaiting is how many events wait at most.
 	mostWaiting = 256
+	// mostReports is how many of those may be reports of installs (Counter.Install).
+	mostReports = 48
 	// each is how long one event has, from the first byte to the last of the answer.
 	each = 2 * time.Second
 	// mostOfAnAnswer is how much of an answer is read.
@@ -35,6 +37,7 @@ type event struct {
 	name, number     string
 	browser, address string
 	page, from, plan string
+	more             map[string]string // of a report of an install
 }
 
 // queue is what waits to be sent.
@@ -57,23 +60,41 @@ func newQueue() queue {
 	}}
 }
 
-// add puts an event in line, and holds up nobody.
-func (c *Counter) add(e event) {
+// add puts an event in line, and holds up nobody. taken is false where it is not: the queue is full, or
+// for the report of an install its share of it, or the program is stopping. A report that is refused is not
+// counted as dropped, since whoever sent it sends it again.
+func (c *Counter) add(e event) (taken bool) {
 	c.held.Lock()
 	defer c.held.Unlock()
-	switch {
-	case c.o.Work.Stopped():
+	report := e.name == InstallReport
+	full := len(c.waiting) >= mostWaiting || report && c.reports() >= mostReports
+	switch stopped := c.o.Work.Stopped(); {
+	case report && (stopped || full):
+		return false
+	case stopped:
 		c.dropped++
 		c.say()
-	case len(c.waiting) >= mostWaiting:
+		return false
+	case full:
 		c.dropped++
-	default:
-		c.waiting = append(c.waiting, e)
-		if !c.sending {
-			c.sending = true
-			c.o.Work.Go("usage event", c.drain)
+		return false
+	}
+	c.waiting = append(c.waiting, e)
+	if !c.sending {
+		c.sending = true
+		c.o.Work.Go("usage event", c.drain)
+	}
+	return true
+}
+
+// reports is how many reports of installs wait. The caller holds held.
+func (c *Counter) reports() (n int) {
+	for _, one := range c.waiting {
+		if one.name == InstallReport {
+			n++
 		}
 	}
+	return n
 }
 
 // say tells the log how many were dropped. The caller holds held.
@@ -132,9 +153,11 @@ func (c *Counter) drain() {
 // that was answered. The errors of net and net/http repeat all of that, so reach.Reason words them.
 func (c *Counter) post(e event) error {
 	properties := map[string]string{"__deviceId": e.number}
-	for key, value := range map[string]string{"__path": e.page, "__referrer": e.from, "plan": e.plan} {
-		if value != "" {
-			properties[key] = value
+	for _, all := range []map[string]string{{"__path": e.page, "__referrer": e.from, "plan": e.plan}, e.more} {
+		for key, value := range all {
+			if value != "" {
+				properties[key] = value
+			}
 		}
 	}
 	body, err := json.Marshal(map[string]any{"type": "track", "payload": map[string]any{"name": e.name, "properties": properties}})

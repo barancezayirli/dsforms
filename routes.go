@@ -348,6 +348,7 @@ func routes(d serverDeps) *chi.Mux {
 		tokensHandler.Of = d.member
 	}
 	backupHandler := &handler.BackupHandler{Room: d.room, Rooms: rooms, Base: base, Store: d.store, Counts: d.store}
+	usageData := &handler.UsageDataHandler{Base: base, Store: d.store}
 
 	// What visitors see and are sent names us as the switch stands then.
 	named := d.named
@@ -494,6 +495,7 @@ func routes(d serverDeps) *chi.Mux {
 			tokens:     tokensHandler,
 			backup:     backupHandler,
 			branding:   &handler.BrandingHandler{Base: base, Store: d.store, Head: organization.head},
+			usageData:  usageData,
 			account:    account,
 
 			organization: organization,
@@ -543,6 +545,7 @@ type pageHandlers struct {
 	tokens     *handler.TokensHandler
 	backup     *handler.BackupHandler
 	branding   *handler.BrandingHandler
+	usageData  *handler.UsageDataHandler // an install's alone
 	account    accountPages
 
 	organization organizationPages
@@ -555,7 +558,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 	// finds the handler behind each address.
 	overviewHandler, adminHandler, searchHandler, quarantineHandler := p.overview, p.admin, p.search, p.quarantine
 	waitlistHandler, usersHandler, tokensHandler, backupHandler := p.waitlist, p.users, p.tokens, p.backup
-	brandingHandler := p.branding
+	brandingHandler, usageDataHandler := p.branding, p.usageData
 
 	handler.Open(r, signingIn).Get("/", g.home)
 	handler.Open(r, signingIn).Get("/admin/login", g.loginPage)
@@ -644,6 +647,10 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Send).Get("/admin/waitlists/{id}/broadcasts/{bid}", waitlistHandler.BroadcastDetail)
 		may(roles.Name).Get("/admin/settings/branding", brandingHandler.Page)
 		may(roles.Name).Post("/admin/settings/branding", brandingHandler.Save)
+		if !hosted {
+			may(roles.Owners).Get("/admin/settings/usage", usageDataHandler.Page) // what an owner alone decides
+			may(roles.Owners).Post("/admin/settings/usage", usageDataHandler.Save)
+		}
 		may(roles.OwnTokens).Get("/admin/skills", tokensHandler.SkillsPage)
 		may(roles.OwnTokens).Get("/admin/skills/{file}", tokensHandler.SkillFile)
 		may(roles.OwnTokens).Get("/admin/tokens", tokensHandler.Page)

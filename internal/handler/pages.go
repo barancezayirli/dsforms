@@ -39,6 +39,7 @@ var Pages = []Page{
 	{File: "token_new.html"},
 	{File: "skills.html"},
 	{File: "backups.html"},
+	{File: "usage_data.html"},
 	{File: "role_no.html"},
 	// The hosted service's own, which an install never shows.
 	{File: "branding.html"},

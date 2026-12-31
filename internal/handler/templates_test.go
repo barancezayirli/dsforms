@@ -281,7 +281,8 @@ func populatedPageDataAt(root string) map[string]any {
 			accessFields: newAccessFields(
 				accessChoice{Scopes: []string{"read"}, Forms: []string{"f1"}, AllForms: false},
 				[]store.FormSummary{{Form: form}})},
-		"backups.html": backupPageData{PageData: shell},
+		"backups.html":    backupPageData{PageData: shell},
+		"usage_data.html": usageDataData{PageData: shell, On: true, Sent: "{}", SentOn: "December 15", Failed: true},
 		// One card of each kind: with its file, and with who can.
 		"skills.html": skillsData{PageData: shell, How: true, Approves: true, Ask: "Sort my new messages.", Box: limitBox{"Kind": "info", "Text": "box"},
 			Off:    map[string]any{"Kind": "info", "Text": "off"},
@@ -422,6 +423,7 @@ var pageMarkers = map[string][]string{
 	// No populated/empty split: these render the same shape whatever the data,
 	// so a marker would pin nothing. Stated rather than omitted, so the next
 	// person adding a page has to make the same decision explicitly.
+	"usage_data.html":    {`action="/admin/settings/usage"`, `aria-checked="true"`, "last sent, December 15", "<pre", "couldn’t be sent"},
 	"backups.html":       {}, // one conditional, on DB.Size, which the shell sets
 	"form_new.html":      {}, // a form; no collections
 	"form_edit.html":     {}, // a form; no collections

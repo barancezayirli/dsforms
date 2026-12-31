@@ -73,6 +73,7 @@ var (
 	_ handler.DigestStore         = (*store.Store)(nil)
 	_ handler.TokensStore         = (*store.Store)(nil)
 	_ handler.OAuthStore          = (*store.Store)(nil)
+	_ handler.UsageDataStore      = (*store.Store)(nil)
 
 	// backup.Restore copies an upload into the database in service; it names the
 	// methods that takes rather than importing store at all.
@@ -236,6 +237,9 @@ func main() {
 			log.Printf("   rule %s (%q): %s", p.RuleID, p.Value, p.Reason)
 		}
 	}
+
+	// Sends nothing unless its owner turned it on.
+	sendsUsageData(s, cfg, work, reach.Guard{})
 
 	r := routes(serverDeps{
 		store:      s,

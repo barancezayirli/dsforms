@@ -14,13 +14,17 @@ import (
 //
 // Nothing that is copied in is sent by itself: the emails to waitlists that are
 // under way in the file at path are ended there first, because a copy does not
-// know whom they reached since. So are the steps that wait for a message.
+// know whom they reached since. So are the steps that wait for a message. And its usage data is
+// off there.
 func (s *Store) CopyFrom(path string) error {
 	if err := endWaitingEmails(path); err != nil {
 		return fmt.Errorf("%w: ending the emails that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
 	if err := endWaitingRuns(path); err != nil {
 		return fmt.Errorf("%w: ending the steps that wait in it: %w", sqlfile.ErrNotMadeReady, err)
+	}
+	if err := endUsageData(path); err != nil {
+		return fmt.Errorf("%w: turning off the usage data in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
 	// Who left since the copy was made stays out (leaving.go).
 	// What carryLeaving meets in writing the copy it marks as what else makes the copy ready;

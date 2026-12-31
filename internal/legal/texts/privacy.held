@@ -89,6 +89,17 @@ The counting runs on a server of ours, with a program called OpenPanel. We do it
 	test TestWhoeverSaysNoIsNotCounted
 If you sign up that way, the steps after it aren't counted either.
 	test TestWhoeverSignsUpUncountedIsNeverCounted
+A Formward that runs on somebody's own server tells us once a week, only if its owner turned that on,
+	test TestUsageDataIsOffOnEveryInstallThatNobodyTurnedItOnFor
+	test TestAnInstallThatIsOffAsksNobodyForAYear
+	test TestAReportGoesOnceAWeek
+its version, how many forms and messages it has and which features are on.
+	test TestAReportIsAsItIsDrawn
+	test TestNothingElseIsTaken
+	test TestAReportCountsWhatIsInUse
+We don't keep the address it came from.
+	test TestTheAddressOfAnInstallIsKeptNowhere
+	test TestAReportOfAnInstallReachesOpenPanel
 Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from.
 	test TestOnlyTheLogAsksForAnAddress
 With it go your notes, tags, rules and files, and what happened after each message.

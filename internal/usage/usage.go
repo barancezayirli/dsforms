@@ -10,6 +10,8 @@ import (
 	"encoding/base32"
 	"net/url"
 	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -162,4 +164,15 @@ func (c *Counter) Step(step, number, plan string) {
 // Install is the report of an install, which goes with a number that nobody had before and nobody has again: whose it is, isn't
 // known here. Reports have a small share of the queue for themselves, so that however many come, there is room for visits and steps.
 // taken is false where that share is full. A nil Counter takes each, and tells nobody.
-func (c *Counter) Install(r weekly.Report) (taken bool) { panic("todo") }
+func (c *Counter) Install(r weekly.Report) (taken bool) {
+	if c == nil {
+		return true
+	}
+	features := make([]string, len(r.Features))
+	for i, one := range r.Features {
+		features[i] = string(one)
+	}
+	return c.add(event{name: InstallReport, number: rand.Text(), browser: standIn, more: map[string]string{
+		"version": r.Version, "forms": strconv.FormatInt(r.Forms, 10), "messages": strconv.FormatInt(r.Messages, 10),
+		"features": strings.Join(features, ",")}})
+}
