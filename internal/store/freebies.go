@@ -165,12 +165,8 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 		defer drop(put)
 	}
 	return s.write("save freebie", func(tx *sql.Tx) error {
-		var there bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM forms WHERE id = ?)", f.FormID).Scan(&there); err != nil {
+		if err := isThere(tx, "forms", f.FormID); err != nil {
 			return err
-		}
-		if !there {
-			return ErrNotFound
 		}
 		was, err := scanFreebie(tx.QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", f.FormID))
 		if err != nil && !errors.Is(err, ErrNotFound) {

@@ -217,12 +217,12 @@ func TestAFormDeletedWhileAPostIsUnderWay(t *testing.T) { // GRD-AC41, T14-1
 			case a.status == http.StatusNotFound:
 				ownPage(t, where, a, http.StatusNotFound, notSent(p.noun), isGone)
 			default:
-				notStored(t, where, a, p.noun)
+				t.Errorf("%s: answered %d, want sent or gone", where, a.status)
 			}
 			if n == 1 && a.status != http.StatusNotFound {
 				t.Errorf("%s: %d, want 404", where, a.status)
 			}
-			if a.status != http.StatusFound && a.status != http.StatusNotFound {
+			if n > 1 && a.status == http.StatusNotFound {
 				late++
 			}
 			if asked >= n {

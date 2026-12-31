@@ -227,12 +227,8 @@ func placesFor(tx *sql.Tx) (every []Step, connected bool, err error) {
 // Returns the freebie as it is then.
 func (s *Store) SetWaitingLink(f Freebie, keep func(was, asked Freebie) Freebie) (now Freebie, err error) {
 	err = s.write("set a link that waits", func(tx *sql.Tx) error {
-		var there bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM forms WHERE id = ?)", f.FormID).Scan(&there); err != nil {
+		if err := isThere(tx, "forms", f.FormID); err != nil {
 			return err
-		}
-		if !there {
-			return ErrNotFound
 		}
 		was, err := scanFreebie(tx.QueryRow("SELECT "+freebieColumns+" FROM freebies WHERE form_id = ?", f.FormID))
 		if errors.Is(err, ErrNotFound) {

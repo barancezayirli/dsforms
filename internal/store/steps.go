@@ -147,12 +147,8 @@ func appendStep(tx *sql.Tx, one Step) (Step, error) {
 	if one.AddedAt.IsZero() {
 		one.AddedAt = time.Now().UTC().Truncate(time.Second)
 	}
-	var there bool
-	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM forms WHERE id = ?)", one.FormID).Scan(&there); err != nil {
+	if err := isThere(tx, "forms", one.FormID); err != nil {
 		return one, err
-	}
-	if !there {
-		return one, ErrNotFound
 	}
 	all, err := stepsOf(tx, one.FormID)
 	if err != nil {

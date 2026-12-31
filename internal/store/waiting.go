@@ -117,7 +117,7 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
 			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil, sub.SentKey,
 		); err != nil {
-			return err
+			return goneOr(tx, "forms", sub.FormID, err)
 		}
 		if in {
 			if err := addRuns(tx, sub.FormID, sub.ID, true, true); err != nil {
@@ -177,7 +177,7 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 			sub.ID, sub.FormID, raw, sub.IP, dbconn.Timestamp(createdAt), stateHeld, score, threshold,
 			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread, sub.SentKey,
 		); err != nil {
-			return err
+			return goneOr(tx, "forms", sub.FormID, err)
 		}
 		// threshold is the one applied now: it can be moved afterwards, and the
 		// quarantine shows what this one was judged against.
@@ -282,7 +282,7 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 				e.ID, e.WaitlistID, e.Email, rawData, e.IP, dbconn.Timestamp(orNow(e.CreatedAt)), waitsUntil,
 			)
 			if err != nil {
-				return err
+				return goneOr(tx, "waitlists", e.WaitlistID, err)
 			}
 			if row, err = res.LastInsertId(); err != nil {
 				return fmt.Errorf("its row: %w", err)
