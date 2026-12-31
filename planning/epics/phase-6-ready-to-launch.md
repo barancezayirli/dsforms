@@ -217,7 +217,7 @@ Builder: adapter-builder · strict review
 - [x] LCH-AC7
 
 ### T70 · Usage data of an install
-Status: to-do
+Status: done
 Covers: LCH-R8, LCH-R16, LCH-AC8
 Depends on: T69
 Touches: internal/usage, internal/handler (settings), internal/store, hosted.go, docs/configuration.md
@@ -229,7 +229,7 @@ Builder: adapter-builder · strict review
 - LCH-R16: off, for a year of the clock → no connection to anywhere
 
 #### Criteria
-- [ ] LCH-AC8
+- [x] LCH-AC8
 
 ### T72 · The postal address in emails to a waitlist
 Status: done

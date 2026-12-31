@@ -308,10 +308,27 @@ export const actions: Record<string, Action[]> = {
         const one = main(page).getByRole('switch', { name: /Made with Formward/ });
         await one.click();
         await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await expect(one, 'after a press the keyboard is where it was').toBeFocused();
         await page.goto('/admin/settings/branding'); // it is saved, and not only drawn
         await expect(one).toHaveAttribute('aria-checked', `${on}`);
+        await expect(one, 'whoever only opens the page begins at its top').not.toBeFocused();
         await page.goto(`/f/${d.form.id}/thanks`);
         await expect(page.getByText('Made with Formward')).toHaveCount(on ? 1 : 0);
+      }
+    } },
+    { name: 'send usage data, and not', post: '/admin/settings/usage', run: async ({ page }) => {
+      await page.goto('/admin/settings/branding');
+      await main(page).getByRole('link', { name: 'Usage data', exact: true }).click();
+      const send = main(page).getByRole('switch', { name: 'Send usage data' });
+      for (const on of [true, false]) {
+        await expect(send).toHaveAttribute('aria-checked', `${!on}`);
+        await send.click();
+        await expect(send).toHaveAttribute('aria-checked', `${on}`);
+        await expect(send, 'after a press the keyboard is where it was').toBeFocused();
+        await page.goto('/admin/settings/usage'); // it is saved, and not only drawn
+        await expect(send).toHaveAttribute('aria-checked', `${on}`);
+        await expect(send, 'whoever only opens the page begins at its top').not.toBeFocused();
+        await expect(main(page).getByText('Nothing has been sent yet.')).toHaveCount(on ? 1 : 0);
       }
     } },
     { name: 'try the address of an action', run: async ({ page, d }) => { // sent where it is saved
@@ -666,6 +683,7 @@ export const notFromAPage: Record<string, string> = {
   '/oauth/register': 'an app says there what it is called',
   '/.well-known/oauth-protected-resource': 'an app reads there who lets it in, and whatever it sends is answered the same', '/.well-known/oauth-protected-resource/mcp': 'as the one before',
   '/mcp': 'an agent asks there',
+  '/usage/weekly': 'the installs whose owner turned it on tell there once a week how many forms they have, to the hosted service alone',
   '/stripe/news': 'Stripe says there what has changed, to the hosted service alone',
 };
 

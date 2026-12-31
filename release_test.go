@@ -1,13 +1,18 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/weekly"
 )
 
 // What a release publishes. The workflow is read, never run: its steps are
@@ -363,5 +368,69 @@ func TestAReleaseThatIsWrongIsSeen(t *testing.T) {
 	}
 	if _, problems := followRelease(strings.Replace(goodRelease, `["v*"]`, "[stable]", 1), nil, workflowRun{"push", start.ref, start.repository}); len(problems) == 0 {
 		t.Error("a version tag that starts nothing: not seen")
+	}
+}
+
+// TestNoReleaseSendsToAnAddressThatNobodyHas: until the owner has said what the domain is, the address in internal/weekly ends in
+// .invalid, which is fine for the tests and for no release. The check reads the source, as it stands at the tag.
+func TestNoReleaseSendsToAnAddressThatNobodyHas(t *testing.T) { // LCH-R8, T70
+	t.Parallel()
+	const check = "scripts/release-address.sh"
+	run := func(t *testing.T, args ...string) (string, bool) {
+		t.Helper()
+		out, err := exec.Command("bash", append([]string{check}, args...)...).CombinedOutput()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		return string(out), err == nil
+	}
+	source := contentOf(t, "internal/weekly/weekly.go")
+	line := regexp.MustCompile(`(?m)^const Address = .*$`)
+	if n := len(line.FindAllString(source, -1)); n != 1 {
+		t.Fatalf("internal/weekly/weekly.go says %d times what the address is, so this tests nothing", n)
+	}
+	for says, good := range map[string]bool{
+		`const Address = "https://formward.example.com" + Path`:           true,
+		`const Address = "https://invalid.example.com" + Path`:            true,
+		`const Address = "https://formward.invalid" + Path`:               false,
+		`const Address = "https://forms.formward.invalid" + Path`:         false,
+		`const Address = "https://Formward.INVALID" + Path`:               false,
+		`const Address = "https://formward.invalid." + Path`:              false,
+		`const Address = "https://formward.invalid:443" + Path`:           false,
+		`const Address = "https://formward.invalid/usage/weekly"`:         false,
+		`const Address = "" + Path`:                                       false,
+		`var address = "https://formward.example.com" + Path // moved on`: false, // it is not found, so nothing is known
+	} {
+		file := filepath.Join(t.TempDir(), "weekly.go")
+		if err := os.WriteFile(file, []byte(line.ReplaceAllLiteralString(source, says)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		said, passes := run(t, file)
+		if passes != good {
+			t.Errorf("T70 with %s a release goes on: %v, want %v: %s", says, passes, good, said)
+		}
+		if !good && !strings.Contains(said, "::error::") {
+			t.Errorf("T70 with %s GitHub is shown no reason: %q", says, said)
+		}
+	}
+	if said, passes := run(t); passes == strings.Contains(weekly.Address, ".invalid/") {
+		t.Errorf("T70 with %s a release goes on: %v: %s", weekly.Address, passes, said)
+	}
+
+	file, err := readYAML(contentOf(t, publishing))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, job := range yamlAt(file, "jobs").(map[string]any) {
+		steps, _ := yamlAt(job, "steps").([]any)
+		at := func(is func(step any) bool) int { return slices.IndexFunc(steps, is) }
+		checks := at(func(step any) bool {
+			return regexp.MustCompile(`(?m)^\s*(?:bash )?(?:\./)?` + regexp.QuoteMeta(check) + `\s*$`).MatchString(yamlText(step, "run"))
+		})
+		has, signs := at(func(step any) bool { return uses(step, "actions/checkout") }), at(func(step any) bool { return uses(step, "docker/login-action") })
+		if checks < 0 || checks < has || checks > signs || yamlAt(steps[max(checks, 0)], "continue-on-error") != nil || yamlAt(steps[max(checks, 0)], "if") != nil {
+			t.Errorf("T70 the job %s of %s checks the address in step %d, has the source from step %d and signs in in step %d, want it between them, always", name, publishing, checks, has, signs)
+		}
 	}
 }

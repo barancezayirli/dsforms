@@ -228,7 +228,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, date, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, tags, twenty, underway, urlsafe
+- `handler` → access, auth, backup, date, dbconn, fields, flash, freebie, letter, logline, mcpserver, oauth, plan, ratelimit, reach, redact, roles, safe, screen, sender, setup, sheet, sqlfile, steps, store, tags, twenty, underway, urlsafe, weekly
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, freebie, screen, sender, service, sheet, store
@@ -238,19 +238,21 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
   pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, twenty, underway, urlsafe,
-  usage, date, legal
+  usage, date, legal, weekly
 - `ownermcp` (the tools of the agent that runs the hosted service) → mcpserver, plan, sender, service.
   `hosted_owner.go` alone wires it
 - `website` (the hosted service's website; it is given all that it shows and asks nobody: no database, no
   Stripe) → handler, legal. `hosted.go` wires it
 - `usage` (what the hosted service tells OpenPanel of visits and steps: what is cut off, the numbers,
-  the queue) → reach, underway. Only `internal/hosted` imports it
+  the queue) → reach, underway, weekly. Only `internal/hosted` imports it
+- `weekly` (the usage data of an install, for both ends: what a report is, its checking, and the sender of
+  an install) → reach, underway. `store`, `handler`, `usage`, `hosted` and the program's root import it
 - `legal` (the four legal texts of the hosted service, filled in) → date
 - `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → fields, safe, store, underway
 - `skills`, beside `internal/` (the three ready-made skills for a person's own agent, their texts
   built in; a new one is a file there and a card in `internal/handler/tokens_skills.go`) imports nothing.
   `handler` imports it
-- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `store` → access, dbconn, fields, freebie, logline, plan, screen, sender, sqlfile, tags, weekly · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, letter, plan, reach, screen, sender, store, tags, urlsafe
@@ -262,7 +264,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
   from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, `handler`, which
-  asks it about an address before it is saved, `usage`, for its words of why a call failed, and the program's root, which says what the guard guards
+  asks it about an address before it is saved, `usage`, for its words of why a call failed, `weekly`, for these, its client and its question just before a connection, and the program's root, which says what the guard guards
 - `twenty` (alone knows Twenty: its requests, what each answer means, the step that saves a person
   there and the turns of all who call it) → reach, sender, steps, store.
   `handler` imports it for the pages of the connection and of the step; the program's root makes the
@@ -850,6 +852,7 @@ internal/
   takeout/               everything of an organization as one zip
   website/               the website of the hosted service
   usage/                 what the hosted service tells OpenPanel of visits and steps
+  weekly/                what an install tells once a week, where its owner turned that on
   plan/                  what a plan of the hosted service allows
   pay/                   the words of paying: what is sold, bought and paid
   stripepay/             the calls to Stripe and its news; stripetest/ is a

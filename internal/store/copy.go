@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -14,13 +16,17 @@ import (
 //
 // Nothing that is copied in is sent by itself: the emails to waitlists that are
 // under way in the file at path are ended there first, because a copy does not
-// know whom they reached since. So are the steps that wait for a message.
+// know whom they reached since. So are the steps that wait for a message. And its usage data is
+// off there.
 func (s *Store) CopyFrom(path string) error {
 	if err := endWaitingEmails(path); err != nil {
 		return fmt.Errorf("%w: ending the emails that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
 	if err := endWaitingRuns(path); err != nil {
 		return fmt.Errorf("%w: ending the steps that wait in it: %w", sqlfile.ErrNotMadeReady, err)
+	}
+	if err := endUsageData(path); err != nil {
+		return fmt.Errorf("%w: turning off the usage data in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
 	// Who left since the copy was made stays out (leaving.go).
 	// What carryLeaving meets in writing the copy it marks as what else makes the copy ready;
@@ -35,4 +41,15 @@ func (s *Store) CopyFrom(path string) error {
 		}
 		return nil
 	})
+}
+
+// inStaged opens the database at path, which is not the one in service, as the program opens its data, for what is
+// ended in it before it is put in place. (inCopy opens a copy as it is, for what is said of it.)
+func inStaged(path string, does func(*sql.DB) error) (err error) {
+	db, _, err := dbconn.OpenFile(path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	return does(db)
 }

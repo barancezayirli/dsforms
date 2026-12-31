@@ -773,6 +773,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
 		"branding.html":          {page("/admin/settings/branding")},
+		"usage_data.html":        {page("/admin/settings/usage")},
 		"organization.html":      of("/admin/organization"),
 		"organization_new.html":  of("/admin/organizations/new"),
 		"members.html":           of("/admin/members"),

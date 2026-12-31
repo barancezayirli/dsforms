@@ -51,6 +51,7 @@ var beforeLimits = map[string]int{
 	"/admin/rules":                                  4,
 	"/admin/search":                                 3,
 	"/admin/settings/branding":                      4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine
+	"/admin/settings/usage":                         4, // T70: as the name's, all of how it stands in one question
 	"/admin/skills":                                 3, // T55: the two of the sign-in, and the count beside Quarantine
 	"/admin/skills/{file}":                          2, // T55: those of the sign-in alone
 	"/admin/tokens":                                 6,

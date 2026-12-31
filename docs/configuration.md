@@ -83,6 +83,40 @@ On an install it is off. Under **Settings** in the menu, its switch puts "Made
 with Formward" on the thank-you page, on the ready-made form and at the end of the
 emails to your visitors. Emails to you and to your own people stay as they are.
 
+## Usage data
+
+Off. An install sends nothing to anybody about itself unless somebody turns it on
+under **Settings**, **Usage data**, and there is no setting of the environment
+for it. While it is off, no connection is made and no name is looked up.
+
+Anybody who signs in to the install can turn it on, and off again: an install has
+no roles. The log says which account did, by its id.
+
+Turned on, it sends this once a week to the hosted service, the first time within
+an hour, and the page shows the last one that left, byte for byte:
+
+```json
+{
+  "version": "4.0.0",
+  "forms": 4,
+  "messages": 214,
+  "features": ["waitlists", "agents"]
+}
+```
+
+`version` is the program's, or `dev` for a build of your own. `messages` are those
+that are not held as spam. `features` are those in use, of `waitlists`,
+`freebies`, `fields`, `tags`, `rules`, `chats`, `webhooks`, `twenty`, `email`,
+`digest` and `agents`. Nothing that is in a message, no name, no address of a
+person and not the address of your server is in it. The service sees the internet
+address it comes from, as with every request, and doesn't keep it.
+
+One that isn't taken is tried again within a day, and the log says why. Where no
+connection came about, the page says that it couldn't be sent, and otherwise that
+nobody knows whether it arrived. It goes through the proxy that `HTTP_PROXY`,
+`HTTPS_PROXY` and `NO_PROXY` name. Turned off, it stops at once. A copy that a
+backup makes has it off, also one that you put in place by hand.
+
 ## Spam filtering
 
 Submissions are scored, not silently dropped. Anything at or above the threshold

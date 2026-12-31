@@ -303,6 +303,9 @@ const maxBody = 64 * 1024
 // again and again, stays well within it.
 const lookBurst, looksPerMinute = 120, 60
 
+// How many reports of installs one place may send: several installs can stand behind one.
+const reportsAtOnce, reportsAMinute = 10, 1
+
 func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 	return limited(l, handler.TooManyForAProgram)
 }

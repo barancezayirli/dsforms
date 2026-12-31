@@ -27,8 +27,8 @@ func at(t testing.TB, when string) time.Time {
 	return moment
 }
 
-// secret is in every word a visitor typed, and visitor is the address they typed it at.
-const secret, visitor = "qx7", "203.0.113.77"
+// secret is in every word a visitor typed, too long to stand in a random key by chance, and visitor is the address they typed it at.
+const secret, visitor = "qx7typed", "203.0.113.77"
 
 // box is an organization's database with two forms and two waitlists, and a clock.
 type box struct {
@@ -849,7 +849,7 @@ func TestASignUpOverTheLimitKeepsItsPosition(t *testing.T) { // ORG-D3
 		b.must(err)
 		return j
 	}
-	b.want("ORG-D3 the second once more, in capitals and with room", again("QX7-P2@Example.com", b.limits(9, 9)), Joined{Position: 2, Already: true, Waits: true})
+	b.want("ORG-D3 the second once more, in capitals and with room", again("QX7TYPED-P2@Example.com", b.limits(9, 9)), Joined{Position: 2, Already: true, Waits: true})
 	b.want("ORG-D3 the first once more, without room", again(secret+"-p1@example.com", b.limits(0, 0)), Joined{Position: 1, Already: true})
 	j, err := b.TakeEntry(WaitlistEntry{ID: "again", WaitlistID: "w1", Email: secret + "-p2@example.com"}, NoLimit())
 	b.must(err)
@@ -1169,10 +1169,10 @@ func TestTheVersionBeforeShowsNothingOfWhatWaits(t *testing.T) { // ORG-AC19, OR
 	b.comes("m2", 1)
 	b.want("ORG-AC21 given back in a full month", b.release(1, "h2"), ", 1 wait")
 	for question, want := range map[string]string{
-		"SELECT group_concat(id) FROM submissions WHERE form_id = 'f1' AND is_held = 0":                                                                    "m1",
-		"SELECT group_concat(id) FROM submissions WHERE is_held = 1":                                                                                       "h1",
-		"SELECT COUNT(*) FROM submissions WHERE read = 0 AND is_held = 0":                                                                                  "1",
-		"SELECT group_concat(s.id) FROM submissions_fts x JOIN submissions s ON s.rowid = x.rowid WHERE submissions_fts MATCH 'qx7word' AND s.is_held = 0": "m1",
+		"SELECT group_concat(id) FROM submissions WHERE form_id = 'f1' AND is_held = 0":                                                                         "m1",
+		"SELECT group_concat(id) FROM submissions WHERE is_held = 1":                                                                                            "h1",
+		"SELECT COUNT(*) FROM submissions WHERE read = 0 AND is_held = 0":                                                                                       "1",
+		"SELECT group_concat(s.id) FROM submissions_fts x JOIN submissions s ON s.rowid = x.rowid WHERE submissions_fts MATCH 'qx7typedword' AND s.is_held = 0": "m1",
 	} {
 		b.want("ORG-AC29 "+question, value(t, b.Store, question), want)
 	}

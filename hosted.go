@@ -512,6 +512,9 @@ func newDoor(d hostedDeps) *door {
 	}
 	countsVisits(&site, counting, d.cfg.BaseURL)
 	site.Routes(r)
+	// Written out: the browser tests read the addresses. An install sends one a week, and tries again a day later.
+	fewReports := rateLimitMiddleware(limit(reportsAtOnce, reportsAMinute))
+	handler.Open(r.With(fewReports), "an install whose owner turned it on").Post("/usage/weekly", counting.TakeReport)
 	r.Group(func(r chi.Router) {
 		gate := h.gate(h.leadOn)
 		gate.home = h.websiteOr(site.Home, gate.home)

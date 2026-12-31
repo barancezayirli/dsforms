@@ -351,10 +351,17 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 		}
 	}
 	// What tells OpenPanel is given a number and a word, and can read nothing of an account, a message or a form (LCH-AC7).
-	known = []string{"internal/logline", "internal/reach", "internal/redact", "internal/underway"}
+	known = []string{"internal/logline", "internal/reach", "internal/redact", "internal/underway", "internal/weekly"}
 	for _, dep := range ourImports(t, ".", "internal/usage") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("LCH-AC7 internal/usage imports %s, and may import only %q", dep, known)
+		}
+	}
+	// Both ends of the usage data of an install have it from here: what is in a report is all that this can know of one (E18).
+	known = []string{"internal/logline", "internal/reach", "internal/underway"}
+	for _, dep := range ourImports(t, ".", "internal/weekly") {
+		if !slices.Contains(known, dep) {
+			t.Errorf("E18 internal/weekly imports %s, and may import only %q", dep, known)
 		}
 	}
 	// The legal texts are given who runs the service and each number, and know nobody who has them (T63):

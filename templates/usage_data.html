@@ -1,0 +1,35 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "Settings")}}
+
+<div class="stack narrow">
+  {{template "settings-tabs" (dict "Root" .Root "At" "usage" "Organization" .Organization "Data" .Data)}}
+  <div class="card">
+    <span class="card-title">Usage data</span>
+    <form class="switch-row" method="POST" action="{{$.Root}}/admin/settings/usage">
+      <input type="hidden" name="send" value="{{if .On}}off{{else}}on{{end}}">
+      <button class="step-switch" type="submit" role="switch" aria-checked="{{.On}}" aria-label="Send usage data"{{if .Pressed}} autofocus{{end}}><span class="field-switch-track" aria-hidden="true"></span></button>
+      <span><strong>Send usage data</strong><br><small class="muted">Off unless you turn it on. It helps us see what people use.</small></span>
+    </form>
+    <hr class="hr">
+    <div class="pair">
+      <div>
+        <h2 class="card-title">What is sent, once a week</h2>
+        <ul><li>The version of Formward</li><li>How many forms and messages there are</li><li>Which features are on</li></ul>
+      </div>
+      <div>
+        <h2 class="card-title">Never sent</h2>
+        <ul><li>What is in a message</li><li>Names, email and IP addresses</li><li>The address of your server</li></ul>
+        <p class="muted">We see the internet address it comes from, as with every request, and don’t keep it.</p>
+      </div>
+    </div>
+    {{if .On}}
+    <hr class="hr">
+    {{with .Sent}}<span class="muted">last sent, {{$.SentOn}}</span>
+    {{template "code" (dict "Text" . "Wrap" true "Still" true)}}{{end}}
+    {{with .Says}}<p class="muted">{{.}}</p>{{end}}
+    {{end}}
+  </div>
+</div>
+{{end}}

@@ -155,6 +155,7 @@ var judgedPlaces = map[string]string{
 	"internal/usage New: At":                                  "goes on: the secret of a day is thrown away",
 	"internal/usage Counter.add: Go":                          "goes on: the count of what was done already",
 	"internal/hosted Limits.Arrived: Go":                      "goes on: a note about a message that was let in",
+	"internal/weekly Sender.Start: Whenever":                  "goes on: of an install, which nobody suspends",
 }
 
 // TestEveryPlaceThatStartsWorkIsJudged: a new one fails here until somebody says what it does for an organization
