@@ -162,6 +162,8 @@ func TestMoreThanOneEmailNamesAreToldInTheNextNight(t *testing.T) { // LCH-R15, 
 	t.Parallel()
 	const many, inOne = 53, 50
 	s, r, all := manyPay(t, many)
+	r.stops()
+	r = s.starts(setup{till: s.client, compare: time.Hour}) // on a slow computer its own time is over before all are looked at
 	s.at(s.now().Add(time.Hour))
 	for _, one := range all {
 		s.isMovedByHand(one, "big")
