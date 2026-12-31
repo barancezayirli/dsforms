@@ -47,9 +47,9 @@ The spam filter judges what comes in by itself, and says of each message it held
 You can add rules that block or allow.
 	test TestEachRoleMayDoWhatTheTableSays
 For the service as a whole we look at numbers, such as how much of a form's mail is held.
-	waits T66 the numbers of who misuses it
+	test TestSomebodyIsNamedFromSoManyOn
 **Formward never suspends anybody by itself:** we do, after looking at what happened.
-	waits T66 suspending is something that is done on purpose, with a reason
+	test TestNothingSuspendsByItself
 	promise somebody looks first, also when an agent does it for us
 **Write to {{.Contact}}** with the address of the form or the page and what is wrong with it.
 	setting CONTACT_EMAIL

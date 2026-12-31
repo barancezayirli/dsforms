@@ -203,3 +203,25 @@ func TestEveryPlaceThatStartsWorkIsJudged(t *testing.T) { // LCH-R14, design E6 
 		}
 	}
 }
+
+// TestNothingSuspendsByItself, as the rules of acceptable use say: a command does it and a tool of the owner's agent, each
+// because somebody asked for it.
+func TestNothingSuspendsByItself(t *testing.T) { // LCH-R3, LCH-R11
+	t.Parallel()
+	var got []string
+	for file, f := range everyFile(t) {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Suspend" {
+				got = append(got, file)
+			}
+			return true
+		})
+	}
+	slices.Sort(got)
+	if want := []string{"internal/cli/hosted.go", "internal/ownermcp/stop.go"}; !slices.Equal(got, want) {
+		t.Errorf("LCH-R3 an organization is suspended in %q, want %q alone", got, want)
+	}
+}
