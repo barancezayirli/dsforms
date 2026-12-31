@@ -152,8 +152,8 @@ func (c *Counter) drain() {
 // post sends one event. Its error is words of ours alone: it names no setting, nobody, and nothing
 // that was answered. The errors of net and net/http repeat all of that, so reach.Reason words them.
 func (c *Counter) post(e event) error {
-	properties := map[string]string{"__deviceId": e.number}
-	for _, all := range []map[string]string{{"__path": e.page, "__referrer": e.from, "plan": e.plan}, e.more} {
+	properties := map[string]string{}
+	for _, all := range []map[string]string{{"__deviceId": e.number, "__path": e.page, "__referrer": e.from, "plan": e.plan}, e.more} {
 		for key, value := range all {
 			if value != "" {
 				properties[key] = value
@@ -196,7 +196,8 @@ func (c *Counter) post(e event) error {
 	if json.Unmarshal(answer, &took) != nil {
 		return errors.New("OpenPanel answered 200, but not as it does to what it takes")
 	}
-	if took.Number != e.number {
+	// Of an event without a number it may say what it likes.
+	if e.number != "" && took.Number != e.number {
 		return errors.New("OpenPanel did not use the visitor's number")
 	}
 	return nil

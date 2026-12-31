@@ -16,7 +16,7 @@ import (
 var usageDataTo = weekly.Address
 
 // sendsUsageData has an install look by the hour whether its usage data is to go. It is called by main alone, for an
-// install. by is how the address is reached: main gives none.
+// install. by is how the address is reached: main's is open, and takes the proxy of the environment.
 func sendsUsageData(s *store.Store, cfg config.Config, work *underway.Work, by reach.Guard) {
 	weekly.New(weekly.Options{Address: usageDataTo, Version: version, Also: usageFeatures(cfg), Data: s, Work: work, Now: time.Now, Guard: by}).Start()
 }

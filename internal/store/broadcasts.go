@@ -370,23 +370,20 @@ func (s *Store) SettleDeliveries() error {
 // endWaitingEmails ends, in the database at path, which is not the one in
 // service, every email to a waitlist that is under way. Who was not sent one by
 // then is marked as given up.
-func endWaitingEmails(path string) (err error) {
-	db, _, err := dbconn.OpenFile(path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	// What a start would put right first: some of these are known to have gone.
-	if err := (&Store{db: db}).SettleDeliveries(); err != nil {
-		return err
-	}
-	if _, err := db.Exec("UPDATE deliveries SET status = '"+DeliveryStatusFailed+"', error = ?, updated_at = datetime('now') WHERE status = '"+DeliveryStatusPending+"'", ReasonRestored); err != nil {
-		return fmt.Errorf("end waiting deliveries: %w", err)
-	}
-	if _, err := db.Exec("UPDATE broadcasts SET status = ? WHERE status = ?", BroadcastStatusDone, BroadcastStatusSending); err != nil {
-		return fmt.Errorf("end waiting broadcasts: %w", err)
-	}
-	return nil
+func endWaitingEmails(path string) error {
+	return inStaged(path, func(db *sql.DB) error {
+		// What a start would put right first: some of these are known to have gone.
+		if err := (&Store{db: db}).SettleDeliveries(); err != nil {
+			return err
+		}
+		if _, err := db.Exec("UPDATE deliveries SET status = '"+DeliveryStatusFailed+"', error = ?, updated_at = datetime('now') WHERE status = '"+DeliveryStatusPending+"'", ReasonRestored); err != nil {
+			return fmt.Errorf("end waiting deliveries: %w", err)
+		}
+		if _, err := db.Exec("UPDATE broadcasts SET status = ? WHERE status = ?", BroadcastStatusDone, BroadcastStatusSending); err != nil {
+			return fmt.Errorf("end waiting broadcasts: %w", err)
+		}
+		return nil
+	})
 }
 
 // MarkDeliverySent marks a delivery as sent.

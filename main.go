@@ -239,7 +239,7 @@ func main() {
 	}
 
 	// Sends nothing unless its owner turned it on.
-	sendsUsageData(s, cfg, work, reach.Guard{})
+	sendsUsageData(s, cfg, work, reach.Guard{Open: true})
 
 	r := routes(serverDeps{
 		store:      s,

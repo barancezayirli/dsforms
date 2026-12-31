@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -39,4 +41,15 @@ func (s *Store) CopyFrom(path string) error {
 		}
 		return nil
 	})
+}
+
+// inStaged opens the database at path, which is not the one in service, as the program opens its data, for what is
+// ended in it before it is put in place. (inCopy opens a copy as it is, for what is said of it.)
+func inStaged(path string, does func(*sql.DB) error) (err error) {
+	db, _, err := dbconn.OpenFile(path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	return does(db)
 }

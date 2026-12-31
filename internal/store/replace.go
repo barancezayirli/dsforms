@@ -173,36 +173,33 @@ func (r Restoring) CopyFrom(path string) error {
 // owesNothing notes, in the database at path, which is not the one in service, that nothing
 // that was still to be sent is sent: a copy does not know what went out since. What waits or
 // is held keeps that it was not told of, and is told of when somebody lets it in, as ever.
-func owesNothing(path string) (err error) {
+func owesNothing(path string) error {
 	if err := endWaitingEmails(path); err != nil {
 		return err
 	}
 	if err := endWaitingRuns(path); err != nil {
 		return err
 	}
-	db, _, err := dbconn.OpenFile(path)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	for _, one := range []struct {
-		query string
-		args  []any
-	}{
-		{"UPDATE submissions SET send_tries = 0, sending_until = '', chat_tries = 0, chat_until = '', " +
-			"notified = CASE WHEN is_held = ? THEN 1 ELSE notified END, " +
-			"chat_notice = CASE WHEN chat_notice <> ? THEN chat_notice WHEN is_held = ? THEN ? ELSE 0 END",
-			[]any{stateInbox, chatOwed, stateInbox, chatTold}},
-		{"UPDATE waitlist_entries SET confirm_owed = 0, send_tries = 0, sending_until = ''", nil},
-		// What came in before is news to nobody.
-		{"UPDATE forms SET came_in = ''", nil},
-		{"UPDATE waitlists SET came_in = ''", nil},
-	} {
-		if _, err := db.Exec(one.query, one.args...); err != nil {
-			return fmt.Errorf("owe nothing: %w", err)
+	return inStaged(path, func(db *sql.DB) error {
+		for _, one := range []struct {
+			query string
+			args  []any
+		}{
+			{"UPDATE submissions SET send_tries = 0, sending_until = '', chat_tries = 0, chat_until = '', " +
+				"notified = CASE WHEN is_held = ? THEN 1 ELSE notified END, " +
+				"chat_notice = CASE WHEN chat_notice <> ? THEN chat_notice WHEN is_held = ? THEN ? ELSE 0 END",
+				[]any{stateInbox, chatOwed, stateInbox, chatTold}},
+			{"UPDATE waitlist_entries SET confirm_owed = 0, send_tries = 0, sending_until = ''", nil},
+			// What came in before is news to nobody.
+			{"UPDATE forms SET came_in = ''", nil},
+			{"UPDATE waitlists SET came_in = ''", nil},
+		} {
+			if _, err := db.Exec(one.query, one.args...); err != nil {
+				return fmt.Errorf("owe nothing: %w", err)
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // Named is a form or a waitlist by its id.

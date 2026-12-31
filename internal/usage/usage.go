@@ -152,6 +152,10 @@ func (c *Counter) NumberOf(v Visitor) string {
 // standIn is the browser that every step names: OpenPanel throws the number of a program away.
 const standIn = "Mozilla/5 (X11; Linux x86_64) Chrome/1"
 
+// asAServer is what the report of an install names in its place. OpenPanel takes it for a server: it keeps the event,
+// and counts no visitor, no session and no profile for it.
+const asAServer = "formward/1.0"
+
 // Step is a step of whoever has this number. "" is somebody who isn't counted. plan is "" where the step
 // is about none.
 func (c *Counter) Step(step, number, plan string) {
@@ -161,8 +165,8 @@ func (c *Counter) Step(step, number, plan string) {
 	c.add(event{name: step, number: number, browser: standIn, plan: plan})
 }
 
-// Install is the report of an install, which goes with a number that nobody had before and nobody has again: whose it is, isn't
-// known here. Reports have a small share of the queue for themselves, so that however many come, there is room for visits and steps.
+// Install is the report of an install, which goes without a number, as an event of nobody: whose it is, isn't known here, and two
+// of one install are not known to be of one. Reports have a small share of the queue for themselves, so that however many come, there is room for visits and steps.
 // taken is false where that share is full. A nil Counter takes each, and tells nobody.
 func (c *Counter) Install(r weekly.Report) (taken bool) {
 	if c == nil {
@@ -172,7 +176,7 @@ func (c *Counter) Install(r weekly.Report) (taken bool) {
 	for i, one := range r.Features {
 		features[i] = string(one)
 	}
-	return c.add(event{name: InstallReport, number: rand.Text(), browser: standIn, more: map[string]string{
+	return c.add(event{name: InstallReport, browser: asAServer, more: map[string]string{
 		"version": r.Version, "forms": strconv.FormatInt(r.Forms, 10), "messages": strconv.FormatInt(r.Messages, 10),
 		"features": strings.Join(features, ",")}})
 }

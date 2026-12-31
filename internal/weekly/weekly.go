@@ -5,16 +5,20 @@ package weekly
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -208,19 +212,28 @@ const (
 	Unknown Outcome = "not known" // it left, or may have, and nobody knows whether it arrived. Sent is that one
 )
 
-// How long it is until the next one: after one that was taken, and after any other. ahead is how far in the future
-// the last one may seem to be, the clock set back since, before the next goes all the same.
+// How long it is until the next one: after one that was taken, and after any other. The looks are an hour apart, so
+// afterOther is an hour short of the day within which the next try comes. ahead is how far in the future the last one
+// may seem to be, the clock set back since, before the next goes all the same.
 const (
 	afterTaken = 7 * 24 * time.Hour
-	afterOther = 24 * time.Hour
+	afterOther = 23 * time.Hour
 	ahead      = 14 * 24 * time.Hour
 )
 
+// released is a day before there was a release that sends. A clock that says an earlier one is wrong: many a small
+// computer begins in 1970 until the network tells it the time.
+var released = time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC)
+
 // Due says whether a report is to go now: at once where none went since it was turned on, a week after one that was
-// taken, and a day after any other. A clock that was set back doesn't keep one away for longer than two weeks.
+// taken, and a day after any other. A clock that was set back doesn't keep one away for longer than two weeks, and
+// by one that is from before this release none goes.
 func (s State) Due(now time.Time) bool {
-	if !s.On || s.Tried.IsZero() {
-		return s.On
+	switch {
+	case !s.On || now.Before(released):
+		return false
+	case s.Tried.IsZero():
+		return true
 	}
 	wait := afterOther
 	// One that began and never ended has nothing as late as it that was taken.
@@ -291,8 +304,7 @@ func (s *Sender) Look() {
 	if !is.Due(now) {
 		return
 	}
-	// The turn is noted before the report goes, so that two programs don't both send one, and so that
-	// one that may have arrived is not sent again soon.
+	// The turn is noted before anything else, so that two programs don't both send one.
 	turn, err := s.o.Data.TakeWeekly(now)
 	if err != nil {
 		log.Printf("usage data: %v", err)
@@ -308,13 +320,27 @@ func (s *Sender) Look() {
 	}
 	r.Version, r.Features = s.o.Version, append(r.Features, s.o.Also...)
 	body := r.Body()
-	if err := s.post(body); err != nil {
+	// The report is kept before it goes: one that may have arrived is then there to be shown, whatever happens next.
+	goes, err := s.o.Data.GoesWeekly(turn, body)
+	if err != nil {
 		log.Printf("usage data: not sent: %v", err)
 		s.failed(turn)
 		return
 	}
-	if err := s.o.Data.KeepWeekly(turn); err != nil {
-		log.Printf("usage data: sent, and not noted: %v", err)
+	if !goes {
+		return
+	}
+	left, why := s.post(turn, body)
+	switch {
+	case why == nil:
+		if err := s.o.Data.KeepWeekly(turn); err != nil {
+			log.Printf("usage data: sent, and not noted: %v", err)
+		}
+	case !left:
+		log.Printf("usage data: not sent: %v", why)
+		s.failed(turn)
+	default: // nothing is noted: what was kept says that nobody knows whether it arrived
+		log.Printf("usage data: not known to have arrived: %v", why)
 	}
 }
 
@@ -324,22 +350,57 @@ func (s *Sender) failed(turn string) {
 	}
 }
 
-// post sends one report. Only the answer 204 says that it was taken. The error is in words of ours alone.
-func (s *Sender) post(body string) error {
-	req, err := http.NewRequest(http.MethodPost, s.o.Address, strings.NewReader(body))
+// post sends the report of a turn. Only the answer 204 says that it was taken. left is false where no connection came
+// about, so that nothing of it left. The error is in words of ours alone, or is that of our own data.
+func (s *Sender) post(turn, body string) (left bool, why error) {
+	ctx, done := context.WithTimeout(context.Background(), atMost)
+	defer done()
+	defer s.o.Work.AtStop("usage data", done)() // a stop ends the request
+
+	// A connection can still be on its way when the request is over. It asks nothing any more, and notes nothing.
+	var held sync.Mutex
+	var over bool
+	var refused error
+	ctx = reach.Before(ctx, func() error {
+		held.Lock()
+		defer held.Unlock()
+		if over || ctx.Err() != nil {
+			return context.Canceled
+		}
+		goes, err := s.o.Data.GoesWeekly(turn, body)
+		if err != nil {
+			refused = err
+			return err
+		}
+		if !goes {
+			refused = errors.New("it was turned off")
+			return refused
+		}
+		return nil
+	})
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.o.Address, strings.NewReader(body))
 	if err != nil {
-		return errors.New(reach.Reason(err))
+		return false, errors.New(reach.Reason(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Formward") // the usual one says what the install was built with
-	res, err := s.client.Do(req)
+	res, err := s.client.Do(req)             // whose words name the address: none of them are passed on
+	held.Lock()
+	defer held.Unlock()
+	over = true
 	if err != nil {
-		return errors.New(reach.Reason(err))
+		if refused != nil {
+			return false, refused
+		}
+		return connected.Load(), errors.New(reach.Reason(err))
 	}
 	// Nothing of an answer is read.
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("the service answered %d", res.StatusCode)
+		return true, fmt.Errorf("the service answered %d", res.StatusCode)
 	}
-	return nil
+	return true, nil
 }

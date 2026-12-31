@@ -187,6 +187,20 @@ on `events`, `sessions`, `cohort_events_mv`, `profile_event_summary_mv`,
 `profiles`. This also removes anybody who shared that number. Its copies and logs keep it
 until they are gone.
 
+### Reports of installs
+
+A Formward on somebody's own server whose owner turned its
+[usage data](configuration.md#usage-data) on reports once a week to
+`/usage/weekly` of the service. With OpenPanel set up, each report is one event,
+`install_report`, with the version, the two numbers and the features. It has no
+visitor's number, so it is found among the events and not among the visitors or
+profiles.
+
+The web server in front of the service sees the address that each request comes
+from. Have its logs keep an address no longer than `KEEP_LOGS_DAYS`, which the
+page about privacy says, and write none for `/usage/weekly`: that page says that
+the address of a report is not kept.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the
