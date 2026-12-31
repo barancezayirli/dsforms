@@ -1,0 +1,26 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "Delete a form")}}
+
+<div class="stack">
+  {{range .Rows}}
+  <div class="card">
+    <div class="split">
+      {{template "person" (dict "Plain" true "Name" .Name "Email" .Says)}}
+      <form method="POST" action="{{$.Root}}/admin/forms/{{.ID}}/delete"
+            data-confirm-title="{{.Title}}" data-confirm="{{.Question}}">
+        <input type="hidden" name="ask" value="first" data-ask>
+        <button class="btn btn-danger" type="submit" aria-label="{{.Yes}} {{isolate .Name}}">
+          <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>{{.Yes}}
+        </button>
+      </form>
+    </div>
+  </div>
+  {{else}}
+  <div class="card">
+    {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No forms")}}
+  </div>
+  {{end}}
+</div>
+{{end}}

@@ -113,6 +113,13 @@ func WithSuspended(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, suspendedKey{}, name)
 }
 
+// suspendedName is the name that WithSuspended gave the request, "" for one of an organization that is
+// open.
+func suspendedName(r *http.Request) string {
+	name, _ := r.Context().Value(suspendedKey{}).(string)
+	return name
+}
+
 // Switching is where somebody can go from the organization they are in.
 type Switching interface {
 	// Places is the organizations of the person and the invites that wait for them.
@@ -307,7 +314,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 	}
 
 	// What else the pages of an organization have leads to what is closed while it is suspended.
-	if name, _ := r.Context().Value(suspendedKey{}).(string); name != "" {
+	if name := suspendedName(r); name != "" {
 		data.ByItself, data.Shut = true, name
 		return data
 	}

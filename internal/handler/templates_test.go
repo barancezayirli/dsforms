@@ -203,7 +203,9 @@ func populatedPageDataAt(root string) map[string]any {
 			Lines: []giftLine{{Name: "Elif", Under: "elif@example.com", When: "Dec 17, 16:28", Tags: []giftTag{{Text: "page"}, {Text: emailFailed, Warning: true}}, Why: "w", Again: "m1"}}},
 		"organization.html":     OrganizationData{PageData: shell, Name: "Acme", You: "You are a member.", Owners: []string{"ben@example.com"}, Role: "r"},
 		"organization_new.html": NewOrganizationData{PageData: shell, Typed: "t"},
-		"branding.html":         brandingData{PageData: shell, SettingsHead: SettingsHead{Name: "Acme", You: "You are an admin."}, Organization: true, On: true},
+		"suspended_forms.html": suspendedFormsData{PageData: shell, Rows: []suspendedForm{
+			{ID: "f1", Name: "Contact", Says: "3 messages", Title: "Delete Contact?", Question: "Its 3 submissions go with it.", Yes: "Delete form"}}},
+		"branding.html": brandingData{PageData: shell, SettingsHead: SettingsHead{Name: "Acme", You: "You are an admin."}, Organization: true, On: true},
 		"members.html": MembersData{PageData: shell, Name: "Acme", Facts: []RoleFact{{Role: "Owner", Can: "c"}},
 			Rows:    []PersonRow{{ID: "u1", Email: "ben@example.com", Roles: []Option{{Value: "admin", Label: "Admin", Picked: true}}, Remove: true}},
 			Waiting: []InviteRow{{ID: "i1", Email: "eve@example.com", Says: "s", Forms: true}}},
@@ -396,6 +398,7 @@ var pageMarkers = map[string][]string{
 	"organization.html":      {"ben@example.com"},
 	"branding.html":          {`action="/admin/settings/branding"`, `aria-checked="true"`},
 	"organization_new.html":  {"New organization"},
+	"suspended_forms.html":   {`action="/admin/forms/f1/delete"`, "Contact", "3 messages", "Delete form"},
 	"members.html":           {"/admin/members/invites/i1/again", "Invites waiting"},
 	"members_invite.html":    {"name@example.com"},
 	"ask.html":               {`action="/admin/members/u1/remove"`, "Cancel"},

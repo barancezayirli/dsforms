@@ -679,6 +679,7 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.TakeAll).Get("/admin/organization/data/file", o.file)
 			may(roles.DeleteOrganization).Get("/admin/organization/delete", o.question)
 			may(roles.DeleteOrganization).Post("/admin/organization/delete", o.delete)
+			may(roles.Forms).Get("/admin/organization/forms", adminHandler.SuspendedForms)
 			may(roles.Read).Get("/admin/organizations/new", o.newPage)
 			may(roles.Read).Post("/admin/organizations/new", o.create)
 			may(roles.People).Get("/admin/members", o.members)

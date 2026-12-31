@@ -273,21 +273,31 @@ func (h *AdminHandler) basics(r *http.Request, data *formEditData) {
 		data.unsay(data.AsksYes)
 		data.Degraded = data.Degraded || degraded
 	}
-	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{id}))
-	switch {
-	case err != nil:
-		log.Printf("form settings: count %s: %v", id, err)
-		data.Degraded = true
-	case len(stats) == 1:
-		data.Count = figure(stats[0].Received + stats[0].Held)
+	degraded = h.countGoing(access.OnlyForms([]string{id}), data)
+	data.Degraded = data.Degraded || degraded
+}
+
+// countGoing puts into each form what goes with it when it is deleted, in two questions for however many
+// forms there are. It says whether a number could not be read, which then stays unknown.
+func (h *AdminHandler) countGoing(scope access.FormScope, all ...*formEditData) (degraded bool) {
+	stats, err := h.Store.PerFormStats(scope)
+	degraded = logged("forms: count what goes with them", err)
+	byForm := make(map[string]store.FormStats, len(stats))
+	for _, one := range stats {
+		byForm[one.FormID] = one
 	}
-	days, err := h.Store.Waiting(access.OnlyForms([]string{id}))
-	if err != nil {
+	days, waitErr := h.Store.Waiting(scope)
+	if logged("forms: what waits for them", waitErr) {
+		degraded = true
+	}
+	for _, d := range all {
 		// No number stands there without those that wait.
-		log.Printf("form settings: waiting for %s: %v", id, err)
-		data.Count, data.Degraded = unknownFigure, true
+		if st, ok := byForm[d.Form.ID]; ok && waitErr == nil {
+			d.Count = figure(st.Received + st.Held)
+		}
+		d.Waiting = waitingOf(days, d.Form.ID, "")
 	}
-	data.Waiting = waitingOf(days, id, "")
+	return degraded
 }
 
 // connect adds what the page of the code says: the fields that the code has, and whether

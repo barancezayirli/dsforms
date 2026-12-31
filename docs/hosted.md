@@ -328,8 +328,10 @@ While it is suspended:
   waitlist goes on working.
 - Anybody who opens one of its pages is told that it is suspended. An owner is offered
   "Write to us" (`CONTACT_EMAIL`), "Export everything" and "Delete organization";
-  anybody else reads which owner to ask. Members can still leave it, and everybody
-  keeps their account and their other organizations.
+  anybody else reads which owner to ask. Owners and admins are also offered "Delete a
+  form": a list of the forms, from which single ones are deleted with their messages.
+  Everybody but its only owner can leave it, and everybody keeps their account and
+  their other organizations.
 - Its tokens and connected apps are refused, and no app can be connected. None is
   ended: they work again once it is open.
 - Nothing runs for it: no step after a message, no email to a waitlist, no notice of a
