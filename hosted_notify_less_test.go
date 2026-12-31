@@ -14,7 +14,10 @@ import (
 // hosted_notify_end_test.go. The count is in internal/service/notice_asking_test.go, and each sentence
 // in internal/handler/consent_test.go.
 
-const askedNoMore = stranger + " said no to these emails, and we asked three times since. It is not asked again."
+const (
+	askedNoMore = stranger + " said no to these emails, and we asked three times since. It is not asked again."
+	theLastLink = weSent + " It is not asked again after this." // while it is out
+)
 
 // saysOfAsking fails unless both pages that name the address of a form's first step say this of it, and
 // have this button that sends a link and no other, or none where it is "".
@@ -61,15 +64,15 @@ func TestAfterANoAnAddressIsAskedOnceADayAndThreeTimes(t *testing.T) { // LCH-R1
 		}
 		went(when, before)
 	}
-	waits := func() string {
-		return saidNo + " You can ask again on " + date.WithTime(w.now().Add(24*time.Hour)) + "."
+	askAgain := func() string {
+		return " You can ask again on " + date.WithTime(w.now().Add(24*time.Hour)) + "."
 	}
 
 	after := w.honest(func() answer { return ada.press(open["the step's page"], sendLink, nil) }, ada)
 	asSaid(t, "LCH-AC18", "the first press", notices(after), "We sent a link to "+stranger+".")
 	went("after the first press", 1)
-	first := waits()
-	w.saysOfAsking("while the first link is out", ada, "quotes", weSent, "")
+	first := saidNo + askAgain()
+	w.saysOfAsking("while the first link is out", ada, "quotes", weSent+askAgain(), "")
 	passes(time.Hour)
 	sendsNone("an hour later", first)
 
@@ -87,14 +90,15 @@ func TestAfterANoAnAddressIsAskedOnceADayAndThreeTimes(t *testing.T) { // LCH-R1
 	w.saysOfAsking("a day after the first link", ada, "quotes", saidNo, sendLink)
 
 	asSaid(t, "LCH-AC18", "the second press", notices(w.asksAgain(ada, "quotes", sendLink)), "We sent a link to "+stranger+".")
-	w.saysOfAsking("while the second link is out", ada, "quotes", weSent, "")
-	sendsNone("right after the second link", waits())
+	w.saysOfAsking("while the second link is out", ada, "quotes", weSent+askAgain(), "")
+	sendsNone("right after the second link", saidNo+askAgain())
 	passes(24 * time.Hour)
 	w.saysOfAsking("a day after the second link", ada, "quotes", weSent, sendAgain)
+	notSaid(t, "LCH-AC18", "the settings a day after the second link", w.settings(ada, "quotes").reads(), "You can ask again", "not asked again")
 	asSaid(t, "LCH-AC18", "the third press", notices(w.asksAgain(ada, "quotes", sendAgain)), "We sent a link to "+stranger+".")
 	went("after the third press", 3)
 
-	w.saysOfAsking("while the third link is out", ada, "quotes", weSent, "")
+	w.saysOfAsking("while the third link is out", ada, "quotes", theLastLink, "")
 	sendsNone("while the third link is out", askedNoMore)
 	passes(8 * 24 * time.Hour)
 	w.saysOfAsking("once the third link is too old", ada, "quotes", askedNoMore, "")
@@ -121,7 +125,7 @@ func TestAYesToTheThirdLinkIsAYes(t *testing.T) { // LCH-R19, LCH-AC18
 		ada = w.as(w.ada, w.acme)
 		w.asksAgain(ada, "quotes", button)
 	}
-	w.saysOfAsking("while the third link is out", ada, "quotes", weSent, "")
+	w.saysOfAsking("while the third link is out", ada, "quotes", theLastLink, "")
 	w.saysYes(w.link(stranger, w.to(stranger)))
 	w.saysOfNo("after the yes", ada, "quotes", false)
 	w.ends(link)
