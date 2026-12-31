@@ -66,7 +66,7 @@ test('LCH-R12: the reason changed while the page was open, and it is asked again
   await says(page, 'The reason was changed while this page was open. Read it again before you decide.');
   await says(page, 'It sent spam again.');
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
   await expect(page.getByText('The reason was changed'), 'it is seen at once').toBeInViewport({ ratio: 1 });
   await expectAccessible(page);
   await deletesIt(page);
