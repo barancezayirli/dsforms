@@ -179,7 +179,7 @@ Builder: adapter-builder · strict review
 - [x] LCH-AC14
 
 ### T68 · Deleting needs a person
-Status: to-do
+Status: done
 Covers: LCH-R12, LCH-AC12
 Depends on: T66
 Touches: internal/ownermcp, internal/service (removing, deleting), internal/hosted
@@ -192,10 +192,10 @@ Builder: adapter-builder · strict review
 - LCH-R12: the customer's email with the reason; the log → one; the number stays, the name does not
 
 #### Criteria
-- [ ] LCH-AC12
+- [x] LCH-AC12
 
 ### T69 · What people do, to OpenPanel
-Status: to-do
+Status: done
 Covers: LCH-R6, LCH-R7, LCH-AC7
 Depends on: T60, T61
 Touches: internal/usage (new), internal/hosted, internal/website, internal/config, docs/hosted.md
@@ -214,7 +214,7 @@ Builder: adapter-builder · strict review
 - LCH-R6: OpenPanel says 200 with plain text, or that the number was not used → no error; said in the log
 
 #### Criteria
-- [ ] LCH-AC7
+- [x] LCH-AC7
 
 ### T70 · Usage data of an install
 Status: to-do

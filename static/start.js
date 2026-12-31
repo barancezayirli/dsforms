@@ -348,7 +348,8 @@
     var reason = (field.getAttribute('aria-describedby') || '').split(/\s+/)
       .map(function (id) { return document.getElementById(id); })
       .filter(function (el) { return el && el.getClientRects().length && el.textContent.trim(); })[0];
-    if (reason) reason.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    // The field first: a reason that stands above it would else leave it outside at the bottom.
+    if (reason) [field, reason].forEach(function (el) { el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); });
   }
   // After the page's own autofocus, which is done before the first frame that follows. Whoever
   // has moved on by themselves by then, as on a slow connection, stays where they are.

@@ -28,7 +28,7 @@ func someValues() Values {
 			{"Made-up Payments", "Thirdland", "taking payments", false},
 		},
 		NoticeDays: 101, BackupDays: 102, LogDays: 103, VisitDays: 104, TriesAgainDays: 105, UnpaidEndsDays: 106,
-		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111, QuestionHours: 112, UsedLinkMinutes: 113, MarkDays: 114,
+		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111, QuestionHours: 112, UsedLinkMinutes: 113, MarkDays: 114, LetterDays: 115,
 	}
 }
 

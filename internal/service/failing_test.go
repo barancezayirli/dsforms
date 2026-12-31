@@ -50,6 +50,7 @@ type filled struct {
 	announced, announcing service.Announcement
 	email                 service.MonthOf // one that is counted
 	checkedOmar           access.User     // as his password lets him in
+	question, toKeep      string          // the ids of two open questions of deletions
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -112,6 +113,19 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.NotePayment(f.id, f.sending.Since, []string{f.ada.ID}))
 	_, err = w.ClaimPayment(f.sending, noon.Add(time.Hour), 2)
 	w.must(err)
+	for id, asked := range map[*string][2]string{&f.question: {service.AskOrganization, f.id}, &f.toKeep: {service.AskAccount, f.mia.ID}} {
+		q, err := w.AskDeletion(asked[0], asked[1], "Made up.", service.By{Person: f.ada.ID})
+		w.must(err)
+		*id = q.ID
+	}
+	// An email of a deletion that waits, and a question that nobody answered in its time.
+	for _, statement := range []string{
+		"INSERT INTO deletion_letters (asked, user_id, email, name, reason, at) VALUES ('" + f.question + "', 'gone', 'gone@x.example', 'Gone', 'Made up.', '2027-03-01 00:00:00')",
+		"INSERT INTO deletions_asked (id, what, about, reason, person, asked_at, until) VALUES ('old', 'account', 'gone', 'Made up.', 'ben', '2000-01-01 00:00:00', '2000-01-02 00:00:00')",
+	} {
+		_, err = w.DB().Exec(statement)
+		w.must(err)
+	}
 	_, err = w.DB().Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
 		"VALUES (?, 'sub_1', 1, 'in_1', 0, 0, '', 'card', 'visa', '4242')", f.id)
 	w.must(err)
@@ -258,6 +272,9 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Suspended":                    func(f *filled) error { return second(f.Suspended(f.id)) },
 		"ServiceOwner":                 func(f *filled) error { return third(f.ServiceOwner("ada@x.example")) },
 		"OrganizationThere":            func(f *filled) error { return second(f.OrganizationThere(f.id)) },
+		"AccountThere":                 func(f *filled) error { return second(f.AccountThere(f.ada.ID)) },
+		"Question":                     func(f *filled) error { return second(f.Question(f.question)) },
+		"LettersOfDeletions":           func(f *filled) error { return second(f.LettersOfDeletions()) },
 		"FindOrganizations":            func(f *filled) error { _, _, _, err := f.FindOrganizations("box", ""); return err },
 		"FindOrganizations, after one": func(f *filled) error { _, _, _, err := f.FindOrganizations("", f.id); return err },
 		"FindAccounts":                 func(f *filled) error { _, _, _, err := f.FindAccounts("ada", ""); return err },
@@ -324,6 +341,15 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SetLimits": func(f *filled) error {
 			return f.SetLimits(service.Exception{Organization: f.id, Why: "a friend", Exception: plan.Exception{Change: planForms(3), LastDay: noon.AddDate(0, 0, 9)}}, service.By{}, "set limits")
 		},
+		"AskDeletion": func(f *filled) error {
+			return second(f.AskDeletion(service.AskAccount, f.ada.ID, "Made up.", service.By{Person: f.omar.ID, Agent: "agent"}))
+		},
+		"KeepAsked": func(f *filled) error { return f.KeepAsked(f.toKeep, service.By{Person: f.ada.ID}) },
+		"DeleteAsked": func(f *filled) error {
+			return f.DeleteAsked(f.question, service.Asked{Reason: "Made up."}.ReasonMark(), service.By{Person: f.ada.ID})
+		},
+		"LetterSent":       func(f *filled) error { return f.LetterSent(service.Letter{Asked: f.question, UserID: "gone"}) },
+		"LetGoOfQuestions": func(f *filled) error { return f.LetGoOfQuestions() },
 		"CountFailedStep":  func(f *filled) error { return f.CountFailedStep(f.id, "refuses@x.example") },
 		"CountRefused":     func(f *filled) error { return f.CountRefused(f.id, "refuses@x.example") },
 		"LetGoOfDays":      func(f *filled) error { return f.LetGoOfDays() },

@@ -158,6 +158,19 @@ export const pushedSideways = (part: Locator) =>
       })
       .map((e) => `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}"> ${e.scrollWidth} in ${e.clientWidth}`), slides);
 
+/** The buttons at the foot of the cards that run out of the room their card has, or lie on each other. */
+export const buttonsOutOfCard = (page: Page) =>
+  page.locator('.card-actions').evaluateAll((rows) =>
+    rows.filter((row) => row.checkVisibility()).flatMap((row) => {
+      const card = row.closest('.card')!;
+      const [edge, style] = [card.getBoundingClientRect(), getComputedStyle(card)];
+      const [left, right] = [edge.left + parseFloat(style.paddingLeft), edge.right - parseFloat(style.paddingRight)];
+      const all = [...row.children].filter((b) => b.checkVisibility()).map((b) => ({ name: b.textContent!.trim() || b.getAttribute('aria-label'), box: b.getBoundingClientRect(), needs: b.scrollWidth - b.clientWidth }));
+      const out = all.filter(({ box, needs }) => box.left < left - 1 || box.right > right + 1 || needs > 1).map(({ name, box, needs }) => `"${name}" from ${Math.round(box.left)} to ${Math.round(box.right)}, in ${Math.round(left)} to ${Math.round(right)}, with ${needs} px more in it`);
+      const over = all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1 && a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1).map((b) => `"${a.name}" lies on "${b.name}"`));
+      return [...out, ...over];
+    }));
+
 /** The words of a part of the page that stick out of the cell, card, button, tag or notice they stand in. */
 export const stickOut = (part: Locator) =>
   part.evaluate((el) => {

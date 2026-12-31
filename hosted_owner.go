@@ -158,6 +158,9 @@ func (h *hosting) mountOwner(r chi.Router, never http.HandlerFunc) {
 	disconnect := form(h.signIns.Base.DisconnectAgent(h.main.Agents.RevokeOAuthGrant))
 	at.Handle("/service/apps/{id}/disconnect", owned(ofTheOwner(disconnect), http.MethodPost))
 
+	deletion := form(h.accounts.Deletion(h.behind, never))
+	at.Handle("/service/deletions/{id}", owned(ofTheOwner(deletion), http.MethodGet, http.MethodHead, http.MethodPost))
+
 	at.Handle("/service/mcp", owned(h.ownersAgent(never)))
 
 	h.work.Every("sweep of agents", cleanOwnersEvery, func() {
@@ -178,7 +181,7 @@ func (h *hosting) ownersAgent(never http.HandlerFunc) http.Handler {
 		clock = time.Now
 	}
 	agents := h.main.Agents
-	tools := ownermcp.New(h.main, version, clock).Handler()
+	tools := ownermcp.New(h.main, version, clock, oauth.Issuer(h.cfg.BaseURL)+ownersPath+"/deletions/").Handler()
 	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
 	guard.StartCleanup(h.work, 30*time.Minute, 30*time.Minute)
 	signsInAt := oauth.Issuer(h.cfg.BaseURL) + oauth.PathResourceMetadata + ownersPath + oauth.PathMCP

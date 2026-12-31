@@ -31,3 +31,24 @@ export async function appThatAsks(url: string, client: string, { redirect = call
   });
   return { client, path: `${at}/oauth/authorize?${query}`, verifier };
 }
+
+/** The access of an app that a person has just let in, for the code with which their browser was sent back to it. */
+export async function fetchesAccess(url: string, { path, verifier }: Asks, code: string, at: '' | '/service' = ''): Promise<string> {
+  const asked = new URLSearchParams(path.split('?')[1]);
+  const answer = await fetch(`${url}${at}/oauth/token`, { method: 'POST', body: new URLSearchParams({
+    grant_type: 'authorization_code', code, client_id: asked.get('client_id')!, redirect_uri: asked.get('redirect_uri')!, code_verifier: verifier }) });
+  const said = await answer.text();
+  if (answer.status !== 200) throw new Error(`an app that fetches its access is answered ${answer.status}, not 200: ${said.slice(0, 500)}`);
+  return (JSON.parse(said) as { access_token: string }).access_token;
+}
+
+/** Has an agent use a tool, and gives what it answers. */
+export async function usesTool<T>(url: string, token: string, name: string, args: Record<string, unknown>, at: '' | '/service' = ''): Promise<T> {
+  const answer = await fetch(`${url}${at}/mcp`, { method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  const text = await answer.text();
+  const { result, error } = JSON.parse(text.includes('data: ') ? text.split('data: ')[1]! : text) as { result?: { isError?: boolean; structuredContent?: T }; error?: unknown };
+  if (!result || result.isError || error) throw new Error(`${name} is answered ${answer.status} ${text.slice(0, 500)}`);
+  return result.structuredContent!;
+}

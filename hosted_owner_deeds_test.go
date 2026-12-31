@@ -242,7 +242,7 @@ var aWord = regexp.MustCompile(`^[a-z][a-z_ ]{2,39}$`)
 func TestEveryUseOfAToolIsInTheLog(t *testing.T) { // LCH-R13, LCH-AC13, design E13
 	t.Parallel()
 	h := theService(t, withApps)
-	g, looks, stops := h.run(), h.runBy(h.ben, mayLook), h.runBy(h.ben, mayStop)
+	g, looks, stops := h.runBy(h.ben, mayLook, mayStop, mayAskToDelete), h.runBy(h.ben, mayLook), h.runBy(h.ben, mayStop)
 	names := map[string]string{} // of a tool, in the log
 	line := func(what string, by *ownersAgent, tool string, args map[string]any, about, end string) (agent string) {
 		t.Helper()
@@ -273,10 +273,10 @@ func TestEveryUseOfAToolIsInTheLog(t *testing.T) { // LCH-R13, LCH-AC13, design 
 		return ""
 	}
 	// In this order each deed is done.
-	for _, tool := range []string{"find_organizations", "find_accounts", "service_status", "look_for_misuse", "get_organization", "suspend_organization", "restore_organization", "set_limits"} {
+	for _, tool := range []string{"find_organizations", "find_accounts", "service_status", "look_for_misuse", "get_organization", "suspend_organization", "restore_organization", "set_limits", askTool} {
 		args := toolsOfTheOwner[tool].args(h)
 		agents[line("it worked", g, tool, args, about(tool), service.EndDone)] = true
-		without := map[string]*ownersAgent{mayLook: stops, mayStop: looks}[toolsOfTheOwner[tool].right]
+		without := map[string]*ownersAgent{mayLook: stops, mayStop: looks, mayAskToDelete: stops}[toolsOfTheOwner[tool].right]
 		if other := line("without the right", without, tool, args, about(tool), service.EndRefused); agents[other] {
 			t.Errorf("LCH-R13 two agents of the owner's stand in the log as one, %q", other)
 		}
@@ -311,7 +311,7 @@ func TestEveryUseOfAToolIsInTheLog(t *testing.T) { // LCH-R13, LCH-AC13, design 
 		t.Errorf("LCH-R13 one agent of the owner's stands in the log as %v", agents)
 	}
 	for _, one := range h.lines(0) {
-		for _, never := range []string{"zz", "@", "Acme", "evil", itsReason, "Runner", "week more", "asked for more"} {
+		for _, never := range []string{"zz", "@", "Acme", "evil", itsReason, "Runner", "week more", "asked for more", "by email", forTheOwner} {
 			if strings.Contains(one, never) {
 				t.Errorf("LCH-R13 the log has %q in %q, want ids and words of its own alone", never, one)
 			}
@@ -335,7 +335,7 @@ func TestEveryUseOfAToolIsInTheLog(t *testing.T) { // LCH-R13, LCH-AC13, design 
 func TestWithoutItsLineNothingIsDone(t *testing.T) { // LCH-R13, LCH-AC13, design E13
 	t.Parallel()
 	h := theService(t, withOwner)
-	g := h.run()
+	g := h.runBy(h.ben, mayLook, mayStop, mayAskToDelete)
 	g.works("while the log can be written,")
 	was, before := h.asItStands(), h.lines(0)
 	h.exec("CREATE TRIGGER zz_full BEFORE INSERT ON service_log BEGIN SELECT RAISE(ABORT, 'zz the disk is full'); END")

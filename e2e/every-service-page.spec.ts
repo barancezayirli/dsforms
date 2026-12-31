@@ -31,13 +31,23 @@ const answers: Record<string, string[]> = {
   '/self-hosting': ['web_selfhost.html'], '/pricing': ['web_pricing.html'], '/terms': ['web_legal.html'], '/privacy': ['web_legal.html'], '/privacy/dont-count': ['web_dontcount.html'], '/acceptable-use': ['web_legal.html'], '/data': ['web_legal.html'],
   '/robots.txt': [], '/sitemap.xml': [], // two files: hosted_website_test.go
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'], '/notify/end/{key}': ['account_state.html'],
-  '/service/oauth/authorize': ['service_approve.html'], ...Object.fromEntries(ofTheOwner.forAgents.map((route) => [route, []])),
+  '/service/oauth/authorize': ['service_approve.html'], '/service/deletions/{id}': ['service_delete.html'], ...Object.fromEntries(ofTheOwner.forAgents.map((route) => [route, []])),
 };
 
 /** Words that no state on the list can show, each with why. */
 const unseen: Record<string, string> = {
   'No invoices yet': 'the first payment has an invoice (PAY-D16): TestThreeKindsOfNothing asks for it',
   '· stopped': 'said only of an email that was on its way when the plan lost its emails: limits_mail_test.go',
+};
+
+/** Of the page of a deletion, what internal/hosted says and no state on the list comes to, each with who asks for it. */
+const unseenOfADeletion: Record<string, string> = {
+  'The rest of the month they paid for is not paid back.': 'suspended and paid for: hosted_owner_delete_test.go',
+  Owners: 'an organization with more than one: hosted_owner_delete_test.go',
+  'This account runs the service': 'whoever it is about runs the service since: hosted_owner_delete_changed_test.go',
+  'It is never deleted this way.': 'the same',
+  'need an owner first': 'the only owner of several: hosted_owner_delete_several_test.go',
+  'is their only owner. Somebody else has to become an owner of each, or the organizations are deleted first.': 'the same',
 };
 
 /** A template that both have is held to what it says on the service alone; pages.spec.ts holds the rest. */
@@ -55,6 +65,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'reset.html': { 'New password': 'a new password', 'The same password again': 'a new password' },
   'account_state.html': { Password: 'my password' },
   'service_approve.html': { 'Your password': 'my password' },
+  'service_delete.html': { 'Your password': 'my password' },
   'account.html': { Email: 'my email', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'invite.html': { Email: 'my email', Password: 'a new password' },
   'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
@@ -109,6 +120,12 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
         expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(["This can't be undone.", ...ofDeleting.after]));
         expect.soft(says.filter((one) => !ofDeleting.after.includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
       }
+      if (file === 'service_delete.html') {
+        const says = [...wordsOfTheService(ofTheOwner.sentences), ...titlesOfTheService(ofTheOwner.sentences)];
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['Nothing was deleted', 'Delete everything']));
+        expect.soft(says.filter((one) => !seen.includes(one) && !unseenOfADeletion[one]), 'words of a deletion in internal/hosted that no state on the list has').toEqual([]);
+        expect.soft(Object.keys(unseenOfADeletion).filter((one) => !says.includes(one)), 'on the list of what is not seen, and said nowhere').toEqual([]);
+      }
       if (file === 'ask.html') {
         const says = questionsOfTheService();
         expect.soft(says, 'the search finds the questions').toEqual(expect.arrayContaining(['Remove', 'Leave']));
@@ -147,7 +164,8 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| (?:hosted|website) \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'service.delete': 'T68 of phase 6', 'email.service': 'emails: internal/hosted/suspended_work_test.go, and T67 of phase 6 for the one of a deletion',
+  'service.delete.org-dark': 'service.delete.org in the dark, in which every state is looked at',
+  'email.service': 'emails: internal/hosted/suspended_work_test.go, and hosted_owner_deleted_test.go for the ones of a deletion',
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'settings.domain': 'phase 4',
@@ -160,7 +178,7 @@ const notHere: Record<string, string> = {
 function seenTitles(seen: string, file: string) {
   const ofAnInvite = ['Join', 'This invite is for someone else'];
   const ofAQuestion = ['Delete', 'Cancel the plan first']; // before an organization is deleted
-  const titles = titlesOfTheService();
+  const titles = titlesOfTheService((f) => !ofTheOwner.sentences(f)); // those of a deletion are of its own page
   expect.soft(titles, 'the search finds the titles').toEqual(expect.arrayContaining(['Password saved', 'has no free place', ...ofAnInvite]));
   expect.soft(titles.filter((title) => ![...ofAnInvite, ...ofAQuestion].includes(title) && !seen.includes(title)), `titles in internal/hosted that no state of ${file} on the list has: add the state to support/service-pages.ts`).toEqual([]);
 }

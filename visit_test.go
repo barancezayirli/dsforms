@@ -754,6 +754,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"service_approve.html":   {{path: theirs.appAt("/service", "Runner").question, by: theirs.as(theirs.ben, theirs.box)}},
+		"service_delete.html":    {{path: theirs.asker().asksFor(anOrganization, theirs.acme, theyAsked).at(t), by: theirs.as(theirs.ben, theirs.box)}},
 		"success.html":           {page("/success")},
 		"thanks.html":            {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/thanks")},
 		"public_form.html":       {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/form"), page("/f/gone/form")},

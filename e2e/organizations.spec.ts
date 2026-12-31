@@ -837,6 +837,7 @@ const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'an invite to an address that a member has had since': ['You are in', 'Go to Home'],
   'said where something is paid, for which Stripe has to answer: TestAPaidPlanIsCancelledFirst': ['Open payment'],
   'no sentence, but the tab of an error page': ['Page not found'],
+  'said to whoever runs the service alone: owner.spec.ts': ['Agents that run the service'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.

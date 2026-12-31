@@ -126,6 +126,7 @@
 .panel-box .rule-head > .tag { margin-left: auto; }
 .rule-box .code-row { margin-top: 5px; }
 .field-grid { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 10px 18px; }
+dl.field-grid, dl.field-grid > dd { margin: 0; }
 .field-key { font-size: 13px; color: var(--quiet); padding-top: 2px; overflow-wrap: anywhere; }
 .field-val { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* On a phone, a value that does not fit beside its label starts on a line of its
