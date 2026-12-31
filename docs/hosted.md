@@ -327,8 +327,8 @@ The agent is told to suspend, restore, change or ask to delete only an organizat
 an account that you have named, to do what you asked and nothing in its place, and to
 list and ask where you leave that open. Use a strong model for it: of the two that we
 tried on 2026-12-30, Claude Sonnet 5.6 did each task as asked, while the smaller Claude
-Haiku 5.5 at times dropped limits that had been set before, or said that the customer
-confirms a deletion.
+Haiku 5.5 at times said that the customer confirms a deletion, which only you can do, or
+didn't open an organization again when it was first told to.
 
 `find_organizations` searches names and members' emails. It also finds the organization
 that a form is of, by the form's id or the address of one of its pages, and those alone
