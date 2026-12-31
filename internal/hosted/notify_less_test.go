@@ -265,3 +265,24 @@ func TestAnotherSpellingOfAnAddressThatSaidNo(t *testing.T) { // LCH-R19, LCH-AC
 		t.Errorf("LCH-R19 of the three spellings a list is told %+v, %v; want that two said no and are asked no more", ended, err)
 	}
 }
+
+// TestAnAddressThatCanNotBeAskedGetsNothing: neither one that is refused as no text, which a mail server may take all
+// the same, nor another way to write one that said no.
+func TestAnAddressThatCanNotBeAskedGetsNothing(t *testing.T) { // LCH-R19, ORG-R20, ORG-AC36
+	t.Parallel()
+	y, k := newYeses(t), new(twoKinds)
+	key := y.endOf("jane@gmail.com")
+	y.later(time.Minute)
+	if went, err := y.mailed(k, "jane@gmail.com", y.now()); err != nil || went == "" {
+		t.Fatalf("ORG-R20 to an address that said yes went %q, %v", went, err)
+	}
+	_, err := y.main.SayNo(key)
+	y.must(err)
+	for _, to := range []string{"a\xffb@x.example", "jane@\uff47mail.com", "jane@g\ufe0fmail.com", "jane@gmail.com"} {
+		went, err := y.mailed(k, to, y.now())
+		var left handler.LeftOut
+		if went != "" || !errors.As(err, &left) {
+			t.Errorf("ORG-R20 to %+q, which has said no yes, went %q, %v, want none", to, went, err)
+		}
+	}
+}

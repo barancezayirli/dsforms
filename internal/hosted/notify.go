@@ -24,12 +24,16 @@ const newMessagesTab = "New messages"
 // mayGet says whether an address gets a message that came at that moment. err is nil where it
 // does, handler.ErrLeftOut for one that says no yes or said it later, and handler.ErrHeldBack
 // where it can't be read, which the log says once; what names no one address is left to the
-// sender, which refuses it. outside is the address, as it is kept, where whoever gets it is
-// nobody in the organization, and "" for a member. asked is what the log says was asked: each
-// look of one send has its own, or one that works would have the other's failure said anew.
+// sender, which refuses it; one that it could send to and that can't be asked has said no yes.
+// outside is the address, as it is kept, where whoever gets it is nobody in the organization,
+// and "" for a member. asked is what the log says was asked: each look of one send has its
+// own, or one that works would have the other's failure said anew.
 func (b *Background) mayGet(organization, address string, came time.Time, asked string) (outside string, err error) {
 	key, ok := service.Written(address)
 	if !ok {
+		if _, _, err := sender.ReadAddress(address); err == nil {
+			return "", notAgreed
+		}
 		return "", nil
 	}
 	stands, err := b.o.Main.NoticeAddress(organization, key)
@@ -40,12 +44,14 @@ func (b *Background) mayGet(organization, address string, came time.Time, asked 
 	case stands.SaidNo:
 		return "", handler.LeftOut{Reason: store.WhySaidNo, Said: "The address said no to these emails"}
 	case !stands.Gets(came):
-		return "", handler.LeftOut{Reason: store.WhyNotAgreed, Said: "The address has not said yes"}
+		return "", notAgreed
 	case stands.Own:
 		return "", nil
 	}
 	return key, nil
 }
+
+var notAgreed = handler.LeftOut{Reason: store.WhyNotAgreed, Said: "The address has not said yes"}
 
 // askable is an address that a link can be sent to: the one address of what was typed, and
 // how it is kept.

@@ -1,11 +1,12 @@
 package service
 
-// A no holds for a whole mailbox, and what a mailbox is only sender.Mailbox says. So the database
-// is given it as mailbox(), and compares and counts by it: no spelling has to be read out of a
-// row for that, and no error of such a read can hold an address.
+// A no holds for a whole mailbox, and a yes ends it for that mailbox. What a mailbox is only the
+// sender package says, so the database is given it as mailbox(), and compares and counts by it:
+// no spelling has to be read out of a row for that, and no error of such a read can hold an address.
 
 import (
 	"database/sql/driver"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/sender"
 	"modernc.org/sqlite"
@@ -17,8 +18,14 @@ func init() {
 		if !ok {
 			return args[0], nil
 		}
-		return sender.Mailbox(text), nil
+		return mailbox(text), nil
 	})
+}
+
+// mailbox is sender.Mailbox of an address with its domain as it is looked up, however it is written.
+func mailbox(address string) string {
+	at := strings.LastIndex(address, "@") + 1
+	return sender.Mailbox(address[:at] + sender.LookedUp(address[at:]))
 }
 
 // saidNoInMailbox is SQL that picks the rows of the organization ?1 that said no, of the mailbox
