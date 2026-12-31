@@ -102,7 +102,7 @@ Answered on 2026-12-31 ("all picks"), and built after this report as T73 to T76:
 
 1. **A suspended customer can delete single forms of their own**, from a list that the closed page leads to (T74). That page now says "The suspension itself deletes nothing.", because "Nothing is deleted." was not true any more there.
 2. **The invoice line of a disputed payment says "disputed".** It did already; the question was out of date.
-3. **An outside address is asked less after a no:** once a day, and after three links without a yes not at all. It counts for the whole mailbox, however it is spelled (T73).
+3. **An outside address is asked less after a no:** once a day, and after three links without a yes not at all. It counts for the whole mailbox, however the address or its domain is written (T73).
 4. **The package for sign-in uses the shared cut**, so no emoji is cut in the middle (T75).
 
 Found on the way: who wrote to a form in the very moment it was deleted got a page of a failure. They now read that the form is gone (T76).
