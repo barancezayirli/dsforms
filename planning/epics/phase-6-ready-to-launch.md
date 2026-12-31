@@ -13,7 +13,7 @@ First the ground: a supported Go version, and the two things that we have only r
 - W4: T68 ∥ T69      (T68 deletions; T69 events)
 - W5: T70      (usage data of an install, received and passed on by T69's package)
 - W6: T71
-- W7: T73 ∥ T74 ∥ T75      (after the phase's end, by the owner's answers of 2026-12-31: T73 the asking of addresses; T74 the closed page; T75 one name)
+- W7: T73 ∥ T74 ∥ T75 ∥ T76      (after the phase's end, by the owner's answers of 2026-12-31: T73 the asking of addresses; T74 the closed page; T75 one name; T76 the save of what a visitor sends)
 
 ### T59 · A supported Go version
 Status: done
@@ -312,3 +312,14 @@ Touches: internal/oauth, AGENTS.md §3
 Builder: lead · strict review
 #### Cases
 - LCH-R9: a name with a sign of several characters at the limit → cut before it; one of a hundred letters → as sent
+
+### T76 · A form that goes while somebody writes
+Status: to do
+Covers: LCH-R18
+Depends on: –
+Touches: internal/store/waiting.go, internal/handler (submit, waitlist_submit)
+Builder: lead · strict review
+#### Cases
+- LCH-R18: a form is deleted between the look at it and the save of a message, one that is let in, one that waits for room, one that is held → the answer of a form that is gone, on a page, for a script and for JSON; nothing is kept or counted, and the log says no failure
+- LCH-R18: a waitlist, the same way → the same
+- LCH-R18: any other failure of the save → the answer of today
