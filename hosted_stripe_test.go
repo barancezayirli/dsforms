@@ -36,7 +36,19 @@ const newsAt = "/stripe/news"
 // aStripe has a first plan, another plan and an extra that are set up rightly.
 func aStripe(t *testing.T) (s *stripetest.Stripe, small string) {
 	t.Helper()
+	return sellsHere(stripetest.New(t))
+}
+
+// aStripeOfToday is one whose clock begins now, for a program of its own, which goes by today: the two have to agree
+// on when the month turns.
+func aStripeOfToday(t *testing.T) (s *stripetest.Stripe, small string) {
+	t.Helper()
 	s = stripetest.New(t)
+	s.Begins(time.Now())
+	return sellsHere(s)
+}
+
+func sellsHere(s *stripetest.Stripe) (_ *stripetest.Stripe, small string) {
 	s.Sells("Start", 0, map[string]string{"formward": "plan", "first": "yes", "place": "1", "forms": "3", "users": "2", "submissions": "70", "held_days": "9", "emails": "0", "agents": "no"})
 	small, _ = s.Sells("Small", 1100, map[string]string{"formward": "plan", "place": "2", "forms": "13", "users": "12", "submissions": "170", "held_days": "19", "emails": "40", "agents": "yes"})
 	s.Sells("Email", 700, map[string]string{"formward": "extra", "place": "1", "emails": "430"})

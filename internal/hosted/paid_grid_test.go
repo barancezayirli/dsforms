@@ -182,10 +182,17 @@ func TestManyWaysThroughTheTurnOfAMonth(t *testing.T) { // LCH-R15, LCH-AC14, de
 	}
 }
 
-// TestSlow_ManyMoreWaysThroughTheTurnOfAMonth is the same for the numbers after those.
-func TestSlow_ManyMoreWaysThroughTheTurnOfAMonth(t *testing.T) { // LCH-R15, LCH-AC14, design E19
+// manyMoreWays are the numbers after those, in six parts: with a watch for races each takes minutes.
+func manyMoreWays(t *testing.T, part uint64) {
 	t.Parallel()
-	for number := uint64(100); number < 1000; number++ {
+	for number := 100 + (part-1)*150; number < 100+part*150; number++ {
 		t.Run(fmt.Sprint(number), func(t *testing.T) { t.Parallel(); goesAWay(t, waysSeed, number) })
 	}
 }
+
+func TestSlow_ManyMoreWaysThroughTheTurnOfAMonth_1(t *testing.T) { manyMoreWays(t, 1) } // LCH-R15, LCH-AC14, design E19
+func TestSlow_ManyMoreWaysThroughTheTurnOfAMonth_2(t *testing.T) { manyMoreWays(t, 2) }
+func TestSlow_ManyMoreWaysThroughTheTurnOfAMonth_3(t *testing.T) { manyMoreWays(t, 3) }
+func TestSlow_ManyMoreWaysThroughTheTurnOfAMonth_4(t *testing.T) { manyMoreWays(t, 4) }
+func TestSlow_ManyMoreWaysThroughTheTurnOfAMonth_5(t *testing.T) { manyMoreWays(t, 5) }
+func TestSlow_ManyMoreWaysThroughTheTurnOfAMonth_6(t *testing.T) { manyMoreWays(t, 6) }

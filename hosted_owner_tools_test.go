@@ -315,7 +315,8 @@ func TestOrganizationsAreFoundInPagesOfFifty(t *testing.T) { // LCH-R10
 	areFoundInPages(t, 120, map[string]some{"MÜLLER 000": {1, 99}, "hop 000": {1, 99}, "Shop 001": {100, 21}, "u0010": {100, 10}})
 }
 
-// TestSlow_TenThousandOrganizationsAreFoundInPagesOfFifty, each page in less than a second.
+// TestSlow_TenThousandOrganizationsAreFoundInPagesOfFifty, each page in less than a second, or twenty where the tests are
+// watched for races, which takes SQLite many times as long.
 func TestSlow_TenThousandOrganizationsAreFoundInPagesOfFifty(t *testing.T) { // LCH-R10
 	t.Parallel()
 	areFoundInPages(t, 10_000, map[string]some{"MÜLLER 03": {3000, 1000}, "ler 0412": {4120, 10}, "Shop 02": {2000, 1000}, "hop 000": {1, 99}, "u0301": {3010, 10}, "shop 0412": {4120, 10}, "Shop 099": {9900, 100}})
@@ -335,18 +336,21 @@ func areFoundInPages(t *testing.T, many int, finds map[string]some) {
 		INSERT INTO members (organization_id, user_id, role, since) SELECT printf('o-%%05d', n), printf('u-%%05d', n), 'owner', '2027-01-02 03:04:05' FROM counted;
 		DROP TABLE counted;
 		COMMIT`, many))
-	g := h.run()
+	g, soon := h.run(), time.Second
+	if support.Raced {
+		soon *= 20
+	}
 	page := func(tool, find, after string, into any) {
 		t.Helper()
 		fastest := time.Hour
 		for range 5 { // the machine does other things too
 			began := time.Now()
 			g.uses(tool, map[string]any{"find": find, "after": after}, into)
-			if fastest = min(fastest, time.Since(began)); fastest < time.Second {
+			if fastest = min(fastest, time.Since(began)); fastest < soon {
 				return
 			}
 		}
-		t.Errorf("LCH-R10 of %d, %s finds %q after %q in %v, want less than a second", many, tool, find, after, fastest)
+		t.Errorf("LCH-R10 of %d, %s finds %q after %q in %v, want less than %v", many, tool, find, after, fastest, soon)
 	}
 	for find, want := range finds {
 		after, seen := "", []string{}
@@ -380,11 +384,11 @@ func areFoundInPages(t *testing.T, many int, finds map[string]some) {
 		for range 5 {
 			began := time.Now()
 			g.uses("find_organizations", map[string]any{"over_a_limit": true, "after": after}, &f)
-			if fastest = min(fastest, time.Since(began)); fastest < time.Second {
+			if fastest = min(fastest, time.Since(began)); fastest < soon {
 				return f
 			}
 		}
-		t.Errorf("LCH-R10 of %d, it finds those over a limit after %q in %v, want less than a second", many, after, fastest)
+		t.Errorf("LCH-R10 of %d, it finds those over a limit after %q in %v, want less than %v", many, after, fastest, soon)
 		return f
 	}
 	for n, f := 0, overs(""); n < 2; n, f = n+1, overs(f.Next) {

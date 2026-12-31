@@ -205,7 +205,7 @@ esac
   const judged = packages.split('\n').filter((one) => !tooling.test(`${one.slice(module.length + 1)}/`));
   expect(judged).toEqual(expect.arrayContaining([module, `${module}/internal/handler`, `${module}/internal/twenty`]));
   expect(judged.filter((one) => /\/(stripetest|twentytest|astcheck|support\/\w+)$/.test(one))).toEqual([]);
-  const patterns = [...new Set([file.env, file.jobs[ordinary].env, file.jobs[long].env].flatMap((env) => Object.values(env ?? {})))];
+  const patterns = [...new Set([file.env, file.jobs[ordinary].env, file.jobs[long].env].flatMap((env) => Object.entries(env ?? {}).filter(([name]) => name !== 'PART_TIMEOUT').map(([, one]) => one)))];
   expect(startsOf('^Test([B-K]|A[a-m]|No$)'), 'it finds where a pattern cuts').toEqual(['Test', 'TestA', 'TestNo']);
   expect(realNames().length, 'the search finds the tests').toBeGreaterThan(4000);
   const names = [...new Set([...madeUpNames(patterns), ...realNames()])];
@@ -220,7 +220,7 @@ esac
     expect(asked.code, asked.output).toBe(0);
     const args = readFileSync(join(scratch, 'asked'), 'utf8').trim().split('\n');
     const chosen = args.splice(8, args.indexOf('./...') - 8);
-    expect(args).toEqual(['test', '-race', '-cover', `-coverpkg=${judged.join(',')}`, '-count=1', '-timeout', '15m', '-json', './...', '-args', `-test.gocoverdir=${scratch}/counts`]);
+    expect(args).toEqual(['test', '-race', '-cover', `-coverpkg=${judged.join(',')}`, '-count=1', '-timeout', job === long ? '30m' : '15m', '-json', './...', '-args', `-test.gocoverdir=${scratch}/counts`]);
     for (const arg of chosen) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
 
     // Go itself says which of the names that is.
