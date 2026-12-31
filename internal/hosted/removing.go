@@ -56,6 +56,11 @@ func (b *Background) askHowItStands(ctx context.Context, organization, by string
 	if role, err := b.o.Main.Role(organization, by); err != nil || !roles.As(role).Can(roles.DeleteOrganization) {
 		return
 	}
+	b.askNow(ctx, organization)
+}
+
+// askNow has Stripe asked how an organization stands, for whoever was found to be allowed.
+func (b *Background) askNow(ctx context.Context, organization string) {
 	ctx, cancel := context.WithTimeout(ctx, askedWithin)
 	defer cancel()
 	if err := b.Look(ctx, organization); err != nil {

@@ -475,6 +475,34 @@ CREATE TABLE IF NOT EXISTS daily (
 );
 CREATE INDEX IF NOT EXISTS idx_daily_organization ON daily(organization_id);
 
+-- A deletion that the agent of whoever runs the service asked for (asked.go). about is the id of the
+-- organization or the account, and stays; the reason goes once it is answered or too old.
+CREATE TABLE IF NOT EXISTS deletions_asked (
+    id          TEXT PRIMARY KEY,
+    what        TEXT NOT NULL CHECK (what IN ('organization', 'account')),
+    about       TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    person      TEXT NOT NULL,
+    agent       TEXT NOT NULL DEFAULT '',
+    asked_at    DATETIME NOT NULL,
+    until       DATETIME NOT NULL,
+    answered    TEXT NOT NULL DEFAULT '' CHECK (answered IN ('', 'delete', 'keep')),
+    answered_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_deletions_asked_about ON deletions_asked(about);
+
+-- Who is still to be told of such a deletion, by email. Nothing of what was deleted is left to say it, so the
+-- row has the address, the name and the reason, and goes once the email went.
+CREATE TABLE IF NOT EXISTS deletion_letters (
+    asked   TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    email   TEXT NOT NULL,
+    name    TEXT NOT NULL DEFAULT '', -- of the organization, '' where it was their account
+    reason  TEXT NOT NULL,
+    at      DATETIME NOT NULL,
+    PRIMARY KEY (asked, user_id)
+);
+
 -- What whoever runs the service did, and what the server did at Stripe for it (suspended.go). It
 -- is only added to, and stays when what it is about is gone.
 CREATE TABLE IF NOT EXISTS service_log (

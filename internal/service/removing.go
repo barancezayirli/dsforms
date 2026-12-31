@@ -48,6 +48,7 @@ var atTheFirstStep = []string{
 	"DELETE FROM exceptions WHERE organization_id = ?",
 	"DELETE FROM daily WHERE organization_id = ?",
 	"DELETE FROM to_look_at WHERE organization_id = ?",
+	"UPDATE deletions_asked SET reason = '' WHERE about = ?",
 }
 
 // DeleteOrganization is the first step of deleting an organization, in one write: from then on
@@ -87,23 +88,29 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if strings.Join(strings.Fields(typed), " ") != strings.Join(strings.Fields(name), " ") {
 			return ErrOtherName
 		}
-		// First, so that nothing that goes with a member finds it any more.
-		if _, err := tx.Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", dbconn.Timestamp(m.now()), id); err != nil {
-			return err
-		}
-		// From here on what Stripe has for it may be ended for being nobody's.
-		if err := noteDeleted(tx, id, m.now()); err != nil {
-			return err
-		}
-		for _, statement := range atTheFirstStep {
-			if _, err := tx.Exec(statement, id); err != nil {
-				return err
-			}
-		}
-		return nil
+		return m.removeOrganization(tx, id)
 	})
 	if err != nil {
 		return failed("delete organization", err)
+	}
+	return nil
+}
+
+// removeOrganization is the first step itself, in the write it is given, for whoever may delete it: an owner,
+// or whoever runs the service (asked.go).
+func (m *Main) removeOrganization(tx *sql.Tx, id string) error {
+	// First, so that nothing that goes with a member finds it any more.
+	if _, err := tx.Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", dbconn.Timestamp(m.now()), id); err != nil {
+		return err
+	}
+	// From here on what Stripe has for it may be ended for being nobody's.
+	if err := noteDeleted(tx, id, m.now()); err != nil {
+		return err
+	}
+	for _, statement := range atTheFirstStep {
+		if _, err := tx.Exec(statement, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }

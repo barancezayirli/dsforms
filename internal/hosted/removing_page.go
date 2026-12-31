@@ -102,16 +102,28 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 			// The service doesn't start like this (design E31). Nobody here could end it.
 			return errors.New("something paid goes on, which can't be ended without Stripe")
 		}
-		until := ""
-		if stands.PaidUntil.After(o.Behind.now()) {
-			until = " until " + handler.Day(stands.PaidUntil.Add(-monthEnds))
-		}
-		box.Title = "Cancel the plan first"
-		box.Paid = name + " has a paid " + what + until + ". Cancel it, then you can delete the organization at any time."
-	case stands.State != pay.Ended && len(stands.Prices) > 0 && !stands.Over(o.Behind.now()) && stands.PaidUntil.After(o.Behind.now()):
+		box.Title = payFirstTitle
+		box.Paid = name + " has a paid " + what + paidUntil(stands, o.Behind.now()) + ". Cancel it, then you can delete the organization at any time."
+	case monthPaid(stands, o.Behind.now()):
 		box.Rest = monthIsGone
 	}
 	return nil
+}
+
+// payFirstTitle is over what has to be cancelled before an organization is deleted.
+const payFirstTitle = "Cancel the plan first"
+
+// paidUntil names the last day that is paid for, "" for one that is past.
+func paidUntil(stands pay.Standing, now time.Time) string {
+	if !stands.PaidUntil.After(now) {
+		return ""
+	}
+	return " until " + handler.Day(stands.PaidUntil.Add(-monthEnds))
+}
+
+// monthPaid says that a month is paid that goes on for now, of which nothing is paid back.
+func monthPaid(stands pay.Standing, now time.Time) bool {
+	return stands.State != pay.Ended && len(stands.Prices) > 0 && !stands.Over(now) && stands.PaidUntil.After(now)
 }
 
 // paidFor is "plan", and "extra" where no plan is among what is paid.

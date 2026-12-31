@@ -1665,17 +1665,17 @@ export const ofTheService: ServiceState[] = [
     await asksToDelete(here, first);
     await heading(here.page, `Delete ${first}?`);
   } },
-  { name: 'a deletion that an agent asks for, of a suspended organization, with a long reason', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.org" with since when it is suspended' }, act: async (here) => {
+  { name: 'a deletion that an agent asks for, of a suspended organization, with a long reason', template: 'service_delete.html', who: owner, drawn: 'service.delete.suspended', act: async (here) => {
     here.hosted.suspends(second);
     await asksToDelete(here, second, `${'It sent spam to people who never asked. '.repeat(11)}${'x'.repeat(60)}`);
     await says(here.page, /Since [A-Z][a-z]+ \d/);
   } },
-  { name: 'a deletion that an agent asks for, and the password is wrong', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.org" with what is wrong at its field, as "org.create.first-error" says it' }, act: async (here) => {
+  { name: 'a deletion that an agent asks for, and the password is wrong', template: 'service_delete.html', who: owner, drawn: 'service.delete.errors', act: async (here) => {
     await asksToDelete(here, first);
     await deletesIt(here.page, 'another');
     await says(here.page, 'This is not your current password.');
   } },
-  { name: 'a deletion that an agent asks for, after too many wrong passwords', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.org" under the line of "auth.login.locked"' }, act: async (here) => {
+  { name: 'a deletion that an agent asks for, after too many wrong passwords', template: 'service_delete.html', who: owner, drawn: 'service.delete.locked', act: async (here) => {
     here.allowStatus(429);
     await asksToDelete(here, first);
     await untilTooMany(here.page, '/admin/login', { username: owner, password: 'a passphrase that is wrong' });
@@ -1686,7 +1686,7 @@ export const ofTheService: ServiceState[] = [
     await asksToDelete(here, member);
     await heading(here.page, `Delete the account of ${member}?`);
   } },
-  { name: 'a deletion that an agent asks for, of an only owner', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.paid" with the words of "account.delete.owner"' }, act: async (here) => {
+  { name: 'a deletion that an agent asks for, of an only owner', template: 'service_delete.html', who: owner, drawn: 'service.delete.owner', act: async (here) => {
     await asksToDelete(here, admin);
     await heading(here.page, `${second} needs an owner first`);
   } },
@@ -1701,7 +1701,7 @@ export const ofTheService: ServiceState[] = [
     await deletesIt(here.page);
     await heading(here.page, `${second} is deleted`);
   } },
-  { name: 'a deletion that an agent asked for, done, of an account', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.done" without the words of its forms' }, act: async (here) => {
+  { name: 'a deletion that an agent asked for, done, of an account', template: 'service_delete.html', who: owner, drawn: 'service.delete.done.account', act: async (here) => {
     await asksToDelete(here, member);
     await deletesIt(here.page);
     await heading(here.page, `The account of ${member} is deleted`);
@@ -1718,7 +1718,7 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(link);
     await heading(here.page, 'This question is closed');
   } },
-  { name: 'a deletion that an agent asked for, and its owner was first', template: 'service_delete.html', who: owner, drawn: { not: '"service.delete.old" with what happened instead' }, act: async (here) => {
+  { name: 'a deletion that an agent asked for, and its owner was first', template: 'service_delete.html', who: owner, drawn: 'service.delete.gone', act: async (here) => {
     const link = await asksToDelete(here, second);
     const theirs = await here.as(admin);
     await theirs.goto(here.hosted.at(second, '/admin/organization/delete'));

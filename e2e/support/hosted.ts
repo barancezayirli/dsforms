@@ -274,7 +274,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go, failed_mail.go and terms_mail.go have the words of emails and no page: the tests of internal/hosted and hosted_terms_test.go ask for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !ofSuspending.sentences(file) && !ofNewTerms.sentences(file) && !/(limit|fail\w*|terms)_mail\.go$/.test(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !ofSuspending.sentences(file) && !ofNewTerms.sentences(file) && !ofTheOwner.sentences(file) && !/(limit|fail\w*|terms)_mail\.go$/.test(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -404,11 +404,13 @@ export const ofTheWebsite: Omit<OnlyThere, 'sentences'> = {
  * Of an agent of whoever runs the service (T66 and T68 of phase 6): owner.spec.ts and owner-delete.spec.ts go its ways, and the states of
  * every-service-page.spec.ts come to the page. Each answers every method, as an address that isn't there does.
  */
-export const ofTheOwner: Omit<OnlyThere, 'sentences'> & { forAgents: string[] } = {
+export const ofTheOwner: OnlyThere & { forAgents: string[] } = {
   pages: ['/service/oauth/authorize', '/service/deletions/{id}'], posts: ['/service/oauth/authorize', '/service/deletions/{id}'],
   /** What an agent asks, and no person: hosted_owner_*_test.go. */
   forAgents: ['/service/mcp', '/service/oauth/register', '/service/oauth/token', '/service/apps/{id}/disconnect', '/.well-known/oauth-protected-resource/service/mcp', '/.well-known/oauth-authorization-server/service'],
   templates: ['service_approve.html', 'service_delete.html'], partsOf: { 'account.html': { says: ['Agents that run the service'] } },
+  // asked*.go: the page of a deletion, and the email of one.
+  sentences: (file) => /\/asked\w*\.go$/.test(file),
 };
 
 /** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */

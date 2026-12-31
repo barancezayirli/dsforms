@@ -191,6 +191,14 @@ func aParting(t *testing.T) *parting {
 	w.must(w.NotePayment(p.one, noon, []string{p.ada.ID, p.mia.ID}))
 	_, _, err = w.Tell(service.Telling{Subject: "zz-told", Text: "zz-told"})
 	w.must(err)
+	// A deletion of her account that was asked for, one that her agent asked for, and an email that is still to
+	// reach her of one.
+	q, err := w.AskDeletion(service.AskAccount, p.mia.ID, "Made up.", service.By{Person: p.ada.ID})
+	w.must(err)
+	_, err = w.AskDeletion(service.AskOrganization, p.elsewhere, "Made up.", service.By{Person: p.mia.ID})
+	w.must(err)
+	_, err = w.DB().Exec("INSERT INTO deletion_letters (asked, user_id, email, name, reason, at) VALUES (?, ?, ?, '', 'Made up.', '2027-03-01 00:00:00')", q.ID, p.mia.ID, herNow)
+	w.must(err)
 	return p
 }
 
@@ -325,7 +333,11 @@ var ofAPerson = map[string]string{
 	"members.user_id": goes, "former_emails.user_id": goes, "former_emails.email": goes,
 	"api_tokens.user_id": goes, "oauth_auth_codes.user_id": goes, "oauth_grants.user_id": goes, "oauth_looks.user_id": goes,
 	"owner_tokens.user_id": goes, "owner_auth_codes.user_id": goes, "owner_grants.user_id": goes, "owner_looks.user_id": goes,
-	"limit_emails.user_id": goes, "announced_to.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
+	"deletion_letters.user_id": goes, "deletion_letters.email": goes,
+	"deletions_asked.about":  "an id that leads to nobody: the page of the question stays closed",
+	"deletions_asked.person": "an id that leads to nobody: who had it asked for, who is no customer",
+	"service_log.about":      "an id that leads to nobody: what was done, or asked for, stays in the log (LCH-R13)",
+	"limit_emails.user_id":   goes, "announced_to.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
 	"leavers.email":         goes, // once their address is off the forms, which the night sees to
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
@@ -345,6 +357,8 @@ var ofNobody = map[string]string{
 	"api_tokens":            "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",
 	"checkouts":             "organization_id key plan extras prices page url until since back",
 	"deleted_organizations": "id deleted_at",
+	"deletion_letters":      "asked name reason at",                                     // the name of an organization, and why it went
+	"deletions_asked":       "id what reason agent asked_at until answered answered_at", // the reason is about what was to go, by whoever runs the service
 	"email_links":           "link_hash purpose until",
 	"emails_used":           "organization_id month emails",
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails twenty freebie own_name",
@@ -375,7 +389,7 @@ var ofNobody = map[string]string{
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale twenty freebie own_name",
 	"rounds":                "id done_at",
 	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed tried due", // the customer is the organization, and owed has sums by the invoices of Stripe
-	"service_log":           "at agent did about ended",                                                                           // ids and set words alone: TestTheLogHoldsNobodysWords
+	"service_log":           "at agent did ended",                                                                                 // ids and set words alone: TestTheLogHoldsNobodysWords
 	"sessions":              "token_hash created_at expires_at",
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization

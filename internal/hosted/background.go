@@ -341,7 +341,7 @@ func (b *Background) Round(ctx context.Context) {
 	// What the privacy page gives a time goes by it, whatever else the night does, and holds up nothing
 	// of it while another writes.
 	b.o.Work.Go("", func() {
-		if err := b.o.Main.LetGoOfDays(); err != nil {
+		if err := errors.Join(b.o.Main.LetGoOfDays(), b.o.Main.LetGoOfQuestions()); err != nil {
 			log.Printf("night: %v", err)
 		}
 	})
@@ -1266,6 +1266,7 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
 	b.tellDeeds()
+	b.tellDeletions()
 	b.tellMany(ctx, 0)
 	looks, err := b.o.Main.ToLookAt()
 	if err != nil {

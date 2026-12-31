@@ -230,7 +230,7 @@ agent was let in:
 |---|---|
 | Look things up | `find_organizations`, `find_accounts`, `get_organization`, `service_status`, `look_for_misuse` |
 | Stop and start | `suspend_organization`, `restore_organization`, `set_limits` |
-| Ask to delete | No tool yet |
+| Ask to delete | `ask_to_delete` |
 
 No tool returns what is in a message, or the address of somebody who sent one. Names
 and emails that somebody else typed are marked as such for the agent. Suspending and
@@ -242,6 +242,14 @@ early.
 The numbers of a day and of a month are counted by UTC days, and begin when you upgrade to a
 version that has this: nothing from before is added up. Messages count held ones,
 and a payment that failed counts on the day it failed, also when it was paid later.
+
+No tool deletes anything. `ask_to_delete` answers with the address of a page, open for a
+day, where you delete the organization or the account with your password, or keep it.
+Only you can open it. The page says what goes with it and who owns it. The deletion goes
+as when its owner does it: what is paid has to be cancelled first, unless the organization
+is suspended, and the account of an only owner stays. The owners, or the person, are sent
+your reason by email. The terms promise the owners notice before you delete their
+organization: write to them first.
 
 Each use writes one line into [the log](#the-log), also one that was refused. Where
 the line can't be written, nothing is done.

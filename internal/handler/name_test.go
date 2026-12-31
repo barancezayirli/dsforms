@@ -38,6 +38,11 @@ func standalonePageDataAt(root string) map[string][]any {
 				Rights: []rightBox{{Right{Value: "look", Label: "Look things up", Text: "t"}, true}}},
 			consentData{AssetVer: "a", ClientName: "Claude", Wrong: "bad", Rights: []rightBox{{Right{Value: "look", Label: "Look things up", Text: "t"}, false}}},
 		},
+		"service_delete.html": {
+			DeletionData{AssetVer: "a", Tab: "T", Ask: &DeletionAsk{ID: "q1", Title: "T", Button: "B", Facts: []Fact{{Key: "Email", Value: "a@x.example"}}, Days: 14, Until: "u",
+				PasswordWrong: "bad", TooMany: "bad"}},
+			DeletionData{AssetVer: "a", Tab: "T", Icon: "check-circle", Title: "T", Words: "a@x.example", Back: "/"},
+		},
 		"oauth_consent.html": {
 			consentData{Version: "v1", AssetVer: "a", Username: "admin", ClientName: "Claude",
 				RedirectHost: "client.example.com", RedirectURI: oauthRedirect, AskedFor: "read, write",
