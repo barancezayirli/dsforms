@@ -95,6 +95,26 @@ func TestParseRegistrationCapsTheName(t *testing.T) {
 	}
 }
 
+// TestACutNameKeepsItsSignsWhole: where the cut would fall within what a reader sees as one sign, it falls before it.
+func TestACutNameKeepsItsSignsWhole(t *testing.T) { // T75, LCH-R9
+	t.Parallel()
+	const family, flag = "\U0001F468\u200d\U0001F469\u200d\U0001F467", "\U0001F1E8\U0001F1ED"
+	letters := func(n int) string { return strings.Repeat("a", n) }
+	for typed, want := range map[string]string{
+		letters(MaxClientNameRunes-2) + family + " more": letters(MaxClientNameRunes - 2),
+		letters(MaxClientNameRunes-1) + flag:             letters(MaxClientNameRunes - 1),
+		letters(MaxClientNameRunes-1) + "e\u0301":        letters(MaxClientNameRunes - 1),
+		letters(MaxClientNameRunes-5) + family:           letters(MaxClientNameRunes-5) + family, // which fits
+		letters(MaxClientNameRunes):                      letters(MaxClientNameRunes),
+		letters(MaxClientNameRunes) + family:             letters(MaxClientNameRunes),
+	} {
+		reg, err := ParseRegistration(strings.NewReader(`{"client_name":"` + typed + `","redirect_uris":["https://a.example/cb"]}`))
+		if err != nil || reg.Name != want {
+			t.Errorf("T75 %+q becomes %+q, %v, want %+q", typed, reg.Name, err, want)
+		}
+	}
+}
+
 func TestParseRegistrationKeepsOnlySupportedGrants(t *testing.T) {
 	t.Parallel()
 

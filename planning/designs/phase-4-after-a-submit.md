@@ -105,7 +105,7 @@ All in a data file: an install's one, and each organization's own. The main data
 | E38 | Who left | gets nothing more from that list, not even what was under way and not sent. The place in the list stays theirs. Other spellings of the address in capitals leave with it |
 | E39 | Who left signs up again on that list | is back, in the old place, and gets the confirmation: once for each leaving, and 3 a day at most for one address, so that a stranger who signs somebody up again and again can't flood them. Of two spellings only the older comes back. It takes nothing of the plan |
 | E40 | The link is wrong, or the person or list is gone | "This link does not work", the same for all |
-| E41 | An outside address no longer wants a form's emails (hosted) | a link in the foot; the page says that it ends the emails of all forms of this organization, and a button does it. The step says so. Saving the form doesn't ask it again, only the owner's button does, within the 3 a day of today |
+| E41 | An outside address no longer wants a form's emails (hosted) | a link in the foot; the page says that it ends the emails of all forms of this organization, and a button does it. The step says so. Saving the form doesn't ask it again, only the owner's button does, once in 24 hours, and after three times without a yes no more (owner, 2026-12-31) |
 | E42 | The Formward name | shown on hosted until it is switched off; not shown on an install until it is switched on, so that an update changes nothing a visitor sees |
 | E43 | 10 steps, 50 fields | more are refused, and the page says so |
 | E44 | A restore of an older copy | converted as in §2. Whatever waits in a copy becomes failed, with "Try again": nothing is sent by a restore, as `docs/hosted.md` says today |

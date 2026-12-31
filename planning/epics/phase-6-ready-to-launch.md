@@ -13,6 +13,7 @@ First the ground: a supported Go version, and the two things that we have only r
 - W4: T68 ∥ T69      (T68 deletions; T69 events)
 - W5: T70      (usage data of an install, received and passed on by T69's package)
 - W6: T71
+- W7: T73 ∥ T74 ∥ T75      (after the phase's end, by the owner's answers of 2026-12-31: T73 the asking of addresses; T74 the closed page; T75 one name)
 
 ### T59 · A supported Go version
 Status: done
@@ -265,3 +266,49 @@ Builder: qa-runner · strict review
 - [x] LCH-AC10
 - [x] LCH-AC11
 - [x] LCH-AC15
+
+### T73 · After a no, an address is asked less
+Status: to do
+Covers: LCH-R19, LCH-AC18
+Depends on: –
+Touches: internal/service (notice addresses), internal/hosted/notify.go, internal/handler/forms_notice.go
+Builder: adapter-builder · strict review
+#### Cases
+- LCH-R19: a no, the button, the button again an hour later, 23 h 59 min later, 24 h later → sent, not, not, sent; the page says when it can be asked again
+- LCH-AC18: three sent without a yes → no fourth, ever, also after a year; the page says so and has no button
+- LCH-R19: one that surely was not sent → doesn't count; one that may have been sent → counts
+- LCH-R19: two owners press at the same moment → one link
+- LCH-R19: a yes, and a no after it → three again
+- LCH-R19: an address that never said no → as before, within its emails of the day
+- LCH-R19: the same address in two organizations → each counts for itself
+- LCH-R19: a no from before the update → counts from none
+
+#### Criteria
+- [ ] LCH-AC18
+
+### T74 · Delete a form while suspended
+Status: to do
+Covers: LCH-R18, LCH-AC17
+Depends on: –
+Touches: hosted.go, internal/hosted/suspended.go, internal/handler/forms.go, templates
+Builder: screen-builder · strict review
+#### Cases
+- LCH-R18: an owner, an admin, a member, a stranger → the way there and the page; the same; told that it is suspended, also by the bare address; "not found"
+- LCH-AC17: one of three is deleted → gone with its messages; back on the list with "Form deleted."; two stay
+- LCH-R18: the last one → the list says that there is none
+- LCH-R18: every other page and action of a form, by the bare address → closed as before
+- LCH-R18: it is opened again in between → the button deletes as on any day and leads to the forms
+- LCH-R18: an organization that is not suspended → the address leads to its forms
+- LCH-R18: a form of another organization, one that is gone → "not found", nothing changes
+
+#### Criteria
+- [ ] LCH-AC17
+
+### T75 · A long name of an app keeps its last sign whole
+Status: to do
+Covers: LCH-R9
+Depends on: –
+Touches: internal/oauth, AGENTS.md §3
+Builder: lead · strict review
+#### Cases
+- LCH-R9: a name with a sign of several characters at the limit → cut before it; one of a hundred letters → as sent
