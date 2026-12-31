@@ -10,6 +10,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -26,8 +27,8 @@ type suspendedFormsData struct {
 	Rows []suspendedForm
 }
 
-// suspendedForm is one form of the list: how many messages it has, "" where that can't be read, and what
-// is asked before it is deleted.
+// suspendedForm is one form of the list: how many messages it has and how many wait, "" where either
+// can't be read, and what is asked before it is deleted.
 type suspendedForm struct {
 	ID, Name, Says, Title, Question, Yes string
 }
@@ -50,12 +51,15 @@ func (h *AdminHandler) SuspendedForms(w http.ResponseWriter, r *http.Request) {
 	for i, f := range forms {
 		each[i] = &formEditData{Form: f, Count: unknownFigure, Addresses: addresses}
 	}
-	degraded := h.countGoing(access.AllForms(), each...)
+	degraded := h.countGoing(access.AllForms(), "forms: count what goes with them", "forms: what waits for them", each...)
 	data.Degraded = data.Degraded || degraded || addresses.Unknown
 	for _, d := range each {
 		one := suspendedForm{ID: d.Form.ID, Name: d.Form.Name, Title: d.DeleteTitle(), Question: d.DeleteQuestion(), Yes: deleteFormYes}
 		if d.Count != unknownFigure {
 			one.Says = Counted(int(d.Count), "message", "messages")
+			if d.Waiting > 0 {
+				one.Says += ", " + sender.Count(d.Waiting) + " waiting"
+			}
 		}
 		data.Rows = append(data.Rows, one)
 	}
@@ -74,7 +78,8 @@ func (h *AdminHandler) askDeleteForm(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	d := formEditData{Form: f, Count: unknownFigure, Addresses: h.addresses()}
-	degraded := h.countGoing(access.OnlyForms([]string{id}), &d)
+	of := logline.ID(id)
+	degraded := h.countGoing(access.OnlyForms([]string{id}), "ask to delete form: count "+of, "ask to delete form: waiting for "+of, &d)
 	data := AskData{PageData: h.Shell(w, r, Unmarked(d.DeleteTitle()), "forms"),
 		Question: Question{Title: d.DeleteTitle(), Text: d.DeleteQuestion(), Yes: deleteFormYes},
 		Below:    "forms/" + id + "/delete", Back: suspendedForms}

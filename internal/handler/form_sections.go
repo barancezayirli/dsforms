@@ -273,21 +273,22 @@ func (h *AdminHandler) basics(r *http.Request, data *formEditData) {
 		data.unsay(data.AsksYes)
 		data.Degraded = data.Degraded || degraded
 	}
-	degraded = h.countGoing(access.OnlyForms([]string{id}), data)
+	degraded = h.countGoing(access.OnlyForms([]string{id}), "form settings: count "+id, "form settings: waiting for "+id, data)
 	data.Degraded = data.Degraded || degraded
 }
 
 // countGoing puts into each form what goes with it when it is deleted, in two questions for however many
-// forms there are. It says whether a number could not be read, which then stays unknown.
-func (h *AdminHandler) countGoing(scope access.FormScope, all ...*formEditData) (degraded bool) {
+// forms there are. It says whether a number could not be read, which then stays unknown. counting and
+// waiting are what the log says of the question that failed.
+func (h *AdminHandler) countGoing(scope access.FormScope, counting, waiting string, all ...*formEditData) (degraded bool) {
 	stats, err := h.Store.PerFormStats(scope)
-	degraded = logged("forms: count what goes with them", err)
+	degraded = logged(counting, err)
 	byForm := make(map[string]store.FormStats, len(stats))
 	for _, one := range stats {
 		byForm[one.FormID] = one
 	}
 	days, waitErr := h.Store.Waiting(scope)
-	if logged("forms: what waits for them", waitErr) {
+	if logged(waiting, waitErr) {
 		degraded = true
 	}
 	for _, d := range all {

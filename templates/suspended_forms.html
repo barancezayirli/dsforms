@@ -8,7 +8,7 @@
   <div class="card">
     <div class="split">
       {{template "person" (dict "Plain" true "Name" .Name "Email" .Says)}}
-      <form method="POST" action="{{$.Root}}/admin/forms/{{.ID}}/delete"
+      <form class="cluster" method="POST" action="{{$.Root}}/admin/forms/{{.ID}}/delete"
             data-confirm-title="{{.Title}}" data-confirm="{{.Question}}">
         <input type="hidden" name="ask" value="first" data-ask>
         <button class="btn btn-danger" type="submit" aria-label="{{.Yes}} {{isolate .Name}}">

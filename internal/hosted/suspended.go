@@ -79,7 +79,7 @@ func (a *Accounts) ShutPage(ctx context.Context, w http.ResponseWriter, organiza
 	me := slices.IndexFunc(owners(members), func(m service.Membership) bool { return m.UserID == userID })
 	asking.Changes = me >= 0
 	d := handler.StateData{Root: root, Tab: "Suspended", Icon: "warning-circle", Title: of.Name + " is suspended",
-		Words:    []handler.Piece{{Text: "Its forms do not accept messages for now. Nothing is deleted. "}},
+		Words:    []handler.Piece{{Text: "Its forms do not accept messages for now. The suspension itself deletes nothing. "}},
 		FootLink: other, FootLinkText: "Change organization", SignOut: true}
 	if me < 0 {
 		d.Words = append(d.Words, asking.Happened()...)
