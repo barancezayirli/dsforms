@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -443,6 +444,56 @@ func TestWhatAPutBackFormKeepsOfAnAddressThatWasAsked(t *testing.T) { // ORG-AC3
 			if to := is.where(t, "forms", ids[kind])["email_to"]; to != want {
 				t.Errorf("ORG-AC31 in %s the form of an address that was %s writes to %q after it, want %q", where, kind, to, want)
 			}
+		}
+	}
+}
+
+// TestNoCopyGivesAnAddressItsThreeAgain: when an address that said no was asked is the main database's. A
+// copy of the organization from before does not change it, and a copy of the whole service has it.
+func TestNoCopyGivesAnAddressItsThreeAgain(t *testing.T) { // LCH-R19, ORG-AC31, ORG-R19
+	const day, thrice, once = 24 * time.Hour, "thrice@lind.example", "once@lind.example"
+	o := newOffices(t)
+	press := func(address string) error {
+		link, err := o.NewNoticeLink(o.box, address, now().Add(7*day), true, func() (func(), bool) { return func() {}, true })
+		if err == nil {
+			err = link.Sent()
+		}
+		return err
+	}
+	for _, address := range []string{thrice, once} {
+		o.saidYes(o.box, address)
+		key, err := o.NoticeEndKey(o.box, address)
+		o.must(err)
+		_, err = o.SayNo(key)
+		o.must(err)
+	}
+	before := o.copies()
+	for n := range 3 {
+		o.at(then.Add(time.Duration(n) * day))
+		o.must(press(thrice))
+	}
+	o.must(press(once))
+	asked := now()
+	o.at(asked.Add(time.Hour))
+	stands := func(where string) {
+		t.Helper()
+		for address, want := range map[string]service.NoticeAddress{thrice: {NeverAgain: true}, once: {AskAgain: asked.Add(day)}} {
+			a, err := o.NoticeAddress(o.box, address)
+			o.must(err)
+			if !a.SaidNo || a.NeverAgain != want.NeverAgain || !a.AskAgain.Equal(want.AskAgain) {
+				t.Errorf("LCH-R19 %s %s stands as %+v, want its no, never again: %v, and when it may be asked: %v", where, address, a, want.NeverAgain, want.AskAgain)
+			}
+		}
+	}
+	stands("before anything is put back")
+	whole := o.copies()
+	o.putsBack(before)
+	stands("in an organization put back from a copy of before")
+	o = o.in(t, whole, o.backups, asked.Add(time.Hour))
+	stands("in a service put back whole")
+	for _, address := range []string{thrice, once} {
+		if err := press(address); !errors.Is(err, service.ErrNotAskedNow) {
+			t.Errorf("LCH-R19 in a service put back whole the button answers for %s with %v, want that it is not asked now", address, err)
 		}
 	}
 }

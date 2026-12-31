@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/date"
 	"github.com/barancezayirli/formward/internal/setup"
 	"github.com/go-chi/chi/v5"
 )
@@ -21,6 +22,10 @@ type Consent struct {
 	LinkOut bool   // a link is out that works
 	Failed  bool   // the last link could not be sent
 	Nowhere bool   // no email can be sent to what is written there
+	// AskAgain is when an address that said no may be asked once more, and zero where that is
+	// now. NeverAgain says that it had its three links since and is not asked any more.
+	AskAgain   time.Time
+	NeverAgain bool
 }
 
 // Ended says that the address ended the emails itself, and that nothing has been done about it
@@ -36,6 +41,7 @@ const (
 	NoMoreLinks                    // the address got its emails for today
 	LinkFailed                     // none could be made
 	TooManyLinks                   // the organization or the person asked for its share today
+	NotAskedNow                    // the address said no, and Of says when it may be asked again, if ever
 )
 
 // Consents is what the pages of an organization of the hosted service ask of an address.
@@ -55,7 +61,24 @@ const (
 	nowhere     = "No email can be sent to this address. Check that it is written in full."
 	linkSentTo  = "We sent a link to "       // and the address, which ends what is said
 	saidNo      = " said no to these emails" // after the address; not drawn
+	noLinkSent  = "The link was not sent."
 )
+
+// askedWhen says from when the button works: the next full minute, never one too early.
+func askedWhen(t time.Time) string {
+	return date.WithZone(t.Add(time.Minute - time.Nanosecond).Truncate(time.Minute))
+}
+
+// saidNoAndThen is what is said after an address that said no, by when it may be asked again.
+func saidNoAndThen(c Consent) string {
+	switch {
+	case c.NeverAgain:
+		return saidNo + ", and we asked three times since. It is not asked again."
+	case !c.AskAgain.IsZero():
+		return saidNo + ". You can ask again on " + askedWhen(c.AskAgain) + "."
+	}
+	return saidNo + "."
+}
 
 // yesBox is the notice of a form's address that gets no emails yet, or nil. degraded says
 // that how it stands could not be read.
@@ -72,22 +95,33 @@ func (h *AdminHandler) yesBox(formID, address string) (box map[string]any, degra
 	}
 	stands := " gets no emails yet."
 	if c.Ended() {
-		stands = saidNo + "."
+		stands = saidNoAndThen(c)
 	}
 	words := []Piece{{Text: setup.ReadableEmail(c.Address) + stands, Strong: true}}
 	if line := otherLetters(c.Address); line != "" {
 		words = append(words, Piece{Text: " " + line + "."})
 	}
-	button, failed := "Send the link", false
+	button, failed := "Send the link", c.Failed && !c.LinkOut
+	// Where it may not be asked now there is no button, and nothing tells to try again.
+	held := c.NeverAgain || !c.AskAgain.IsZero()
 	switch {
 	case c.LinkOut:
-		words = append(words, Piece{Text: " We sent a link there. Once somebody says yes, new messages go there too. Until then they are only in the inbox."})
+		sent := " We sent a link there. Once somebody says yes, new messages go there too. Until then they are only in the inbox."
+		switch {
+		case c.NeverAgain:
+			sent += " It is not asked again after this."
+		case !c.AskAgain.IsZero():
+			sent += " You can ask again on " + askedWhen(c.AskAgain) + "."
+		}
+		words = append(words, Piece{Text: sent})
 		button = "Send the link again"
-	case c.Failed:
+	case failed && !held:
 		words = append(words, Piece{Text: " " + linkNotSent})
-		failed = true
 	}
-	return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": words, "Open": true, "PostText": button, "LinkFailed": failed}, false
+	if held {
+		button = ""
+	}
+	return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": words, "Open": button != "", "PostText": button, "LinkFailed": failed}, false
 }
 
 // unsay takes out of what is said once that a link was sent, where the box of the address knows
@@ -152,9 +186,24 @@ func (h *AdminHandler) tellSaved(w http.ResponseWriter, r *http.Request, saved, 
 
 // sendLinkTo asks for another link to an address, and says what came of it.
 func (h *AdminHandler) sendLinkTo(w http.ResponseWriter, r *http.Request, address string) {
-	if kind, words := linkNotice(h.ask(r, address, true)); words != "" {
+	answer, to := h.ask(r, address, true)
+	kind, words := linkNotice(answer, to)
+	// An old page had the button still: it says why no link went.
+	if answer == NotAskedNow {
+		kind, words = refusedNotice, h.whyNotAsked(address)
+	}
+	if words != "" {
 		h.tell(w, kind, words)
 	}
+}
+
+// whyNotAsked is what is said where the button sent nothing after a no.
+func (h *AdminHandler) whyNotAsked(address string) string {
+	c, err := h.Consents.Of(address)
+	if logged("the button of an address that said no", err) || !c.NeverAgain && c.AskAgain.IsZero() {
+		return noLinkSent
+	}
+	return withLetters(setup.ReadableEmail(c.Address)+saidNoAndThen(c), c.Address)
 }
 
 // SendLink is the button of the notice: it sends the link to the address that is saved.

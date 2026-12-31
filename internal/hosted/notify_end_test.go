@@ -146,7 +146,7 @@ func TestWhatIsAskedOfAnAddressThatSaidNo(t *testing.T) { // ACT-R22, E41
 		t.Errorf("ACT-R22 %d links went by themselves", n)
 	}
 	link := y.link(outside) // the button
-	y.is("while the link of the button is out", handler.Consent{Address: outside, Needed: true, SaidNo: true, LinkOut: true})
+	y.is("while the link of the button is out", handler.Consent{Address: outside, Needed: true, SaidNo: true, LinkOut: true, AskAgain: y.tomorrow()})
 	y.saysYes(link)
 	y.is("after the new yes", handler.Consent{Address: outside})
 	if _, err := y.mailed(k, outside, y.now().Add(time.Minute)); err != nil || !slices.ContainsFunc(k.ends, func(one string) bool { return strings.HasSuffix(one, "/"+key) }) {

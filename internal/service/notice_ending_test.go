@@ -347,8 +347,8 @@ func TestAMemberEndsNothingByAnOldLink(t *testing.T) { // ACT-R22
 func TestAllAddressesStandAsEachDoes(t *testing.T) { // ACT-R22, ORG-AC36
 	t.Parallel()
 	// Who says yes or no here is asked before they join, so that a member has a row too.
-	w, id, ada := ofLind(t, "yes@lind.example", "no@lind.example", "asked-again@lind.example", "mia@x.example", "omar@x.example", "lea@x.example", "gone@x.example")
-	for _, address := range []string{"no@lind.example", "asked-again@lind.example", "omar@x.example"} {
+	w, id, ada := ofLind(t, "yes@lind.example", "no@lind.example", "asked-again@lind.example", "mia@x.example", "omar@x.example", "lea@x.example", "gone@x.example", "asked-out@lind.example")
+	for _, address := range []string{"no@lind.example", "asked-again@lind.example", "omar@x.example", "asked-out@lind.example"} {
 		w.saysNo(w.endsAt(id, address))
 	}
 	asks := func(address string, life time.Duration) {
@@ -356,6 +356,10 @@ func TestAllAddressesStandAsEachDoes(t *testing.T) { // ACT-R22, ORG-AC36
 		link, err := w.NewNoticeLink(id, address, w.now.Add(life), true, oneMore)
 		w.must(err)
 		w.must(link.Sent())
+	}
+	for range 3 { // all that it is asked after a no (LCH-R19)
+		asks("asked-out@lind.example", time.Hour)
+		w.now = w.now.Add(day)
 	}
 	asks("expired@lind.example", time.Hour)
 	w.now = w.now.Add(2 * time.Hour)
@@ -378,7 +382,8 @@ func TestAllAddressesStandAsEachDoes(t *testing.T) { // ACT-R22, ORG-AC36
 	}{
 		"yes@lind.example":         {yes: true},
 		"no@lind.example":          {stands: service.NoticeAddress{SaidNo: true}},
-		"asked-again@lind.example": {stands: service.NoticeAddress{SaidNo: true, LinkOut: true}},
+		"asked-again@lind.example": {stands: service.NoticeAddress{SaidNo: true, LinkOut: true, AskAgain: w.now.Add(day)}},
+		"asked-out@lind.example":   {stands: service.NoticeAddress{SaidNo: true, NeverAgain: true}},
 		"out@lind.example":         {stands: service.NoticeAddress{LinkOut: true}},
 		"expired@lind.example":     {},
 		"never@lind.example":       {},
@@ -391,7 +396,7 @@ func TestAllAddressesStandAsEachDoes(t *testing.T) { // ACT-R22, ORG-AC36
 		one, err := w.NoticeAddress(id, address)
 		w.must(err)
 		but := one
-		but.SaidYes = time.Time{}
+		but.SaidYes, but.AskAgain = time.Time{}, but.AskAgain.UTC()
 		if but != want.stands || one.SaidYes.IsZero() == want.yes {
 			t.Fatalf("ACT-R22 %s stands as %+v, want %+v and a yes: %v", address, one, want.stands, want.yes)
 		}

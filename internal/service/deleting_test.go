@@ -377,7 +377,7 @@ var ofNobody = map[string]string{
 	"mail_due":              "organization_id due note",
 	"steps_due":             "organization_id due note",
 	"members":               "organization_id role since used",
-	"notice_addresses":      "organization_id link_hash until sent_hash said_yes said_no end_key",
+	"notice_addresses":      "organization_id link_hash until sent_hash said_yes said_no end_key asked_since_no asked_at",
 	"oauth_auth_codes":      "code_hash client_id redirect_uri code_challenge resource scopes form_ids expires_at used_at grant_id organization_id",
 	"oauth_clients":         "id name redirect_uris grant_types created_at place",
 	"oauth_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at organization_id",

@@ -66,6 +66,8 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE exceptions ADD COLUMN own_name INTEGER",
 		"ALTER TABLE notice_addresses ADD COLUMN said_no DATETIME",
 		"ALTER TABLE notice_addresses ADD COLUMN end_key TEXT",
+		"ALTER TABLE notice_addresses ADD COLUMN asked_since_no INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE notice_addresses ADD COLUMN asked_at DATETIME",
 		"ALTER TABLE organizations ADD COLUMN suspended_at DATETIME",
 		"ALTER TABLE organizations ADD COLUMN suspended_why TEXT NOT NULL DEFAULT ''",
 	}, nil); err != nil {

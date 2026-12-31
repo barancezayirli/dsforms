@@ -268,3 +268,13 @@ func TestTheDatabaseTakesNoEmailThatIsNone(t *testing.T) { // ORG-AC2, L3
 		}
 	}
 }
+
+// TestAnAddressThatIsNoTextIsNone: a database doesn't find it again, so it would be asked at each save.
+func TestAnAddressThatIsNoTextIsNone(t *testing.T) { // LCH-R19
+	t.Parallel()
+	for typed, want := range map[string]bool{"jane@x.example": true, "jörg@x.example": true, "a\xffb@x.example": false, "Jane \xff <jane@x.example>": true} {
+		if _, ok := service.Written(typed); ok != want {
+			t.Errorf("LCH-R19 %q names an address: %v, want %v", typed, ok, want)
+		}
+	}
+}

@@ -178,6 +178,9 @@ CREATE TABLE IF NOT EXISTS notice_addresses (
     said_yes        DATETIME,
     said_no         DATETIME,
     end_key         TEXT,
+    -- The links sent since the no, and when the last was: what holds back the next.
+    asked_since_no  INTEGER NOT NULL DEFAULT 0,
+    asked_at        DATETIME,
     PRIMARY KEY (organization_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_notice_addresses_link ON notice_addresses(link_hash);

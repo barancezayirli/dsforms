@@ -100,7 +100,8 @@ func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
 
 // consentOf is how an address stands, as a page says it.
 func consentOf(to string, stands service.NoticeAddress, onItsWay, failed bool) handler.Consent {
-	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed}
+	return handler.Consent{Address: to, Needed: stands.Needs(), SaidNo: stands.SaidNo, LinkOut: stands.LinkOut || onItsWay, Failed: failed,
+		AskAgain: stands.AskAgain, NeverAgain: stands.NeverAgain}
 }
 
 // EndedAmong is handler.AdminHandler.EndedAmong for one organization.
@@ -210,6 +211,9 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 		if !stands.Needs() || !again && (stands.SaidNo || stands.LinkOut || n.a.linkOnItsWay(sending)) {
 			return handler.NoLink, ""
 		}
+		if stands.NeverAgain || !stands.AskAgain.IsZero() {
+			return handler.NotAskedNow, to
+		}
 		organization, err = n.a.Store.Organization(n.organization)
 	}
 	if err != nil {
@@ -249,6 +253,8 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 	switch {
 	case errors.Is(err, service.ErrNoLinkDue):
 		return handler.NoLink, ""
+	case errors.Is(err, service.ErrNotAskedNow):
+		return handler.NotAskedNow, to
 	case errors.Is(err, service.ErrNoMoreLinks) && refused == handler.NoLink:
 		return handler.NoLink, ""
 	case errors.Is(err, service.ErrNoMoreLinks):
@@ -283,12 +289,12 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 // can't be read.
 func (a *Accounts) asked(w http.ResponseWriter, secret string) (q service.NoticeQuestion, name string, ok bool) {
 	if !access.IsLink(secret) {
-		a.deadNotice(w, "")
+		a.deadNotice(w, "", false)
 		return q, "", false
 	}
 	q, err := a.Store.LookAtNoticeLink(secret)
 	if errors.Is(err, service.ErrNotFound) {
-		a.deadNotice(w, "")
+		a.deadNotice(w, "", false)
 		return q, "", false
 	}
 	var organization service.Organization
@@ -299,7 +305,7 @@ func (a *Accounts) asked(w http.ResponseWriter, secret string) (q service.Notice
 	case err != nil:
 		a.broke(w, err)
 	case q.Over:
-		a.deadNotice(w, organization.Name)
+		a.deadNotice(w, organization.Name, q.NeverAgain)
 	default:
 		return q, organization.Name, true
 	}
@@ -307,10 +313,14 @@ func (a *Accounts) asked(w http.ResponseWriter, secret string) (q service.Notice
 }
 
 // deadNotice answers a link that works no more. name is the organization's, for one whose
-// time is over, and "" for any other.
-func (a *Accounts) deadNotice(w http.ResponseWriter, name string) {
+// time is over, and "" for any other. With never no other link goes there, and none is to be
+// asked for.
+func (a *Accounts) deadNotice(w http.ResponseWriter, name string, never bool) {
 	says := "It works for 7 days, and only once."
-	if name != "" {
+	switch {
+	case never:
+		says = "It worked for 7 days."
+	case name != "":
 		says = "It worked for 7 days. Ask " + handler.Isolate(name) + " to send it again."
 	}
 	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "Link too old", Icon: "hourglass-medium",
@@ -348,7 +358,7 @@ func (a *Accounts) sayYes(w http.ResponseWriter, r *http.Request) {
 	organization, to, err := a.Store.SayYes(secret)
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		a.deadNotice(w, "")
+		a.deadNotice(w, "", false)
 	case err != nil:
 		a.broke(w, err)
 	default:
