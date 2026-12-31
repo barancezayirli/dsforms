@@ -119,6 +119,9 @@ A link that no longer works says so.
 A mail program can show its own button to leave. That needs your Formward to
 be on `https`.
 
+**Removing somebody yourself** takes their name and address off the list and out of
+the record of the emails that were sent to it. The numbers of that record stay.
+
 ## Broadcasting
 
 Open a waitlist and click **Write to everyone**. It looks like the confirmation and

@@ -122,6 +122,7 @@ Sentences of `settings.analytics` that are newer than its first drawing, all (de
 | `web.selfhost` | Hosted or your own server, side by side, and how to install | one page | website | new | F51 |
 | `web.formspree` | How to switch from Formspree | one page | website | new | F46, after launch |
 | `web.legal` | One layout: terms, privacy, acceptable use, who is responsible for the data | each page | website | new | F52 |
+| `web.dont-count` | From the privacy page: a button that leaves your visits out. Made in phase 6 in the look of `web.legal`, without a drawing | before, after, where no visit is counted | hosted | new | F53 |
 | `web.cookies` | Not needed: visits are counted without a cookie (owner, 2026-12-30: OpenPanel) | – | – | dropped | F52 |
 
 ## Batch 7: the small states of organizations and limits
@@ -164,6 +165,7 @@ Status: Approved (owner, 2026-12-30). Only on the hosted service. The website of
 | `terms.changed` | The terms have changed: what is new, and a box to accept | one | hosted | new | F52 |
 | `waitlist.write.address` | The postal address that stands in every email to a waitlist, asked for the first time | empty, left empty | hosted | grows | F17, F52 |
 | `email.service` | To the owner of an organization, with the reason | suspended, open again, deleted, an account deleted | hosted | new | F54 |
+| `account.agents` | On the account page of the service's owner: the agents that run the service, and the end of each. Made in phase 6 in the look of the cards beside it, without a drawing | some | hosted | new | F54 |
 | `email.service.agent` | To the service's owner: what may run it now, and where to end that | one | hosted | new | F54 |
 
 ## Without a design for now

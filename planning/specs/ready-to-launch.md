@@ -51,7 +51,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **R15.** Once a night what was paid is compared with what each organization has; a difference is told once. (F34)
 
 **Self-hosted**
-- **R16.** An install has no website, legal page, owner's address or word about any of it, but for the usage data setting and the postal address for emails to a waitlist, which may stay empty, and is otherwise the same after the update. (F51, F52, F54)
+- **R16.** An install has no website, legal page, owner's address or word about any of it, but for the usage data setting and the postal address for emails to a waitlist, which may stay empty, and is otherwise the same after the update, but for what decision 10 names. (F51, F52, F54)
 
 ## 5. Acceptance criteria
 **Website and legal**
@@ -60,7 +60,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **AC3.** The four legal pages match `batch-6/web.legal` and are linked from the website, sign-up and the app; every sentence about the program is held by a named test or line. (R3)
 - **AC4.** From a person to a company, with another address: settings changed, started again, every page says it; one missing and it does not start. (R4)
 - **AC5.** A new version of the terms is asked once as in `batch-10/terms.changed`, by whoever signed up or was invited; who doesn't agree can export and leave. (R5)
-- **AC16.** The first email to a waitlist asks for the postal address as in `batch-10/waitlist.write.address`; it stands in every such email; without it none goes out. (R17)
+- **AC16.** The first email to a waitlist asks for the postal address as in `batch-10/waitlist.write.address`; it stands in every email that is written to a waitlist; without it none goes out. The one that confirms a sign-up has it where it is given. (R17)
 **Usage**
 - **AC6.** With a real OpenPanel: a visit, a sign-up on the same day (UTC), a first form and a paid plan stand there as one way, also where days lie between the sign-up and what follows it. (R6)
 - **AC7.** Of everything the service sends there in a full round of use, nothing holds a name, an address, a text of a message or a query. (R7)
@@ -73,7 +73,7 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **AC13.** The log has every call with its end, and no name, address or message. (R13)
 **Payments and both**
 - **AC14.** The three known differences, made by hand on the made-up Stripe, are each told the next night, once; where all is right nobody is named. (R15)
-- **AC15.** An install after the update from the version before: every new address answers "not found", nothing is sent, all else is as it was, but for the two new settings of R16. (R16)
+- **AC15.** An install after the update from the version before: every new address answers "not found", nothing is sent, all else is as it was, but for the two new settings of R16 and what decision 10 names. (R16)
 
 ## 6. Edge cases
 The rules across several parts are in the design, E1 to E24.

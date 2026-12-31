@@ -15,3 +15,4 @@ The owner's decision: organizations exist only on the hosted side, and a self-ho
 ## Since then
 
 - 2026-12-24, phase 2: `internal/cli` is the exception. An install and the service are one program with one set of commands, so it imports `orgs` and `service`; without `HOSTED_DIR` it runs nothing of them. `AGENTS.md` §3 says so.
+- 2026-12-31, phase 6: `internal/website`, `internal/legal`, `internal/ownermcp` and `internal/usage` stand apart in the same way (decision 11).

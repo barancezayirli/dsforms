@@ -58,6 +58,8 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
   ([the guide](docs/mcp.md#agent-skills)).
 - **CLI** for user management, API tokens and snapshots from inside the container.
 - **~45MB image**, health check included.
+- **Nothing sent about you** — Formward tells nobody that you run it. If you like,
+  turn on a weekly report of a few numbers and see all of it first.
 
 ![The quarantine queue, showing why a submission was held](docs/screenshots/quarantine.png)
 ## Quick start
