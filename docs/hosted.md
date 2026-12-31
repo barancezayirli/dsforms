@@ -238,6 +238,14 @@ ALTER TABLE event_property_values_mv DELETE WHERE property_value = 'THE-NUMBER';
 This also removes anybody who shared that number. Its copies and logs keep it until they are
 gone.
 
+After you turn OpenPanel off, the visits it took stay in OpenPanel, and the numbers stay
+with the accounts. To remove them, delete the project in OpenPanel, and in the main
+database empty the numbers. The rows stay, since they also keep who said no:
+
+```sql
+UPDATE counted_accounts SET number = '';
+```
+
 ### Reports of installs
 
 A Formward on somebody's own server whose owner turned its
@@ -553,6 +561,9 @@ other way round.
 - While Stripe can't be reached, the list stays as it was.
 - A changed limit holds at once for everyone who has that plan. Nothing of theirs is
   deleted. A changed price is for new customers.
+- **Before you set a lower limit in Stripe,** tell the owners with
+  [`formward tell`](#a-text-of-yours-to-the-owners), at least 30 days ahead: the terms
+  promise it, and the new limit holds at once.
 - A product you archive is no longer sold. Who has it keeps it, and its limits are
   still read from it. Mistakes in an archived product don't count, so archiving a
   wrong one is how to give it up.

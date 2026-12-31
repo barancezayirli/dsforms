@@ -191,7 +191,7 @@ var notInTheFile = map[string]string{
 	"waitlist_entries.confirm_owed": onItsWay, "waitlist_entries.send_tries": onItsWay, "waitlist_entries.sending_until": onItsWay,
 	"waitlist_entries.leave_key": "whoever has it takes that person off the list",
 	"waitlist_left.waitlist_id":  ofRemoved, "waitlist_left.person": ofRemoved, "waitlist_left.left_at": ofRemoved,
-	"waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",
+	"deliveries.waits_until": "when a sender next tries an email, which it needs only while one waits", "waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",
 	"settings.name": ofThePage, "settings.value": ofThePage,
 	"tally.month": "what the plan counted, on the plan's page", "tally.accepted": "as the month", "tally.held": "as the month",
 }

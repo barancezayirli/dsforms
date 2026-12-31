@@ -506,6 +506,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"LookedAt":      func(f *filled) error { return f.LookedAt(f.look) },
 		"MailDue":       func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
 		"MailSent":      func(f *filled) error { return f.MailSent(f.mail) },
+		"MailNext":      func(f *filled) error { return f.MailNext(f.mail, noon.Add(time.Hour)) },
 		"StepsDue":      func(f *filled) error { return f.StepsDue(f.id, noon.Add(-time.Hour)) },
 		"StepsDueOfMany": func(f *filled) error {
 			return f.StepsDueOfMany([]string{f.id}, noon.Add(-time.Hour))[f.id]
@@ -545,6 +546,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"StepsDue":       func(f *filled) error { return noteIs(f, "steps_due", "due = ? AND note <> ?", earlier, f.steps.Note) },
 		"StepsDueOfMany": func(f *filled) error { return noteIs(f, "steps_due", "due = ? AND note <> ?", earlier, f.steps.Note) },
 		"StepsNext":      func(f *filled) error { return noteIs(f, "steps_due", "due = ?", later) },
+		"MailNext":       func(f *filled) error { return noteIs(f, "mail_due", "due = ?", later) },
 		"MailDue":        func(f *filled) error { return noteIs(f, "mail_due", "due = ? AND note <> ?", earlier, f.mail.Note) },
 		"MailSent": func(f *filled) error {
 			_, found, err := f.MailNote(f.id)

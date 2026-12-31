@@ -49,6 +49,8 @@ type Values struct {
 	SessionDays, KnownBrowserDays, InviteDays, ExportDays int
 	VerifyHours, QuestionHours, UsedLinkMinutes           int
 	MarkDays, LetterDays                                  int
+
+	Counts bool // the visits to the website are counted
 }
 
 // Helper is a company that helps to run the service.

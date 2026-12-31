@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"github.com/barancezayirli/formward/internal/config"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -29,7 +31,8 @@ var ofTheRunner = regexp.MustCompile(`\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b` + // SPAM_T
 
 // mayBeSaid are the sentences with such a word that are for whoever reads them, and why.
 var mayBeSaid = map[string]string{
-	"The mail server said: ": "why somebody's address was refused, in the words of the server it is at: whoever wrote to them can correct it",
+	"The mail server said: ":            "why somebody's address was refused, in the words of the server it is at: whoever wrote to them can correct it",
+	"the mail server said to try later": "why people wait for their next try, in the words that the record has for those given up",
 }
 
 // speaksOfTheRunner names what a text says that only whoever runs the service could use. Its links
@@ -116,7 +119,7 @@ var whatever = map[string]struct {
 	"with emails that reach nobody": {func(_ *testing.T, d *hostedDeps) {
 		withAppsAndContact(d)
 		d.cfg.SMTPHost, d.cfg.SMTPPort, d.cfg.SMTPFrom = "127.0.0.1", 1, "Formward <hello@forms.example>"
-	}, nil},
+	}, func(h *hosted) { h.letterIsGivenUp() }},
 	"with everything full": {func(_ *testing.T, d *hostedDeps) { withAppsAndContact(d) }, func(h *hosted) {
 		no := false
 		h.letterIsOver() // on a plan without emails it would wait for another one
@@ -124,6 +127,31 @@ var whatever = map[string]struct {
 		h.puts()
 		h.hides()
 	}},
+}
+
+// letterIsGivenUp lets more time go by after each try of the email to Acme's waitlist than it waits for the next one, until none is
+// left (internal/hosted/lists_later_test.go).
+func (h *hosted) letterIsGivenUp() {
+	h.t.Helper()
+	tried := 0
+	if err := support.Until("the email that reaches nobody to be given up", func() (over bool, last string, err error) {
+		h.in(h.acme, func(s *store.Store) {
+			var tries int
+			var stands string
+			if err = s.DB().QueryRow("SELECT sum(attempts), min(status) || ' ' || max(status) FROM deliveries").Scan(&tries, &stands); err != nil {
+				return
+			}
+			if tries > tried {
+				tried = tries
+				h.later(31 * time.Minute)
+				h.behind.SendMail(context.Background())
+			}
+			over, last = stands == "failed failed", fmt.Sprintf("%s after %d tries in all", stands, tries)
+		})
+		return over, last, err
+	}); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 // TestNoPageSpeaksToWhoeverRunsTheService opens every page there is, with its panels, however

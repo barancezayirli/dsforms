@@ -317,7 +317,7 @@ func TestAnUnconfirmedEmailIsNotSentAgain(t *testing.T) {
 }
 
 // T10-N2: a server that stops before it has the email, or says no to it, got
-// nothing: a failed try, and the next one sends it.
+// nothing: a failed try, and the next one sends it, once its time has come (LCH-R3).
 func TestAServerThatStoppedIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	for _, step := range []string{"", "MAIL", "DATA", "the email"} {
@@ -347,10 +347,18 @@ func TestAServerThatStoppedIsTriedAgain(t *testing.T) {
 			})
 			w.Mailer = &mail.Mailer{Host: box.Host, Port: box.Port, From: "hello@boxworks.example", Limits: mail.Limits{Step: 2 * time.Second, Confirm: time.Hour}}
 			broadcast(t, s, "Places open", "Hi {{name}}")
+			now := time.Now()
+			w.Now = func() time.Time { return now }
 			oneRun(t, w)
 			if got := deliveries(t, s)[0]; got.status != store.DeliveryStatusPending || got.tries != 1 || got.why == "" || strings.Contains(got.why, "may have arrived") {
 				t.Errorf("T10-N2 after the first try the delivery is %+v, want one to try again", got)
 			}
+			now = now.Add(45 * time.Second)
+			oneRun(t, w)
+			if got := deliveries(t, s)[0]; got.status != store.DeliveryStatusPending || got.tries != 1 || len(box.Got()) != 0 {
+				t.Errorf("LCH-R3 45 seconds after the first try the delivery is %+v, want it to wait for a minute", got)
+			}
+			now = now.Add(30 * time.Second)
 			oneRun(t, w)
 			oneRun(t, w)
 			if got := deliveries(t, s)[0]; got.status != store.DeliveryStatusSent || len(box.Got()) != 1 {

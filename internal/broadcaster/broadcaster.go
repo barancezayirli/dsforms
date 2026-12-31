@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -29,7 +30,7 @@ type Store interface {
 	ReturnDelivery(id string) error
 	SettleDeliveries() error
 	MarkDeliverySent(id string) error
-	MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
+	MarkDeliveryFailed(id, errMsg string, maxAttempts int, next time.Time) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
 	ListSendingBroadcasts() ([]string, error)
 	MarkBroadcastDone(id string) error
@@ -42,6 +43,10 @@ var _ Store = (*store.Store)(nil)
 type Mailer interface {
 	SendLetter(to, subject string, l letter.Letter) error
 }
+
+// waits are how long an email that was not taken for now waits before its next try, after the
+// first that failed, the second, and every later one.
+var waits = [...]time.Duration{time.Minute, 10 * time.Minute, 30 * time.Minute}
 
 // mayHaveArrived is what the error of a send is when the email was handed over
 // and never confirmed. Unconfirmed is the reason as a person reads it.
@@ -64,6 +69,10 @@ type Worker struct {
 	Throttle    time.Duration  // pause between individual sends
 	Idle        time.Duration  // poll interval when the queue is empty
 	Turns       *Turns         // shared with other workers; nil is on its own
+
+	// Now is the clock by which an email that a mail server did not take for now waits for its
+	// next try; nil is the time of day.
+	Now func() time.Time
 
 	// May says whether an email may go out now, and is asked right before each. Where it
 	// may not, or that can't be said, the rest stay as they are, with no try counted. Nil
@@ -134,7 +143,11 @@ func (w *Worker) RunOnce() (int, error) {
 	if err := w.Store.SettleDeliveries(); err != nil {
 		return 0, err
 	}
-	ds, err := w.Store.NextPendingDeliveries(w.BatchSize)
+	batch := w.BatchSize
+	if batch <= 0 {
+		batch = 50 // as many are taken where nobody set a number
+	}
+	ds, err := w.Store.NextPendingDeliveries(batch)
 	if err != nil {
 		return 0, err
 	}
@@ -142,6 +155,10 @@ func (w *Worker) RunOnce() (int, error) {
 	bcache := map[string]store.Broadcast{}
 	processed := 0
 	for _, d := range ds {
+		// Those that wait come last, so nothing from here on is due.
+		if d.Waits(w.now()) {
+			break
+		}
 		went, err := w.sendOne(d, bcache)
 		if err != nil {
 			return processed, fmt.Errorf("delivery %s: %w", d.ID, err)
@@ -154,6 +171,13 @@ func (w *Worker) RunOnce() (int, error) {
 
 	w.finalize()
 	return processed, nil
+}
+
+func (w *Worker) now() time.Time {
+	if w.Now != nil {
+		return w.Now()
+	}
+	return time.Now()
 }
 
 // sendOne sends one delivery and records what became of it. It says false when a
@@ -185,14 +209,14 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 		loaded, gerr := w.Store.GetBroadcast(d.BroadcastID)
 		if gerr != nil {
 			log.Printf("broadcaster: get broadcast %s: %v", d.BroadcastID, gerr)
-			return true, w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts)
+			return true, w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts, time.Time{})
 		}
 		bcache[d.BroadcastID] = loaded
 		b = loaded
 	}
 
 	if w.Mailer == nil {
-		return true, w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts)
+		return true, w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts, time.Time{})
 	}
 
 	// Each person reads their own name and place, under the waitlist's name.
@@ -205,7 +229,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	}
 	if rerr != nil {
 		log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
-		return true, w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts)
+		return true, w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts, time.Time{})
 	}
 	subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
 		letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
@@ -215,7 +239,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	if errors.Is(kerr, store.ErrNotFound) {
 		// They left: what waits to go to them went with them, and what an older
 		// version queued since is ended here.
-		return true, w.Store.MarkDeliveryFailed(d.ID, "They are not on the list any more.", 1)
+		return true, w.Store.MarkDeliveryFailed(d.ID, "They are not on the list any more.", 1, time.Time{})
 	}
 	if kerr != nil {
 		return false, kerr
@@ -223,12 +247,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	mail.Leave = letter.LeaveAt(w.Site, b.WaitlistID, key)
 
 	// Who writes and where people can write to them, as each is now. An email waits for both.
-	if w.Organization != nil {
-		if mail.Organization, err = w.Organization(); err != nil {
-			return false, fmt.Errorf("the name of the organization: %w", err)
-		}
-	}
-	if mail.Postal, err = w.Store.Postal(); err != nil {
+	if err := letter.Foot(w.Organization, w.Store.Postal)(&mail); err != nil {
 		return false, err
 	}
 
@@ -276,12 +295,18 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 			log.Printf("broadcaster: delivery %s: %s", d.ID, w.Work.Cleaned(sendErr))
 		}
 		why := lost.Unconfirmed()
-		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1) }
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1, time.Time{}) }
 	case cut:
 		answer = func() error { return w.Store.ReturnDelivery(d.ID) }
 	case sendErr != nil:
 		why := sendErr.Error()
-		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts) }
+		// What may be taken later waits before it is tried again: not a clear no, nor a send
+		// that broke off.
+		var next time.Time
+		if !errors.Is(sendErr, errPanicked) && steps.Result(sendErr).Is == steps.Failed {
+			next = w.now().Add(waits[min(d.Attempts, len(waits)-1)])
+		}
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts, next) }
 	default:
 		answer = func() error { return w.Store.MarkDeliverySent(d.ID) }
 	}
@@ -404,7 +429,7 @@ func (w *Worker) finalize() {
 // Tries is after how many attempts a worker with this setting gives a delivery up.
 func Tries(set int) int {
 	if set <= 0 {
-		return 3
+		return 4
 	}
 	return set
 }
@@ -414,9 +439,6 @@ func Tries(set int) int {
 // no-op; only one worker is ever launched.
 func (w *Worker) Start() {
 	w.startOnce.Do(func() {
-		if w.BatchSize <= 0 {
-			w.BatchSize = 50
-		}
 		w.MaxAttempts = Tries(w.MaxAttempts)
 		if w.Idle <= 0 {
 			w.Idle = 5 * time.Second

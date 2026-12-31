@@ -26,7 +26,7 @@
       </div>
       <div class="card">
         <span class="card-title">Where can people write to you?</span>
-        <p class="card-body">It stands at the end of every email to a waitlist, next to the link to leave it.{{if .Hosted}} The law asks for it.{{end}}</p>
+        <p class="card-body">It stands at the end of every email to a waitlist, and of the one that confirms a sign-up, next to the link to leave it.{{if .Hosted}} The law asks for it.{{end}}</p>
         {{if .PostalUnread}}<p class="muted">The postal address can't be read right now. The one that is kept stays. Emails wait until it can be read.</p>
         {{- else}}
         {{template "field" (dict "Name" "postal" "Label" "Postal address" "Type" "textarea" "Rows" 3 "Value" .Postal "Required" .Hosted "Autofocus" (.First "postal") "Hint" .PostalHint "Error" (.At "postal"))}}

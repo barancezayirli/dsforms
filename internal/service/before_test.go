@@ -207,3 +207,48 @@ func TestChangedAndRemovedAtTheSameMoment(t *testing.T) { // ORG-AC14, S1
 		}
 	}
 }
+
+// TestAFormerAddressStaysUntilTheAccountOrTheOrganizationIsDeleted, as the page about privacy says it: also of somebody who left
+// long ago. Whoever is in no organization has none kept.
+func TestAFormerAddressStaysUntilTheAccountOrTheOrganizationIsDeleted(t *testing.T) { // LCH-R3
+	t.Parallel()
+	for what, ends := range map[string]func(w *world, mia, ada access.User, id string){
+		"the account is deleted": func(w *world, mia, _ access.User, _ string) { w.must(w.DeleteAccount(w.checked("mia2@x.example"))) },
+		"the organization is deleted": func(w *world, _, ada access.User, id string) {
+			w.must(w.DeleteOrganization(id, "Boxworks", ada.ID))
+			w.must(w.OrganizationGone(id))
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			ada, mia, nia := w.account("ada"), w.account("mia"), w.account("nia")
+			id := w.organization("Boxworks", ada)
+			w.joins(id, ada, mia, service.Member)
+			has := func(when, address string, want ...string) {
+				t.Helper()
+				var got []string
+				for _, column := range dbfail.Holding(t, w.DB(), address+"@x.example") {
+					if column != "links.email" { // of the link that changed it, which goes with its hours
+						got = append(got, column)
+					}
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("LCH-R3 %s, %s stands in %q, want %q", when, address, got, want)
+				}
+			}
+			w.must(w.moves(nia, "nia2"))
+			has("changed by somebody in no organization", "nia")
+			w.must(w.moves(mia, "mia2"))
+			has("changed by a member", "mia", "former_emails.email")
+			w.must(w.RemoveMember(id, mia.ID, mia.ID))
+			for _, address := range []string{"mia", "mia2"} {
+				w.must(w.LeaverDone(id, address+"@x.example")) // it was taken off the forms
+			}
+			w.now = w.now.AddDate(3, 0, 0)
+			has("three years after she left", "mia", "former_emails.email")
+			ends(w, mia, ada, id)
+			has("once "+what, "mia")
+		})
+	}
+}

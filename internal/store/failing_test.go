@@ -85,7 +85,7 @@ func aWorld(t *testing.T) *world {
 	waiting, err := s.NextPendingDeliveries(9)
 	must(err)
 	w.delivery, w.failed, w.begun = waiting[0].ID, waiting[1].ID, waiting[2].ID
-	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1))
+	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1, time.Time{}))
 	_, err = s.StartDelivery(w.begun)
 	must(err)
 	// The first form gives a file in two pieces, which the first message got.
@@ -189,6 +189,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListBroadcasts":           func(w *world) (any, error) { return w.ListBroadcasts("w1") },
 		"FailedTries":              func(w *world) (any, error) { return w.FailedTries("b1") },
 		"ListFailedDeliveries":     func(w *world) (any, error) { return w.ListFailedDeliveries("b1", 9) },
+		"NextTries":                func(w *world) (any, error) { return w.NextTries("b1", time.Now()) },
 		"NextPendingDeliveries":    func(w *world) (any, error) { return w.NextPendingDeliveries(9) },
 		"DeliveryRecipient":        func(w *world) (any, error) { return w.DeliveryRecipient(w.delivery) },
 		"HasPendingDeliveries":     func(w *world) (any, error) { return w.HasPendingDeliveries("b1") },
@@ -308,7 +309,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"ReturnDelivery":     func(w *world) error { return w.ReturnDelivery(w.begun) },
 		"SettleDeliveries":   func(w *world) error { return w.SettleDeliveries() },
 		"MarkDeliverySent":   func(w *world) error { return w.MarkDeliverySent(w.delivery) },
-		"MarkDeliveryFailed": func(w *world) error { return w.MarkDeliveryFailed(w.delivery, "550 no", 3) },
+		"MarkDeliveryFailed": func(w *world) error { return w.MarkDeliveryFailed(w.delivery, "550 no", 3, time.Time{}) },
 		"MarkBroadcastDone":  func(w *world) error { return w.MarkBroadcastDone("b1") },
 		"AddFilterRule": func(w *world) error {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))

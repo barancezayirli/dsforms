@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -122,6 +124,22 @@ func (c *Count) GaveUp(n int) {
 func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (email, chat bool) {
 	return !sub.Notified && emails(n, form),
 		(sub.ChatOwed || !sub.Notified && !sub.ChatTold) && chats(wh, form)
+}
+
+// footed is mail that gives each email the foot of an email to a waitlist before it goes (letter.Foot).
+// One whose foot can't be read stays owed. It stands around all else, so that nothing is counted
+// for an email that never went to the mail server. Without a foot it is mail itself.
+func footed(mail ConfirmationMailer, foot func(*letter.Letter) error) ConfirmationMailer {
+	if foot == nil {
+		return mail
+	}
+	return endingLetter(func(to, subject string, l letter.Letter) error {
+		if err := foot(&l); err != nil {
+			log.Printf("the foot of a confirmation: %v", err)
+			return fmt.Errorf("%w: %w", ErrHeldBack, err)
+		}
+		return mail.SendLetter(to, subject, l)
+	})
 }
 
 // Confirm sends the confirmation of a sign-up, in the words of its waitlist.

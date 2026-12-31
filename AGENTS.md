@@ -257,7 +257,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `setup` (the rules for setting up a form; it reads and writes nothing but for the guard and the plan
   that it is handed; the pages ask it, so that no rule is a page's alone; decision record 0009) → fields, freebie, letter, plan, reach, screen, sender, store, tags, urlsafe
 - `freebie` (reads and writes nothing) → sender, urlsafe
-- `screen` → sender · `config` → screen, sender, sqlfile · `broadcaster` → letter, store, underway
+- `screen` → sender · `config` → screen, sender, sqlfile · `broadcaster` → letter, steps, store, underway
 - `mcpserver` → access, dbconn, fields, logline, plan, redact, roles, screen, sender, setup, steps, store, tags
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → fields, letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile

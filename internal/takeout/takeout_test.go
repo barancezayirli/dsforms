@@ -120,6 +120,9 @@ func (o *office) must(err error) {
 func (o *office) form(s *store.Store, id, name string) {
 	o.t.Helper()
 	o.must(s.CreateForm(store.Form{ID: id, Name: name}))
+	// The file lists the newest form first, and those of one second by their id: all are of one, whatever the clock says.
+	_, err := s.DB().Exec("UPDATE forms SET created_at = ? WHERE id = ?", noon.AddDate(0, 0, -1).Format(time.DateTime), id)
+	o.must(err)
 }
 
 func (o *office) message(form, id string, ago time.Duration, fields map[string]string) store.Submission {

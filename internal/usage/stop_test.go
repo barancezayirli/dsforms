@@ -190,6 +190,60 @@ func TestTheLogSaysOnceAMinuteThatEventsAreLost(t *testing.T) { // LCH-R6, E16
 	says("when it is back", "an event was not counted: ", "21 events", "5 events were not counted, the last: ")
 }
 
+// TestAStopSaysWhatTheLogWasNotToldYet: events were lost within a minute of the last line about them, and as the program ends
+// nothing waits that would be the occasion to say it.
+func TestAStopSaysWhatTheLogWasNotToldYet(t *testing.T) { // LCH-R6, E16
+	said := ownprocess.LogOf(t)
+	for more, want := range map[int]string{0: "", 1: "an event was not counted: ", 7: "7 events were not counted, the last: "} {
+		said.Reset()
+		c := newCounts(t)
+		c.panel.Answers(saysThat(502, "text/plain", "zz-its-own-words"))
+		loses := func() {
+			before := c.panel.Over()
+			c.Step(FirstForm, aNumber, "")
+			support.Comes(t, "an event to be lost, and the sender to have nothing more to do", func() (any, bool) {
+				n := c.panel.Over()
+				c.held.Lock()
+				defer c.held.Unlock()
+				return n, n > before && !c.sending
+			})
+		}
+		lines := func() []string { return regexp.MustCompile(`usage: .*`).FindAllString(said.String(), -1) }
+		loses()
+		for range more {
+			loses()
+		}
+		if got := lines(); len(got) != 1 {
+			t.Fatalf("E16 before the stop the log says %q, want one line of the first", got)
+		}
+		c.work.Stop()
+		ends(t, c.work)
+		got := lines()[1:]
+		if want == "" && len(got) > 0 || want != "" && (len(got) != 1 || !strings.Contains(got[0], want) || !strings.Contains(got[0], "502")) {
+			t.Errorf("E16 with %d lost since the last line, a stop adds %q to the log, want %q and why (nothing: no line)", more, got, want)
+		}
+	}
+}
+
+// TestAStopAfterEverythingWasCountedSaysNothing: also where nothing was ever sent.
+func TestAStopAfterEverythingWasCountedSaysNothing(t *testing.T) { // LCH-R6, E16
+	said := ownprocess.LogOf(t)
+	for _, steps := range []int{0, 2} {
+		c := newCounts(t)
+		for n := range steps {
+			c.Step(FirstForm, numbered(n), "")
+		}
+		if steps > 0 {
+			c.fence()
+		}
+		c.work.Stop()
+		ends(t, c.work)
+	}
+	if strings.Contains(said.String(), "usage: ") {
+		t.Errorf("E16 nothing was lost, and a stop says %q", said.String())
+	}
+}
+
 // TestAHundredThousandVisitorsOfADayAreKnownAgain, and those after them are counted all the same: only the way from their
 // visit to their account isn't seen.
 func TestAHundredThousandVisitorsOfADayAreKnownAgain(t *testing.T) { // LCH-R6, E15, E16

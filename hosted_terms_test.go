@@ -1697,6 +1697,51 @@ func TestTheOwnersAreToldOfANewHelper(t *testing.T) { // LCH-R3, E22
 	}
 }
 
+// TestTheOwnersAreToldOfEachCompanyThatIsNew: also of one that comes near no message, and of one that takes the place of another.
+func TestTheOwnersAreToldOfEachCompanyThatIsNew(t *testing.T) { // LCH-R3, E22
+	t.Parallel()
+	h, box := withMail(t)
+	h.becomes(h.ben, h.box, "owner")
+	start := func(change func(all []config.Helper) []config.Helper) {
+		h.startsAgain(func(d *hostedDeps) {
+			withApps(d)
+			d.sendsTo(box)
+			d.cfg.Hosted.Helpers = change(slices.Clone(d.cfg.Hosted.Helpers))
+		})
+		h.aMinute()
+	}
+	start(func(all []config.Helper) []config.Helper { return all })
+	far := config.Helper{Name: "Sample Books", Place: "Fourthland", For: "keeping our accounts"}
+	next := config.Helper{Name: "Other Servers", Place: "Fifthland", For: "the computer it all runs on", Messages: true}
+	for n, one := range []struct {
+		what   string
+		added  config.Helper
+		change func(all []config.Helper) []config.Helper
+	}{
+		{"one that comes near no message", far, func(all []config.Helper) []config.Helper { return append(all, far) }},
+		{"one in the place of the server", next, func(all []config.Helper) []config.Helper {
+			return append(append([]config.Helper{next}, all[1:]...), far)
+		}},
+	} {
+		h.later(time.Hour)
+		start(one.change)
+		for _, who := range []access.User{h.ada, h.ben} {
+			mail := mailTo(t, box, who.Username, n+1)
+			for _, words := range []string{one.added.Name, one.added.Place, one.added.For} {
+				if !strings.Contains(mail.Text, words) {
+					t.Errorf("LCH-R3 of %s the email to %s does not say %q", one.what, who.Username, words)
+				}
+			}
+			if day, ok := dayIn(mail.Text); !ok || day.Before(h.now().AddDate(0, 0, legal.NoticeDays)) {
+				t.Errorf("LCH-R3 of %s the email says that it begins on %s, want at least %d days ahead", one.what, date.WithYear(day), legal.NoticeDays)
+			}
+			if n := len(lettersTo(box, who.Username)); n > 2 {
+				t.Errorf("LCH-R3 %s has %d emails, want one for each company", who.Username, n)
+			}
+		}
+	}
+}
+
 // TestATextOfTheOperatorsGoesOut as it was written, by the service that runs, with nothing in it taken for markup.
 func TestATextOfTheOperatorsGoesOut(t *testing.T) { // LCH-R3
 	t.Parallel()

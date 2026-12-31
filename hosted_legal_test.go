@@ -20,6 +20,8 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/usage/usagetest"
 )
 
 // The legal pages of the hosted service (T63 of phase 6), through the front door. What is expected comes from the spec
@@ -133,8 +135,8 @@ func TestWhoRunsTheServiceIsChangedByAStart(t *testing.T) { // LCH-R4, LCH-AC4, 
 		}
 		return out
 	}
-	p := newProgram(t, forAnyFolder(t))
-	p.last = append(p.hosting(), set(was)...)
+	p, panel := newProgram(t, forAnyFolder(t)), usagetest.New(t) // or nothing is said of visits
+	p.last = append(append(p.hosting(), tellsBy(panel)...), set(was)...)
 	site := p.start(t)
 	now := newBrowser(t, site)
 	pages := func(v *session) (all string) {
@@ -168,7 +170,7 @@ func TestWhoRunsTheServiceIsChangedByAStart(t *testing.T) { // LCH-R4, LCH-AC4, 
 	has("before the start", pages(now), was, is)
 	p.stops(t, site, syscall.SIGTERM)
 	p.endsWithAllDone(t)
-	p.last = append(p.hosting(), set(is)...)
+	p.last = append(append(p.hosting(), tellsBy(panel)...), set(is)...)
 	has("after the start", pages(newBrowser(t, p.start(t))), is, was)
 }
 
@@ -282,7 +284,12 @@ func (a answer) lastsFor(t *testing.T, name string) time.Duration {
 // TestTheNumbersOfTheTextsAreWhatTheProgramDoes: each is measured at the running program and then looked for on its page.
 func TestTheNumbersOfTheTextsAreWhatTheProgramDoes(t *testing.T) { // LCH-R3
 	t.Parallel()
-	h, box := withMail(t)
+	box := postbox.Open(t)
+	h := theService(t, func(d *hostedDeps) {
+		withApps(d)
+		d.sendsTo(box)
+		tells(usagetest.New(t))(d)
+	})
 	const day = 24 * time.Hour
 	in := h.browser().signsIn(h.ada.Username, theirPassphrase)
 	v := h.browser()
@@ -305,7 +312,7 @@ func TestTheNumbersOfTheTextsAreWhatTheProgramDoes(t *testing.T) { // LCH-R3
 		one("that you opened an invite, for %d days,", invite.lastsFor(t, "formward_invite"), day),
 		one("where you were when an app asked to be let in, or which plan you chose on our website, for %d hours", asked.lastsFor(t, "formward_question"), time.Hour),
 		one("one remembers, for %d minutes, that you used a link from an email", used.lastsFor(t, "formward_done"), time.Minute),
-		"Our copies for emergencies: about 31 days: the next copy after that removes them.", "Lines in our logs: 15 days.", "Visits: 401 days.",
+		"Our copies for emergencies: about 31 days, as long as a newer copy is made every day.", "Lines in our logs: 15 days.", "Visits: 401 days.",
 	} {
 		privacy.saysAll(t, "LCH-R3", says)
 	}
@@ -410,7 +417,7 @@ var saidOfCookies = map[string]string{
 
 func TestThePrivacyPageNamesEveryCookie(t *testing.T) { // LCH-R3
 	t.Parallel()
-	privacy := theService(t, nil).legalPage("/privacy")
+	privacy := theService(t, tells(usagetest.New(t))).legalPage("/privacy") // one of them is of counting visits
 	found := map[string]bool{}
 	names := regexp.MustCompile(`"(formward_[a-z]+)"`)
 	if err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {

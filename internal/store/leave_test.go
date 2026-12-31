@@ -404,7 +404,7 @@ func TestWhatWaitsToGoToWhoLeavesGoesWithThem(t *testing.T) { // ACT-AC45, E53, 
 
 	// The mail server had theirs. Whatever it answers then, nothing is tried again.
 	for i, answer := range []func(id string) error{
-		func(id string) error { return b.MarkDeliveryFailed(id, "451 later", 3) }, b.ReturnDelivery,
+		func(id string) error { return b.MarkDeliveryFailed(id, "451 later", 3, time.Time{}) }, b.ReturnDelivery,
 	} {
 		b.must(answer(started[i]))
 	}

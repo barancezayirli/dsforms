@@ -23,7 +23,7 @@ SMTP — it just has nowhere to send the notification.
 | `RATE_PER_MINUTE` | No | `6` | Sustained submission rate per IP per minute |
 | `BACKUP_LOCAL_DIR` | No | — | Directory for CLI backup snapshots |
 | `BROADCAST_THROTTLE_MS` | No | `200` | Pause in ms between individual waitlist broadcast sends |
-| `BROADCAST_MAX_ATTEMPTS` | No | `3` | Delivery retries before marking a broadcast recipient failed |
+| `BROADCAST_MAX_ATTEMPTS` | No | `4` | Tries before a broadcast recipient is marked failed. An email that is not taken for now waits 1 minute, then 10, then 30 before each further try |
 | `MCP_ENABLED` | No | `false` | Serve the MCP endpoint at `/mcp`. Refuses to start unless `BASE_URL` is `https://`. See [MCP](mcp.md). |
 | `MCP_ALLOW_INSECURE` | No | `false` | Allow `MCP_ENABLED` with a non-https `BASE_URL`, for localhost or a trusted private network. Warns on every boot. |
 | `MCP_OAUTH` | No | `false` | Let MCP clients sign in with OAuth and be approved on a consent page, alongside API tokens. Requires `MCP_ENABLED`. |

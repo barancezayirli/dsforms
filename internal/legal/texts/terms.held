@@ -209,6 +209,7 @@ The new terms hold for you once you agreed to them in Formward.
 	test TestWhoCouldNotBeToldIsAskedAllTheSame
 If a limit of your plan goes down, we tell you in the same way and as long before.
 	test TestATextIsForThoseOfAPlan
+	test TestTheGuideSaysToTellBeforeALimitGoesDown
 	promise it is sent before the limit is changed in Stripe
 The law of {{.Law}} applies, and its courts can decide. **If you are a consumer, you keep every right that the law of the place where you live gives you,** and you can go to a court there.
 	setting SERVICE_LAW

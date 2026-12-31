@@ -433,3 +433,27 @@ func TestACopyFromAfterNowIsNamed(t *testing.T) { // LCH-R3
 		t.Errorf("LCH-R3 it ends with %d, %q and %q; want 1, the new copy, and that %s and %s are from after now, and nothing of %s", code, out, errOut, ahead, partly, little)
 	}
 }
+
+// TestWithACopyEachDayNoneIsKeptMuchLongerThanItsDays: that is what the page about privacy says of them. A day and an hour is what may
+// come on top, until the next one is made.
+func TestWithACopyEachDayNoneIsKeptMuchLongerThanItsDays(t *testing.T) { // LCH-R3
+	o := newOffices(t)
+	t.Setenv("KEEP_BACKUPS_DAYS", "7")
+	for n := range 16 {
+		now := then.Add(time.Duration(n)*aDay + time.Duration(n%2)*time.Hour) // not at the same minute each day
+		o.madeOn(now)
+		all := o.inBackups()
+		if len(all) < min(n+1, 7) {
+			t.Fatalf("LCH-R3 on day %d there are %q, want one of each of the last 7 days", n, all)
+		}
+		for _, name := range all {
+			made, err := time.Parse(stamp, strings.TrimPrefix(name, wholeName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if age := now.Sub(made); age > 7*aDay+2*time.Hour {
+				t.Errorf("LCH-R3 on day %d there is still a copy that is %s old: %q", n, age, all)
+			}
+		}
+	}
+}

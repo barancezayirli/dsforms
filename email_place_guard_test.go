@@ -33,6 +33,7 @@ var whoSends = map[string]heldBack{
 	"internal/handler/confirm_owed.go Send":                notedHere, // a look, a night and the rounds of an install: a sign-up
 	"internal/handler/form_step_edit.go tryMail":           saidAtOnce,
 	"internal/handler/owed.go Confirm":                     toTheCaller,
+	"internal/handler/owed.go footed":                      toTheCaller, // it gives the email its foot and hands it on
 	"internal/handler/owed.go SendLetter":                  toTheCaller, // an install's count of the day, in front of its mail server
 	"internal/handler/admin_branding.go SendLetter":        toTheCaller, // it has our name stand in the email, or not, and hands it on
 	"internal/hosted/plan_mail.go SendNotification":        toTheCaller,

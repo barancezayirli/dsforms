@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/legal"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -895,7 +896,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
 	r := handler.NewStepRunner(notifier, b.o.Webhook, handler.Doing{
-		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site},
+		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site, Foot: b.foot(o)},
 		Twenty:    handler.TwentyDoer{Of: o.Store, Turns: b.o.Turns}}, o.Store, limits, o.Work, true)
 	handler.SendsFreebies(r, confirms, o.Store, b.o.Site, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
@@ -1249,7 +1250,7 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
 func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
-	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Until: b.o.Until,
+	owed := handler.Confirmations{Store: o.Store, Mail: handler.Signed(mail, b.MadeWith(o).Sign), Work: o.Work, Site: b.o.Site, Foot: b.foot(o), Until: b.o.Until,
 		Halted: func() bool { return b.o.Orgs.Removing(o.ID) || b.suspendedNow(o.ID) },
 		Stale:  func(came time.Time) bool { return b.stale(o.ID, came.Add(steps.LastAfter()), true) },
 		Failed: NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now).SendFailed}
@@ -1622,7 +1623,7 @@ func (b *Background) wake(organization string) {
 // of it goes once it has nothing left to send.
 func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	id := o.ID
-	w.Turns, w.Store = b.turns, noting{w.Store, b, o}
+	w.Turns, w.Store, w.Now = b.turns, noting{w.Store, b, o}, b.now
 	w.Mailer = handler.Signed(w.Mailer, b.MadeWith(o).Sign)
 	w.Failed = NewLimits(b.o.Main, id, o.Store, o.Work, b.o.Now).SendFailed
 	o.WhenUsual(w.Notify)
@@ -1662,6 +1663,19 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 		}
 	})
 	w.Start()
+}
+
+// From gives the name of an organization as it is now, which stands in each email to its waitlists.
+func (b *Background) From(id string) func() (string, error) {
+	return func() (string, error) {
+		of, err := b.o.Main.Organization(id)
+		return of.Name, err
+	}
+}
+
+// foot is the foot of an email to a waitlist of o.
+func (b *Background) foot(o *orgs.Org) func(*letter.Letter) error {
+	return letter.Foot(b.From(o.ID), o.Store.Postal)
 }
 
 // MadeWith is whether the visitors of o see our name: by its switch, and by its plan, which
@@ -1716,6 +1730,22 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 	all, err := n.Store.NextPendingDeliveries(limit)
 	switch {
 	case err != nil:
+	case len(all) > 0 && all[0].Waits(n.b.now()):
+		// All that is left waits for its next try: nothing is to be done with the organization
+		// before the first of them is due, which the note says from here on.
+		if noted && !note.Due.Equal(all[0].WaitsUntil) {
+			if err := n.b.o.Main.MailNext(note, all[0].WaitsUntil); err != nil {
+				// The note stays due, and SendMail comes to it again. Whoever waits for a place
+				// is not told: SendMail would come right back, without end.
+				log.Printf("organization %s: %v", id, err)
+				n.b.later(id)
+				n.org.Leave()
+				return nil, nil
+			}
+		}
+		n.b.release(id)
+		n.org.Leave()
+		return nil, nil
 	case len(all) > 0:
 		n.b.mu.Lock()
 		// One whose organization is being closed sends nothing more, and is not
@@ -1780,22 +1810,64 @@ func (b *Background) release(organization string) {
 // database has noted that this organization has one to send, and wakes its sender where it is
 // open. Without the note nothing is put there. The error is why it is not queued.
 func (b *Background) Queue(organization string, queue func() error) error {
+	return b.write(organization, true, queue)
+}
+
+// Ending has remove take somebody off a waitlist of s, by the owner or by their own leaving.
+// Where an email is on its way, that may end it, so the main database notes first that there is
+// something to look at: the sender then finds that nothing is left, also after a restart. A note
+// that can't be written holds up nobody who goes.
+func (b *Background) Ending(organization string, s any, remove func() error) error {
+	if one, can := s.(interface{ ListSendingBroadcasts() ([]string, error) }); can {
+		// One that can't be asked counts as sending.
+		if sending, err := one.ListSendingBroadcasts(); err == nil && len(sending) == 0 {
+			return remove()
+		}
+	}
+	return b.write(organization, false, remove)
+}
+
+// write has write change what an organization has to send, with the main database told first and
+// the sender woken after. needed says that nothing is written without the note.
+func (b *Background) write(organization string, needed bool, write func() error) error {
 	count := func(under int) {
 		of := b.noteOf(b.notes, organization)
 		defer of.letGo()
 		of.coming += under
 		of.none = false
 	}
-	count(1)
-	defer count(-1)
-	if err := b.o.Main.MailDue(organization, b.now()); err != nil {
-		return err
-	}
-	if err := queue(); err != nil {
+	// Under way until it is written, so that no sender takes the note meanwhile.
+	err := func() error {
+		count(1)
+		defer count(-1)
+		if err := b.o.Main.MailDue(organization, b.now()); err != nil {
+			if needed {
+				return err
+			}
+			log.Printf("organization %s: %v", organization, err)
+		}
+		return write()
+	}()
+	if err != nil {
 		return err
 	}
 	b.wake(organization)
 	return nil
+}
+
+// Leaving is what the address to leave by uses of an organization: leaving goes through Ending.
+func (b *Background) Leaving(organization string, s handler.LeaveStore) handler.LeaveStore {
+	return left{s, b, organization}
+}
+
+type left struct {
+	handler.LeaveStore
+	b            *Background
+	organization string
+}
+
+func (l left) Leave(waitlistID, key string, now time.Time) error {
+	return l.b.Ending(l.organization, l.LeaveStore, func() error { return l.LeaveStore.Leave(waitlistID, key, now) })
 }
 
 // Waitlists is the waitlists of an organization as its pages use them: an email that is
@@ -1808,6 +1880,10 @@ type queued struct {
 	handler.WaitlistStore
 	b            *Background
 	organization string
+}
+
+func (q queued) DeleteEntry(waitlistID, id string) error {
+	return q.b.Ending(q.organization, q.WaitlistStore, func() error { return q.WaitlistStore.DeleteEntry(waitlistID, id) })
 }
 
 func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err error) {

@@ -6,7 +6,11 @@
   {{if .Paused}}
   <p>This browser keeps one cookie that says so. If you clear it or use another browser, come back here and press the button.</p>
   {{else}}
+  {{if .Counts}}
   <p>We count the pages of this website that are opened. Press the button, and yours are left out.</p>
+  {{else}}
+  <p>We don't count the pages of this website that are opened. Press the button, and yours are left out if we ever do.</p>
+  {{end}}
   <p>Your browser then keeps one cookie that says so, for a little over a year. It is the same for everybody, so it says nothing about you.</p>
   {{end}}
   </div>

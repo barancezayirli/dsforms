@@ -54,6 +54,8 @@ type Site struct {
 	Seen func(*http.Request)
 	// Pause is the name of the cookie of a browser whose visits aren't to be counted.
 	Pause string
+	// Counts says that visits are counted here.
+	Counts bool
 }
 
 // ownHas is what a server of one's own has, as the card beside the plans says it.
@@ -82,7 +84,7 @@ const pauseFor = 400 * 24 * time.Hour
 // pressed, says so. It is not one of Pages, and is not counted itself.
 func (s Site) dontCount(w http.ResponseWriter, r *http.Request) {
 	_, err := r.Cookie(s.Pause)
-	s.show(w, "web_dontcount.html", "Paused", err == nil)
+	s.show(w, "web_dontcount.html", "Paused", err == nil, "Counts", s.Counts)
 }
 
 // pause is what the button sends. The cookie is the same in every browser, so that it tells

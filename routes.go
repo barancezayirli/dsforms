@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/reach"
@@ -55,7 +56,10 @@ type serverDeps struct {
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
-	work      *underway.Work // nil in a test that stops nothing
+	// leaving is what the address to leave a waitlist by uses, where that is not store: on the
+	// hosted service the main database is told of who goes while an email is on its way.
+	leaving handler.LeaveStore
+	work    *underway.Work // nil in a test that stops nothing
 	// noRounds has an install look for no steps that are due: for a test, which would count, refuse
 	// or read in the log what such a look does meanwhile. The program never sets it.
 	noRounds bool
@@ -357,7 +361,10 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown, Hosted: named.InForce != nil}
 	submitHandler.Pages = visitors
+	// Who writes and where people can write to them: the foot of each email to a waitlist.
+	foot := letter.Foot(d.from, d.store.Postal)
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
+		Foot:    foot,
 		Store:   d.store,
 		Limits:  d.limits,
 		BaseURL: d.cfg.BaseURL,
@@ -381,7 +388,7 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
-		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL},
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL, Foot: foot},
 		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
@@ -399,7 +406,7 @@ func routes(d serverDeps) *chi.Mux {
 		// holds up neither. What was being handed over when the program ended may have
 		// arrived, and is not sent again.
 		// None goes until that is written.
-		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Until: d.sending, Rounds: true}
+		owed := &handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL, Foot: foot, Until: d.sending, Rounds: true}
 		waitlistSubmitHandler.Owed = owed
 		settled := false
 		d.work.Whenever("", stepsEvery, nil, func() {
@@ -414,6 +421,10 @@ func routes(d serverDeps) *chi.Mux {
 		})
 	}
 
+	var leaving handler.LeaveStore = d.store
+	if d.leaving != nil {
+		leaving = d.leaving
+	}
 	var waitlists handler.WaitlistStore = d.store
 	if d.waitlists != nil {
 		waitlists = d.waitlists
@@ -463,7 +474,7 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
-		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
+		(&handler.LeaveHandler{Store: leaving, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
 		posted{chi.Middlewares{limited(looks, visitors.ReadyTooMany)}, ready.Handle},
 		thanksRoutes{posted{do: thanks.Page}, downloads, posted{do: thanks.File}},
 		staticHandler(d.member != nil), success)

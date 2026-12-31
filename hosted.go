@@ -374,7 +374,7 @@ func legalPages(cfg config.Config) ([]legal.Page, error) {
 		Helpers: helpers, NoticeDays: legal.NoticeDays, BackupDays: of.KeepBackups, LogDays: of.KeepLogs, VisitDays: of.KeepVisits,
 		TriesAgainDays: int(pay.TriesAgain(since).Sub(since) / day), UnpaidEndsDays: int(pay.EndsUnpaid(since).Sub(since) / day),
 		SessionDays: int(auth.SessionLife / day), KnownBrowserDays: ofservice.KnownBrowserDays, InviteDays: ofservice.InviteDays,
-		ExportDays: ofservice.ExportDays, VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes, MarkDays: service.MisuseDays, LetterDays: service.LetterDays,
+		ExportDays: ofservice.ExportDays, Counts: of.OpenPanelURL != "", VerifyHours: ofservice.VerifyHours, QuestionHours: ofservice.QuestionHours, UsedLinkMinutes: ofservice.UsedLinkMinutes, MarkDays: service.MisuseDays, LetterDays: service.LetterDays,
 	})
 }
 
@@ -506,7 +506,7 @@ func newDoor(d hostedDeps) *door {
 	// addresses of old links, and below an organization, where members are handed on.
 	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
 	// At "/" whoever is not signed in gets the website, and whoever is the app.
-	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL, Legal: pages}
+	site := website.Site{Templates: d.templates, AssetVer: base.AssetVer, BaseURL: d.cfg.BaseURL, Legal: pages, Counts: d.cfg.Hosted.OpenPanelURL != ""}
 	if d.till != nil {
 		site.ForSale = func() (handler.ForSale, error) { return ofservice.ForSale(d.main) }
 	}
@@ -575,13 +575,10 @@ func (h *hosting) ready(o *orgs.Org) error {
 				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete,
 				head: page.SettingsHead}
 		},
-		limits:  h.behind.Limits(o),
-		judge:   h.judge,
-		unknown: h.unknown,
-		from: func() (string, error) {
-			of, err := h.main.Organization(o.ID)
-			return of.Name, err
-		},
+		limits:   h.behind.Limits(o),
+		judge:    h.judge,
+		unknown:  h.unknown,
+		from:     h.behind.From(o.ID),
 		named:    h.behind.MadeWith(o),
 		consents: h.accounts.Consents(h.behind, o.ID),
 		// The list of what follows a submit asks of all its addresses at once.
@@ -603,7 +600,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
 	worker.Organization = d.from
 	h.behind.StartSender(o, worker)
-	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
+	d.worker, d.waitlists, d.leaving = worker, h.behind.Waitlists(o.ID, o.Store), h.behind.Leaving(o.ID, o.Store)
 	d.sending = h.sending
 	o.Serves = routes(d)
 	return nil

@@ -166,6 +166,14 @@ func inARow(t *testing.T, rounds int, once func() (int, error)) {
 	}
 }
 
+// byItsOwnClock gives a worker a clock that stands, but for each later: then more time went by than an email waits for its next
+// try (internal/broadcaster/later_test.go).
+func byItsOwnClock(w *broadcaster.Worker) (later func()) {
+	now := time.Now()
+	w.Now = func() time.Time { return now }
+	return func() { now = now.Add(31 * time.Minute) }
+}
+
 const (
 	nothingIsWritten = "CREATE TRIGGER IF NOT EXISTS full BEFORE UPDATE ON deliveries BEGIN SELECT RAISE(ABORT, 'zz-disk is full'); END"
 	allIsWritten     = "DROP TRIGGER full"
@@ -253,6 +261,7 @@ func TestWhileTheDataRefusesWritesNobodyGetsTwo(t *testing.T) { // F7, U1
 				}})
 				made <- s
 				worker.MaxAttempts = tt.tries
+				later := byItsOwnClock(worker)
 				aWaitlist(t, s, "w1", "Launch", 3)
 				v := admin(t, r)
 				sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
@@ -261,6 +270,7 @@ func TestWhileTheDataRefusesWritesNobodyGetsTwo(t *testing.T) { // F7, U1
 				}
 				// Each time the data takes writes again there is at most one email more.
 				for range 6*tt.tries + 2 {
+					later()
 					inARow(t, rounds, worker.RunOnce)
 					page := must(t, v.get(sent.to), 200)
 					if got := readSent(t, page); tt.sent && (got["failed"] != "0" || len(whysOf(page)) > 0) {

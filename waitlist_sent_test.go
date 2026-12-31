@@ -139,10 +139,12 @@ func TestWhyItDidNotReachSomeoneSaysWhoRefused(t *testing.T) { // GRD-AC27, deci
 			}
 			v := admin(t, r)
 			sent := must(t, sendsLetter(t, v, v.get(writeTo), theLetter()), 302)
+			later := byItsOwnClock(worker)
 			for range 3 {
 				if _, err := worker.RunOnce(); err != nil {
 					t.Fatal(err)
 				}
+				later()
 			}
 			a := must(t, v.get(sent.to), 200)
 			why := whysOf(a)["p1@example.com"]
