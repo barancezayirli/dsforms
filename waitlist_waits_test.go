@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,14 +118,13 @@ func TestThePageOfAnEmailSaysWhoWaitsForTheNextTry(t *testing.T) { // LCH-R3, GR
 
 // asksOneAfterAnother is a mail server that says these words at the address of somebody, before it has any text.
 func asksOneAfterAnother(says map[string]string) *postbox.Box {
-	n := 0
+	var n atomic.Int64                  // each email has a connection of its own
 	order := []string{"p1", "p2", "p3"} // as they joined, which is how they are sent
 	return &postbox.Box{Step: func(step string) string {
 		if step != "RCPT" {
 			return ""
 		}
-		n++
-		return says[order[(n-1)%len(order)]]
+		return says[order[(int(n.Add(1))-1)%len(order)]]
 	}}
 }
 
