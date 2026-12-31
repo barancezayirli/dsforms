@@ -46,8 +46,8 @@ The product is done, but nobody can read what it is, what it costs or what happe
 - **R12.** Nothing is deleted until the owner said yes on a page, signed in. (F54)
 - **R13.** Everything done by the owner or the agent is in a log that no tool can change. (F54)
 - **R14.** A suspended organization takes in nothing, sends nothing and is not charged; its owner can still export everything. (F54)
-- **R18.** While an organization is suspended, whoever may delete its forms can delete single ones. (F54) (owner, 2026-12-31)
-- **R19.** An outside address that ended the emails of an organization is asked again at most once a day, and after three times without a yes no more. (F13) (owner, 2026-12-31)
+- **R18.** While an organization is suspended, whoever may delete its forms can delete single ones. (owner, 2026-12-31) (F54)
+- **R19.** An outside address that ended the emails of an organization is asked again at most once a day, and after three times without a yes no more. (owner, 2026-12-31) (F13)
 
 **Payments**
 - **R15.** Once a night what was paid is compared with what each organization has; a difference is told once. (F34)

@@ -271,7 +271,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
   `Turns` through which all of them call
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
-- `date` (how a day is written in a sentence), `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
+- `date` (how a day is written in a sentence), `flash`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile`, `tags` (what a tag may be) and `urlsafe` import nothing from `internal/`
+- `oauth` → sender (for the cut of a long name of an app; owner, 2026-12-31)
 - `pay` → plan (for the number of days a held message may be kept, which both judge)
 
 `backup` used to import `store`, for the one parameter of a restore, which called

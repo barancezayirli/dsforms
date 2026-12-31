@@ -275,7 +275,7 @@ Touches: internal/service (notice addresses), internal/hosted/notify.go, interna
 Builder: adapter-builder · strict review
 #### Cases
 - LCH-R19: a no, the button, the button again an hour later, 23 h 59 min later, 24 h later → sent, not, not, sent; the page says when it can be asked again
-- LCH-R19: three sent without a yes → no fourth, ever, also after a year; the page says so and has no button
+- LCH-AC18: three sent without a yes → no fourth, ever, also after a year; the page says so and has no button
 - LCH-R19: one that surely was not sent → doesn't count; one that may have been sent → counts
 - LCH-R19: two owners press at the same moment → one link
 - LCH-R19: a yes, and a no after it → three again
@@ -294,7 +294,7 @@ Touches: hosted.go, internal/hosted/suspended.go, internal/handler/forms.go, tem
 Builder: screen-builder · strict review
 #### Cases
 - LCH-R18: an owner, an admin, a member, a stranger → the way there and the page; the same; told that it is suspended, also by the bare address; "not found"
-- LCH-R18: one of three is deleted → gone with its messages; back on the list with "Form deleted."; two stay
+- LCH-AC17: one of three is deleted → gone with its messages; back on the list with "Form deleted."; two stay
 - LCH-R18: the last one → the list says that there is none
 - LCH-R18: every other page and action of a form, by the bare address → closed as before
 - LCH-R18: it is opened again in between → the button deletes as on any day and leads to the forms

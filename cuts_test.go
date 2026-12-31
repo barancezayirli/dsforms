@@ -57,9 +57,6 @@ func TestWhateverIsShortenedIsCutBetweenSigns(t *testing.T) { // T58
 		"internal/store/schema.go runAlterMigrations":         ownText + ": the month of a date",
 		"internal/store/waiting_next.go next":                 ownText + ": the month of a date",
 		"pages.go":                                            ownText + ": the number of a version",
-
-		// These wait for the tasks that work on their files.
-		"internal/oauth/register.go clientName": "the name of an app, in a package that imports nothing of ours",
 	}
 	found := astcheck.Whole(t, ".").Cuts("WholeSigns")
 	for where := range found {

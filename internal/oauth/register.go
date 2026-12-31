@@ -6,6 +6,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Grant types this server issues.
@@ -90,14 +92,12 @@ func ParseRegistration(body io.Reader) (Registration, error) {
 }
 
 // clientName trims and caps the name a client chose for itself. It is shown on
-// the consent page, so it is bounded by runes, never cut mid-character.
+// the consent page, so it is bounded by runes, and what a reader sees as one
+// character is never cut.
 func clientName(raw string) string {
 	name := strings.TrimSpace(raw)
 	if name == "" {
 		return DefaultClientName
 	}
-	if r := []rune(name); len(r) > MaxClientNameRunes {
-		name = string(r[:MaxClientNameRunes])
-	}
-	return name
+	return sender.Head(name, MaxClientNameRunes)
 }
