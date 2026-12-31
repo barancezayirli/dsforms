@@ -170,7 +170,7 @@ func TestTheBuiltProgramTellsOpenPanel(t *testing.T) { // LCH-R6, LCH-R7, E14, E
 }
 
 // TestAnInstallTellsNobody, also with the three settings: there is no queue, no number and no connection.
-func TestAnInstallTellsNobody(t *testing.T) { // LCH-R16, LCH-R6, E16
+func TestAnInstallTellsNobody(t *testing.T) { // LCH-R16, LCH-AC15, LCH-R6, E16
 	t.Parallel()
 	panel := usagetest.New(t)
 	old, before, _ := upgraded(t)

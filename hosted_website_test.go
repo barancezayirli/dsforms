@@ -960,7 +960,7 @@ func TestTheSitemapHasThePagesOfTheWebsiteAlone(t *testing.T) { // LCH-R1
 
 // TestAnInstallHasNoWebsite: whichever way its addresses are written, they are answered as what never was, and "/" leads to
 // the app as it always did.
-func TestAnInstallHasNoWebsite(t *testing.T) { // LCH-R16, E2
+func TestAnInstallHasNoWebsite(t *testing.T) { // LCH-R16, LCH-AC15, E2
 	t.Parallel()
 	install, _ := testRouter(t)
 	for who, v := range map[string]*visitor{"nobody": newVisitor(t, install), "the owner": admin(t, install)} {

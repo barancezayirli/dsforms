@@ -301,7 +301,7 @@ func TestNoGuideOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R
 // TestAnUpgradeGainsOnlyWhatTheDesignNames: the program is started on the data of 1.3.0, and
 // once again. The first start adds the columns, the tables and the indexes of the designs,
 // each empty but for the links in the emails it sends, and the second adds nothing. What the old rows hold is in upgrade_data_test.go.
-func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R3, ACT-R20
+func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // LCH-AC15, ORG-AC29, GRD-R3, ACT-R20
 	t.Parallel()
 	old, before, after := upgraded(t)
 	columns := func(file string) (all []string) {

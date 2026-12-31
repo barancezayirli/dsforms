@@ -42,7 +42,7 @@ func (c *counting) lastVisit() string {
 }
 
 // TestEveryLaterStepHasTheNumberOfTheVisit, on another day, from another computer, and after a start.
-func TestEveryLaterStepHasTheNumberOfTheVisit(t *testing.T) { // LCH-R6, E15
+func TestEveryLaterStepHasTheNumberOfTheVisit(t *testing.T) { // LCH-R6, LCH-AC6, E15
 	t.Parallel()
 	c := thatCounts(t)
 	v := c.comesIn(c.someone(), olive)
