@@ -1204,7 +1204,12 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 		case len(asked) == 1 && is(asked[0]):
 			chosen = asked[0]
 		case len(asked) == 0 && r.Method != http.MethodPost:
-			chosen, err = h.main.LastUsed(user.ID)
+			// Of the open ones, so that a suspended one keeps no app from the others. Where none
+			// is open, it is the one used last, and its page says so.
+			chosen, err = h.main.LastUsedOpen(user.ID)
+			if errors.Is(err, service.ErrNotFound) {
+				chosen, err = h.main.LastUsed(user.ID)
+			}
 			if err != nil && !errors.Is(err, service.ErrNotFound) {
 				log.Printf("front door: approving: %v", err)
 				h.trouble(w)

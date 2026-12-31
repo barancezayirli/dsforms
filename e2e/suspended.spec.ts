@@ -84,6 +84,43 @@ test('org.suspended: the card, its buttons and the line at its foot are as wide 
   }
 });
 
+for (const [who, sentence] of [['owner', 'We sent the reason to'], ['member', 'what happened']] as const) {
+  test(`UI2, org.suspended: the mark after an address stands beside its last letter, for the ${who}`, async ({ hosted, browserOf, allowStatus }) => {
+    allowStatus(403);
+    hosted.suspends(first);
+    const page = await (await browserOf(people[who])).newPage();
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(hosted.at(first, '/admin'));
+      const words = page.getByRole('main').locator('p', { hasText: sentence });
+      await expect(words.locator('strong'), `at ${width}`).toHaveText(people.owner);
+      // The address there is, and every shorter one: one of them ends just where the line does.
+      const alone = await words.evaluate((p) => {
+        const strong = p.querySelector('strong')!;
+        const whole = strong.textContent!;
+        const box = (text: Node, at: number) => {
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, at + 1);
+          return range.getBoundingClientRect();
+        };
+        const mark = strong.nextSibling;
+        if (!mark || !/^[.,]/.test(mark.textContent ?? '')) return [`no full stop and no comma after the address, but ${JSON.stringify(mark?.textContent)}`];
+        const wrong: string[] = [];
+        for (let length = whole.length; length > 12; length--) {
+          strong.textContent = whole.slice(-length);
+          const text = strong.firstChild!;
+          const [last, after] = [box(text, length - 1), box(mark, 0)];
+          if (Math.abs(last.bottom - after.bottom) > last.height / 2 || after.left < last.right - 2) wrong.push(`${length} letters`);
+        }
+        return wrong;
+      });
+      expect(alone, `addresses whose mark stands alone, at ${width}`).toEqual([]);
+      await expectNoSidewaysScroll(page);
+    }
+  });
+}
+
 for (const javaScriptEnabled of [true, false]) {
   test(`LCH-R14, ORG-AC13: a member leaves from the closed page of a phone, by the keyboard, scripts ${javaScriptEnabled}`, async ({ hosted, browserOf, allowStatus }) => {
     allowStatus(403);

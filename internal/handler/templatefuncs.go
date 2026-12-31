@@ -54,6 +54,7 @@ func TemplateFuncs() template.FuncMap {
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,
+		"withMarks":        withMarks,
 		"payShut":          PayShut,
 		"linkStops":        LinkStops,
 		"unmarked":         unmarked,

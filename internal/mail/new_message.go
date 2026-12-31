@@ -26,10 +26,10 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission, saidYesTo str
 	l = letter.Letter{
 		Brand:  "Formward",
 		Mark:   true,
-		Title:  "A new message in " + form.Name,
+		Title:  "A new message in " + letter.Apart(form.Name),
 		Quoted: true,
 		Button: &letter.Link{Text: "Read and answer", URL: at + "/submissions/" + sub.ID},
-		Foot:   "You get this because you asked for an email for each new message in " + form.Name + ".",
+		Foot:   "You get this because you asked for an email for each new message in " + letter.Apart(form.Name) + ".",
 
 		FootLink: &letter.Link{Text: "Change it", URL: at + "/edit"},
 	}
@@ -46,7 +46,7 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission, saidYesTo str
 		// The name as every list has it. One that was cut stays whole among the
 		// fields.
 		who := sender.Writer{Data: sub.Data, At: emailKey}.Label()
-		l.By, l.Title, l.Intro = who, "wrote to you", "in "+form.Name
+		l.By, l.Title, l.Intro = who, "wrote to you", "in "+letter.Apart(form.Name)
 		if who == strings.Join(strings.Fields(sub.Data[nameKey]), " ") {
 			facts = slices.DeleteFunc(facts, func(f sender.Field) bool { return f.Key == nameKey })
 		}
@@ -98,5 +98,5 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission, saidYesTo str
 		l.Button, l.FootLink = nil, nil
 		l.Foot = "You get this because you said yes to the messages of " + saidYesTo + "."
 	}
-	return "[Formward] New submission: " + form.Name, l
+	return "[Formward] New submission: " + letter.Apart(form.Name), l
 }

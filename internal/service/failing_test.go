@@ -213,6 +213,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Members":                      func(f *filled) error { return second(f.Members(f.id)) },
 		"MembershipsOf":                func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },
 		"LastUsed":                     func(f *filled) error { return second(f.LastUsed(f.ada.ID)) },
+		"LastUsedOpen":                 func(f *filled) error { return second(f.LastUsedOpen(f.ada.ID)) },
 		"TokensFor":                    func(f *filled) error { return third(f.TokensFor(f.id, f.ada.ID)) },
 		"Invites":                      func(f *filled) error { return second(f.Invites(f.id)) },
 		"InvitesTo":                    func(f *filled) error { return second(f.InvitesTo(f.mia.ID)) },

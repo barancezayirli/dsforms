@@ -88,7 +88,7 @@ func (b *Background) tellDeleted(one service.Letter) {
 func (a *Accounts) deletedLetter(name, why string, at time.Time) email {
 	title, says := "Your account is deleted", "We deleted it on "+date.Day(at)+"."
 	if name != "" {
-		title = letter.NameInASentence(name) + " is deleted"
+		title = letter.Apart(letter.NameInASentence(name)) + " is deleted"
 		says = "We deleted its forms, messages, waitlists and members on " + date.Day(at) + "."
 	}
 	e := written(title, title, says, "", "", "You did not ask for this? Answer this email.")

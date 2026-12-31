@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -108,11 +109,11 @@ func failedEmail(organization string, what failure, fix string) email {
 	says += "On " + handler.Day(what.ends) + " "
 	switch gone := what.lapses; {
 	case gone.back != "":
-		says += quoted(organization) + " goes back to the " + gone.back + " plan" + gone.andStops() + ", and nothing is deleted."
+		says += quoted(organization) + " goes back to the " + letter.Apart(gone.back) + " plan" + gone.andStops() + ", and nothing is deleted."
 	case len(gone.stops) > 0:
-		says += gone.stopping() + " for " + quoted(organization) + ". The " + gone.stays + " plan stays, and nothing is deleted."
+		says += gone.stopping() + " for " + quoted(organization) + ". The " + letter.Apart(gone.stays) + " plan stays, and nothing is deleted."
 	default:
-		says += quoted(organization) + " goes to the " + handler.Unmarked(what.first) + " plan, and nothing is deleted."
+		says += quoted(organization) + " goes to the " + letter.Apart(handler.Unmarked(what.first)) + " plan, and nothing is deleted."
 	}
 	return written(title, title, says, button, fix, "")
 }

@@ -126,7 +126,7 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 			log.Printf("digest: signals for %s: %v", sub.ID, err)
 			reasons = "reason unavailable"
 		}
-		note := form
+		note := letter.Apart(form)
 		if reasons != "" {
 			note += ": " + reasons
 		}

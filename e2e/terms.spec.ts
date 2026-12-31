@@ -89,7 +89,7 @@ for (const javaScriptEnabled of [true, false]) {
       await his.goto(hosted.at('Acme'));
       await asks(his);
       await expect(main(his).getByRole('link', { name: 'Export everything', exact: true }), 'it is for owners').toHaveCount(0);
-      await main(his).getByRole('link', { name: 'delete your account', exact: true }).click();
+      await main(his).getByRole('link', { name: 'Delete your account', exact: true }).click();
       await his.getByLabel('Your password', { exact: true }).fill(passphrase);
       await his.locator('form').filter({ has: his.getByLabel('Your password', { exact: true }) }).getByRole('button', { name: 'Delete my account', exact: true }).click();
       await says(his, 'Your account is deleted');

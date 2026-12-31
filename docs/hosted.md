@@ -918,7 +918,41 @@ From a folder that `backup create` made:
    `-shm` files with it. Delete nothing until the service works again.
 3. Copy `service.db` and the folder `orgs` of the copy into `HOSTED_DIR`. They
    must belong to the account that runs the service.
-4. Start the service.
+4. Before the service starts, take over from the database that you moved away what
+   you suspended and opened since the copy was made, with its times. The copy
+   doesn't know of it: whoever you suspended since would be open again, and nobody
+   would be told. Whoever you opened since would be suspended again, and what they
+   paid since would be given back.
+
+   ```bash
+   sqlite3 "$HOSTED_DIR/service.db" <<'SQL'
+   .bail on
+   ATTACH '/path/to/the/moved/folder/service.db' AS before;
+   BEGIN;
+   INSERT INTO service_log (at, person, agent, did, about, ended)
+     SELECT at, person, agent, did, about, ended FROM before.service_log
+     WHERE rowid > (SELECT COALESCE(MAX(rowid), 0) FROM main.service_log)
+     ORDER BY rowid;
+   UPDATE organizations SET (suspended_at, suspended_why) =
+     (SELECT b.suspended_at, b.suspended_why FROM before.organizations b
+      WHERE b.id = organizations.id)
+     WHERE id IN (SELECT id FROM before.organizations);
+   UPDATE organizations SET suspended_at =
+     (SELECT CASE did WHEN 'suspend' THEN at END FROM service_log
+      WHERE about = organizations.id AND did IN ('suspend', 'restore') AND ended = 'done'
+      ORDER BY rowid DESC LIMIT 1)
+     WHERE id NOT IN (SELECT id FROM before.organizations);
+   COMMIT;
+   SQL
+   ```
+
+   An organization or an account that was deleted since the copy is there again:
+   delete it again after the start.
+
+   Where that database can't be read any more, do it by hand before the start, with
+   `formward org suspend` and `formward org open`, which work without the service. Whoever paid between the day you
+   opened them and now gets those payments back: look at each in Stripe.
+5. Start the service.
 
 Everyone signs in again, agents and connected apps are connected again, and
 invites and links in emails that are still out no longer work. What was still to

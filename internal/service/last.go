@@ -20,6 +20,15 @@ func (m *Main) LastUsed(userID string, preferred ...Role) (organization string, 
 	return organization, nil
 }
 
+// LastUsedOpen is LastUsed of those that are not suspended. It is ErrNotFound where none of theirs is open.
+func (m *Main) LastUsedOpen(userID string) (organization string, err error) {
+	if err := m.db.QueryRow("SELECT m.organization_id FROM members m JOIN organizations o ON o.id = m.organization_id "+
+		"WHERE m.user_id = ? AND NOT "+isSuspended+" ORDER BY m.used DESC, m.since, m.organization_id LIMIT 1", userID).Scan(&organization); err != nil {
+		return "", fmt.Errorf("open organization used last: %w", err)
+	}
+	return organization, nil
+}
+
 // SetLastUsed keeps that somebody uses an organization now. It is ErrNoMember for anybody
 // who is no member, and then nothing changes. It writes only when this is another one than
 // before, so that looking at a page again does not wait for its turn to write.

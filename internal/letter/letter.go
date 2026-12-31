@@ -49,6 +49,7 @@ type Letter struct {
 
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
+	Theirs bool // the title, the subject and the body are what somebody else wrote
 	Ends   bool // Leave is where an address outside ends the emails about messages, which are no list
 }
 
@@ -234,11 +235,12 @@ func ForFreebie(brand, form, subject, body string, button Link, p Person) (strin
 	p.Name, p.noList = Name(p.Name), true
 	said := filled(subject, form, p)
 	return said, Letter{
+		Theirs: true,
 		Brand:  brand,
 		Title:  said,
 		Body:   fill(body, p),
 		Button: &button,
-		Foot:   "You get this because you filled in " + form,
+		Foot:   "You get this because you filled in " + Apart(form),
 	}
 }
 
@@ -262,9 +264,10 @@ func ForWaitlist(waitlist, subject, body string, p Person) (string, Letter) {
 	p.Name = Name(p.Name)
 	said := filled(subject, waitlist, p)
 	return said, Letter{
-		Brand: waitlist,
-		Title: said,
-		Body:  fill(body, p),
-		Foot:  "You get this because you joined " + waitlist,
+		Theirs: true,
+		Brand:  waitlist,
+		Title:  said,
+		Body:   fill(body, p),
+		Foot:   "You get this because you joined " + Apart(waitlist),
 	}
 }

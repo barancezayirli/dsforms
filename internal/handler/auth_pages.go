@@ -1,5 +1,7 @@
 package handler
 
+import "strings"
+
 // What the templates of the hosted service's own pages are given (internal/hosted makes
 // it). It is here beside the templates' other data, so that the tests that run every
 // template run them with their real types. Root is empty for these pages, which are below
@@ -11,6 +13,24 @@ type Piece struct {
 	Strong bool
 	Href   string
 	Code   bool // something to type, as a name of a setting
+}
+
+// pieceAndMark is a piece with the full stop or the comma that follows it.
+type pieceAndMark struct {
+	Piece
+	Mark string
+}
+
+// withMarks takes a full stop or a comma that follows a name or an address to it, so that a page
+// can hold the two together at the end of a line.
+func withMarks(words []Piece) (all []pieceAndMark) {
+	for _, one := range words {
+		if n := len(all); n > 0 && all[n-1].Strong && one.Text != "" && strings.Contains(".,", one.Text[:1]) {
+			all[n-1].Mark, one.Text = one.Text[:1], one.Text[1:]
+		}
+		all = append(all, pieceAndMark{Piece: one})
+	}
+	return all
 }
 
 // TermsData is the page that asks for the new terms: what is new, the version that it shows,

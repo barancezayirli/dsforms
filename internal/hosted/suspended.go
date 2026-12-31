@@ -587,7 +587,7 @@ func (b *Background) claimed(claim string, send func() bool) bool {
 
 // deedLetter is planning/design/batch-10/email.service. why is "" where it is open again by now.
 func (a *Accounts) deedLetter(did, organization, name, why string) email {
-	name = letter.NameInASentence(name)
+	name = letter.Apart(letter.NameInASentence(name))
 	if did == service.DidRestore {
 		root, _ := urlsafe.Root(organization)
 		return written(name+" is open again", name+" is open again",

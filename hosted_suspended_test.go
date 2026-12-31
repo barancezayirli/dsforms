@@ -524,6 +524,116 @@ func TestAnAppIsNotLetIntoASuspendedOrganization(t *testing.T) { // LCH-R14, des
 	}
 }
 
+// TestAnAppAsksInAnOpenOrganization: where nobody chose one, a suspended one that was used last keeps no app from the others. Of
+// those that are open it is the one used last, and the rest of the question is as it was.
+func TestAnAppAsksInAnOpenOrganization(t *testing.T) { // LCH-R14, ORG-AC15, settings.approve.4
+	t.Parallel()
+	h := theService(t, withApps)
+	const never = "Aardvark" // the first by name, and never used
+	h.organizationOf(h.mia, never)
+	for _, id := range []string{h.box, h.acme} {
+		if err := h.main.SetLastUsed(id, h.mia.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.suspends(h.acme)
+	a, mia := h.app("Assistant"), h.browser()
+	// Signed out, as somebody comes from an app.
+	in := mia.lands(must(t, mia.get(a.question), http.StatusFound))
+	page := must(t, mia.lands(mia.press(in, "Sign in", typing{"Email": h.mia.Username, "Password": theirPassphrase})), http.StatusOK)
+	page.saysAll(t, "ORG-AC15", "Let Assistant in?")
+	c := page.organizations(t)
+	if want := []string{never, h.nameOf(h.acme), h.nameOf(h.box)}; !slices.Equal(c.names, want) || c.chosen != h.nameOf(h.box) {
+		t.Errorf("ORG-AC15 she can choose %q, and %q is chosen; want hers by name, %q, and of the open ones the one used last, %q", c.names, c.chosen, want, h.nameOf(h.box))
+	}
+	if !strings.Contains(page.words, "Quotes zz-box") || strings.Contains(page.words, "zz-acme-f") || strings.Contains(page.words, "Quotes zz-acme") {
+		t.Errorf("ORG-AC15 of the forms it shows %.900s; want those of the one that is chosen", page.words)
+	}
+	p := a.fetches(codeOf(t, mia.answers(page, "Allow", nil)))
+	h.sees(t, "let into the open one", p.Access, h.box)
+	var elsewhere int
+	if err := h.main.DB().QueryRow("SELECT count(*) FROM oauth_grants WHERE organization_id <> ?", h.box).Scan(&elsewhere); err != nil || elsewhere != 0 {
+		t.Errorf("LCH-R14 the app is let into %d others too, %v", elsewhere, err)
+	}
+
+	// The next one that is open, though it was never used.
+	h.suspends(h.box)
+	if c := mia.askedBy(h.app("Another")).organizations(t); c.chosen != never {
+		t.Errorf("ORG-AC15 with one open alone %q is chosen, want %q", c.chosen, never)
+	}
+}
+
+// TestAnAppIsToldThatASuspendedOrganizationIsClosed: where she names it herself, though another is open, and where none is. What
+// she had open before still lets the app into the open one.
+func TestAnAppIsToldThatASuspendedOrganizationIsClosed(t *testing.T) { // LCH-R14, ORG-AC15, org.suspended
+	t.Parallel()
+	h := theService(t, withApps)
+	if err := h.main.SetLastUsed(h.box, h.mia.ID); err != nil {
+		t.Fatal(err)
+	}
+	a, mia := h.app("Assistant"), h.as(h.mia, h.box)
+	acme, box := h.nameOf(h.acme), h.nameOf(h.box)
+	h.suspends(h.acme)
+	asked, before := mia.askedBy(a), h.granted()
+	c := asked.organizations(t)
+	for _, button := range []string{showForms, "Allow"} {
+		shut := mia.lands(mia.answers(asked, button, func(f url.Values) { f.Set(c.field, c.value[acme]) }))
+		if !isSuspendedPage(shut, acme) {
+			t.Errorf("LCH-R14 %q with the suspended one is answered %d: %.300q", button, shut.status, saidBy(shut))
+		}
+	}
+	if after := h.granted(); after != before {
+		t.Errorf("LCH-R14 the app was let in: %v, before %v", after, before)
+	}
+	h.sees(t, "let into the open one afterwards", a.fetches(codeOf(t, mia.answers(asked, "Allow", nil))).Access, h.box)
+
+	// With none open it is the page of the one used last, and nothing is asked.
+	h.suspends(h.box)
+	shut := mia.lands(mia.get(a.question))
+	if !isSuspendedPage(shut, box) || shut.buttonOf("Allow") != nil {
+		t.Errorf("LCH-R14 with both suspended she is answered %d: %.300q", shut.status, saidBy(shut))
+	}
+}
+
+// TestAPageOfASuspendedOrganizationWithoutAReason: one that was suspended since the copy that the service was put back from, and
+// then deleted, is there again and closed, and the reason isn't known any more (docs/hosted.md). Each page is the same as with
+// one, and none has a place that is empty. No plan can be bought.
+func TestAPageOfASuspendedOrganizationWithoutAReason(t *testing.T) { // LCH-R14, LCH-R12, org.suspended, service.delete.org
+	t.Parallel()
+	h := theService(t, func(d *hostedDeps) { withOwner(d); withContact(d) })
+	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+	h.suspends(h.acme)
+	name, asked := h.nameOf(h.acme), h.asker().asksFor(anOrganization, h.acme, theyAsked)
+	pages := func() map[string]answer {
+		return map[string]answer{
+			"its owner":                h.as(h.ada, h.acme).get(rootOf(h.acme) + "/admin"),
+			"an admin":                 h.as(h.jon, h.acme).get(rootOf(h.acme) + "/admin"),
+			"a member":                 h.as(h.mia, h.acme).get(rootOf(h.acme) + "/admin"),
+			"its owner, who deletes":   h.as(h.ada, h.acme).asksToRemove(),
+			"whoever runs the service": h.as(h.ben, h.box).opensIt(asked),
+		}
+	}
+	with := pages()
+	h.exec("UPDATE organizations SET suspended_why = '' WHERE id = ?", h.acme)
+	for who, page := range pages() {
+		if page.status != with[who].status || saidBy(page) != saidBy(with[who]) || len(page.elements) != len(with[who].elements) {
+			t.Errorf("LCH-R14 without a reason %s reads (%d)\n%s, and with one (%d)\n%s", who, page.status, saidBy(page), with[who].status, saidBy(with[who]))
+		}
+	}
+	inThisOrder(t, "service.delete.org", mainOf(h.as(h.ben, h.box).opensIt(asked)), "Suspended", "Since ", "Reason", theyAsked)
+	if is := h.run().looksAt(h.acme); !is.Suspended || is.SuspendedSince == "" || is.SuspendedWhy != "" {
+		t.Errorf("LCH-R10 the agent of whoever runs the service reads %+v, want that it is suspended, and no reason", is)
+	}
+	ada := h.as(h.ada, h.acme)
+	for _, path := range []string{"/admin/plan", "/admin/plan/choose", "/admin/plan/choose/small"} {
+		for way, a := range map[string]answer{"get": ada.get(rootOf(h.acme) + path), "post": ada.post(rootOf(h.acme)+path, url.Values{"extra": {"mail"}})} {
+			if !isSuspendedPage(a, name) {
+				t.Errorf("LCH-R14 its owner's %s of %s is answered %d, to %q", way, path, a.status, a.to)
+			}
+		}
+	}
+}
+
 // TestNoRoleOpensAPageOfASuspendedOrganization, by a post either, whatever is sent with it.
 func TestNoRoleOpensAPageOfASuspendedOrganization(t *testing.T) { // LCH-R14, LCH-AC11
 	t.Parallel()
