@@ -244,8 +244,8 @@ func TestAClosedQuestionSaysHowItEnded(t *testing.T) { // LCH-R12, design E10, s
 			t.Helper()
 			for how, a := range map[string]answer{"loaded again": ben.opensIt(q), "yes once more": ben.saysYes(page, theirPassphrase), "yes with a wrong password": ben.saysYes(page, theirs), "no once more": ben.keepsIt(page)} {
 				must(t, a, http.StatusOK)
-				inThisOrder(t, "service.delete.old "+when+how, a, questionClosed, ended, older)
-				a.saysNone(t, "service.delete.old "+when+how, other, name, theyAsked)
+				inThisOrder(t, "service.delete.old "+when+how, a, questionClosed, ended)
+				a.saysNone(t, "service.delete.old "+when+how, other, "answered already", "older than a day", name, theyAsked)
 				if strings.Contains(a.reads(), again) != advice {
 					t.Errorf("service.delete.old %s%s it advises to ask again: %v, want %v", when, how, !advice, advice)
 				}

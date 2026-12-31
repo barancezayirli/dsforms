@@ -385,15 +385,24 @@ func askedAndEachRefused(t *testing.T, what string, part, parts int) {
 }
 
 // TestAnEmailOfADeletionIsKeptFor30Days, as the privacy page says: the address, the name and the reason, where the email
-// can't reach its person. After that nothing is left of them.
+// can't reach its person. After that nothing is left of them, also where the clock was ahead as it was deleted: a day that is
+// still to come counts as now.
 func TestAnEmailOfADeletionIsKeptFor30Days(t *testing.T) { // LCH-R12, LCH-R3, design E12
 	t.Parallel()
+	for how, ahead := range map[string]time.Duration{"by the right clock": 0, "by a clock that was ahead": 72 * time.Hour} {
+		t.Run(how, func(t *testing.T) { t.Parallel(); keptFor30Days(t, ahead) })
+	}
+}
+
+func keptFor30Days(t *testing.T, ahead time.Duration) {
+	t.Helper()
 	const day = 24 * time.Hour
 	onAHeldClock(t, func(t *testing.T) {
 		h := theService(t, func(d *hostedDeps) { withOwner(d); withContact(d) }) // and no mail server
 		h.legalPage("/privacy").saysAll(t, "LCH-R3", "If we delete it and can't reach you about it by email, we keep your address, the name and the reason for up to 30 days, so that we can tell you.")
-		g, ben := h.asker(), h.as(h.ben, h.box)
 		h.joinsAs(h.jon, h.box, h.ben, service.Owner)
+		h.later(ahead)
+		g, ben := h.asker(), h.as(h.ben, h.box)
 		const why = "zz-because of spam"
 		for what, id := range map[string]string{anOrganization: h.acme, anAccount: h.jon.ID} {
 			ben.saysYes(ben.opensIt(g.asksFor(what, id, why)), theirPassphrase).saysAll(t, "service.delete.done", " is deleted")
@@ -406,6 +415,8 @@ func TestAnEmailOfADeletionIsKeptFor30Days(t *testing.T) { // LCH-R12, LCH-R3, d
 			h.behind.Round(t.Context())
 			h.looksAtOwed()
 		}
+		h.later(-ahead)
+		night()
 		h.later(29 * day)
 		night()
 		if want := h.ada.Username + " " + acmeName + " " + why + "\n" + h.jon.Username + "  " + why; owed() != want {

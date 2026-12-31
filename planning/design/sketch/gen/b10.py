@@ -29,8 +29,9 @@ pg('service.delete.runs','The account runs the service by now',bare(big('users',
 pg('service.delete.done','Deleted',bare(CLOSE(('Boxworks is deleted','Its forms no longer accept messages. You can close this page.'))),title='Deleted')
 pg('service.delete.done.account','An account is deleted',bare(CLOSE(('The account of ada@boxworks.example is deleted','You can close this page.'))),title='Deleted')
 pg('service.delete.kept','Kept',bare(CLOSE(('Nothing was deleted','Boxworks stays as it is. You can close this page.'))),title='Kept')
-pg('service.delete.old','Too old, or answered already',bare(big('hourglass-medium','This question is closed','Nothing was deleted. It was answered already, or it is older than a day. Ask your agent to prepare it again.')),title='Closed')
-pg('service.delete.old.yes','Answered with a yes already',bare(big('hourglass-medium','This question is closed','It was deleted. It was answered already, or it is older than a day.')),title='Closed')
+pg('service.delete.old','Too old, and nobody answered',bare(big('hourglass-medium','This question is closed','It was answered already, or it is older than a day. Ask your agent to prepare it again.')),title='Closed')
+pg('service.delete.old.no','Answered with a no already',bare(big('hourglass-medium','This question is closed','Nothing was deleted. Ask your agent to prepare it again.')),title='Closed')
+pg('service.delete.old.yes','Answered with a yes already',bare(big('hourglass-medium','This question is closed','It was deleted.')),title='Closed')
 pg('service.delete.gone','It is gone already',bare(CLOSE(('There is nothing left to delete','It is not there any more. You can close this page.'))),title='Closed')
 # ---- letting the agent in
 CAN=''.join(check(*x) for x in (('Look things up','Organizations, accounts, plans, usage and how the service is doing. Never what is in a message.',True),('Stop and start','Suspend an organization and restore it, and give it other limits until a day.',True),('Ask to delete','It prepares a deletion. You say yes or no on a page of your own.',False)))

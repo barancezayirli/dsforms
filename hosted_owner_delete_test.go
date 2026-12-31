@@ -592,7 +592,7 @@ func TestKeepItEndsTheQuestion(t *testing.T) { // LCH-R12, LCH-R13, service.dele
 			t.Errorf("LCH-R13 it was kept, and the log has %q", lines)
 		}
 		for how, a := range map[string]answer{"opened again": ben.opensIt(q), "answered with yes": ben.saysYes(page, theirPassphrase), "kept twice": ben.keepsIt(page)} {
-			a.saysAll(t, "service.delete.old "+how, questionClosed, "It was answered already, or it is older than a day. Ask your agent to prepare it again.")
+			a.saysAll(t, "service.delete.old "+how, questionClosed, "Nothing was deleted. Ask your agent to prepare it again.")
 			a.saysNone(t, "service.delete.old "+how, name, theyAsked)
 			asksNoMore(t, how+",", a)
 		}

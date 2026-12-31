@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
 import { appThatAsks, fetchesAccess, usesTool } from './asks.ts';
 import { comes } from './comes.ts';
 import { desk } from './expect.ts';
-import { emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
+import { beside, emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
 import { getsOne, gives } from './made.ts';
 import type { KeptMail } from './mailserver.ts';
@@ -1723,7 +1723,14 @@ export const ofTheService: ServiceState[] = [
     await button(here.page, 'Keep it').click();
     await heading(here.page, 'Nothing was deleted');
   } },
-  { name: 'a deletion that an agent asked for, answered already', template: 'service_delete.html', who: owner, drawn: 'service.delete.old', act: async (here) => {
+  { name: 'a deletion that an agent asked for, and nobody answered for a day', template: 'service_delete.html', who: owner, drawn: 'service.delete.old', act: async (here) => {
+    await asksToDelete(here, first);
+    beside(join(here.hosted.folder, 'hosted', 'service.db'), (db) => { db.exec("UPDATE deletions_asked SET until = '2026-01-01 00:00:00'"); });
+    await here.page.reload();
+    await heading(here.page, 'This question is closed');
+    await says(here.page, 'It was answered already, or it is older than a day.');
+  } },
+  { name: 'a deletion that an agent asked for, answered with a no', template: 'service_delete.html', who: owner, drawn: 'service.delete.old.no', act: async (here) => {
     const link = await asksToDelete(here, first);
     await button(here.page, 'Keep it').click();
     await heading(here.page, 'Nothing was deleted');
