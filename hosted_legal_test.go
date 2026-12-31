@@ -417,7 +417,7 @@ var saidOfCookies = map[string]string{
 
 func TestThePrivacyPageNamesEveryCookie(t *testing.T) { // LCH-R3
 	t.Parallel()
-	privacy := theService(t, nil).legalPage("/privacy")
+	privacy := theService(t, tells(usagetest.New(t))).legalPage("/privacy") // one of them is of counting visits
 	found := map[string]bool{}
 	names := regexp.MustCompile(`"(formward_[a-z]+)"`)
 	if err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {

@@ -644,6 +644,26 @@ func TestTheGuideSaysHowToGoBack(t *testing.T) {
 	matches(t, text, "GRD-R9", "that messages received since are kept", `(?i)\bmessages?\b`, `(?i)\b(?:since|meanwhile|after the upgrade)\b`)
 }
 
+// TestTheGuideSaysHowToGoBackWithAChangedComposeFile: git doesn't leave a version while a file that differs there is changed, a
+// port for example. The change is put aside and back, as at the update.
+func TestTheGuideSaysHowToGoBackWithAChangedComposeFile(t *testing.T) { // GRD-R9
+	t.Parallel()
+	back, _ := partOf(contentOf(t, "docs/upgrading.md"), backPart)
+	text, at := partOf(back, sourcePart)
+	if at < 0 {
+		t.Fatal("GRD-R9 the way back has no part for the source")
+	}
+	matches(t, text, "GRD-R9", "in one paragraph how to go back with a docker-compose.yml that was changed",
+		"`docker-compose\\.yml`", "(?i)\\bchange", "`git stash`.*`git checkout v1\\.3\\.0`.*`git stash pop`")
+}
+
+// TestTheGuideSaysWhereThePostalAddressStands: whoever types it learns that somebody who signs up reads it too.
+func TestTheGuideSaysWhereThePostalAddressStands(t *testing.T) { // E21, LCH-R3
+	t.Parallel()
+	matches(t, contentOf(t, "docs/upgrading.md"), "E21", "that the postal address stands in the emails to the list and in the one that confirms a sign-up",
+		`(?i)\bpostal address\b`, `(?i)\beach email that you write to the list\b|\bevery email to (?:a|the) (?:wait)?list\b`, `(?i)\bconfirms? (?:a|the|their) sign-up\b`)
+}
+
 // promises are the words of a text that promise what nobody has decided: an end
 // of the old name (GRD-D11), a hosted service, its price or its limits.
 func promises(text string) []string {

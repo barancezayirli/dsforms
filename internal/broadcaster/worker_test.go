@@ -87,11 +87,11 @@ func (s *troubled) MarkDeliverySent(id string) error {
 	return s.Store.MarkDeliverySent(id)
 }
 
-func (s *troubled) MarkDeliveryFailed(id, why string, most int) error {
+func (s *troubled) MarkDeliveryFailed(id, why string, most int, next time.Time) error {
 	if err := s.ask("answer"); err != nil {
 		return err
 	}
-	return s.Store.MarkDeliveryFailed(id, why, most)
+	return s.Store.MarkDeliveryFailed(id, why, most, next)
 }
 
 func (s *troubled) ReturnDelivery(id string) error {

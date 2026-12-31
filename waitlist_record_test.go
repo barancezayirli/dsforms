@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,8 @@ func TestTheRecordOfAnEmailNamesNobodyWhoWasRemoved(t *testing.T) { // LCH-R3
 	}
 }
 
-// TestTheSearchFindsMessagesAndAListItsPeople: whoever is asked for what is kept of somebody has to look in both.
+// TestTheSearchFindsMessagesAndAListItsPeople: whoever is asked for what is kept of somebody has to look in the inbox, in the
+// quarantine and in the lists.
 func TestTheSearchFindsMessagesAndAListItsPeople(t *testing.T) { // LCH-R3, GRD-AC22
 	t.Parallel()
 	r, s := testRouter(t)
@@ -75,6 +77,16 @@ func TestTheSearchFindsMessagesAndAListItsPeople(t *testing.T) { // LCH-R3, GRD-
 	}
 	if got := hits(must(t, v.get("/admin/search?q=omar%40people.example"), http.StatusOK)); len(got) != 0 {
 		t.Errorf("LCH-R3 the search for somebody who only signed up finds %q, want nothing", got)
+	}
+	held(t, s, "f1", "h1", time.Hour, map[string]string{"email": "cleo@people.example", "message": "Boxes for tea"})
+	held(t, s, "f1", "h2", 2*time.Hour, map[string]string{"email": "lena@people.example", "message": "Boxes for tea"})
+	for query, want := range map[string][]string{"cleo%40people.example": nil, "lena%40people.example": {"m1"}, "boxes": {"m1"}} {
+		if got := hits(must(t, v.get("/admin/search?q="+query), http.StatusOK)); !slices.Equal(got, want) {
+			t.Errorf("LCH-R3 with two held messages the search for %s finds %q, want %q: held ones are not in the inbox", query, got, want)
+		}
+	}
+	if got, _ := heldRows(must(t, v.get("/admin/quarantine"), http.StatusOK)); !slices.Equal(got, []string{"h1", "h2"}) {
+		t.Errorf("LCH-R3 the page of what is held has %q, want both", got)
 	}
 	mainOf(must(t, v.get("/admin/waitlists/w1"), http.StatusOK)).saysAll(t, "LCH-R3 the waitlist", "lena@people.example", "omar@people.example")
 }

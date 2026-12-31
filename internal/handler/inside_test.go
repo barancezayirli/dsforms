@@ -280,7 +280,7 @@ func (in *inside) fill() ids {
 	must(err)
 	for i, d := range waiting {
 		if i == 0 {
-			must(s.MarkDeliveryFailed(d.ID, "send mail: RCPT: 550 no such mailbox", 1))
+			must(s.MarkDeliveryFailed(d.ID, "send mail: RCPT: 550 no such mailbox", 1, time.Time{}))
 			continue
 		}
 		must(s.MarkDeliverySent(d.ID))

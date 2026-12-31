@@ -9,8 +9,9 @@ If you need a signed copy, write to {{.Contact}}.
 **We,** {{.Name}}, keep and pass on the data for you, as your processor.
 	setting SERVICE_NAME
 	rule who decides
-For your own account, for payments and for visits to our website we decide ourselves, and the page [Privacy](/privacy) says how.
+For your own account{{if .Counts}}, for payments and for visits to our website{{else}} and for payments{{end}} we decide ourselves, and the page [Privacy](/privacy) says how.
 	rule who decides
+	test TestWhereNoVisitIsCountedNoPageSpeaksOfThem
 - **What for:** taking in, checking for spam, keeping, showing, sending on and deleting what comes in through your forms and waitlists.
 	test TestAVisitorIsAnsweredAsOnAnInstall
 	test TestAnOpenMessageSaysWhatEachStepDid
@@ -32,11 +33,13 @@ Formward isn't made for data that needs special care, such as details about heal
 - **Help.** When somebody asks you for their data, wants to see it or have it deleted, you can do that in Formward.
 	test TestAnOwnerTakesEverythingAlong
 	test TestDeletedMessagesAreGoneAndCounted
-The search looks through messages, and a sign-up stands in the waitlist it came to.
+The search looks through the messages in your inbox. Held ones have their own page, and a sign-up stands in the waitlist it came to.
 	test TestTheSearchFindsMessagesAndAListItsPeople
 Whoever you remove from a waitlist goes from the record of the emails it was sent, too.
 	test TestNothingOfARemovedPersonStays
 	test TestTheRecordOfAnEmailNamesNobodyWhoWasRemoved
+If they had left by themselves before, a scrambled mark of their address stays with the list, so that no form adds them again.
+	test TestWhoLeftAndIsRemovedIsAddedByNoStep
 If they write to us, we pass it on to you and don't answer in your place. We also help when you have to judge risks or answer an authority.
 	promise both
 - **Proof.** We give you what you need to see that we keep to this, in writing. If that doesn't answer it, you or somebody you send may check it, once a year and at your cost. If an authority asks for a check, it may be done whenever it asks. Tell us in good time, and don't look at what belongs to others.

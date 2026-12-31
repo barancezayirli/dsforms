@@ -8,6 +8,7 @@ import (
 	"net/textproto"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -360,5 +361,102 @@ func TestAWaitIsOfTheEmailAlone(t *testing.T) { // LCH-R3
 		w.Notify()
 		stands(t, "of another list", s, "other", "done: of 1: 1 sent, 0 failed, 0 waiting")
 		stands(t, "the one that waits", s, "b1", "sending: of 1: 0 sent, 0 failed, 1 waiting")
+	})
+}
+
+// TestAClockThatWasWrongPutsNoEmailOff: by more than the seven hours that dbconn.FarAhead allows, once it is right again. An
+// email that waits until a moment that no right clock named is due, whoever else rightly waits; one that is a little ahead is
+// not told from a right one. The same for a step is in internal/steps, and the hosted service in internal/hosted.
+func TestAClockThatWasWrongPutsNoEmailOff(t *testing.T) { // LCH-R3, ACT-AC12
+	t.Parallel()
+	for _, wrong := range []time.Duration{400 * 24 * time.Hour, 8 * time.Hour, -400 * 24 * time.Hour} {
+		for _, starts := range []bool{false, true} {
+			t.Run(fmt.Sprintf("by %v, started again %v", wrong, starts), func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					w, s, box := atWork(t, 2)
+					var off atomic.Int64
+					off.Store(int64(wrong))
+					clock := func() time.Time { return time.Now().Add(time.Duration(off.Load())) }
+					w.Idle, w.MaxAttempts, w.Now = looks, 4, clock
+					r := refusing(box, "p1@example.com", never, notForNow["it says to try later"])
+					writes(t, s, "b1")
+					w.Start()
+					time.Sleep(30 * time.Second)
+					stands(t, "by the wrong clock", s, "b1", "sending: of 2: 1 sent, 0 failed, 1 waiting")
+					off.Store(0)
+					if starts {
+						restarted(t, w, 0)
+					}
+					time.Sleep(5 * time.Minute)
+					stands(t, "five minutes after the clock was put right", s, "b1", "sending: of 2: 1 sent, 0 failed, 1 waiting")
+					if n := len(r.of("p1@example.com")); n != 2 {
+						t.Errorf("LCH-R3 five minutes after the clock was put right it was tried %d times, want 2", n)
+					}
+					time.Sleep(3 * time.Hour)
+					r.spread(t, "once the clock was put right", "p1@example.com", 0, 30*time.Second, 10*time.Minute+30*time.Second, 40*time.Minute+30*time.Second)
+					stands(t, "hours later", s, "b1", "done: of 2: 1 sent, 1 failed, 0 waiting")
+				})
+			})
+		}
+	}
+}
+
+// TestWhatAWrongClockPutOffIsFoundBehindThoseThatWait: more of them than are read at once, each rightly.
+func TestWhatAWrongClockPutOffIsFoundBehindThoseThatWait(t *testing.T) { // LCH-R3
+	t.Parallel()
+	for far, tried := range map[time.Duration]bool{7*time.Hour + time.Minute: true, 10 * 365 * 24 * time.Hour: true, 7*time.Hour - time.Minute: false} {
+		synctest.Test(t, func(t *testing.T) {
+			const people = 120
+			w, s, box := atWork(t, people)
+			w.Idle, w.MaxAttempts = looks, 4
+			r := refusing(box, "nobody", never, nil)
+			writes(t, s, "b1")
+			at := func(in time.Duration) string { return time.Now().UTC().Add(in).Format(time.DateTime) }
+			if _, err := s.DB().Exec("UPDATE deliveries SET attempts = 1, error = 'send mail: RCPT: 451 later', waits_until = CASE email WHEN 'p1@example.com' THEN ? ELSE ? END",
+				at(far), at(20*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			w.Start()
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			if got := len(r.of("p1@example.com")) == 1; got != tried {
+				t.Errorf("LCH-R3 of one that waits for %v more, while all others rightly wait: it was tried is %v, want %v", far, got, tried)
+			}
+			if n := len(r.of("p2@example.com")); n != 0 {
+				t.Errorf("LCH-R3 one that rightly waits for 20 minutes was tried %d times in the first", n)
+			}
+			time.Sleep(20 * time.Minute)
+			synctest.Wait()
+			if n := len(r.of("p2@example.com")); n != 1 {
+				t.Errorf("LCH-R3 one that waited for 20 minutes was tried %d times by then, want 1", n)
+			}
+		})
+	}
+}
+
+// TestATryAndItsWaitAreWrittenTogether: whatever ends the program, or refuses the next write, no email waits for a try that is not
+// counted, or was tried and does not wait.
+func TestATryAndItsWaitAreWrittenTogether(t *testing.T) { // LCH-R3, F7
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		w, s, box := atWork(t, 1)
+		w.MaxAttempts = 4
+		refusing(box, "p1@example.com", never, notForNow["it says to try later"])
+		writes(t, s, "b1")
+		if _, err := s.DB().Exec("CREATE TRIGGER apart BEFORE UPDATE ON deliveries WHEN NEW.waits_until <> OLD.waits_until AND NEW.status = OLD.status AND NEW.error = OLD.error " +
+			"BEGIN SELECT RAISE(ABORT, 'zz: the wait is written apart from the try'); END"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.RunOnce(); err != nil {
+			t.Errorf("LCH-R3 what became of a try is not one write: %v", err)
+		}
+		ds, err := s.NextPendingDeliveries(9)
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("LCH-R3 after one try %d wait, %v; want 1", len(ds), err)
+		}
+		if in := ds[0].WaitsUntil.Sub(time.Now()); ds[0].Attempts != 1 || in < 59*time.Second || in > 62*time.Second {
+			t.Errorf("LCH-R3 after one try it has %d of them and waits %v more, want 1 and a minute", ds[0].Attempts, in)
+		}
 	})
 }

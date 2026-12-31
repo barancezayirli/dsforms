@@ -85,7 +85,7 @@ func aWorld(t *testing.T) *world {
 	waiting, err := s.NextPendingDeliveries(9)
 	must(err)
 	w.delivery, w.failed, w.begun = waiting[0].ID, waiting[1].ID, waiting[2].ID
-	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1))
+	must(s.MarkDeliveryFailed(w.failed, "550 no such mailbox", 1, time.Time{}))
 	_, err = s.StartDelivery(w.begun)
 	must(err)
 	// The first form gives a file in two pieces, which the first message got.
@@ -308,9 +308,8 @@ func methods() map[string]dbfail.Method[*world] {
 		"ReturnDelivery":     func(w *world) error { return w.ReturnDelivery(w.begun) },
 		"SettleDeliveries":   func(w *world) error { return w.SettleDeliveries() },
 		"MarkDeliverySent":   func(w *world) error { return w.MarkDeliverySent(w.delivery) },
-		"MarkDeliveryFailed": func(w *world) error { return w.MarkDeliveryFailed(w.delivery, "550 no", 3) },
+		"MarkDeliveryFailed": func(w *world) error { return w.MarkDeliveryFailed(w.delivery, "550 no", 3, time.Time{}) },
 		"MarkBroadcastDone":  func(w *world) error { return w.MarkBroadcastDone("b1") },
-		"DeliveryWaits":      func(w *world) error { return w.DeliveryWaits(w.delivery, time.Now()) },
 		"AddFilterRule": func(w *world) error {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))
 		},

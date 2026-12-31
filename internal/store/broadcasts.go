@@ -407,8 +407,8 @@ func (s *Store) MarkDeliverySent(id string) error {
 // MarkDeliveryFailed records a failed attempt, which a start has counted
 // already. The delivery stays 'pending' (eligible for retry) until attempts reach
 // maxAttempts, then becomes 'failed'. One that has ended never waits again,
-// however late an answer comes.
-func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
+// however late an answer comes. next is when it is tried again, and the zero time for any time.
+func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int, next time.Time) error {
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
 		SET attempts = attempts + 1 - `+underWay+`,

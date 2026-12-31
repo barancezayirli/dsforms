@@ -52,7 +52,7 @@ func full(t *testing.T) *box {
 	}
 	var one string
 	b.must(b.DB().QueryRow("SELECT id FROM deliveries WHERE broadcast_id = 'b1' AND email LIKE '%-p1@%'").Scan(&one))
-	b.must(b.MarkDeliveryFailed(one, "550 no such mailbox", 1))
+	b.must(b.MarkDeliveryFailed(one, "550 no such mailbox", 1, time.Time{}))
 	return b
 }
 

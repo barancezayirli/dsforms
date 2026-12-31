@@ -30,7 +30,7 @@ type Store interface {
 	ReturnDelivery(id string) error
 	SettleDeliveries() error
 	MarkDeliverySent(id string) error
-	MarkDeliveryFailed(id, errMsg string, maxAttempts int) error
+	MarkDeliveryFailed(id, errMsg string, maxAttempts int, next time.Time) error
 	DeliveryWaits(id string, until time.Time) error
 	HasPendingDeliveries(broadcastID string) (bool, error)
 	ListSendingBroadcasts() ([]string, error)
@@ -206,14 +206,14 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 		loaded, gerr := w.Store.GetBroadcast(d.BroadcastID)
 		if gerr != nil {
 			log.Printf("broadcaster: get broadcast %s: %v", d.BroadcastID, gerr)
-			return true, w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts)
+			return true, w.Store.MarkDeliveryFailed(d.ID, "broadcast lookup failed", w.MaxAttempts, time.Time{})
 		}
 		bcache[d.BroadcastID] = loaded
 		b = loaded
 	}
 
 	if w.Mailer == nil {
-		return true, w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts)
+		return true, w.Store.MarkDeliveryFailed(d.ID, store.ReasonNoMailer, w.MaxAttempts, time.Time{})
 	}
 
 	// Each person reads their own name and place, under the waitlist's name.
@@ -226,7 +226,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	}
 	if rerr != nil {
 		log.Printf("broadcaster: recipient of %s: %v", d.ID, rerr)
-		return true, w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts)
+		return true, w.Store.MarkDeliveryFailed(d.ID, "recipient lookup failed", w.MaxAttempts, time.Time{})
 	}
 	subject, mail := letter.ForWaitlist(to.Waitlist, b.Subject, b.Body,
 		letter.Person{Name: to.Name, Email: d.Email, Position: to.Position})
@@ -236,7 +236,7 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 	if errors.Is(kerr, store.ErrNotFound) {
 		// They left: what waits to go to them went with them, and what an older
 		// version queued since is ended here.
-		return true, w.Store.MarkDeliveryFailed(d.ID, "They are not on the list any more.", 1)
+		return true, w.Store.MarkDeliveryFailed(d.ID, "They are not on the list any more.", 1, time.Time{})
 	}
 	if kerr != nil {
 		return false, kerr
@@ -292,12 +292,12 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (_
 			log.Printf("broadcaster: delivery %s: %s", d.ID, w.Work.Cleaned(sendErr))
 		}
 		why := lost.Unconfirmed()
-		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1) }
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, 1, time.Time{}) }
 	case cut:
 		answer = func() error { return w.Store.ReturnDelivery(d.ID) }
 	case sendErr != nil:
 		why := sendErr.Error()
-		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts) }
+		answer = func() error { return w.Store.MarkDeliveryFailed(d.ID, why, w.MaxAttempts, time.Time{}) }
 		// What may be taken later waits before it is tried again: not a clear no, nor a send
 		// that broke off.
 		if !errors.Is(sendErr, errPanicked) && steps.Result(sendErr).Is == steps.Failed {

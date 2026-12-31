@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestWaitlistCRUD(t *testing.T) {
@@ -243,7 +244,7 @@ func TestBroadcastAndDeliveries(t *testing.T) {
 	if err := s.MarkDeliverySent(pending[0].ID); err != nil {
 		t.Fatalf("MarkDeliverySent error = %v", err)
 	}
-	if err := s.MarkDeliveryFailed(pending[1].ID, "smtp 550", 3); err != nil {
+	if err := s.MarkDeliveryFailed(pending[1].ID, "smtp 550", 3, time.Time{}); err != nil {
 		t.Fatalf("MarkDeliveryFailed error = %v", err)
 	}
 
@@ -253,9 +254,9 @@ func TestBroadcastAndDeliveries(t *testing.T) {
 	}
 
 	again, _ := s.NextPendingDeliveries(10)
-	_ = s.MarkDeliveryFailed(again[0].ID, "smtp 550", 3) // attempts 2
+	_ = s.MarkDeliveryFailed(again[0].ID, "smtp 550", 3, time.Time{}) // attempts 2
 	last, _ := s.NextPendingDeliveries(10)
-	_ = s.MarkDeliveryFailed(last[0].ID, "smtp 550", 3) // attempts 3 → failed
+	_ = s.MarkDeliveryFailed(last[0].ID, "smtp 550", 3, time.Time{}) // attempts 3 → failed
 	hasPending, _ = s.HasPendingDeliveries("b1")
 	if hasPending {
 		t.Error("HasPendingDeliveries = true, want false after reaching attempt cap")

@@ -365,6 +365,7 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 		"/privacy": {"Ada Example, a person, runs Formward at https://forms.example and is in charge of your data.", "signed in, for 107 days",
 			"with your link, for 111 hours, one that you opened an invite, for 109 days", "signed in before, for 108 days", "A finished export: 110 days.",
 			"asked to be let in, or which plan you chose on our website, for 112 hours", "one remembers, for 113 minutes, that you used a link", "emergencies: about 102 days, as long as a newer copy is made every day.", "Lines in our logs: 103 days.", "Visits: 104 days.", "at least 101 days before.",
+			`one says "don't count my visits", if you asked for that Your browser also remembers whether you folded the menu.`,
 			"your email address and your password. If you change your address while you are in an organization, we keep the former one until your account or that organization is deleted. The password",
 			"To stop counting the steps of an account you already have, write to hello@forms.example.",
 			"When a new company helps us, we tell the owners of every organization, as long before, unless we have to replace one at once.",
@@ -375,7 +376,8 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 			"Whoever leaves stays out, unless they sign up again themselves."},
 		"/data": {"We, Ada Example, keep and pass on", "at least 101 days ahead.", "still have it for about 102 days", "The law of Nowhereland applies to us.",
 			"it is deleted from our databases. Traces can stay in their files until new data takes their place.",
-			"The search looks through messages, and a sign-up stands in the waitlist it came to.", "Whoever you remove from a waitlist goes from the record of the emails it was sent, too.",
+			"The search looks through the messages in your inbox. Held ones have their own page, and a sign-up stands in the waitlist it came to. Whoever you remove from a waitlist goes from the record of the emails it was sent, too. If they had left by themselves before, a scrambled mark of their address stays with the list, so that no form adds them again. If they write to us,",
+			"For your own account, for payments and for visits to our website we decide ourselves, and the page Privacy",
 			"Sample Servers (Farland): the computer it all runs on", "Example Mail (Otherland): sending our emails"},
 	} {
 		is := pageAt(t, someValues(), path)
@@ -576,6 +578,29 @@ func TestNothingIsSaidOfVisitsWhereNoneAreCounted(t *testing.T) { // LCH-R3, LCH
 	}
 	if a, b := len(counted.Headings()), len(without.Headings()); b != a-1 {
 		t.Errorf("LCH-R3 where none are counted there are %d headings, want one less than %d", b, a)
+	}
+}
+
+// TestWhereNoVisitIsCountedNoPageSpeaksOfThem: not of who decides about them either, and not of the cookie of the page to say no.
+func TestWhereNoVisitIsCountedNoPageSpeaksOfThem(t *testing.T) { // LCH-R3, LCH-R7
+	t.Parallel()
+	v := someValues()
+	v.Counts = false
+	for _, p := range pagesWith(t, v) {
+		for _, words := range []string{"visits to our website", "count my visits", "104 days"} {
+			if strings.Contains(p.Text, words) || strings.Contains(wordsOf(p), words) {
+				t.Errorf("LCH-R3 where no visits are counted %s says %q", p.Path, words)
+			}
+		}
+	}
+	plain := func(path string) string { return strings.Join(strings.Fields(pageAt(t, v, path).Text), " ") }
+	for path, words := range map[string]string{
+		"/data":    "For your own account and for payments we decide ourselves, and the page Privacy",
+		"/privacy": "so that somebody else's wrong passwords don't lock you out Your browser also remembers whether you folded the menu.",
+	} {
+		if is := plain(path); !strings.Contains(is, words) {
+			t.Errorf("LCH-R3 where no visits are counted %s does not say %q: %.300q", path, words, is[max(0, strings.Index(is, "decide ourselves")-100):])
+		}
 	}
 }
 

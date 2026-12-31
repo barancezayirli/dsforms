@@ -198,7 +198,8 @@ func TestEachPageOfTheWebsiteIsOneVisit(t *testing.T) { // LCH-R6, LCH-R7, LCH-A
 }
 
 // TestNothingOnAPageSaysThatItIsCounted: no script, no picture and no other site. A page is the same as that of a service that
-// counts nobody, but for the one about privacy, which says what is counted (TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted).
+// counts nobody, but for the words of the two that say what is counted and who decides about it
+// (TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted).
 func TestNothingOnAPageSaysThatItIsCounted(t *testing.T) { // LCH-R6, LCH-R7, E14
 	t.Parallel()
 	c := thatCounts(t)
@@ -206,7 +207,7 @@ func TestNothingOnAPageSaysThatItIsCounted(t *testing.T) { // LCH-R6, LCH-R7, E1
 	for _, page := range website.Pages {
 		counted, not := must(t, c.someone().get(page.Path), http.StatusOK), must(t, other.browser().get(page.Path), http.StatusOK)
 		same := counted.body == not.body
-		if page.Path == "/privacy" {
+		if page.Path == "/privacy" || page.Path == "/data" {
 			loads := regexp.MustCompile(`<(?:script|img|link|iframe)\b[^>]*>`)
 			same = slices.Equal(loads.FindAllString(counted.body, -1), loads.FindAllString(not.body, -1))
 		}
@@ -477,6 +478,11 @@ func TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted(t *testing.T) { // 
 	mainOf(counts).saysAll(t, "LCH-R3 where visits are counted", append(of, own)...)
 	mainOf(not).saysNone(t, "LCH-R3 where none are counted", append(of, "count visits", "Visits:")...)
 	mainOf(not).saysAll(t, "LCH-R3 where none are counted", own, "A Formward on your own server")
+	const cookie, theirs = `one says "don't count my visits"`, "for visits to our website"
+	mainOf(counts).saysAll(t, "LCH-R3 where visits are counted", cookie)
+	mainOf(not).saysNone(t, "LCH-R3 where none are counted", cookie)
+	mainOf(theService(t, tells(usagetest.New(t))).legalPage("/data")).saysAll(t, "LCH-R3 where visits are counted", theirs)
+	mainOf(theService(t, nil).legalPage("/data")).saysNone(t, "LCH-R3 where none are counted", theirs)
 	if !counts.leadsTo(dontCountAt) || not.leadsTo(dontCountAt) {
 		t.Errorf("LCH-R7 the page leads to the button that says no: %v where visits are counted and %v where none are", counts.leadsTo(dontCountAt), not.leadsTo(dontCountAt))
 	}

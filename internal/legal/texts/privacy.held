@@ -152,9 +152,12 @@ or which plan you chose on our website, for {{.QuestionHours}} hours
 - one remembers a browser that signed in before, for {{.KnownBrowserDays}} days, so that somebody else's wrong passwords don't lock you out
 	test TestTheNumbersOfTheTextsAreWhatTheProgramDoes
 	test TestABrowserThatWaitsIsKnownAfterARestart
-- one says "don't count my visits", if you asked for that
+{{if .Counts}}- one says "don't count my visits", if you asked for that
 	test TestThePrivacyPageNamesEveryCookie
 	test TestTheButtonOnThePrivacyPageKeepsAVisitorFromBeingCounted
+	test TestWhereNoVisitIsCountedNoPageSpeaksOfThem
+{{end}}
+	test TestWhereNoVisitIsCountedNoPageSpeaksOfThem
 Your browser also remembers whether you folded the menu.
 	test TestTheMenu
 We don't sell data, and we give it to nobody for advertising.

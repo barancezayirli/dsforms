@@ -229,7 +229,9 @@ func TestTheGuideSaysHowToReadAndKeepWhatIsCounted(t *testing.T) { // LCH-R6, LC
 		"that a visit carries the address without its last part, of which OpenPanel makes a place": {`(?i)\bvisits?\b`, `(?i)\baddress\b`, `(?i)\blast part\b`, `(?i)\b(?:region|city|place)\b`, `OpenPanel`},
 		"how to stop counting an account that says no later":                                       {`(?i)\bstop\b`, `(?i)\bcount`, `(?i)\baccount\b`, `(?i)\b(?:later|afterwards|after)\b`},
 		"how the visits of one account are removed, with the number that is kept with it":          {`(?i)\baccount\b`, `(?i)\bvisits\b`, `(?i)\b(?:remove|delete)`, `(?i)\bnumber\b`},
-		"that this has to be done before the account is deleted, since its number goes too":        {`(?i)\bbefore\b`, `(?i)\baccount\b`, `(?i)\bnumber\b`, `(?i)\bdelet`},
+		"that after it is turned off the old visits stay in OpenPanel and the numbers with the accounts, and to remove both": {`(?i)\b(?:turn|turns|turned|switch|switched|take|taken)\b[^.]*\b(?:off|away|out)\b`, `OpenPanel`, `(?i)\bvisits\b`,
+			`(?i)\bnumbers\b`, `(?i)\baccounts\b`, `(?i)\b(?:stay|still|keeps?|kept|remain)\b`, `(?i)\b(?:remove|delete|empty|drop)\b`},
+		"that this has to be done before the account is deleted, since its number goes too": {`(?i)\bbefore\b`, `(?i)\baccount\b`, `(?i)\bnumber\b`, `(?i)\bdelet`},
 	} {
 		if !slices.ContainsFunc(pieces, func(piece string) bool {
 			piece = strings.Join(strings.Fields(piece), " ")
@@ -237,6 +239,10 @@ func TestTheGuideSaysHowToReadAndKeepWhatIsCounted(t *testing.T) { // LCH-R6, LC
 		}) {
 			t.Errorf("LCH-R6 the part on OpenPanel in docs/hosted.md has no paragraph that says %s", what)
 		}
+	}
+	// Whoever said no stays left out if it is ever turned on again: that stands in the same row as the number.
+	if regexp.MustCompile(`(?i)\b(?:DELETE\s+FROM|DROP\s+TABLE|TRUNCATE)\s+(?:TABLE\s+)?counted_accounts\b`).MatchString(guide) {
+		t.Error("LCH-R7 the guide deletes the rows of counted_accounts, and with them who asked not to be counted")
 	}
 	for _, link := range regexp.MustCompile(`https?://[^\s)\x60"'<>]+`).FindAllString(guide, -1) {
 		if at, err := url.Parse(link); err != nil || !strings.HasSuffix(at.Hostname(), ".example") && at.Hostname() != "openpanel.dev" && at.Hostname() != "github.com" && at.Hostname() != "localhost" {

@@ -123,7 +123,7 @@ func TestADeliveryIsGivenUpOnlyWhenNobodyKnows(t *testing.T) { // F7
 	is("returned", "pending", "", 0)
 	must(w.ReturnDelivery(w.failed)) // that one was not under way
 	starts(true)
-	must(w.MarkDeliveryFailed(w.delivery, "451 later", 3))
+	must(w.MarkDeliveryFailed(w.delivery, "451 later", 3, time.Time{}))
 	is("refused once", "pending", "451 later", 1)
 	starts(true)
 	must(w.SettleDeliveries())

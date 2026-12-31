@@ -17,7 +17,7 @@ const (
 	aPostalAddress     = "1 Sample Street\n00000 Exampletown"
 	anotherPostal      = "PO Box 12\n00000 Otherville"
 	whereTheyWrite     = "Where can people write to you?"
-	whyAnAddress       = "It stands at the end of every email to a waitlist, next to the link to leave it."
+	whyAnAddress       = "It stands at the end of every email to a waitlist, and of the one that confirms a sign-up, next to the link to leave it."
 	theLawAsks         = "The law asks for it."
 	aBoxIsFine         = "A PO box is fine. We keep it for the next time."
 	mayStayEmpty       = "You can also leave this empty."

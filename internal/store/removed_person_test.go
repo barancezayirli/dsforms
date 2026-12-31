@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 )
@@ -117,7 +118,7 @@ func (b *box) record(id string) string {
 // givenUp has an email to somebody given up, for a reason that names them, as many mail servers do.
 func (b *box) givenUp(delivery, email string) {
 	b.t.Helper()
-	b.must(b.MarkDeliveryFailed(delivery, "The mail server said: 550 5.1.1 <"+strings.ToUpper(email)+">: no such user", 1))
+	b.must(b.MarkDeliveryFailed(delivery, "The mail server said: 550 5.1.1 <"+strings.ToUpper(email)+">: no such user", 1, time.Time{}))
 }
 
 // isNowhere fails if a table holds one of these words.
@@ -138,7 +139,7 @@ func TestNothingOfARemovedPersonStays(t *testing.T) { // LCH-R3
 		b.must(b.MarkDeliverySent(sent[who]))
 		b.givenUp(failed[who], who)
 	}
-	b.must(b.MarkDeliveryFailed(half[ada], "450 <"+ada+"> try again later", 3)) // it waits for its next try
+	b.must(b.MarkDeliveryFailed(half[ada], "450 <"+ada+"> try again later", 3, time.Time{})) // it waits for its next try
 	b.must(b.MarkDeliverySent(half[ben]))
 	started, err := b.StartDelivery(half[cem]) // the mail server has it at this moment
 	b.must(err)
@@ -158,7 +159,7 @@ func TestNothingOfARemovedPersonStays(t *testing.T) { // LCH-R3
 
 	// The answer of the mail server comes after he was removed: he is neither tried again nor written down.
 	b.removed(cem)
-	b.must(b.MarkDeliveryFailed(half[cem], "450 <"+cem+"> try again later", 3))
+	b.must(b.MarkDeliveryFailed(half[cem], "450 <"+cem+"> try again later", 3, time.Time{}))
 	b.isNowhere("once the answer for him came", cem)
 	waits, err := b.HasPendingDeliveries("half")
 	b.must(err)

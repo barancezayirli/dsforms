@@ -109,7 +109,7 @@ func (f *fakeStore) MarkDeliverySent(id string) error {
 	return nil
 }
 
-func (f *fakeStore) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
+func (f *fakeStore) MarkDeliveryFailed(id, errMsg string, maxAttempts int, _ time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failed[id]++
