@@ -468,8 +468,6 @@
 </div>
 {{end}}
 
-{{/* styles: the stylesheet, its files in their order. It is given the version
-     that they are cached by. */}}
 {{/* head: how the head of every document begins: what it is written in, the icon unless NoIcon, the font
      and the stylesheets, with that of the hosted service where Hosted. */}}
 {{define "head"}}<meta charset="UTF-8">
@@ -480,6 +478,8 @@
   {{template "styles" .AssetVer}}{{if .Hosted}}
   <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}{{end}}
 
+{{/* styles: the stylesheet, its files in their order. It is given the version
+     that they are cached by. */}}
 {{define "styles"}}
   <link rel="stylesheet" href="/static/app.css?v={{.}}">
   <link rel="stylesheet" href="/static/parts.css?v={{.}}">

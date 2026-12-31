@@ -62,14 +62,7 @@ var atTheFirstStep = []string{
 func (m *Main) DeleteOrganization(id, typed, by string) error {
 	var moved planStep
 	err := m.write(func(tx *sql.Tx) error {
-		// What it says of paying is told only to whoever may delete it.
-		name, paid := m.mayBeDeleted(tx, id)
-		if errors.Is(paid, sql.ErrNoRows) {
-			return ErrMayNot
-		}
-		if paid != nil && !errors.Is(paid, ErrPaidFor) {
-			return paid
-		}
+		// Asked first: who may not delete is told nothing else. Of one that isn't there nobody may.
 		asks, _, err := whoIs(tx, id, by)
 		if err != nil {
 			return err
@@ -77,8 +70,12 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if !asks.Can(roles.DeleteOrganization) {
 			return ErrMayNot
 		}
-		if paid != nil {
-			return paid
+		name, err := m.mayBeDeleted(tx, id)
+		if errors.Is(err, sql.ErrNoRows) { // one that is being deleted has its members still
+			return ErrMayNot
+		}
+		if err != nil {
+			return err
 		}
 		if strings.Join(strings.Fields(typed), " ") != strings.Join(strings.Fields(name), " ") {
 			return ErrOtherName
