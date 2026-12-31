@@ -76,10 +76,14 @@ func nextMidnight(after time.Time) time.Time {
 	return after.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 }
 
-// forget throws away the secret of the day and whom it has seen.
+// forget throws away the secret of a day that is over, and whom it has seen. Whoever comes after midnight and
+// before this has the new day's already, and that one stays.
 func (c *Counter) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.day == c.o.Now().UTC().Format(time.DateOnly) {
+		return
+	}
 	c.day, c.secret, c.seen = "", nil, nil
 }
 

@@ -31,9 +31,7 @@ import (
 
 // waiting are the tasks that sentences may wait for, each with what it brings. It has to be empty at the end of
 // phase 6: a task that is done and still stands here fails, and so does one that no list names.
-var waiting = map[string]string{
-	"T66": "suspending with a reason, by a person or by the owner's agent",
-}
+var waiting = map[string]string{}
 
 // piece is some words of a text with what holds them.
 type piece struct {

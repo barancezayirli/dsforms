@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -123,6 +124,6 @@ func (m *Main) countFailure(doing, organization string, step bool, refused strin
 // mark is the number an address of one organization is kept as.
 func (m *Main) mark(organization, address string) int64 {
 	sum := hmac.New(sha256.New, m.Key)
-	sum.Write([]byte(organization + "\x00" + strings.ToLower(address)))
+	_, _ = io.WriteString(sum, organization+"\x00"+strings.ToLower(address)) // a sum refuses nothing
 	return int64(binary.BigEndian.Uint64(sum.Sum(nil)) >> 1)
 }

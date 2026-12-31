@@ -114,12 +114,17 @@ func (l *Limits) Arrived(id string) {
 		return
 	}
 	done := func() { l.main.Noting.Delete(l.id) }
+	handedOn := false
+	defer func() {
+		if !handedOn { // also when reading the messages breaks
+			done()
+		}
+	}()
 	// Of an organization from before anything was counted, the messages say whether it had one.
 	note := l.main.FirstMessageCame
 	if !noted {
 		there, err := l.store.AcceptedBefore(id)
 		if err != nil {
-			done()
 			l.counts(err)
 			return
 		}
@@ -128,6 +133,7 @@ func (l *Limits) Arrived(id string) {
 		}
 	}
 	// Behind the answer: the visitor waits for no count, however long another has the turn to write.
+	handedOn = true
 	l.notes.Go("", func() {
 		defer done()
 		l.counts(note(l.id))

@@ -121,7 +121,8 @@ func TestOnlyTheBeginningOfABrowsersNameIsRead(t *testing.T) { // LCH-R7, E16, E
 		runtime.ReadMemStats(&after)
 		return (after.TotalAlloc - before.TotalAlloc) / 10
 	}
-	if few, many := costs(aPhone+long[:8<<10]), costs(aPhone+long); many > few+4<<10 {
+	// Under -race the looks through a name take tens of kB more or less, by chance; a copy of the long one takes 900.
+	if few, many := costs(aPhone+long[:8<<10]), costs(aPhone+long); many > few+200<<10 {
 		t.Errorf("E16 for a name of 8 kB %d bytes are taken, and for one of 900 kB %d", few, many)
 	}
 }

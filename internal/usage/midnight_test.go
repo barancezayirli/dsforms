@@ -53,3 +53,40 @@ func TestAtMidnightNothingIsLeftOfTheDay(t *testing.T) { // LCH-R7, E14
 		is("after the midnight that follows", false)
 	})
 }
+
+// TestWhoComesRightAfterMidnightIsKept: the day of a visitor begins with the clock, and what throws the last one away may come a
+// moment later. Here it is half a minute late.
+func TestWhoComesRightAfterMidnightIsKept(t *testing.T) { // LCH-R6, LCH-R7, E14, E15
+	ownprocess.LogOf(t)
+	synctest.Test(t, func(t *testing.T) {
+		work := new(underway.Work)
+		ahead := func() time.Time { return time.Now().Add(30 * time.Second) }
+		c := New(Options{Address: "http://127.0.0.1:1", ID: usagetest.ID, Secret: usagetest.Secret, Work: work, Now: ahead})
+		defer func() { work.Stop(); ends(t, work) }()
+		midnight := time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+		time.Sleep(time.Until(midnight.Add(-time.Hour))) // the time is made up
+		c.Visit(someone(1), ourSite+"/", "")
+		before := c.NumberOf(someone(1))
+		time.Sleep(time.Until(midnight.Add(-10 * time.Second))) // twenty seconds after midnight, by its clock
+		c.Visit(someone(2), ourSite+"/", "")
+		number := c.NumberOf(someone(2))
+		if before == "" || number == "" {
+			t.Fatalf("E15 the visitors have the numbers %q and %q, so this tests nothing", before, number)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if got := c.NumberOf(someone(2)); got != number {
+			t.Errorf("E15 a minute later the visitor has the number %q, and had %q", got, number)
+		}
+		if got := c.NumberOf(someone(1)); got != "" {
+			t.Errorf("E14 whoever was here on the day before still has the number %q", got)
+		}
+		time.Sleep(24 * time.Hour)
+		synctest.Wait()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if len(c.secret) != 0 || len(c.seen) != 0 {
+			t.Errorf("E14 after the midnight that follows, with nobody there, %d visitors are kept, and a secret of %d bytes", len(c.seen), len(c.secret))
+		}
+	})
+}
