@@ -28,7 +28,7 @@ func someValues() Values {
 			{"Made-up Payments", "Thirdland", "taking payments", false},
 		},
 		NoticeDays: 101, BackupDays: 102, LogDays: 103, VisitDays: 104, TriesAgainDays: 105, UnpaidEndsDays: 106,
-		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111, QuestionHours: 112, UsedLinkMinutes: 113, MarkDays: 114, LetterDays: 115,
+		SessionDays: 107, KnownBrowserDays: 108, InviteDays: 109, ExportDays: 110, VerifyHours: 111, QuestionHours: 112, UsedLinkMinutes: 113, MarkDays: 114, LetterDays: 115, Counts: true,
 	}
 }
 
@@ -281,7 +281,7 @@ func TestNothingIsSaidWithAValueMissing(t *testing.T) { // LCH-R4, LCH-AC4, E4
 				refused(fmt.Sprintf("%d %s", value, name), name, v)
 			}
 		default:
-			if name != "Helpers" {
+			if name != "Helpers" && name != "Counts" { // where nothing is counted that is said (hosted_usage_test.go)
 				t.Errorf("nobody says here what a missing %s is", name)
 			}
 		}
@@ -364,11 +364,18 @@ func TestEveryPageIsWhole(t *testing.T) { // LCH-R3, LCH-R4
 			"at least 101 days and at most 60 days"},
 		"/privacy": {"Ada Example, a person, runs Formward at https://forms.example and is in charge of your data.", "signed in, for 107 days",
 			"with your link, for 111 hours, one that you opened an invite, for 109 days", "signed in before, for 108 days", "A finished export: 110 days.",
-			"asked to be let in, or which plan you chose on our website, for 112 hours", "one remembers, for 113 minutes, that you used a link", "emergencies: about 102 days: the next copy after that removes them.", "Lines in our logs: 103 days.", "Visits: 104 days.", "at least 101 days before.",
-			"The postal address you give for emails to your waitlist. It stands at the foot of each of those emails, so everybody who gets one can read it. Each organization has a database of its own. We do with it only what Formward does for you. People at our side look into it only",
+			"asked to be let in, or which plan you chose on our website, for 112 hours", "one remembers, for 113 minutes, that you used a link", "emergencies: about 102 days, as long as a newer copy is made every day.", "Lines in our logs: 103 days.", "Visits: 104 days.", "at least 101 days before.",
+			"your email address and your password. If you change your address while you are in an organization, we keep the former one until your account or that organization is deleted. The password",
+			"To stop counting the steps of an account you already have, write to hello@forms.example.",
+			"When a new company helps us, we tell the owners of every organization, as long before, unless we have to replace one at once.",
+			"The postal address you give for emails to your waitlist. From then on it stands at the foot of each of them, and of the ones that confirm a sign-up, so everybody who gets one can read it. Each organization has a database of its own. We do with it only what Formward does for you. People at our side look into it only",
 			"Sample Servers (Farland): the computer it all runs on", "Example Mail (Otherland): sending our emails", "Made-up Payments (Thirdland): taking payments"},
-		"/acceptable-use": {"Write to hello@forms.example with the address"},
-		"/data": {"We, Ada Example, keep and pass on", "at least 101 days ahead.", "still have it for about 102 days", "We are in Nowhereland.",
+		"/acceptable-use": {"Write to hello@forms.example with the address",
+			"Every email has the name of your organization and a link to leave the list. An email to the whole list never goes out without your postal address.",
+			"Whoever leaves stays out, unless they sign up again themselves."},
+		"/data": {"We, Ada Example, keep and pass on", "at least 101 days ahead.", "still have it for about 102 days", "The law of Nowhereland applies to us.",
+			"it is deleted from our databases. Traces can stay in their files until new data takes their place.",
+			"The search looks through messages, and a sign-up stands in the waitlist it came to.", "Whoever you remove from a waitlist goes from the record of the emails it was sent, too.",
 			"Sample Servers (Farland): the computer it all runs on", "Example Mail (Otherland): sending our emails"},
 	} {
 		is := pageAt(t, someValues(), path)
@@ -543,4 +550,48 @@ func TestTheGuideSaysWhatAChangeOfATextNeeds(t *testing.T) { // LCH-R3, LCH-R5
 	if strings.Contains(strings.Join(points, " "), "is not asked to accept anything") {
 		t.Error("LCH-R5 docs/hosted.md says that whoever got no email is not asked, and they are")
 	}
+}
+
+// TestNothingIsSaidOfVisitsWhereNoneAreCounted, and no heading is left over. That an install tells how it is used, once it is
+// told to, stands on the page always.
+func TestNothingIsSaidOfVisitsWhereNoneAreCounted(t *testing.T) { // LCH-R3, LCH-R7
+	t.Parallel()
+	v := someValues()
+	counted := pageAt(t, v, "/privacy")
+	v.Counts = false
+	without := pageAt(t, v, "/privacy")
+	for _, words := range []string{"How we count visits", "OpenPanel", "104 days", "that day's number", "stop counting the steps"} {
+		if !strings.Contains(counted.Text, words) {
+			t.Errorf("LCH-R3 where visits are counted the page about privacy does not say %q", words)
+		}
+		if strings.Contains(without.Text, words) || strings.Contains(wordsOf(without), words) {
+			t.Errorf("LCH-R3 where none are counted the page about privacy says %q", words)
+		}
+	}
+	const own = "A Formward that runs on somebody's own server tells us once a week, only if its owner turned that on,"
+	for when, p := range map[string]Page{"counted": counted, "not counted": without} {
+		if !strings.Contains(p.Text, own) || !slices.Contains(p.Headings(), "A Formward on your own server") {
+			t.Errorf("LCH-R3 where visits are %s the page about privacy does not say %q under its heading", when, own)
+		}
+	}
+	if a, b := len(counted.Headings()), len(without.Headings()); b != a-1 {
+		t.Errorf("LCH-R3 where none are counted there are %d headings, want one less than %d", b, a)
+	}
+}
+
+// TestTheGuideSaysToTellBeforeALimitGoesDown: the terms promise it, and what is changed in Stripe holds at once for everybody.
+func TestTheGuideSaysToTellBeforeALimitGoesDown(t *testing.T) { // LCH-R3
+	t.Parallel()
+	_, rest, there := strings.Cut(contentOf(t, "../../docs/hosted.md"), "### What the service does with it")
+	if !there {
+		t.Fatal("docs/hosted.md has nothing on what the service does with the plans")
+	}
+	section, _, _ := strings.Cut(rest, "\n#")
+	words := []string{"lower limit", "at once", "`formward tell`", fmt.Sprint(NoticeDays, " days")}
+	for _, point := range regexp.MustCompile(`\n\s*\n|\n- `).Split(section, -1) {
+		if !slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(strings.Join(strings.Fields(point), " "), word) }) {
+			return
+		}
+	}
+	t.Errorf("LCH-R3 docs/hosted.md, where it says what a change in Stripe does, has no point with %q together", words)
 }

@@ -34,3 +34,20 @@ func TestTheFileSaysWhoLeftAndWhen(t *testing.T) { // ACT-AC42, E57
 	}
 	f.hasNone("ACT-AC42", keys...)
 }
+
+// TestTheFileNamesNobodyWhoWasRemoved: each email that was sent has as many rows as before, and one of nobody.
+func TestTheFileNamesNobodyWhoWasRemoved(t *testing.T) { // LCH-R3, PAY-AC34
+	t.Parallel()
+	o := newOffice(t)
+	o.someOfAll()
+	_, err := o.own.DB().Exec("UPDATE deliveries SET error = '550 <SECOND@visitors.example> no such user' WHERE email = 'second@visitors.example'")
+	o.must(err)
+	o.must(o.own.DeleteEntry("w1", "e2"))
+	f := o.takes()
+	f.hasNone("LCH-R3", "second@visitors.example", "SECOND@visitors.example")
+	to := f.sheet("sent-to.csv")
+	gone := to.row("email", "")
+	if len(to.rows) != 2 || to.cell(gone, "status") != "failed" || to.cell(gone, "attempts") != "5" || to.cell(gone, "sent_id") != "b1" {
+		t.Errorf("LCH-R3 whom it was sent to is %q, want two rows, that of who was removed without an address", to.rows)
+	}
+}

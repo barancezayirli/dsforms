@@ -179,7 +179,7 @@ func TestRunOnceSendsAndFinalizes(t *testing.T) {
 func TestRunOnceRetriesUntilCap(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1"}, []string{"a@x.com"})
-	fm := &post{says: func(string) error { return errors.New("smtp down") }}
+	fm := &post{says: func(string) error { return noSuchMailbox }} // one that may be taken later waits (later_test.go)
 	w := newTestWorker(fs, fm)
 
 	for i := 0; i < 3; i++ {

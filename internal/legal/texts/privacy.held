@@ -14,9 +14,10 @@ More about that: [Who is responsible for the data](/data).
 	test TestThereAreFourPagesEachWithItsVersionAndItsDay
 **When you have an account:**
 	rule what the list is about
-- your email address, former ones while you are in an organization, and your password.
+- your email address and your password.
 	test TestWhoeverIsOutLeavesWithEveryAddressTheyHad
-	test TestNothingIsLeftOfWhoeverIsGone
+If you change your address while you are in an organization, we keep the former one until your account or that organization is deleted.
+	test TestAFormerAddressStaysUntilTheAccountOrTheOrganizationIsDeleted
 The password is kept in a form that nobody can read back
 	test TestCreateUserBcryptsPassword
 	test TestAThiefOfTheMainDatabaseGetsOnlyHashes
@@ -60,6 +61,8 @@ This is in our interest and yours: without it anybody could try passwords withou
 	rule why it is done
 We also keep a scrambled mark of an email address that refused an email, for up to {{.MarkDays}} days, to find misuse.
 	test TestTheMarkOfAnAddressThatRefusedGoesAfter30Days
+{{if .Counts}}
+	test TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted
 We want to know how many people read this website and whether they find their way. So our own server notes which page was opened, which website you came from, your country and often the region or city, and what kind of browser and device you have.
 	test TestEachPageOfTheWebsiteIsOneVisit
 	test TestNoVisitSaysWhatStoodInAnAddress
@@ -89,6 +92,13 @@ The counting runs on a server of ours, with a program called OpenPanel. We do it
 	test TestWhoeverSaysNoIsNotCounted
 If you sign up that way, the steps after it aren't counted either.
 	test TestWhoeverSignsUpUncountedIsNeverCounted
+To stop counting the steps of an account you already have, write to {{.Contact}}.
+	setting CONTACT_EMAIL
+	test TestWhoeverSaysNoLaterIsCountedNoMore
+	test TestTheGuideSaysHowToReadAndKeepWhatIsCounted
+	promise whoever writes is counted no more
+{{end}}
+	test TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted
 A Formward that runs on somebody's own server tells us once a week, only if its owner turned that on,
 	test TestUsageDataIsOffOnEveryInstallThatNobodyTurnedItOnFor
 	test TestAnInstallThatIsOffAsksNobodyForAYear
@@ -100,6 +110,7 @@ its version, how many forms and messages it has and which features are on.
 We don't keep the address it came from.
 	test TestTheAddressOfAnInstallIsKeptNowhere
 	test TestAReportOfAnInstallReachesOpenPanel
+	test TestWithoutOpenPanelAReportIsTakenAndDropped
 Everything that comes in through your forms and waitlists: what people typed, when, and the internet address it came from.
 	test TestOnlyTheLogAsksForAnAddress
 With it go your notes, tags, rules and files, and what happened after each message.
@@ -109,9 +120,9 @@ When something sent through a form is held, dropped or refused, a line in our lo
 	test TestTheLogNamesAVisitorByAnAddress
 The postal address you give for emails to your waitlist.
 	test TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress
-It stands at the foot of each of those emails, so everybody who gets one can read it.
+From then on it stands at the foot of each of them, and of the ones that confirm a sign-up, so everybody who gets one can read it.
 	test TestEachEmailHasTheAddressAsItIsNow
-	test TestAnInstallSendsWithAnAddressOrWithout
+	test TestEveryConfirmationNamesWhoeverSendsIt
 Each organization has a database of its own.
 	test TestEachOrganizationHasADatabaseOfItsOwn
 We do with it only what Formward does for you.
@@ -196,9 +207,11 @@ If we delete it and can't reach you about it by email, we keep your address, the
 - **What was paid:** as long as tax law asks for it. Most of that is at Stripe.
 	guide Stripe keeps its invoices, as the law asks.
 	promise what is kept elsewhere for the tax office goes in time
-- **Our copies for emergencies:** about {{.BackupDays}} days: the next copy after that removes them.
+- **Our copies for emergencies:** about {{.BackupDays}} days, as long as a newer copy is made every day.
 	setting KEEP_BACKUPS_DAYS
 	test TestCopiesThatAreTooOldGoOnceANewOneIsWhole
+	test TestWithACopyEachDayNoneIsKeptMuchLongerThanItsDays
+	guide so run the command each day
 What you delete is still in them for that long, and we use them only to put the service back.
 	guide Putting the whole service back from such a copy brings it back.
 	promise they are used for nothing else, are made every day, and a copy that is kept elsewhere goes as soon
@@ -208,9 +221,12 @@ If we put one back for an organization, what it had just before is kept aside fo
 - **Lines in our logs:** {{.LogDays}} days.
 	setting KEEP_LOGS_DAYS
 	promise the server throws them away then; the program doesn't
-- **Visits:** {{.VisitDays}} days.
+{{if .Counts}}- **Visits:** {{.VisitDays}} days.
 	setting KEEP_VISITS_DAYS
 	promise OpenPanel is set to it
+	test TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted
+{{end}}
+	test TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted
 You can ask us what we have about you and get a copy, have something wrong put right, have it deleted, take it along, ask us to stop using it for a while, and say no to what we do in our own interest. If you once said yes to something, you can take that back.
 	promise whoever asks gets it
 Much of it you can do in Formward yourself: change your address, export, delete.
@@ -249,3 +265,8 @@ If this page changes in a way that matters, we email everybody with an account, 
 	test TestEachOfManyIsToldOnce
 	promise the day that it holds from is so far ahead when it is put on the server
 	constant internal/legal.NoticeDays
+When a new company helps us, we tell the owners of every organization, as long before, unless we have to replace one at once.
+	test TestTheOwnersAreToldOfANewHelper
+	test TestTheOwnersAreToldOfEachCompanyThatIsNew
+	constant internal/legal.NoticeDays
+	promise it is told at once

@@ -187,8 +187,8 @@ func TestBroadcastConfigDefaults(t *testing.T) {
 	if cfg.BroadcastThrottleMs != 200 {
 		t.Errorf("BroadcastThrottleMs = %d, want 200", cfg.BroadcastThrottleMs)
 	}
-	if cfg.BroadcastMaxAttempts != 3 {
-		t.Errorf("BroadcastMaxAttempts = %d, want 3", cfg.BroadcastMaxAttempts)
+	if cfg.BroadcastMaxAttempts != 4 { // LCH-R3: a minute, 10 and 30 minutes lie between them
+		t.Errorf("BroadcastMaxAttempts = %d, want 4", cfg.BroadcastMaxAttempts)
 	}
 }
 

@@ -16,19 +16,23 @@ A waitlist is for people who asked to hear from you.
 	rule for the reader
 - Write about what they signed up for.
 	rule for the reader
-- Say truly who you are. Every email has the name of your organization,
+- Say truly who you are. Every email has the name of your organization
 	rule for the reader
 	test TestAnEmailToAVisitorComesFromItsOrganization
-its postal address,
-	test TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress
-	test TestEachEmailHasTheAddressAsItIsNow
+	test TestEveryConfirmationNamesWhoeverSendsIt
 and a link to leave the list.
 	test TestAnEmailToAWaitlistEndsWithTheWayOut
+An email to the whole list never goes out without your postal address.
+	test TestTheFirstEmailOfAnOrganizationAsksForItsPostalAddress
+	test TestEachEmailHasTheAddressAsItIsNow
+	test TestAnEmailWaitsForWhatStandsAtItsFoot
 Don't hide them.
 	rule for the reader
 	test TestNoOwnerWritesOverTheWayOut
-- Whoever leaves stays out.
+- Whoever leaves stays out, unless they sign up again themselves.
 	test TestInWhateverOrderThingsComeWhoLeftStaysOut
+	test TestWhoLeftAndSignsUpAgain
+	test TestWhoComesBackLosesNoConfirmation
 - Keep in mind how and when each person said yes: you may have to show it.
 	rule for the reader
 - Don't attack it, get around its limits, or look at what belongs to others. If you find a hole, tell us and give us time to close it,

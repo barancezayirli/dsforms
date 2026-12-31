@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -197,14 +198,19 @@ func TestEachPageOfTheWebsiteIsOneVisit(t *testing.T) { // LCH-R6, LCH-R7, LCH-A
 }
 
 // TestNothingOnAPageSaysThatItIsCounted: no script, no picture and no other site. A page is the same as that of a service that
-// counts nobody.
+// counts nobody, but for the one about privacy, which says what is counted (TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted).
 func TestNothingOnAPageSaysThatItIsCounted(t *testing.T) { // LCH-R6, LCH-R7, E14
 	t.Parallel()
 	c := thatCounts(t)
 	other := aCounter(t, aMarchDay)
 	for _, page := range website.Pages {
 		counted, not := must(t, c.someone().get(page.Path), http.StatusOK), must(t, other.browser().get(page.Path), http.StatusOK)
-		if counted.body != not.body || !maps.EqualFunc(counted.header, not.header, slices.Equal) {
+		same := counted.body == not.body
+		if page.Path == "/privacy" {
+			loads := regexp.MustCompile(`<(?:script|img|link|iframe)\b[^>]*>`)
+			same = slices.Equal(loads.FindAllString(counted.body, -1), loads.FindAllString(not.body, -1))
+		}
+		if !same || !maps.EqualFunc(counted.header, not.header, slices.Equal) {
 			t.Errorf("LCH-R7 %s is another one where visits are counted: %v and %v", page.Path, counted.header, not.header)
 		}
 	}
@@ -406,7 +412,7 @@ func TestTheButtonOnThePrivacyPageKeepsAVisitorFromBeingCounted(t *testing.T) { 
 // (tried, planning/research/phase-6-openpanel.md, section 2).
 func TestThePrivacyPageSaysThatAPlaceIsKept(t *testing.T) { // LCH-R3, LCH-R7, E14
 	t.Parallel()
-	words := mainOf(must(t, theService(t, nil).browser().get("/privacy"), http.StatusOK)).reads()
+	words := mainOf(must(t, theService(t, tells(usagetest.New(t))).browser().get("/privacy"), http.StatusOK)).reads()
 	if want := "which website you came from, your country and often the region or city"; !strings.Contains(words, want) {
 		t.Errorf("LCH-R3 the page about privacy doesn't say %q", want)
 	}
@@ -421,7 +427,7 @@ func TestThePageSaysAtOnceThatTheVisitsAreNotCounted(t *testing.T) { // LCH-R7, 
 		before     = "Your browser then keeps one cookie that says so, for a little over a year. It is the same for everybody, so it says nothing about you."
 		after      = "This browser keeps one cookie that says so. If you clear it or use another browser, come back here and press the button."
 	)
-	v := theService(t, nil).browser()
+	v := theService(t, tells(usagetest.New(t))).browser()
 	says := func(when string, a answer, called, cookie, no string) {
 		t.Helper()
 		page := html.UnescapeString(must(t, a, http.StatusOK).body)
@@ -444,7 +450,7 @@ func TestThePageSaysAtOnceThatTheVisitsAreNotCounted(t *testing.T) { // LCH-R7, 
 	says("opened again", v.get(dontCountAt), notCounted, after, before)
 }
 
-// TestThePageToSayNoIsThereWithoutOpenPanel too, since the privacy page leads there, and an install has none (E2).
+// TestThePageToSayNoIsThereWithoutOpenPanel too, for whoever kept its address, and an install has none (E2).
 func TestThePageToSayNoIsThereWithoutOpenPanel(t *testing.T) { // LCH-R7, LCH-R16, E2, E17
 	t.Parallel()
 	h := theService(t, nil)
@@ -459,4 +465,31 @@ func TestThePageToSayNoIsThereWithoutOpenPanel(t *testing.T) { // LCH-R7, LCH-R1
 			t.Errorf("LCH-R16 on an install %s %s is answered %d with %v", dontCountAt, what, a.status, a.cookies)
 		}
 	}
+}
+
+// TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted: without OpenPanel no visit is. What an install tells once a week stands there
+// always, since it is also a promise to whoever runs one.
+func TestThePrivacyPageSpeaksOfVisitsOnlyWhereTheyAreCounted(t *testing.T) { // LCH-R3, LCH-R7
+	t.Parallel()
+	const own = "tells us once a week, only if its owner turned that on,"
+	of := []string{"How we count visits", "OpenPanel", "which website you came from", "Visits: 401 days."}
+	counts, not := theService(t, tells(usagetest.New(t))).legalPage("/privacy"), theService(t, nil).legalPage("/privacy")
+	mainOf(counts).saysAll(t, "LCH-R3 where visits are counted", append(of, own)...)
+	mainOf(not).saysNone(t, "LCH-R3 where none are counted", append(of, "count visits", "Visits:")...)
+	mainOf(not).saysAll(t, "LCH-R3 where none are counted", own, "A Formward on your own server")
+	if !counts.leadsTo(dontCountAt) || not.leadsTo(dontCountAt) {
+		t.Errorf("LCH-R7 the page leads to the button that says no: %v where visits are counted and %v where none are", counts.leadsTo(dontCountAt), not.leadsTo(dontCountAt))
+	}
+}
+
+// TestThePageToSayNoSaysWhereNothingIsCounted: somebody can still say it, for later, and is not told that they are counted now.
+func TestThePageToSayNoSaysWhereNothingIsCounted(t *testing.T) { // LCH-R3, LCH-R7
+	t.Parallel()
+	const counts = "We count the pages of this website that are opened."
+	v := theService(t, nil).browser()
+	page := must(t, v.get(dontCountAt), http.StatusOK)
+	mainOf(page).saysNone(t, "LCH-R3 where nothing is counted", counts)
+	mainOf(page).saysAll(t, "LCH-R3 where nothing is counted", "We don't count the pages of this website that are opened. Press the button, and yours are left out if we ever do.")
+	v.lands(v.press(page, dontCount, nil)).saysAll(t, "E17 where nothing is counted", "Your visits aren't counted")
+	mainOf(must(t, theService(t, tells(usagetest.New(t))).browser().get(dontCountAt), http.StatusOK)).saysAll(t, "LCH-R3 where they are counted", counts)
 }

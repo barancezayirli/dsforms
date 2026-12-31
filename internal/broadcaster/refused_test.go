@@ -10,8 +10,8 @@ import (
 )
 
 // TestAnEmailThatIsRefusedForNowIsTriedBehindAllOthers: a mail server that refuses the first ones for now
-// costs nobody theirs, also on a list of more than are read at once.
-func TestAnEmailThatIsRefusedForNowIsTriedBehindAllOthers(t *testing.T) { // T15-AC2, E13
+// costs nobody theirs, also on a list of more than are read at once. How long one waits is in later_test.go.
+func TestAnEmailThatIsRefusedForNowIsTriedBehindAllOthers(t *testing.T) { // T15-AC2, E13, LCH-R3
 	t.Parallel()
 	const people = 60
 	for _, refused := range []int{3, 2 * people} { // nobody is refused three times where the others come between
@@ -19,6 +19,7 @@ func TestAnEmailThatIsRefusedForNowIsTriedBehindAllOthers(t *testing.T) { // T15
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				w, s, box := atWork(t, people)
+				w.Idle = looks
 				writes(t, s, "b1")
 				ds, err := s.Store.NextPendingDeliveries(people)
 				if err != nil || len(ds) != people {
@@ -36,7 +37,7 @@ func TestAnEmailThatIsRefusedForNowIsTriedBehindAllOthers(t *testing.T) { // T15
 					return nil
 				}
 				w.Start()
-				time.Sleep(idle / 2)
+				time.Sleep(time.Hour)
 				synctest.Wait()
 				box.each(t, "E13 while a mail server refused some for now", slices.Sorted(slices.Values(list))...)
 				if want := slices.Repeat(list, 3)[:people+refused]; !slices.Equal(asked, want) || statusOf(t, s, "b1") != "done" {

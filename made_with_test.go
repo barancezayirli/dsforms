@@ -312,7 +312,7 @@ func visitorsPlaces() []aVisitorsPlace {
 		{name: `the page of "See the email"`, look: func(w *aWorld) (*answer, *postbox.Email) {
 			return aPageOf(must(w.t, w.owner.get(w.owner.root+"/admin/forms/"+w.newForm(true)+"/freebie/email"), http.StatusOK))
 		}},
-		{name: "the confirmation of a sign-up", from: []string{"internal/letter/letter.go ForWaitlist"}, look: func(w *aWorld) (*answer, *postbox.Email) {
+		{name: aConfirmation, from: []string{"internal/letter/letter.go ForWaitlist"}, look: func(w *aWorld) (*answer, *postbox.Email) {
 			e := mailTo(w.t, w.box, w.signsUp(), 1)
 			e.Says(w.t, "You are in", "You get this because you joined Launch", leaveIt)
 			return anEmailOf(e)
@@ -351,8 +351,11 @@ func (a answer) says(t *testing.T, all ...string) {
 	}
 }
 
-// toEveryone is the place of an email to a waitlist, which waits for its postal address.
-const toEveryone = "an email to everyone on a list"
+// These two are the places of the emails to a waitlist, which wait for its postal address.
+const (
+	toEveryone    = "an email to everyone on a list"
+	aConfirmation = "the confirmation of a sign-up"
+)
 
 // goesBy looks at every place there is, with the switch as it stands, but for those that are named.
 func goesBy(t *testing.T, w *aWorld, when string, on bool, but ...string) {

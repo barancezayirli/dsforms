@@ -164,6 +164,7 @@ func TestAListUnderWayAtTheUpdateGoesOn(t *testing.T) { // LCH-R17, T72
 	// another, so whatever is tried once one more was refused from here on has read it since.
 	before := refused.Load()
 	if err := support.Until("one more email to be refused once the address is kept", func() (bool, string, error) {
+		h.later(31 * time.Minute) // no try waits for longer
 		h.behind.SendMail(context.Background())
 		n := refused.Load()
 		return n > before, fmt.Sprintf("%d refused, %d of them before", n, before), nil
@@ -173,6 +174,7 @@ func TestAListUnderWayAtTheUpdateGoesOn(t *testing.T) { // LCH-R17, T72
 	busy.Store(false)
 	var again *postbox.Email
 	if err := support.Until("the email that was refused to be tried again and taken", func() (bool, string, error) {
+		h.later(31 * time.Minute)
 		h.behind.SendMail(context.Background())
 		var state string
 		var err error
@@ -286,25 +288,6 @@ func TestASuspendedOrganizationGivesNoAddress(t *testing.T) { // LCH-R14, LCH-R1
 	h.behind.LookAtChanges(context.Background())
 	h.behind.SendMail(context.Background())
 	hasAtItsFoot(t, "LCH-R17 restored,", mailTo(t, box, who, 1), joinedSpring, acmeName, "1 Sample Street", "00000 Exampletown")
-}
-
-// TestAConfirmationOfTheServiceNeedsNoAddress: a visitor who joins is told so, whether the organization ever wrote or not.
-func TestAConfirmationOfTheServiceNeedsNoAddress(t *testing.T) { // LCH-R17, T72
-	t.Parallel()
-	h, box, _ := goesOut(t, 100)
-	h.letterIsOver()
-	thanked(t, "a sign-up", writes(t, h, 1, "/w/w1", chrome, "email=hannah%40example.org"))
-	before := footOf(mailTo(t, box, "hannah@example.org", 1))
-	ada := h.as(h.ada, h.acme)
-	must(t, sendsLetter(t, ada, ada.at(toSpring), writtenOn("zz-doors", aPostalAddress)), http.StatusFound)
-	hasAtItsFoot(t, "LCH-R17 an email to everyone,", mailTo(t, box, "hannah@example.org", 2), joinedSpring, acmeName, "1 Sample Street", "00000 Exampletown")
-	thanked(t, "a sign-up", writes(t, h, 2, "/w/w1", chrome, "email=elif%40example.org"))
-	after := footOf(mailTo(t, box, "elif@example.org", 1))
-	for when, foot := range map[string]string{"before": before, "after": after} {
-		if !strings.HasPrefix(foot, joinedSpring+"\n") || strings.Contains(foot, "Sample Street") {
-			t.Errorf("LCH-R17 a confirmation %s there is an address ends with %q, want it as it was", when, foot)
-		}
-	}
 }
 
 // TestTheLogHasNoPostalAddress: of one that is refused, one that can't be kept, and one that goes out.

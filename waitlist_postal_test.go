@@ -268,8 +268,9 @@ func TestAnAddressMovesNothingInAnEmail(t *testing.T) { // LCH-R17, T72
 	}
 }
 
-// TestAConfirmationNeedsNoAddress: it answers a sign-up, goes before there is one, and is the same once there is.
-func TestAConfirmationNeedsNoAddress(t *testing.T) { // LCH-R17, T72
+// TestAConfirmationNeedsNoAddress: it answers a sign-up and goes before there is one. Once there is, it stands at its foot too, as in an
+// email to the whole list. The other ways in which a confirmation goes out are in confirm_foot_test.go.
+func TestAConfirmationNeedsNoAddress(t *testing.T) { // LCH-R17, LCH-R3, T72
 	t.Parallel()
 	l := lettersAt(t, site, 1)
 	joins := func(n int, who string) postbox.Email {
@@ -280,14 +281,11 @@ func TestAConfirmationNeedsNoAddress(t *testing.T) { // LCH-R17, T72
 		l.settled()
 		return mailTo(t, l.box, who, 1)
 	}
-	before := joins(1, "hannah@example.com")
-	l.writesOn(admin(t, l.r), "News", aPostalAddress)
-	after := joins(2, "elif@example.com")
-	for when, e := range map[string]postbox.Email{"before": before, "after": after} {
-		if got := footOf(e); !strings.HasPrefix(got, leavesWithNoOneNew) {
-			t.Errorf("LCH-R17 a confirmation %s there is an address ends with %q, want it as it was", when, got)
-		}
+	if got := footOf(joins(1, "hannah@example.com")); !strings.HasPrefix(got, leavesWithNoOneNew) {
+		t.Errorf("LCH-R17 a confirmation before there is an address ends with %q, want it as it was", got)
 	}
+	l.writesOn(admin(t, l.r), "News", aPostalAddress)
+	hasAtItsFoot(t, "LCH-R3 a confirmation once there is an address,", joins(2, "elif@example.com"), joinedWorkshop, "1 Sample Street", "00000 Exampletown")
 }
 
 // TestABackupHasTheAddress: an install that is put back from a copy writes with the address of the copy.
