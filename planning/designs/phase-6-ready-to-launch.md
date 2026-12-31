@@ -35,7 +35,8 @@ An existing database gets the columns empty. The version before does not know a 
 | `internal/legal` (new) | the four texts as files with a version, a date and what changed in a few words; fills in who runs the service from the settings, and refuses to start with a value missing. Everything the texts name as a number (days, limits) comes from the code's own value |
 | `internal/service` | `Suspend`, `Restore`, `Suspended`; the log; asked deletions; first steps |
 | `internal/ownermcp` (new) | the owner's MCP: its tools, its three permissions. Shares the library, the limits on tries and the sign-in of apps with the customers' one; no tool, scope or token of the one works at the other |
-| `internal/usage` (new) | the events and their sending, for the hosted service; the weekly numbers of an install. The only package that knows OpenPanel |
+| `internal/usage` (new) | the events and their sending, for the hosted service. The only package that knows OpenPanel |
+| `internal/weekly` (new) | the usage data of an install, for both ends: what a report is, its one list of features, its checking, and the sender of an install. It knows neither OpenPanel nor the store |
 | `internal/hosted` | the front door asks for `suspended`; the pages of a deletion and of changed terms; the nightly look at what was paid |
 | `internal/stripepay` | pausing and going on with a subscription |
 

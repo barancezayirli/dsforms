@@ -39,6 +39,12 @@ type aSwitch struct {
 // switchOn is the one switch of a page. It is called as it is drawn.
 func switchOn(t *testing.T, item string, page answer) (s aSwitch) {
 	t.Helper()
+	return oneSwitch(t, item, page, regexp.MustCompile(`^Show .?`+madeWith+`.?$`))
+}
+
+// oneSwitch is the one switch that a page has, which is called so.
+func oneSwitch(t *testing.T, item string, page answer, called *regexp.Regexp) (s aSwitch) {
+	t.Helper()
 	s.where = page.path
 	var found []string
 	for _, piece := range strings.Split(mainOf(page).body, "<button")[1:] {
@@ -54,8 +60,8 @@ func switchOn(t *testing.T, item string, page answer) (s aSwitch) {
 			t.Errorf("%s the switch says it is %q", item, is)
 		}
 	}
-	if len(found) != 1 || !regexp.MustCompile(`^Show .?`+madeWith+`.?$`).MatchString(found[0]) {
-		t.Fatalf("%s %s (%d) has the switches %q, want the one that shows the name: %.300s", item, page.path, page.status, found, mainOf(page).words)
+	if len(found) != 1 || !called.MatchString(found[0]) {
+		t.Fatalf("%s %s (%d) has the switches %q, want the one that is called %s: %.300s", item, page.path, page.status, found, called, mainOf(page).words)
 	}
 	return s
 }

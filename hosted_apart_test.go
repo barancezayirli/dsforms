@@ -207,6 +207,7 @@ var callsOf = map[string][]call{
 	"GET /terms":                             {{no: ofTheDoor}},
 	"GET /privacy":                           {{no: ofTheDoor}},
 	"GET /privacy/dont-count":                {{no: ofTheDoor}},
+	"POST /usage/weekly":                     {{no: ofTheDoor}},
 	"POST /privacy/dont-count":               {{no: ofTheDoor}},
 	"GET /acceptable-use":                    {{no: ofTheDoor}},
 	"GET /data":                              {{no: ofTheDoor}},

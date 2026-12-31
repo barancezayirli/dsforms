@@ -105,6 +105,9 @@ func aWorld(t *testing.T) *world {
 	w.leftLink, err = s.LeaveKey("w1", "dana@example.com")
 	must(err)
 	must(s.Leave("w1", w.leftLink, time.Now()))
+	// Its usage data is on, and the last report was taken long ago.
+	_, err = s.DB().Exec("INSERT INTO settings (name, value) VALUES (?, 'on'), (?, '{}'), (?, '2026-01-02 03:04:05'), (?, '2026-01-02 03:04:05')", usageData, usageSent, usageSentAt, usageTried)
+	must(err)
 	return w
 }
 
@@ -196,6 +199,8 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"AddressRules":             func(w *world) (any, error) { return w.AddressRules([]string{"f1"}) },
 		"Postal":                   func(w *world) (any, error) { return w.Store.Postal() },
 		"NameChosen":               func(w *world) (any, error) { on, chosen, err := w.NameChosen(); return []bool{on, chosen}, err },
+		"UsageData":                func(w *world) (any, error) { return w.UsageData() },
+		"InUse":                    func(w *world) (any, error) { return w.InUse() },
 		"Accepting": func(w *world) (any, error) {
 			rules, trap, err := w.Accepting("f1")
 			return []any{rules, trap}, err
@@ -432,6 +437,10 @@ func methods() map[string]dbfail.Method[*world] {
 		"DropLink":      func(w *world) error { return w.DropLink("f1") },
 		"ChooseName":    func(w *world) error { return w.ChooseName(true) },
 		"EmailKey":      func(w *world) error { return second(w.EmailKey("s0")) },
+		"SendUsageData": func(w *world) error { return w.SendUsageData(false) },
+		"TakeWeekly":    func(w *world) error { return second(w.TakeWeekly(time.Now())) },
+		"KeepWeekly":    func(w *world) error { return w.KeepWeekly("{zz}", time.Now()) },
+		"FailWeekly":    func(w *world) error { return w.FailWeekly() },
 		"SendFreebieAgain": func(w *world) error {
 			_, _, err := w.SendFreebieAgain("f1", "s0", time.Now())
 			return err

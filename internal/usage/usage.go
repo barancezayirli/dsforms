@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/internal/weekly"
 )
 
 // PauseCookie is kept by the browser of somebody who pressed "Don't count my visits". It says the same
@@ -29,6 +30,9 @@ const (
 	PlanChanged  = "plan_changed"
 	PlanEnded    = "plan_ended"
 )
+
+// InstallReport is what an install told of itself (internal/weekly), by its name at OpenPanel.
+const InstallReport = "install_report"
 
 // Options is what a Counter is made of.
 type Options struct {
@@ -150,3 +154,8 @@ func (c *Counter) Step(step, number, plan string) {
 	}
 	c.add(event{name: step, number: number, browser: standIn, plan: plan})
 }
+
+// Install is the report of an install, which goes with a number that nobody had before and nobody has again: whose it is, isn't
+// known here. Reports have a small share of the queue for themselves, so that however many come, there is room for visits and steps.
+// taken is false where that share is full. A nil Counter takes each, and tells nobody.
+func (c *Counter) Install(r weekly.Report) (taken bool) { panic("todo") }

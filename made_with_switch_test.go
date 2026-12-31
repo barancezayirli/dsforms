@@ -60,7 +60,7 @@ func TestThePageOfTheNameOnAnInstall(t *testing.T) { // ACT-AC40, ACT-R23, setti
 		if shown, plain := strings.Count(main.words, madeWith), strings.Contains(main.words, closeIt); shown != map[bool]int{false: 1, true: 2}[on] || plain == on {
 			t.Errorf("settings.branding switched on: %v, the page has the name %d times, and %q: %v", on, shown, closeIt, plain)
 		}
-		main.saysNone(t, "ACT-R23 on an install", "plan", "Upgrade", "Organization", "Usage data", "domain")
+		main.saysNone(t, "ACT-R23 on an install", "plan", "Upgrade", "Organization", "domain")
 		if places, _ := menu(page); !slices.Contains(places, "Settings "+theBranding) {
 			t.Errorf("settings.branding the menu does not lead there: %q", places)
 		}

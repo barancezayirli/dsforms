@@ -60,6 +60,7 @@ export const pages: PageEntry[] = [
   { name: 'new token', route: '/admin/tokens/new', path: '/admin/tokens/new', ...empty },
   { name: 'account', route: '/admin/account', path: '/admin/account', ...empty },
   { name: 'the name before visitors', route: '/admin/settings/branding', path: '/admin/settings/branding', ...empty },
+  { name: 'the usage data', route: '/admin/settings/usage', path: '/admin/settings/usage', ...empty },
   { name: 'backups', route: '/admin/backups', path: '/admin/backups', ...empty },
   { name: 'consent, app not registered', route: '/oauth/authorize', path: '/oauth/authorize?client_id=nobody', ...on('empty', true, 400) },
 
@@ -114,7 +115,7 @@ export const templates: Record<string, string> = {
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
   '/admin/waitlists/{id}/broadcast': 'broadcast_new.html', '/admin/waitlists/{id}/broadcasts/{bid}': 'broadcast_detail.html',
   '/admin/users': 'users.html', '/admin/users/new': 'users_new.html', '/admin/tokens': 'tokens.html', '/admin/tokens/new': 'token_new.html', '/admin/skills': 'skills.html',
-  '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html', '/admin/twenty': 'twenty.html',
+  '/admin/account': 'account.html', '/admin/backups': 'backups.html', '/admin/settings/branding': 'branding.html', '/admin/settings/usage': 'usage_data.html', '/admin/twenty': 'twenty.html',
 };
 
 /** What a state has to work with. `d` is what `fill` made, or in an app of its own what `seed` did. */
@@ -307,6 +308,23 @@ const submits = (path: string, fields: Record<string, string>, status: number) =
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 };
 type Leaving = Pick<At, 'page' | 'app'> & { d: Pick<Seeded, 'waitlist'> };
+/** Turns the usage data of an install on, and has its last reports stand so: one that arrived on December 15, and one after it that didn't. */
+const reported = (arrived: boolean, failed: boolean) => async ({ page, app }: Pick<At, 'page' | 'app'>) => {
+  await main(page).getByRole('switch', { name: 'Send usage data' }).click();
+  await expect(main(page).getByRole('switch', { name: 'Send usage data' })).toHaveAttribute('aria-checked', 'true');
+  const report = '{\n  "version": "4.0.0",\n  "forms": 4,\n  "messages": 214,\n  "features": ["waitlists", "agents"]\n}'; // as drawn
+  const stands = { ...(arrived && { usage_data_sent: report, usage_data_sent_at: '2026-12-15 09:30:00' }), ...(failed && { usage_data_failed: 'yes' }), ...((arrived || failed) && { usage_data_tried: '2026-12-22 10:00:00' }) };
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  for (const [name, value] of Object.entries(stands)) db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)').run(name, value);
+  db.close();
+  await page.reload();
+  if (arrived) await says(page, 'last sent, December 15');
+  if (failed) await says(page, 'The last one couldn’t be sent.');
+  if (!arrived && !failed) await says(page, 'Nothing has been sent yet.');
+  await expect(main(page).locator('pre')).toHaveCount(arrived ? 1 : 0);
+  if (arrived) expect(await main(page).locator('pre').textContent()).toBe(report);
+};
+
 /** Opens the link by which the one person of the waitlist leaves it, with the key that an email would have made. */
 const leaves = async ({ page, app, d }: Leaving, everyone = false) => {
   const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
@@ -442,6 +460,11 @@ export const states: State[] = [
     await main(page).getByRole('switch', { name: /Made with Formward/ }).click();
     await expect(main(page).getByRole('switch', { name: /Made with Formward/ })).toHaveAttribute('aria-checked', 'true');
   } },
+  // What an install sends once a week (T70 of phase 6, settings.analytics.on), before the first one, and where one didn't arrive.
+  { name: 'the usage data, on and nothing sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(false, false) },
+  { name: 'the usage data, on and sent', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(true, false) },
+  { name: 'the usage data, on and not arrived', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(false, true) },
+  { name: 'the usage data, on, sent and then not arrived', template: 'usage_data.html', path: '/admin/settings/usage', data: 'new', act: reported(true, true) },
   { name: 'thanks of a form, with our name', template: 'thanks.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
     await showsName(page, true);
     await page.goto(`/f/${d.form.id}/thanks`);

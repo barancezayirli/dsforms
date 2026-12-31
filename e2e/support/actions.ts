@@ -314,6 +314,19 @@ export const actions: Record<string, Action[]> = {
         await expect(page.getByText('Made with Formward')).toHaveCount(on ? 1 : 0);
       }
     } },
+    { name: 'send usage data, and not', post: '/admin/settings/usage', run: async ({ page }) => {
+      await page.goto('/admin/settings/branding');
+      await main(page).getByRole('link', { name: 'Usage data', exact: true }).click();
+      const send = main(page).getByRole('switch', { name: 'Send usage data' });
+      for (const on of [true, false]) {
+        await expect(send).toHaveAttribute('aria-checked', `${!on}`);
+        await send.click();
+        await expect(send).toHaveAttribute('aria-checked', `${on}`);
+        await page.goto('/admin/settings/usage'); // it is saved, and not only drawn
+        await expect(send).toHaveAttribute('aria-checked', `${on}`);
+        await expect(main(page).getByText('Nothing has been sent yet.')).toHaveCount(on ? 1 : 0);
+      }
+    } },
     { name: 'try the address of an action', run: async ({ page, d }) => { // sent where it is saved
       await page.goto(`${inbox(d)}/after/new/slack`);
       await field(page, 'Webhook address').fill('http://127.0.0.1:9/hook');
@@ -666,6 +679,7 @@ export const notFromAPage: Record<string, string> = {
   '/oauth/register': 'an app says there what it is called',
   '/.well-known/oauth-protected-resource': 'an app reads there who lets it in, and whatever it sends is answered the same', '/.well-known/oauth-protected-resource/mcp': 'as the one before',
   '/mcp': 'an agent asks there',
+  '/usage/weekly': 'the installs whose owner turned it on tell there once a week how many forms they have, to the hosted service alone',
   '/stripe/news': 'Stripe says there what has changed, to the hosted service alone',
 };
 

@@ -44,6 +44,10 @@ type Came struct {
 	Number     string // the visitor's
 	Page, From string // of a visit
 	Plan       string // of a step
+	Version    string // of the report of an install, as the three below
+	Forms      string
+	Messages   string
+	Features   string // parted by commas
 	wrong      string // why it can't be read
 }
 
@@ -251,6 +255,8 @@ func (c *Came) read() {
 	case "first_form", "first_message", "plan_started", "plan_changed", "plan_ended":
 		may["plan"] = &c.Plan
 	case "signed_up":
+	case "install_report":
+		may["version"], may["forms"], may["messages"], may["features"] = &c.Version, &c.Forms, &c.Messages, &c.Features
 	default:
 		fail("there is no event %q", c.Name)
 	}
