@@ -6,6 +6,7 @@ import { place } from './support/menu.ts';
 import { main, notices, says } from './support/parts.ts';
 import { wordsOn } from './support/program.ts';
 import { notComeTo } from './support/seen.ts';
+import { inBothLooks } from './support/state.ts';
 
 // The page of the plan in a browser (ORG-R16): what each state says as it is drawn in planning/design/batch-2
 // (plan.usage.far, .near, .over, .exception). How each looks is every-service-page.spec.ts. What the numbers are, and who
@@ -86,12 +87,11 @@ test('ORG-AC20, plan.usage.over: more than there is place for is said as it is, 
   await expect(notices(page).getByRole('link', { name: 'Ask us for more' })).toBeVisible();
   await says(page, '2 of 1');
   await says(page, '1 of 3, you');
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
+  await inBothLooks(page, async (colorScheme) => {
     const [messages, forms, users] = await bars(page);
     expect([messages!.full, forms!.full], 'none is wider than its row').toEqual([100, 100]);
     for (const [what, bar] of [['messages', messages], ['forms', forms]] as const) expect(bar!.out, `${what}, ${colorScheme}`).toBeGreaterThan(users!.out * 1.5);
-  }
+  });
 });
 
 test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look, and in no other organization', async ({ open, hosted }) => {

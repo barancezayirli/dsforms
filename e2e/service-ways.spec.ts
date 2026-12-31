@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
-import { appThatAsks } from './support/asks.ts';
+import { given } from './support/asks.ts';
 import { expect, onlyOnTheService, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { phone } from './support/expect.ts';
@@ -8,6 +8,7 @@ import { withoutMarks } from './support/naming.ts';
 import { menuButton } from './support/menu.ts';
 import { button, field, main, rowOf, says, switcher } from './support/parts.ts';
 import { acceptsTheTerms, chosen, invites, linkTo, signsUp } from './support/people.ts';
+import { asksToBeLetIn } from './support/question.ts';
 import { focused, tabInto } from './support/read.ts';
 import { first, people, second, world } from './support/service-pages.ts';
 import { pays, sold } from './support/stripe.ts';
@@ -126,12 +127,10 @@ test.describe('without a script, on a phone', () => {
     await expect(page).toHaveURL(hosted.url + mine);
 
     // An app.
-    const app = await appThatAsks(hosted.url, 'Assistant', { redirect: `${hosted.url}/success` });
-    await page.goto(app.path);
+    await asksToBeLetIn({ page, hosted }, 'Assistant', '');
     await expect(main(page)).toContainText(name);
     await main(page).getByRole('button', { name: 'Allow', exact: true }).click();
-    await page.waitForURL('**/success?*');
-    expect(new URL(page.url()).searchParams.get('code'), 'the app gets a code').toBeTruthy();
+    expect((await given(page)).get('code'), 'the app gets a code').toBeTruthy();
   });
 });
 

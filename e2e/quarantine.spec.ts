@@ -6,6 +6,7 @@ import { pageOf, pages } from './support/pages.ts';
 import { bar, heldPanel, main, rows, senders } from './support/parts.ts';
 import { focused, tabTo } from './support/read.ts';
 import { signIn, signsIn } from './support/signin.ts';
+import { inBothLooks } from './support/state.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
 // The quarantine and the filter rules (T11): what only a browser shows. What they say and do is in
@@ -112,8 +113,7 @@ async function keepsFiftyRows(page: Page, scripts: boolean): Promise<void> {
 
 test('T11 U8: the score runs from the light blue of the meter to the blue of what is good, in both themes', async ({ page, allowStatus, seeded }) => {
   await open(page, allowStatus, pages.find((p) => p.name === 'quarantine')!, seeded);
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
+  await inBothLooks(page, async (colorScheme) => {
     const { drawn, tokens } = await heldPanel(page).locator('.meter > i').evaluate((el) => {
       const colour = (token: string) => {
         const probe = document.createElement('i');
@@ -126,7 +126,7 @@ test('T11 U8: the score runs from the light blue of the meter to the blue of wha
       return { drawn: getComputedStyle(el).backgroundImage, tokens: ['--meter', '--chart-good'].map(colour) };
     });
     expect.soft(drawn.startsWith('linear-gradient') ? drawn.match(/rgba?\([^)]*\)/g) : drawn, colorScheme).toEqual(tokens);
-  }
+  });
 });
 
 test.describe('in an app of its own', () => {

@@ -5,6 +5,7 @@ import { expect, test } from './support/hosted.ts';
 import { keptMail } from './support/mailserver.ts';
 import { button, fills, heading } from './support/parts.ts';
 import { acceptsTheTerms, chosen, linkTo } from './support/people.ts';
+import { inBothLooks } from './support/state.ts';
 import { sold } from './support/stripe.ts';
 
 // The website of the hosted service (T61 of phase 6: LCH-AC1, LCH-R1), as somebody goes through it who is not signed in.
@@ -91,9 +92,8 @@ const pictures = (page: Page) =>
 
 test('LCH-AC1: the pictures are those of the look and the width, and all of them come', async ({ page }) => {
   const files: Record<string, string[]> = {};
-  for (const colorScheme of ['light', 'dark'] as const) {
+  await inBothLooks(page, async (colorScheme) => {
     for (const size of [desk, phone, narrow]) {
-      await page.emulateMedia({ colorScheme });
       await page.setViewportSize(size);
       await page.goto('/');
       await isAt(page, home);
@@ -104,7 +104,7 @@ test('LCH-AC1: the pictures are those of the look and the width, and all of them
       expect(now.every((one) => one.wide > 200 && one.wide <= size.width), `${where}: as wide as ${now.map((one) => Math.round(one.wide))}`).toBe(true);
       files[where] = now.map((one) => one.file);
     }
-  }
+  });
   for (const size of [desk, phone, narrow]) {
     const [light, dark] = [files[`light, ${size.width} px`]!, files[`dark, ${size.width} px`]!];
     expect(light.filter((file) => dark.includes(file)), `the same in light and dark at ${size.width} px`).toEqual([]);
@@ -216,8 +216,7 @@ test('LCH-AC1: a phone shows the steps as they are on a phone, so that their wor
       return { file: new URL(el.currentSrc).pathname, taken: Number(from.getAttribute('width')), high: Number(from.getAttribute('height')), natural: el.naturalWidth / el.naturalHeight, wide: box.width };
     });
   };
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
+  await inBothLooks(page, async (colorScheme) => {
     await page.setViewportSize(desk);
     await page.goto('/');
     const onADesk = await shown();
@@ -230,7 +229,7 @@ test('LCH-AC1: a phone shows the steps as they are on a phone, so that their wor
     expect(onAPhone.wide / onAPhone.taken, `${colorScheme}: how large its letters are beside those of the app`).toBeGreaterThanOrEqual(0.9);
     // What the page says of its size is so, or its words are drawn wide or the page moves as it comes.
     expect(Math.abs(onAPhone.taken / onAPhone.high - onAPhone.natural), `${colorScheme}: ${JSON.stringify(onAPhone)}`).toBeLessThan(0.02);
-  }
+  });
 });
 
 test('LCH-R1: signed in, the address of the website leads to the app, and back to the website once signed out', async ({ browserOf, holds, hosted }) => {

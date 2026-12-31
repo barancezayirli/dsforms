@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
-import { appThatAsks, fetchesAccess, usesTool } from './asks.ts';
+import { usesTool } from './asks.ts';
 import { comes } from './comes.ts';
 import { desk } from './expect.ts';
 import { beside, emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
@@ -13,6 +13,7 @@ import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
 import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, steps, switcher } from './parts.ts';
 import { acceptsTheTerms, asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
+import { allows, asksToBeLetIn, asksToRunIt, letsRunIt } from './question.ts';
 import { signsIn } from './signin.ts';
 import { adds, atStripe, leaves as leavesUnpaid, pays, paysWith, picks, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
@@ -324,32 +325,6 @@ export const opensTheMenu = async (page: Page) => {
   await expect.poll(() => page.locator('.sidebar').evaluate((el) => el.getAnimations().length), 'the menu glides still').toBe(0);
   await opens.click();
   await expect(switcher(page).getByRole('link', { name: 'New organization' })).toBeVisible();
-};
-/** Opens the question of an app that has just registered. */
-const asked = async ({ page, hosted }: Here) => {
-  const { path } = await appThatAsks(hosted.url, 'Assistant', { scope: 'read write delete' });
-  await page.goto(path);
-  await heading(page, /Assistant/);
-};
-/** Opens the question of an agent that wants to run the service. */
-export const asksToRunIt = async ({ page, hosted }: Pick<Here, 'page' | 'hosted'>, client = 'Claude') => {
-  const { path } = await appThatAsks(hosted.url, client, { at: '/service' });
-  await page.goto(path);
-  await heading(page, new RegExp(client));
-};
-/** Answers it with yes, which takes the password. */
-const allows = async (page: Page, password = passphrase) => {
-  await fills(page, { 'Your password': password });
-  await button(page, 'Allow').click();
-};
-/** Lets such an agent in, which is connected once it has fetched its token, and gives that. */
-const letsRunIt = async ({ page, hosted }: Pick<Here, 'page' | 'hosted'>, client: string, more?: string) => {
-  const app = await appThatAsks(hosted.url, client, { at: '/service', redirect: `${hosted.url}/success` });
-  await page.goto(app.path);
-  if (more) await main(page).getByRole('checkbox', { name: new RegExp(`^${more}`) }).check();
-  await allows(page);
-  await page.waitForURL('**/success?*');
-  return fetchesAccess(hosted.url, app, new URL(page.url()).searchParams.get('code')!, '/service');
 };
 /** Has an agent of whoever is signed in ask for a deletion, of an organization by its name or of an account by its email, and opens the page of the question. */
 export const asksToDelete = async (here: Pick<Here, 'page' | 'hosted'>, whom: string, reason = 'They asked for it by email.') => {
@@ -1636,15 +1611,15 @@ export const ofTheService: ServiceState[] = [
   { name: 'skills, for a member', template: 'skills.html', who: member, path: at('/admin/skills'), drawn: { not: '"settings.skills.on" with who can help in place of the buttons of what only owners and admins do' } },
   { name: 'skills, with a plan that has no agents', template: 'skills.html', who: owner, path: at('/admin/skills'), drawn: { not: '"settings.skills.off" with the box of "settings.tokens.plan"' }, holds: noAgents },
   { name: 'skills, with a plan that has no agents, for a member', template: 'skills.html', who: member, path: at('/admin/skills'), drawn: { not: '"settings.skills.off" with the box of "settings.tokens.plan", and whom to ask in place of its button' }, holds: noAgents },
-  { name: 'an app asks, of somebody in two organizations', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: 'settings.approve.org', act: asked },
+  { name: 'an app asks, of somebody in two organizations', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: 'settings.approve.org', act: (here) => asksToBeLetIn(here) },
   { name: 'an app asks, with mistakes', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: { not: '"settings.approve.errors" with the choice of "settings.approve.org"' }, act: async (here) => {
-    await asked(here);
+    await asksToBeLetIn(here);
     await main(here.page).getByRole('checkbox', { name: /^Read / }).uncheck();
     await main(here.page).getByText('Only the ones I choose').click();
     await main(here.page).getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(main(here.page).locator('.field-error').first()).toBeVisible();
   } },
-  { name: 'an app asks, with a plan that has no agents', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: like('settings.tokens.plan'), holds: noAgents, act: asked },
+  { name: 'an app asks, with a plan that has no agents', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: like('settings.tokens.plan'), holds: noAgents, act: (here) => asksToBeLetIn(here) },
 
   // An agent of whoever runs the service (T66 of phase 6).
   { name: 'an agent asks to run the service', template: 'service_approve.html', who: owner, drawn: 'service.approve', act: (here) => asksToRunIt(here) },

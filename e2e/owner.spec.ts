@@ -1,10 +1,12 @@
 import type { Page } from '@playwright/test';
-import { appThatAsks } from './support/asks.ts';
-import { brokenWords, desk, expectAccessible, expectNoSidewaysScroll, narrow, phone, reasonOutOfSight, tablet, wide } from './support/expect.ts';
+import { appThatAsks, calls, given } from './support/asks.ts';
+import { brokenWords, desk, expectNoSidewaysScroll, narrow, phone, reasonOutOfSight, tablet, wide } from './support/expect.ts';
 import { expect, passphrase, test, two, type Hosted } from './support/hosted.ts';
 import { tables } from './support/look.ts';
 import { button, field, heading, main, says } from './support/parts.ts';
-import { tabInto, tabTo, themeOf } from './support/read.ts';
+import { allows, asksToBeLetIn, asksToRunIt, letsRunIt } from './support/question.ts';
+import { tabInto, tabTo } from './support/read.ts';
+import { asACard } from './support/state.ts';
 
 // Whoever runs the hosted service lets an agent help with it, in a browser (T66 of phase 6; service.approve). What is
 // granted, refused and kept is tested in hosted_owner_access_test.go.
@@ -14,69 +16,25 @@ const wrong = 'Pick at least one thing it may do.';
 const may = (page: Page, right: string) => main(page).getByRole('checkbox', { name: new RegExp(`^${right}`) });
 const rights = ['Look things up', 'Stop and start', 'Ask to delete'];
 
-/** Opens the question of an agent that has just registered. It sends the person back to an address that is there. */
-async function asked(page: Page, url: string, client = 'Claude') {
-  const app = await appThatAsks(url, client, { redirect: `${url}/success`, at: '/service' });
-  await page.goto(app.path);
-  await heading(page, `Let ${client} run the service?`);
-  return app;
-}
-
-/** Answers the question with yes, which takes the password (decided 2026-12-30). */
-async function allows(page: Page) {
-  await field(page, 'Your password').fill(passphrase);
-  await button(page, 'Allow').click();
-}
-
 /** Lets an agent in, down to its token, and gives what its address answers it with then. */
-async function letIn(page: Page, hosted: Hosted, client = 'Claude') {
-  const { path, verifier } = await asked(page, hosted.url, client);
-  await allows(page);
-  const asks = new URLSearchParams(path.split('?')[1]);
-  const back = await given(page);
-  expect(back.get('state')).toBe(asks.get('state'));
-  const got = await fetch(`${hosted.url}/service/oauth/token`, { method: 'POST', body: new URLSearchParams({
-    grant_type: 'authorization_code', code: back.get('code')!, client_id: asks.get('client_id')!, redirect_uri: asks.get('redirect_uri')!, code_verifier: verifier }) });
-  expect(got.status, 'the code is worth a token').toBe(200);
-  const { access_token: token } = (await got.json()) as { access_token: string };
-  return async () => (await fetch(`${hosted.url}/service/mcp`, { method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).status;
+async function letIn(page: Page, hosted: Hosted, client?: string) {
+  const token = await letsRunIt({ page, hosted }, client);
+  return async () => (await calls(hosted.url, token, 'tools/list', undefined, '/service')).status;
 }
 
 const disconnected = 'Agent disconnected. It has to be approved again to come back.';
-
-/** What the agent gets with the browser that is sent back to it. */
-async function given(page: Page): Promise<URLSearchParams> {
-  await page.waitForURL('**/success?*');
-  return new URL(page.url()).searchParams;
-}
 
 test.use({ holds: two, hostedOptions: { env: { SERVICE_OWNER: ben } } });
 
 test('LCH-AC9, service.approve: at three widths, light and dark, the page is as drawn, with nothing ticked too', async ({ browserOf, hosted }) => {
   const page = await (await browserOf(ben)).newPage();
-  await asked(page, hosted.url);
+  await asksToRunIt({ page, hosted });
   await expect(page).toHaveTitle(/^Let an app in/);
-  const looks = async (state: string) => {
-    for (const size of [narrow, phone, desk]) {
-      await page.setViewportSize(size);
-      for (const colorScheme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme });
-        await test.step(`${state}, ${size.width} px, ${colorScheme}`, async () => {
-          expect(await themeOf(page)).toBe(colorScheme);
-          await expectNoSidewaysScroll(page);
-          await expectAccessible(page);
-          const card = (await page.locator('.bare .card').boundingBox())!;
-          expect(card.width, 'the card is drawn 520 px wide').toBeLessThanOrEqual(520);
-          expect(card.width, 'on a phone the card has the room there is').toBeGreaterThanOrEqual(Math.min(520, size.width - 48));
-          expect(Math.abs(card.x + card.width / 2 - size.width / 2), 'the card is in the middle').toBeLessThanOrEqual(1);
-          const [allow, not] = [(await button(page, 'Allow').boundingBox())!, (await button(page, "Don't allow").boundingBox())!];
-          if (size === desk) expect([allow.y, Math.round(allow.width)], 'both answers stand in one row, equally wide').toEqual([not.y, Math.round(not.width)]);
-        });
-      }
-    }
-  };
+  const looks = (state: string) =>
+    asACard(page, state, async (size) => {
+      const [allow, not] = [(await button(page, 'Allow').boundingBox())!, (await button(page, "Don't allow").boundingBox())!];
+      if (size === desk) expect([allow.y, Math.round(allow.width)], 'both answers stand in one row, equally wide').toEqual([not.y, Math.round(not.width)]);
+    });
   for (const [n, right] of rights.entries()) await expect(may(page, right), right).toBeChecked({ checked: n < 2 });
   await expect(page.locator('nav'), 'it stands alone, without the menu').toHaveCount(0);
   await looks('as it opens');
@@ -91,7 +49,7 @@ test('LCH-AC9, service.approve: at three widths, light and dark, the page is as 
 
 test('LCH-AC9: by keyboard alone, and what is wrong is told with the ticks', async ({ browserOf, hosted }) => {
   const page = await (await browserOf(ben)).newPage();
-  await asked(page, hosted.url);
+  await asksToRunIt({ page, hosted });
   for (const right of rights.slice(0, 2)) {
     await tabInto(page, may(page, right));
     await page.keyboard.press('Space');
@@ -136,7 +94,7 @@ for (const javaScriptEnabled of [true, false]) {
 
   test(`LCH-AC9: ${how} no needs no password, and a wrong password leaves the ticks`, async ({ browserOf, hosted }) => {
     const page = await (await browserOf(ben, { javaScriptEnabled })).newPage();
-    await asked(page, hosted.url);
+    await asksToRunIt({ page, hosted });
     await may(page, rights[0]!).uncheck();
     await field(page, 'Your password').fill('another');
     await button(page, 'Allow').click();
@@ -178,8 +136,7 @@ test.describe('beside the page of the customers’ apps', () => {
         await test.step('the customers\u2019 page', async () => {
           const page = await (await browserOf('ada@example.com', { javaScriptEnabled: how === 'with a script' })).newPage();
           await page.setViewportSize(size);
-          await page.goto((await appThatAsks(hosted.url, 'Reader', { redirect: `${hosted.url}/success` })).path);
-          await heading(page, /Reader/);
+          await asksToBeLetIn({ page, hosted }, 'Reader', '');
           await may(page, 'Read ').uncheck();
           await button(page, 'Allow').click();
           await says(page, wrong);
@@ -198,7 +155,7 @@ test.describe('beside the page of the customers’ apps', () => {
         await test.step('the owner\u2019s page', async () => {
           const page = await (await browserOf(ben, { javaScriptEnabled: how === 'with a script' })).newPage();
           await page.setViewportSize(size);
-          await asked(page, hosted.url);
+          await asksToRunIt({ page, hosted });
           for (const right of rights.slice(0, 2)) await may(page, right).uncheck();
           await allows(page);
           await says(page, wrong);
